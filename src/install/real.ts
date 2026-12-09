@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { EnvKey, readEnv } from "../core/env.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
+import { t } from "../i18n/index.js";
 import type {
   ClaudeCliPort,
   InstallEnv,
@@ -80,13 +81,16 @@ export function parseAuthStatus(stdout: string): { loggedIn: boolean; detail: st
   try {
     const json = JSON.parse(text) as { loggedIn?: unknown };
     if (typeof json.loggedIn === "boolean") {
-      return { loggedIn: json.loggedIn, detail: json.loggedIn ? "logged in" : "not logged in" };
+      return {
+        loggedIn: json.loggedIn,
+        detail: json.loggedIn ? t("installOps.real.loggedIn") : t("installOps.real.notLoggedIn"),
+      };
     }
   } catch {
     // not JSON: falls back to text
   }
   const loggedIn = /logged in/i.test(text) && !/not logged in/i.test(text);
-  return { loggedIn, detail: loggedIn ? "logged in" : "not logged in" };
+  return { loggedIn, detail: loggedIn ? t("installOps.real.loggedIn") : t("installOps.real.notLoggedIn") };
 }
 
 export function createClaudeCliPort(command: string, exec: Exec = realExec): ClaudeCliPort {
@@ -98,7 +102,7 @@ export function createClaudeCliPort(command: string, exec: Exec = realExec): Cla
       try {
         return parseAuthStatus((await exec(command, ["auth", "status"])).stdout);
       } catch {
-        return { loggedIn: false, detail: "not logged in" };
+        return { loggedIn: false, detail: t("installOps.real.notLoggedIn") };
       }
     },
     async mcpGet(name) {

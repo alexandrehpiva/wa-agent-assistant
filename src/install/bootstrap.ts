@@ -3,6 +3,7 @@
  * The assistant stays disabled unless `--with-assistant` is given. Never deletes or reorders the user's keys.
  */
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { assistantWorkspaceDir, parseAssistantConfig } from "../policy/index.js";
 import type { InstallEnv } from "./ports.js";
 
@@ -19,10 +20,10 @@ async function ensureDir(env: InstallEnv, path: string, actions: string[]): Prom
   const info = await env.fs.stat(path);
   if (!info.exists) {
     await env.fs.mkdir(path, 0o700);
-    actions.push(`created ${path} (0700)`);
+    actions.push(t("installOps.bootstrap.createdDir", { path }));
   } else if ((info.mode & 0o077) !== 0) {
     await env.fs.chmod(path, 0o700);
-    actions.push(`fixed permissions of ${path} to 0700`);
+    actions.push(t("installOps.bootstrap.fixedDirPermissions", { path }));
   }
 }
 
@@ -67,16 +68,23 @@ export async function bootstrapConfig(
   const text = `${JSON.stringify(next, null, 2)}\n`;
   if (existing === null) {
     await env.fs.writeText(env.configPath, text, 0o600);
-    actions.push(`created ${env.configPath} (0600, assistant ${assistant.enabled ? "enabled" : "disabled"})`);
+    actions.push(
+      t("installOps.bootstrap.createdConfig", {
+        path: env.configPath,
+        state: t(
+          assistant.enabled ? "installOps.bootstrap.stateEnabled" : "installOps.bootstrap.stateDisabled",
+        ),
+      }),
+    );
   } else {
     if (options.withAssistant && JSON.stringify(root.assistant) !== JSON.stringify(nextAssistant)) {
       await env.fs.writeText(env.configPath, text, 0o600);
-      actions.push("set assistant.enabled=true in config.json");
+      actions.push(t("installOps.bootstrap.setAssistantEnabled"));
     }
     const info = await env.fs.stat(env.configPath);
     if ((info.mode & 0o077) !== 0) {
       await env.fs.chmod(env.configPath, 0o600);
-      actions.push(`fixed permissions of ${env.configPath} to 0600`);
+      actions.push(t("installOps.bootstrap.fixedConfigPermissions", { path: env.configPath }));
     }
   }
 
