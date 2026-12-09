@@ -2,6 +2,8 @@
  * Text utilities shared between store and service (pure, dependency-free).
  */
 
+import { t } from "../i18n/index.js";
+
 /** Text without accents, lowercase, whitespace collapsed: the basis of accent-insensitive search and comparison. */
 export function normalizeSearchText(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -12,7 +14,7 @@ export function normalizeSearchText(text: string): string {
  * out and how to read the rest. `shown` and `total` are in characters (code points).
  */
 export function truncationMarker(shown: number, total: number, howToReadRest: string): string {
-  return `[truncated: showing ${shown} of ${total} characters; ${howToReadRest}]`;
+  return t("misc.text.truncationMarker", { shown, total, rest: howToReadRest });
 }
 
 /**

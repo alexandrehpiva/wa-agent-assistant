@@ -5,7 +5,7 @@ import {
   BROWSER_BLOCKED_ORIGINS,
   BROWSER_DENIED_TOOL_NAMES,
   BROWSER_DENIED_TOOLS,
-  BROWSER_SYSTEM_PROMPT,
+  browserSystemPrompt,
   PLAYWRIGHT_MCP_PACKAGE,
 } from "../../src/core/browser-tools.js";
 
@@ -89,8 +89,8 @@ describe("browser tool lists", () => {
       "without logging in",
       "site terms",
     ])
-      expect(BROWSER_SYSTEM_PROMPT).toContain(piece);
-    expect(BROWSER_SYSTEM_PROMPT).not.toMatch(/[«»—–]/);
-    expect(BROWSER_SYSTEM_PROMPT).not.toMatch(/\p{Extended_Pictographic}/u);
+      expect(browserSystemPrompt()).toContain(piece);
+    expect(browserSystemPrompt()).not.toMatch(/[«»—–]/);
+    expect(browserSystemPrompt()).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 });
