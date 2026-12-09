@@ -57,7 +57,7 @@ describe("lone security code with no open request", () => {
   it("Given no open request, When the owner sends a sentence with digits, Then it goes to the assistant as usual", async () => {
     const { h } = rig();
     h.runner.enqueue({ text: "ok" });
-    await h.send(candidate({ text: "o pedido 739104 chegou?" }));
+    await h.send(candidate({ text: "did order 739104 arrive?" }));
     await h.drain();
     expect(h.runner.requests).toHaveLength(1);
     expect(h.reply.texts()).toEqual(["ok"]);
@@ -78,7 +78,7 @@ describe("lone security code never returns in <owner_messages>", () => {
     const { h } = rig();
     h.runner.enqueue({ text: "ok" });
     const code = candidate({ text: CODE_TEXT });
-    const request = candidate({ text: "sobe o serviço de teste" });
+    const request = candidate({ text: "start the test service" });
     await h.send(code);
     await h.drain();
     await h.send(request);
@@ -115,7 +115,7 @@ describe("lone security code never returns in <owner_messages>", () => {
 
     const found = recentOwnerMessages(rows, src, OWNER_MESSAGES_BLOCK_LIMIT);
     const block = buildOwnerMessagesBlock(found, request.receivedAt) ?? "";
-    expect(block).toContain("sobe o serviço de teste");
+    expect(block).toContain("start the test service");
     expect(block).not.toContain("739");
     expect(ownerRelayBody([code.messageId], src).ok).toBe(false);
     expect(ownerRelayBody([request.messageId], src).ok).toBe(true);

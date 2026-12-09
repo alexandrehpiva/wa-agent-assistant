@@ -72,7 +72,7 @@ describe("late owner messages: recovery turn", () => {
   it("Given 3 requests sent while the daemon was down, When the recovery runs, Then ONE turn carries all of them marked late with local time and the run is late_recovery", async () => {
     const h = rig();
     const late = await arriveLate(h, [
-      { text: "manda pra sessão A" },
+      { text: "send it to session A" },
       { text: "agenda X" },
       { text: "e a Y" },
     ]);
@@ -100,7 +100,7 @@ describe("late owner messages: recovery turn", () => {
 
   it("Given the same late messages, When the recovery already ran, Then a second one finds nothing to do", async () => {
     const h = rig();
-    await arriveLate(h, [{ text: "uma coisa" }]);
+    await arriveLate(h, [{ text: "one thing" }]);
     await recover(h);
 
     const again = await recover(h);
@@ -111,7 +111,7 @@ describe("late owner messages: recovery turn", () => {
 
   it("Given a loose security code among the late messages, When the recovery runs, Then it is never executed nor shown and appears only as not executed", async () => {
     const h = rig();
-    const [, code] = await arriveLate(h, [{ text: "faz a coisa" }, { text: "739 104" }]);
+    const [, code] = await arriveLate(h, [{ text: "do the thing" }, { text: "739 104" }]);
 
     const report = await recover(h);
 
@@ -131,7 +131,7 @@ describe("late owner messages: recovery turn", () => {
     await arriveLate(h, [
       { text: "pode sim", quotedMessageId: "CARD1" },
       { text: "2" },
-      { text: "o pedido de verdade" },
+      { text: "the real request" },
     ]);
 
     const report = await recover(h);
@@ -139,7 +139,7 @@ describe("late owner messages: recovery turn", () => {
     expect(report.skipped.map((s) => s.reason)).toEqual([LateSkipReason.CardReply, LateSkipReason.CardReply]);
     expect(report.ran).toBe(1);
     const prompt = h.runner.requests[0]?.prompt ?? "";
-    expect(prompt).toContain("o pedido de verdade");
+    expect(prompt).toContain("the real request");
     expect(prompt).not.toContain("pode sim");
     expect(h.reply.texts().join("\n")).toContain(
       "I did not run it because it was a reply to a card or request of mine that has expired",
@@ -148,7 +148,7 @@ describe("late owner messages: recovery turn", () => {
 
   it("Given a late slash command and a late approval reply, When the recovery runs, Then they are not executed", async () => {
     const h = rig();
-    await arriveLate(h, [{ text: "/pause" }, { text: "yes A7K2" }, { text: "pedido normal" }]);
+    await arriveLate(h, [{ text: "/pause" }, { text: "yes A7K2" }, { text: "normal request" }]);
 
     const report = await recover(h);
 
@@ -160,7 +160,7 @@ describe("late owner messages: recovery turn", () => {
   it("Given a reply quoting an earlier assistant answer, When the recovery runs, Then it still runs (only daemon cards and notices are excluded)", async () => {
     const h = rig();
     h.store.ledger.register({ messageId: "ANS1", chatJid: SELF_JID, purpose: "reply", runId: null });
-    await arriveLate(h, [{ text: "e a segunda?", quotedMessageId: "ANS1" }]);
+    await arriveLate(h, [{ text: "and the second one?", quotedMessageId: "ANS1" }]);
 
     const report = await recover(h);
 
@@ -171,9 +171,9 @@ describe("late owner messages: recovery turn", () => {
     const h = rig();
     const now = h.clock.now();
     const batch = await arriveLate(h, [
-      { text: "velha demais", timestamp: now - 30 * HOUR },
+      { text: "too old", timestamp: now - 30 * HOUR },
       ...Array.from({ length: 12 }, (_, i) => ({
-        text: `pedido ${i + 1} fim`,
+        text: `request ${i + 1} end`,
         timestamp: now - 3 * HOUR + i * 60_000,
       })),
     ]);
@@ -185,9 +185,9 @@ describe("late owner messages: recovery turn", () => {
       [LateSkipReason.OverLimit, LateSkipReason.OverLimit, LateSkipReason.TooOld].sort(),
     );
     const prompt = h.runner.requests[0]?.prompt ?? "";
-    expect(prompt).toContain("pedido 12 fim");
-    expect(prompt).not.toContain("pedido 2 fim");
-    expect(prompt).not.toContain("velha demais");
+    expect(prompt).toContain("request 12 end");
+    expect(prompt).not.toContain("request 2 end");
+    expect(prompt).not.toContain("too old");
     expect(h.store.inbox.get(SELF_JID, batch[0]?.messageId ?? "")?.status).toBe("skipped_stale");
     expect(h.reply.texts().join("\n")).toContain("I did not run it because it is more than 24 hours old");
   });
@@ -239,7 +239,7 @@ describe("late owner messages: assistant.lateMessages = ask", () => {
   it("Given ask mode, When the offer runs, Then it lists the messages with local time, opens the card and runs nothing", async () => {
     const cards = new LateCards(() => 1_800_000_000_000);
     const h = rig({ deps: { lateCards: cards } });
-    const late = await arriveLate(h, [{ text: "primeiro pedido" }, { text: "segundo pedido" }]);
+    const late = await arriveLate(h, [{ text: "first request" }, { text: "second request" }]);
 
     const report = await h.pipeline.offerLate({});
     await flush();
@@ -247,8 +247,8 @@ describe("late owner messages: assistant.lateMessages = ask", () => {
     expect(report.ran).toBe(0);
     expect(h.runner.requests).toHaveLength(0);
     const text = h.reply.texts().join("\n");
-    expect(text).toContain("primeiro pedido");
-    expect(text).toContain("segundo pedido");
+    expect(text).toContain("first request");
+    expect(text).toContain("second request");
     expect(text).toContain("Reply 1 to run all of them, 2 to choose which ones, 3 to discard them.");
     expect(cards.card()?.options).toBe(3);
     const picked = cards.takeDigit("1");
@@ -259,20 +259,20 @@ describe("late owner messages: assistant.lateMessages = ask", () => {
   it("Given the card, When the owner answers 1, Then the recovery runs on exactly those messages", async () => {
     const cards = new LateCards(() => 1_800_000_000_000);
     const h = rig({ deps: { lateCards: cards } });
-    await arriveLate(h, [{ text: "executa isto" }]);
+    await arriveLate(h, [{ text: "run this" }]);
     await h.pipeline.offerLate({});
     const picked = cards.takeDigit("1");
 
     await recover(h, { ids: picked?.ids ?? [] });
 
     expect(h.runner.requests).toHaveLength(1);
-    expect(h.runner.requests[0]?.prompt).toContain("executa isto");
+    expect(h.runner.requests[0]?.prompt).toContain("run this");
   });
 
   it("Given the card, When the owner answers 2, Then a choose turn lists and asks, with no action", async () => {
     const cards = new LateCards(() => 1_800_000_000_000);
     const h = rig({ deps: { lateCards: cards } });
-    await arriveLate(h, [{ text: "talvez isto" }]);
+    await arriveLate(h, [{ text: "maybe this" }]);
     await h.pipeline.offerLate({});
     const picked = cards.takeDigit("2");
 
@@ -286,7 +286,7 @@ describe("late owner messages: assistant.lateMessages = ask", () => {
   it("Given the card, When the owner answers 3, Then the messages are discarded and never offered or relayed again", async () => {
     const cards = new LateCards(() => 1_800_000_000_000);
     const h = rig({ deps: { lateCards: cards } });
-    const late = await arriveLate(h, [{ text: "esquece isto" }]);
+    const late = await arriveLate(h, [{ text: "forget this" }]);
     await h.pipeline.offerLate({});
     const picked = cards.takeDigit("3");
 
@@ -344,8 +344,8 @@ describe("late owner messages: end to end", () => {
     const h = rig();
     const now = h.clock.now();
     const backlog = [
-      stored(candidate({ messageId: "OFF1", seq: 11, text: "pedido um", timestamp: now - 3 * HOUR }, now)),
-      stored(candidate({ messageId: "OFF2", seq: 12, text: "pedido dois", timestamp: now - 2 * HOUR }, now)),
+      stored(candidate({ messageId: "OFF1", seq: 11, text: "request one", timestamp: now - 3 * HOUR }, now)),
+      stored(candidate({ messageId: "OFF2", seq: 12, text: "request two", timestamp: now - 2 * HOUR }, now)),
     ];
     for (const m of backlog) h.messages.set(m.id, m);
     h.store.inbox.setCursor(10);
@@ -360,8 +360,8 @@ describe("late owner messages: end to end", () => {
     await h.pipeline.idle();
 
     expect(h.runner.requests).toHaveLength(1);
-    expect(h.runner.requests[0]?.prompt).toContain("pedido um");
-    expect(h.runner.requests[0]?.prompt).toContain("pedido dois");
+    expect(h.runner.requests[0]?.prompt).toContain("request one");
+    expect(h.runner.requests[0]?.prompt).toContain("request two");
     expect(h.reply.texts()).toEqual(["Did both."]);
     expect(h.reply.texts().join("\n")).not.toContain("Send again");
   });
@@ -374,8 +374,8 @@ describe("late owner messages: end to end", () => {
     await watcher.start();
     h.runner.enqueue({ text: "Handled the late ones." });
     const live = [
-      stored(candidate({ messageId: "LIVE1", seq: 21, text: "ao vivo um", timestamp: now - 2 * HOUR }, now)),
-      stored(candidate({ messageId: "LIVE2", seq: 22, text: "ao vivo dois", timestamp: now - HOUR }, now)),
+      stored(candidate({ messageId: "LIVE1", seq: 21, text: "live one", timestamp: now - 2 * HOUR }, now)),
+      stored(candidate({ messageId: "LIVE2", seq: 22, text: "live two", timestamp: now - HOUR }, now)),
     ];
     for (const m of live) {
       h.messages.set(m.id, m);
@@ -391,7 +391,7 @@ describe("late owner messages: end to end", () => {
     await h.pipeline.idle();
 
     expect(h.runner.requests).toHaveLength(1);
-    expect(h.runner.requests[0]?.prompt).toContain("ao vivo um");
-    expect(h.runner.requests[0]?.prompt).toContain("ao vivo dois");
+    expect(h.runner.requests[0]?.prompt).toContain("live one");
+    expect(h.runner.requests[0]?.prompt).toContain("live two");
   });
 });
