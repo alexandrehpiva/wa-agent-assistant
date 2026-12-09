@@ -13,6 +13,7 @@ import type {
   SelfSendLimiter,
 } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import type { ClassBlock } from "./backends/queue.js";
 import { formatLocal } from "./daemon-state.js";
 
@@ -51,23 +52,34 @@ export interface RunLimiterDeps {
  */
 export function usageLimitNotice(resetsAt: number | null, now: number): string {
   return resetsAt === null
-    ? "I hit the usage limit of the Claude plan and stopped for now. Try again shortly."
-    : `I hit the usage limit of the Claude plan. I will come back on my own at ${formatLocal(resetsAt, now)}; until then I cannot run.`;
+    ? t("agentRuntime.limits.usageLimitNoTime")
+    : t("agentRuntime.limits.usageLimitUntil", { time: formatLocal(resetsAt, now) });
 }
 
 function skipWords(skip: BackendSkip, now: number): string {
   if (skip.reason === "needs_login") {
     return skip.provider
-      ? `the backend ${skip.backendId} is not logged in to ${skip.provider.name} (${skip.provider.loginHint})`
-      : `the account ${skip.backendId} is not logged in on the Mac`;
+      ? t("agentRuntime.limits.skipNeedsLoginProvider", {
+          backend: skip.backendId,
+          provider: skip.provider.name,
+          loginHint: skip.provider.loginHint,
+        })
+      : t("agentRuntime.limits.skipNeedsLoginMac", { backend: skip.backendId });
   }
   if (skip.reason === "unavailable") {
-    const provider = skip.provider ? ` (${skip.provider.name})` : "";
-    return `the backend ${skip.backendId}${provider} did not respond (error or unavailable)`;
+    return skip.provider
+      ? t("agentRuntime.limits.skipUnavailableProvider", {
+          backend: skip.backendId,
+          provider: skip.provider.name,
+        })
+      : t("agentRuntime.limits.skipUnavailable", { backend: skip.backendId });
   }
   return skip.until === null
-    ? `the account ${skip.backendId} hit its plan usage limit`
-    : `the account ${skip.backendId} hit its plan usage limit and comes back at ${formatLocal(skip.until, now)}`;
+    ? t("agentRuntime.limits.skipPlanLimit", { backend: skip.backendId })
+    : t("agentRuntime.limits.skipPlanLimitUntil", {
+        backend: skip.backendId,
+        time: formatLocal(skip.until, now),
+      });
 }
 
 /** Notice to the owner that the conversation was answered by another account of the queue (or went back to the previous one). */
@@ -77,29 +89,28 @@ export function backendSwitchNotice(
   restarted: boolean,
   now: number,
 ): string {
-  const restart = restarted
-    ? " Since the conversation was on the other account, I started a new conversation with the recent history."
-    : "";
+  const restart = restarted ? ` ${t("agentRuntime.limits.restartedNote")}` : "";
   if (change.reason === "skipped") {
     const reasons = change.skipped.map((skip) => skipWords(skip, now)).join("; ");
-    return `This reply came from the account ${answeredBy}: ${reasons}.${restart}`;
+    return t("agentRuntime.limits.switchSkipped", { answeredBy, reasons, restart });
   }
-  const before = change.fromId === null ? "" : ` (so far the account answering was ${change.fromId})`;
+  const before =
+    change.fromId === null ? "" : ` ${t("agentRuntime.limits.switchSoFar", { from: change.fromId })}`;
   if (change.reason === "returned")
-    return `I am answering from the account ${answeredBy} again${before}.${restart}`;
+    return t("agentRuntime.limits.switchReturned", { answeredBy, before, restart });
   const gone =
     change.fromId === null
-      ? "the previous account is no longer in the queue"
-      : `the account ${change.fromId}, which answered before, is no longer in the queue for these requests`;
-  return `This reply came from the account ${answeredBy}: ${gone}.${restart}`;
+      ? t("agentRuntime.limits.switchPreviousGone")
+      : t("agentRuntime.limits.switchAccountGone", { from: change.fromId });
+  return t("agentRuntime.limits.switchGone", { answeredBy, gone, restart });
 }
 
 export function budgetNotice(spentUsd: number, capUsd: number): string {
-  return `I reached the assistant's daily cost cap (US$ ${spentUsd.toFixed(2)} of US$ ${capUsd.toFixed(2)} in the last 24 h) and stopped running. I will come back on my own when the spend of the last 24 h drops below the cap. To raise or remove the cap, change assistant.limits.dailyBudgetUsd on the Mac (removing it asks for the authenticator code).`;
+  return t("agentRuntime.limits.budget", { spent: spentUsd.toFixed(2), cap: capUsd.toFixed(2) });
 }
 
 export function rateNotice(runsPerHour: number): string {
-  return `I already ran ${runsPerHour} requests in the last hour, the configured maximum (assistant.limits.runsPerHour). I will answer again as soon as the oldest leaves that one-hour window.`;
+  return t("agentRuntime.limits.rate", { runs: runsPerHour });
 }
 
 export class RunLimiter {

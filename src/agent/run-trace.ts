@@ -6,6 +6,7 @@
 
 import type { RunRecord, RunTrace, RunTraceTool } from "../core/agent-ports.js";
 import { isoLocal } from "../core/text.js";
+import { t } from "../i18n/index.js";
 import type { RunToolRow } from "./store/index.js";
 
 /** Outcome of a tool call, stored in `agent_run_tools.decision`. */
@@ -80,32 +81,49 @@ export function traceClock(ms: number, timeZone: string | null): string {
 }
 
 /** Rows of `wa agent trace list`. */
-export function traceListRow(t: RunTrace, timeZone: string | null): Record<string, string> {
-  const failedTools = t.tools.filter((x) => x.outcome === "error").length;
+export function traceListRow(trace: RunTrace, timeZone: string | null): Record<string, string> {
+  const failedTools = trace.tools.filter((x) => x.outcome === "error").length;
   return {
-    run: t.runId,
-    started: traceClock(t.startedAt, timeZone),
-    trigger: t.trigger,
-    took: seconds(t.durationMs),
-    status: t.failure ? `${t.status} (${t.failure})` : t.status,
-    tools: failedTools > 0 ? `${t.tools.length} (${failedTools} error)` : String(t.tools.length),
-    reply: t.replyParts > 0 ? `sent (${t.replyParts})` : "no",
+    run: trace.runId,
+    started: traceClock(trace.startedAt, timeZone),
+    trigger: trace.trigger,
+    took: seconds(trace.durationMs),
+    status: trace.failure ? `${trace.status} (${trace.failure})` : trace.status,
+    tools:
+      failedTools > 0
+        ? t("agentRuntime.runTrace.toolsWithErrors", { count: trace.tools.length, failed: failedTools })
+        : String(trace.tools.length),
+    reply:
+      trace.replyParts > 0 ? t("agentRuntime.runTrace.replySentCount", { count: trace.replyParts }) : "no",
   };
 }
 
+/** One line of `wa agent trace show`: the label padded to 11 columns (one more space when the label is longer). */
+function labeled(label: string, value: string): string {
+  return `${label.padEnd(Math.max(11, label.length + 1))}${value}`;
+}
+
 /** Text of `wa agent trace show`: the run header and the tools in order (never message content). */
-export function formatRunTrace(t: RunTrace, timeZone: string | null): string {
+export function formatRunTrace(trace: RunTrace, timeZone: string | null): string {
   const head = [
-    `run        ${t.runId}`,
-    `started    ${traceClock(t.startedAt, timeZone)}`,
-    `trigger    ${t.trigger}`,
-    `model      ${t.model ?? "-"}`,
-    `took       ${seconds(t.durationMs)}`,
-    `status     ${t.status}${t.failure ? ` (${t.failure})` : ""}`,
-    `reply      ${t.replyParts > 0 ? `sent (${t.replyParts} part(s))` : "not sent"}`,
-    `tools      ${t.tools.length}`,
+    labeled(t("agentRuntime.runTrace.labels.run"), trace.runId),
+    labeled(t("agentRuntime.runTrace.labels.started"), traceClock(trace.startedAt, timeZone)),
+    labeled(t("agentRuntime.runTrace.labels.trigger"), trace.trigger),
+    labeled(t("agentRuntime.runTrace.labels.model"), trace.model ?? "-"),
+    labeled(t("agentRuntime.runTrace.labels.took"), seconds(trace.durationMs)),
+    labeled(
+      t("agentRuntime.runTrace.labels.status"),
+      `${trace.status}${trace.failure ? ` (${trace.failure})` : ""}`,
+    ),
+    labeled(
+      t("agentRuntime.runTrace.labels.reply"),
+      trace.replyParts > 0
+        ? t("agentRuntime.runTrace.replySentParts", { count: trace.replyParts })
+        : t("agentRuntime.runTrace.replyNotSent"),
+    ),
+    labeled(t("agentRuntime.runTrace.labels.tools"), String(trace.tools.length)),
   ];
-  const calls = t.tools.map(
+  const calls = trace.tools.map(
     (x, i) =>
       `  ${String(i + 1).padStart(2)}. ${traceClock(x.at, timeZone).slice(11)}  ${x.name}  ${x.outcome}  ${seconds(x.durationMs)}`,
   );
@@ -114,9 +132,12 @@ export function formatRunTrace(t: RunTrace, timeZone: string | null): string {
 
 /** Line for `wa doctor`. */
 export function runsSummaryLine(s: RunsSummary, timeZone: string | null): string {
-  if (s.runs === 0) return "no runs in the last 24 hours";
+  if (s.runs === 0) return t("agentRuntime.runTrace.noRuns");
   const last = s.lastFailure
-    ? `, last error: ${s.lastFailure.kind} (${traceClock(s.lastFailure.at, timeZone).slice(5, 16)})`
+    ? t("agentRuntime.runTrace.lastError", {
+        kind: s.lastFailure.kind,
+        time: traceClock(s.lastFailure.at, timeZone).slice(5, 16),
+      })
     : "";
-  return `${s.runs} run(s) in the last 24 hours, ${s.failed} failed${last}`;
+  return t("agentRuntime.runTrace.summary", { runs: s.runs, failed: s.failed, last });
 }

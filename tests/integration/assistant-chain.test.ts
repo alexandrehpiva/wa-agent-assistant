@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROMPT_TEMPLATES, PromptSituation } from "../../src/agent/approvals/prompts.js";
 import { SqliteAgentStore } from "../../src/agent/store/agent-store.js";
-import { TAINTED_ASSISTANT_LABEL } from "../../src/agent/trusted-history.js";
+import { taintedAssistantLabel } from "../../src/agent/trusted-history.js";
 import { AudioPipeline } from "../../src/audio/pipeline.js";
 import { DaemonClient } from "../../src/client/daemon-client.js";
 import type {
@@ -2077,7 +2077,7 @@ describe("rotation of a tainted main conversation (in process, fakes only)", () 
     expect(e.runner.requests[1]?.prompt).toContain("<recent_history>");
     expect(e.runner.requests[1]?.prompt).toContain("list my sessions");
     // The "listed" reply of the tainted turn comes back as data; the turn that receives it becomes tainted.
-    expect(e.runner.requests[1]?.prompt).toContain(TAINTED_ASSISTANT_LABEL);
+    expect(e.runner.requests[1]?.prompt).toContain(taintedAssistantLabel());
     expect(second.inbox).toMatchObject({ ok: true, origin: "owner_chat" });
     // The first code request (id proposed by the model) is already waiting for the owner's code; the second
     // does not open another request on top, and the owner was told only once, with the real session name.
@@ -2118,7 +2118,7 @@ describe("rotation of a tainted main conversation (in process, fakes only)", () 
     await waitForRunsEnded(e, 2);
 
     const prompt = e.runner.requests[1]?.prompt ?? "";
-    expect(prompt).toContain(TAINTED_ASSISTANT_LABEL);
+    expect(prompt).toContain(taintedAssistantLabel());
     expect(asked).toMatchObject({ target: { name: "railway" } });
     const after = sentTexts(e).slice(before);
     expect(after).toHaveLength(1);
@@ -3312,7 +3312,7 @@ describe("the thread of the conversation survives rotation", () => {
     expect(prompt2).toContain(`owner: How is the ${ACME_NAME} session going?`);
     expect(prompt2).toContain("answered the owner in a turn that read third-party content");
     // The reply of the tainted turn comes back, but marked as data, and taints the turn that receives it.
-    expect(prompt2).toContain(`${TAINTED_ASSISTANT_LABEL}: TAINTED-RUN-TEXT`);
+    expect(prompt2).toContain(`${taintedAssistantLabel()}: TAINTED-RUN-TEXT`);
     // A direct send asks for the box by default (without the owner's request declared).
     expect(JSON.stringify(second.mcpDirect)).toContain("inbox_by_default");
     expect(JSON.stringify(second.acmeDirect)).toContain("inbox_by_default");
