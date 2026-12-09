@@ -1,0 +1,44 @@
+import agentChat from "./agent-chat.js";
+import agentCli from "./agent-cli.js";
+import agentRuntime from "./agent-runtime.js";
+import approvalsCards from "./approvals-cards.js";
+import approvalsFlow from "./approvals-flow.js";
+import chat from "./chat.js";
+import cliCore from "./cli-core.js";
+import cliData from "./cli-data.js";
+import daemon from "./daemon.js";
+import groupAssistant from "./group-assistant.js";
+import inboxUnlock from "./inbox-unlock.js";
+import installOps from "./install-ops.js";
+import lang from "./lang.js";
+import memory from "./memory.js";
+import misc from "./misc.js";
+import personas from "./personas.js";
+import sessions from "./sessions.js";
+import voice from "./voice.js";
+import watch from "./watch.js";
+import watchTeams from "./watch-teams.js";
+
+/** Every namespace of the en-US catalog (kept alphabetical by Biome; order does not matter). */
+export const enUS = {
+  chat,
+  lang,
+  approvalsCards,
+  approvalsFlow,
+  agentRuntime,
+  personas,
+  agentCli,
+  agentChat,
+  daemon,
+  cliData,
+  cliCore,
+  watch,
+  watchTeams,
+  sessions,
+  inboxUnlock,
+  groupAssistant,
+  voice,
+  memory,
+  misc,
+  installOps,
+} as const;
