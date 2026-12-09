@@ -21,6 +21,23 @@ const ptBR: Shape<typeof en> = {
     activeHeading: "Assuntos ativos (mais recentes primeiro):",
     dormantHeading: "Assuntos dormentes (só o resumo):",
   },
+  providers: {
+    runCommand: "rode `{command}`",
+    capability: {
+      nativePersona: "persona nativa",
+      personaFolded: "persona dobrada no texto",
+      nativeTools: "ferramentas nativas",
+      toolsTranslated: "ferramentas traduzidas pelo provedor",
+      parallelTools: "ferramentas em paralelo",
+      oneToolAtATime: "uma ferramenta por vez",
+      seesImages: "vê imagens",
+      noImages: "sem imagens",
+      servesGroups: "atende grupos",
+      doesNotServeGroups: "não atende grupos",
+      reportsCost: "informa custo",
+      noCostReported: "sem custo informado",
+    },
+  },
   cli: {
     yes: "sim",
     no: "não",

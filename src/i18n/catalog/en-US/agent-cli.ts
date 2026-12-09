@@ -17,6 +17,23 @@ export default {
     activeHeading: "Active subjects (most recent first):",
     dormantHeading: "Dormant subjects (summary only):",
   },
+  providers: {
+    runCommand: "run `{command}`",
+    capability: {
+      nativePersona: "native persona",
+      personaFolded: "persona folded into the text",
+      nativeTools: "native tools",
+      toolsTranslated: "tools translated by the provider",
+      parallelTools: "parallel tools",
+      oneToolAtATime: "one tool at a time",
+      seesImages: "sees images",
+      noImages: "no images",
+      servesGroups: "serves groups",
+      doesNotServeGroups: "does not serve groups",
+      reportsCost: "reports cost",
+      noCostReported: "no cost reported",
+    },
+  },
   cli: {
     yes: "yes",
     no: "no",

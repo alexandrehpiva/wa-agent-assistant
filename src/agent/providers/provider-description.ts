@@ -5,6 +5,7 @@
  */
 
 import { ANTHROPIC_CAPABILITIES, type ProviderCapabilities } from "../../core/model-provider.js";
+import { t } from "../../i18n/index.js";
 import {
   type BackendSpec,
   gatewayCapabilities,
@@ -28,7 +29,7 @@ export interface ProviderDescription {
   capabilities: ProviderCapabilities | null;
 }
 
-const runWords = (command: string): string => `run \`${command}\``;
+const runWords = (command: string): string => t("agentCli.providers.runCommand", { command });
 
 export function describeBackend(spec: BackendSpec): ProviderDescription {
   if (isNineRouterBackend(spec)) {
@@ -67,12 +68,24 @@ export function describeBackend(spec: BackendSpec): ProviderDescription {
 /** Short phrase of the capabilities that change the turn (for the doctor and `/usage`). */
 export function capabilityWords(capabilities: ProviderCapabilities): string {
   const words = [
-    capabilities.systemPrompt === "native" ? "native persona" : "persona folded into the text",
-    capabilities.toolUse === "native" ? "native tools" : "tools translated by the provider",
-    capabilities.parallelToolCalls ? "parallel tools" : "one tool at a time",
-    capabilities.images ? "sees images" : "no images",
-    capabilities.anthropicServerTools ? "serves groups" : "does not serve groups",
-    capabilities.reportsCost ? "reports cost" : "no cost reported",
+    capabilities.systemPrompt === "native"
+      ? t("agentCli.providers.capability.nativePersona")
+      : t("agentCli.providers.capability.personaFolded"),
+    capabilities.toolUse === "native"
+      ? t("agentCli.providers.capability.nativeTools")
+      : t("agentCli.providers.capability.toolsTranslated"),
+    capabilities.parallelToolCalls
+      ? t("agentCli.providers.capability.parallelTools")
+      : t("agentCli.providers.capability.oneToolAtATime"),
+    capabilities.images
+      ? t("agentCli.providers.capability.seesImages")
+      : t("agentCli.providers.capability.noImages"),
+    capabilities.anthropicServerTools
+      ? t("agentCli.providers.capability.servesGroups")
+      : t("agentCli.providers.capability.doesNotServeGroups"),
+    capabilities.reportsCost
+      ? t("agentCli.providers.capability.reportsCost")
+      : t("agentCli.providers.capability.noCostReported"),
   ];
   return words.join(", ");
 }
