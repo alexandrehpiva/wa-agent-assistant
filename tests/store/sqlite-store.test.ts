@@ -351,7 +351,7 @@ describe("contacts and groups", () => {
 
 describe("findChatCandidates", () => {
   const J1 = "5511999990001@s.whatsapp.net";
-  const J2 = "551188880002@s.whatsapp.net"; // conta antiga sem o 9º dígito
+  const J2 = "551188880002@s.whatsapp.net"; // old account without the ninth digit
 
   it("given an exact JID, when resolving, then only that chat returns", () => {
     store.upsertChats([

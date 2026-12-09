@@ -11,9 +11,9 @@ import { type FileHandle, lstat, mkdir, open, realpath, rm } from "node:fs/promi
 import { basename, extname, isAbsolute, join, sep } from "node:path";
 import { stripUnsafeChars } from "./text.js";
 
-/** Teto de anexos por aviso. */
+/** Maximum number of attachments per notice. */
 export const MAX_NOTIFY_ATTACHMENTS = 5;
-/** Teto do caminho de um anexo (caracteres). */
+/** Maximum length of an attachment path (characters). */
 export const MAX_ATTACHMENT_PATH_CHARS = 4096;
 
 export const ATTACHMENT_KINDS = ["image", "document"] as const;
@@ -34,7 +34,7 @@ export const ATTACHMENT_FAILURES = [
 ] as const;
 export type AttachmentFailure = (typeof ATTACHMENT_FAILURES)[number];
 
-/** Anexo conferido (ainda no lugar de origem). */
+/** Attachment that passed inspection (still at its source location). */
 export interface InspectedAttachment {
   /** Real path of the source file. Never goes to a log or the audit. */
   sourcePath: string;
@@ -63,7 +63,7 @@ export type InspectResult =
   | { ok: true; items: InspectedAttachment[] }
   | { ok: false; reason: AttachmentFailure; detail: string };
 
-/** Porta do daemon: conferir antes de aceitar o aviso, copiar depois que todas as barreiras passaram. */
+/** Daemon port: inspect before accepting the notice, copy only after every check has passed. */
 export interface AttachmentStager {
   inspect(paths: readonly string[]): Promise<InspectResult>;
   stage(items: readonly InspectedAttachment[]): Promise<StagedAttachment[]>;
