@@ -12,11 +12,11 @@ scripts/configure-github.sh OWNER/REPO             # apply
 scripts/configure-github.sh                        # apply to the repository of the current directory (gh repo view)
 ```
 
-| Option                  | Effect                                                                                                           |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`             | Prints the `gh api` calls and request bodies. Never runs `gh`.                                                   |
-| `--enforce-admins`      | Also applies the branch rules to repository admins (off by default, see [Admins](#admins-and-solo-maintainers)). |
-| `--require-code-owners` | Requires a review from the people in `.github/CODEOWNERS`. Enable it only after replacing the placeholder owner. |
+| Option                  | Effect                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--dry-run`             | Prints the `gh api` calls and request bodies. Never runs `gh`.                                                                             |
+| `--enforce-admins`      | Also applies the branch rules to repository admins (off by default, see [Admins](#admins-and-solo-maintainers)).                           |
+| `--require-code-owners` | Requires a review from the people in `.github/CODEOWNERS`. Enable it only once the owners in that file match the people who should review. |
 
 The script is idempotent: every call sets a state, so running it twice changes nothing the second time. Features that the account or plan cannot enable (for example secret scanning on a private repository without the paid add-on) print a warning and the script continues; the branch protection and merge settings are required and make the script exit non-zero when they fail.
 
@@ -126,17 +126,17 @@ gh api --method PUT repos/<repo>/branches/<branch>/protection --input - <<'JSON'
 JSON
 ```
 
-| Setting                                       | Value                                   | Why                                                                                                                             |
-| --------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Require a pull request, 1 approval            | on                                      | Nothing reaches a long-lived branch without a second pair of eyes; important for a project that guards a real WhatsApp account. |
-| Dismiss stale approvals                       | on                                      | A new push invalidates earlier approvals, so approved code is the code that merges.                                             |
-| Required status checks, up to date (`strict`) | on                                      | The merge result was tested, not just the branch before someone else's change landed.                                           |
-| Linear history                                | on                                      | Pairs with squash-only merges: no merge commits, a readable `git log`, easy reverts.                                            |
-| Force pushes                                  | off                                     | History of a protected branch cannot be rewritten.                                                                              |
-| Deletions                                     | off                                     | A protected branch cannot be deleted by accident.                                                                               |
-| Conversation resolution                       | on                                      | Open review threads must be resolved before merge.                                                                              |
-| Code owner review                             | off (`--require-code-owners` to enable) | `.github/CODEOWNERS` ships with a placeholder owner; requiring it before filling it in would block every merge.                 |
-| Restrictions on who can push                  | none                                    | Pull requests are the gate; the rules above apply to everyone with write access.                                                |
+| Setting                                       | Value                                   | Why                                                                                                                                      |
+| --------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Require a pull request, 1 approval            | on                                      | Nothing reaches a long-lived branch without a second pair of eyes; important for a project that guards a real WhatsApp account.          |
+| Dismiss stale approvals                       | on                                      | A new push invalidates earlier approvals, so approved code is the code that merges.                                                      |
+| Required status checks, up to date (`strict`) | on                                      | The merge result was tested, not just the branch before someone else's change landed.                                                    |
+| Linear history                                | on                                      | Pairs with squash-only merges: no merge commits, a readable `git log`, easy reverts.                                                     |
+| Force pushes                                  | off                                     | History of a protected branch cannot be rewritten.                                                                                       |
+| Deletions                                     | off                                     | A protected branch cannot be deleted by accident.                                                                                        |
+| Conversation resolution                       | on                                      | Open review threads must be resolved before merge.                                                                                       |
+| Code owner review                             | off (`--require-code-owners` to enable) | `.github/CODEOWNERS` lists the maintainer; in a fork the listed owner may not exist, and requiring their review would block every merge. |
+| Restrictions on who can push                  | none                                    | Pull requests are the gate; the rules above apply to everyone with write access.                                                         |
 
 - Undo: `gh api --method DELETE repos/<repo>/branches/<branch>/protection`.
 - UI: Settings, Branches, Add branch ruleset (or classic branch protection rule) for `main` and `develop`, with the same options.

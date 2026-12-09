@@ -135,7 +135,9 @@ Every call carries an **actor**:
 | `cli`       | You, through `wa`                                     | `x-wa-actor: cli`                                                                                                                              |
 | `mcp`       | An agent through `wa-mcp`                             | Default when the header is absent (least privileged)                                                                                           |
 | `assistant` | The assistant's child run                             | `x-wa-actor: assistant` **plus** a per-run secret in `x-wa-run-token`; a missing, wrong or revoked token is `POLICY_DENIED`, never a downgrade |
-| `session`   | A delegated session or a local tool using `wa notify` | A notify token (delegated) or the local CLI; reaches only the notify route                                                                     |
+| `session`   | A delegated session or a local tool using `wa notify` | A notify token (delegated); reaches only the notify route                                                                                      |
+
+`wa notify --source` and `wa notify --session` from the local CLI are not `session` calls: they go through the route `agentNotifyLocal` as actor `cli`. Only the delegated-token path is actor `session`.
 
 **The actor header is a label, not authentication.** The daemon cannot verify who set it. Any process that can reach the socket (0600, in a 0700 directory, so only your OS user) can claim `cli`. What then stands in the way, on the actions it covers, is the [human gate](#human-approval-gate). The run token of `assistant` is the one real secret in this scheme.
 

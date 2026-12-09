@@ -117,7 +117,7 @@ Plain messages in your own chat are requests. A message that starts with `/` fol
 | `/yes CODE`, `/no CODE`                         | Answer an approval request.                                                                                                        |
 | `/watches`, `/watch pause\|resume\|delete NAME` | List, pause, resume or delete [watches](#14-watches).                                                                              |
 
-Unknown `/words` (a file path, for instance) are treated as normal requests. A message the assistant did not accept is recorded with a reason (`not_self_chat`, `forwarded`, `signature_prefix`, `own_reply`, `duplicate`, `stale`, `paused`, `disabled`, `unsupported_kind`, `too_large`, `empty`); see `wa agent runs`.
+Unknown `/words` (a file path, for instance) are treated as normal requests. A message the assistant did not accept is recorded with a reason (`not_from_me`, `not_self_chat`, `own_reply`, `daemon_sent`, `signature_prefix`, `forwarded`, `duplicate`, `stale`, `paused`, `disabled`, `unsupported_kind`, `too_large`, `empty`, `command_handled`, `lone_code`, `rate_limited`); see `wa agent runs`.
 
 How requests behave:
 
