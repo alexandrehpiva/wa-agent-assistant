@@ -12,6 +12,7 @@ import { isDaemonRunning } from "../../client/daemon-client.js";
 import type { AssistantModuleDescriptor } from "../../core/agent-ports.js";
 import { acquireDaemonLock } from "../../daemon/lock.js";
 import { resolveDaemonPaths } from "../../daemon/paths.js";
+import { t } from "../../i18n/index.js";
 import { MacDbKeychain } from "../../secrets/db-keychain.js";
 import { type DaemonGuard, findPlaintextCopies } from "../../store/db-encrypt.js";
 import type { DoctorCheck } from "../doctor.js";
@@ -159,9 +160,11 @@ export async function realDbDoctorChecks(
   } catch (error) {
     return [
       {
-        name: "Database encryption",
+        name: t("cliData.dbModule.databaseEncryptionName"),
         status: "warn",
-        detail: `could not check: ${error instanceof Error ? error.message : String(error)}`,
+        detail: t("cliData.dbModule.couldNotCheck", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
       },
     ];
   }
