@@ -12,6 +12,7 @@ import { constants, createReadStream } from "node:fs";
 import { access, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { minimalEnv } from "../audio/run-process.js";
+import { t } from "../i18n/index.js";
 import { PIPER_VOICES, TTS_MODELS, type TtsConfig } from "./config.js";
 import { defaultWorkerPath, modelCacheDir, modelShortName } from "./mlx-audio-synthesizer.js";
 import { OpusEncoder } from "./opus-encoder.js";
@@ -49,7 +50,9 @@ export interface TtsDoctorReport {
  * a very long path); the default `~/.local/share/wa-agent/tts-venv` is well below it.
  */
 export const ESPEAK_DATA_PATH_LIMIT = 200;
-export const TTS_SETUP_FIX = "Run scripts/tts-setup.sh (docs/ASSISTANT.md, section Voice replies).";
+export function ttsSetupFix(): string {
+  return t("voice.doctor.ttsSetupFix");
+}
 const PROBE_TIMEOUT_MS = 10_000;
 
 /** Venv probe: mlx-audio version, real import and the espeak-ng data folder bundled in the venv. */
@@ -123,15 +126,19 @@ async function checkMlxAudio(
   const facts: string[] = [];
   const name = modelShortName(mlx.model);
   const info = TTS_MODELS[mlx.model];
-  if (!info) return { problems: [`speech model ${mlx.model} is not in the tested list`], facts };
+  if (!info) return { problems: [t("voice.doctor.speechModelNotTested", { model: mlx.model })], facts };
   if (info.voices.length > 0 && !info.voices.includes(mlx.voice))
-    problems.push(`voice ${mlx.voice} does not exist in ${name}`);
-  if (info.needsRefAudio && !mlx.refAudio) problems.push(`${name} needs assistant.tts.mlxAudio.refAudio`);
-  facts.push(`mlx-audio ${name}${info.voices.length > 0 ? ` voice ${mlx.voice}` : ""}`);
+    problems.push(t("voice.doctor.voiceNotInModel", { voice: mlx.voice, name }));
+  if (info.needsRefAudio && !mlx.refAudio) problems.push(t("voice.doctor.needsRefAudio", { name }));
+  facts.push(
+    info.voices.length > 0
+      ? t("voice.doctor.mlxAudioModelVoice", { name, voice: mlx.voice })
+      : t("voice.doctor.mlxAudioModel", { name }),
+  );
 
   const python = mlx.python ?? defaultTtsPython(deps.home);
   if (!(await canRun(python, constants.X_OK))) {
-    problems.push(`mlx-audio venv not found (${python})`);
+    problems.push(t("voice.doctor.venvNotFound", { python }));
   } else {
     try {
       const raw = await (deps.runPython ?? defaultRunPython(env))(python, TTS_PYTHON_PROBE);
@@ -139,29 +146,32 @@ async function checkMlxAudio(
         mlxAudio?: string;
         espeakData?: string | null;
       };
-      facts.push(`mlx-audio ${probe.mlxAudio ?? "?"}`);
+      facts.push(t("voice.doctor.mlxAudioVersion", { version: probe.mlxAudio ?? "?" }));
       // Kokoro speaks from espeak-ng phonemes (`pt-br`); the other models do not depend on it.
       if (mlx.model.includes("Kokoro")) {
-        if (!probe.espeakData) problems.push("espeak-ng data not found in the venv (espeakng_loader)");
+        if (!probe.espeakData) problems.push(t("voice.doctor.espeakDataNotFound"));
         else if (probe.espeakData.length > ESPEAK_DATA_PATH_LIMIT)
           problems.push(
-            `venv path too long for espeak-ng (${probe.espeakData.length} characters to espeak-ng-data, limit ${ESPEAK_DATA_PATH_LIMIT}; use a short venv such as ~/.local/share/wa-agent/tts-venv)`,
+            t("voice.doctor.venvPathTooLong", {
+              length: probe.espeakData.length,
+              limit: ESPEAK_DATA_PATH_LIMIT,
+            }),
           );
-        else facts.push("espeak-ng data ok");
+        else facts.push(t("voice.doctor.espeakDataOk"));
       }
     } catch {
-      problems.push(`import mlx_audio failed or timed out (${python})`);
+      problems.push(t("voice.doctor.mlxImportFailed", { python }));
     }
   }
 
   const hfHome = mlx.hfHome ?? defaultTtsHfHome(deps.home);
   const snapshots = await readdir(join(modelCacheDir(hfHome, mlx.model), "snapshots")).catch(() => []);
-  if (snapshots.length === 0) problems.push(`speech model ${name} not downloaded (${hfHome})`);
-  else facts.push(`model snapshot ${snapshots[0]?.slice(0, 7) ?? "?"}`);
+  if (snapshots.length === 0) problems.push(t("voice.doctor.speechModelNotDownloaded", { name, hfHome }));
+  else facts.push(t("voice.doctor.modelSnapshot", { snapshot: snapshots[0]?.slice(0, 7) ?? "?" }));
 
   const worker = deps.workerPath ?? defaultWorkerPath();
   if (!(await canRun(worker, constants.R_OK)))
-    problems.push(`speech worker missing (${worker}; run pnpm build)`);
+    problems.push(t("voice.doctor.speechWorkerMissing", { worker }));
   return { problems, facts };
 }
 
@@ -174,19 +184,19 @@ async function checkPiper(
   const problems: string[] = [];
   const facts: string[] = [];
   const info = PIPER_VOICES[options.model];
-  if (!info) return { problems: [`Piper voice ${options.model} is not in the tested list`], facts };
-  facts.push(`piper voice ${options.model}`);
+  if (!info) return { problems: [t("voice.doctor.piperVoiceNotTested", { model: options.model })], facts };
+  facts.push(t("voice.doctor.piperVoice", { model: options.model }));
 
   const python = options.python ?? defaultPiperPython(deps.home);
   if (!(await canRun(python, constants.X_OK))) {
-    problems.push(`Piper venv not found (${python})`);
+    problems.push(t("voice.doctor.piperVenvNotFound", { python }));
   } else {
     try {
       const raw = await (deps.runPython ?? defaultRunPython(env))(python, PIPER_PYTHON_PROBE);
       const probe = JSON.parse(raw.trim().split("\n").pop() ?? "{}") as { piper?: string };
-      facts.push(`piper-tts ${probe.piper ?? "?"}`);
+      facts.push(t("voice.doctor.piperVersion", { version: probe.piper ?? "?" }));
     } catch {
-      problems.push(`import piper failed or timed out (${python})`);
+      problems.push(t("voice.doctor.piperImportFailed", { python }));
     }
   }
 
@@ -199,14 +209,14 @@ async function checkPiper(
   ] as const) {
     const actual = await sha256File(path).catch(() => null);
     if (actual === null) {
-      problems.push(`Piper voice file missing (${path})`);
+      problems.push(t("voice.doctor.piperVoiceFileMissing", { path }));
       voiceOk = false;
     } else if (actual !== expected) {
-      problems.push(`Piper voice file does not match the tested sha256 (${path})`);
+      problems.push(t("voice.doctor.piperVoiceFileMismatch", { path }));
       voiceOk = false;
     }
   }
-  if (voiceOk) facts.push("voice files sha256 ok");
+  if (voiceOk) facts.push(t("voice.doctor.voiceFilesOk"));
 
   const worker = deps.piperWorkerPath ?? defaultPiperWorkerPath();
   if (!(await canRun(worker, constants.R_OK)))
@@ -215,11 +225,11 @@ async function checkPiper(
 }
 
 export async function ttsDoctorReport(config: TtsConfig, deps: TtsDoctorDeps): Promise<TtsDoctorReport> {
-  if (!config.enabled) return { ok: true, detail: "disabled (assistant.tts.enabled is false)" };
+  if (!config.enabled) return { ok: true, detail: t("voice.doctor.disabled") };
   const env = deps.env ?? minimalEnv();
   const problems: string[] = [];
   const facts: string[] = [];
-  let fix = TTS_SETUP_FIX;
+  let fix = ttsSetupFix();
 
   const say = new SaySynthesizer({
     command: deps.sayCommand,
@@ -231,9 +241,8 @@ export async function ttsDoctorReport(config: TtsConfig, deps: TtsDoctorDeps): P
 
   if (config.engine === "say") {
     if (sayState?.ok) facts.push(sayState.detail);
-    else problems.push(sayState?.detail ?? "say is not available");
-    fix =
-      "Install the pt-BR voice in System Settings > Accessibility > Spoken Content, or choose another assistant.tts.say.voice.";
+    else problems.push(sayState?.detail ?? t("voice.doctor.sayNotAvailable"));
+    fix = t("voice.doctor.sayVoiceFix");
   } else {
     const mlx =
       config.engine === "piper"
@@ -243,16 +252,19 @@ export async function ttsDoctorReport(config: TtsConfig, deps: TtsDoctorDeps): P
     facts.push(...mlx.facts);
     if (sayState)
       facts.push(
-        sayState.ok ? `fallback ${say.name} ok` : `fallback ${say.name} missing (${sayState.detail})`,
+        sayState.ok
+          ? t("voice.doctor.fallbackReady", { name: say.name })
+          : t("voice.doctor.fallbackMissing", { name: say.name, detail: sayState.detail }),
       );
-    if (mlx.problems.length > 0 && sayState?.ok) facts.push(`voice replies will use ${say.name} meanwhile`);
+    if (mlx.problems.length > 0 && sayState?.ok)
+      facts.push(t("voice.doctor.voiceRepliesWillUse", { name: say.name }));
   }
 
   const encoder = await new OpusEncoder({ command: deps.ffmpeg ?? "ffmpeg", env }).available();
-  if (encoder.ok) facts.push("ffmpeg with libopus");
+  if (encoder.ok) facts.push(t("voice.doctor.ffmpegWithLibopus"));
   else {
     problems.push(encoder.detail);
-    fix = `Install ffmpeg with libopus (brew install ffmpeg). ${fix}`;
+    fix = t("voice.doctor.installFfmpegLibopus", { fix });
   }
 
   if (problems.length === 0) return { ok: true, detail: facts.join("; ") };

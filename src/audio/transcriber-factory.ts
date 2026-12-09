@@ -6,6 +6,7 @@
  */
 import { join } from "node:path";
 import type { Transcriber } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { type FallbackNotice, FallbackTranscriber, UnavailableTranscriber } from "./fallback-transcriber.js";
 import { TranscribeCliTranscriber } from "./transcribe-cli-transcriber.js";
 import { WhisperCppTranscriber } from "./whisper-cpp-transcriber.js";
@@ -56,7 +57,10 @@ async function transcribeCli(
     settings.command ??
     (await deps.findExecutable("transcribe-cli", deps.env, [join(deps.home, ".local", "bin")]));
   if (!command)
-    return new UnavailableTranscriber("transcribe-cli", `transcribe-cli not found (${settings.model})`);
+    return new UnavailableTranscriber(
+      "transcribe-cli",
+      t("voice.transcriberFactory.transcribeCliNotFound", { model: settings.model }),
+    );
   return new TranscribeCliTranscriber({
     command,
     model: settings.model,
@@ -72,7 +76,7 @@ async function whisperCpp(settings: TranscriberSettings, deps: TranscriberFactor
   if (!command)
     return new UnavailableTranscriber(
       `whisper-cpp:${cpp.model}`,
-      `whisper.cpp ${cpp.model} not installed (whisper-cli not found; brew install whisper-cpp)`,
+      t("voice.transcriberFactory.whisperCppNotInstalled", { model: cpp.model }),
     );
   return new WhisperCppTranscriber({
     command,

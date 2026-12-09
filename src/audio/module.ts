@@ -11,6 +11,7 @@ import type { Command } from "commander";
 import { z } from "zod";
 import type { AssistantModuleDescriptor } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { isAudioError } from "./errors.js";
 import type { AudioPipeline } from "./pipeline.js";
 
@@ -56,7 +57,7 @@ interface AudioCliContext {
 const registerTranscribe: CliRegistrar = (program, ctx) => {
   program
     .command("transcribe <file>")
-    .description("transcribe a voice note or audio file with the configured transcriber")
+    .description(t("voice.audioModule.transcribeDescription"))
     .action(async (file: string, opts: Record<string, unknown>, command: Command) => {
       const api = (await ctx.api()) as Partial<ModuleCaller>;
       if (typeof api.callModule !== "function")
