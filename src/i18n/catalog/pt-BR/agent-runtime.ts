@@ -42,7 +42,7 @@ const ptBR: Shape<typeof en> = {
     },
     notice: {
       notLoggedInOther:
-        "{displayName} não está logado no Mac. {step} lá e, se eu tiver pausado, mande /resume.",
+        "O {displayName} não está logado no Mac. {step} lá e, se eu tiver pausado, mande /resume.",
       notLoggedInClaude:
         "O Claude não está logado no Mac. Rode `claude auth login` lá e, se eu tiver pausado, mande /resume.",
       maxTurns:
@@ -250,15 +250,15 @@ const ptBR: Shape<typeof en> = {
     ageMinutes: "{count} min",
     ageHours: "{count} h",
     loneCodeNotice:
-      "Parece um código, mas não há nenhum pedido aberto no cofre agora. Não repassei para ninguém. Espere o cofre pedir e mande de novo.",
+      "Isso parece um código, mas não tem pedido do cofre aberto agora. Não repassei pra ninguém. Espere o cofre pedir e mande de novo.",
     lateSkip: {
-      loneCode: "era um código de segurança solto, e eu nunca rodo nem repito esses",
+      loneCode: "era um código de segurança solto, e isso eu nunca executo nem repito",
       command: "era um comando ou uma resposta de aprovação, e já venceu",
       cardReply: "era resposta a um cartão ou pedido meu que já venceu",
       notOwnerRequest: "não era um pedido seu (mensagem do assistente ou encaminhada)",
       tooOld: "tem mais de 24 horas",
       overLimit: "passou do limite de {limit} mensagens por vez",
-      unsupported: "é um tipo que eu não trato",
+      unsupported: "é de um tipo que eu não trato",
     },
     lateKind: {
       voiceNote: "nota de voz",
@@ -266,8 +266,8 @@ const ptBR: Shape<typeof en> = {
       message: "mensagem",
     },
     lateExcerpt: ': "{text}"',
-    lateSkippedItem: "- {line}: não rodei porque {reason}.",
-    lateSkippedHeader: "Das mensagens que chegaram atrasadas, não rodei estas:",
+    lateSkippedItem: "- {line}: não executei porque {reason}.",
+    lateSkippedHeader: "Das mensagens que chegaram atrasadas, estas eu não executei:",
     digestStale:
       "Fiquei fora do ar e {count} mensagem(ns) sua(s) (a mais velha de {age} atrás) ficaram sem processar. Não apaguei nada: ficam guardadas e eu as retomo quando o assistente puder (também dá para pedir pelo Mac com wa agent catch-up).",
     audioTooLarge: "Esse áudio passa do limite ({seconds} s ou {megabytes} MB), então não processei.",
@@ -285,7 +285,7 @@ const ptBR: Shape<typeof en> = {
     busyQueue: "Estou ocupado e a fila encheu. Tenta de novo daqui a pouco.",
     breakerReason: "{count} falhas seguidas",
     breakerPaused:
-      "Pausado após {count} pedidos com falha seguidos. Corrija a causa e mande /resume (o Mac pede confirmação).",
+      "Pausei depois de {count} pedidos seguidos com falha. Corrija a causa e mande /resume (o Mac pede confirmação).",
     turn9router:
       " Este turno usou o 9router local (um modelo só de texto; as ferramentas do WhatsApp ficam com o daemon pela resposta).",
     turnCursor: " Este turno usou o Cursor Agent com as ferramentas do WhatsApp (MCP wa no processo filho).",
