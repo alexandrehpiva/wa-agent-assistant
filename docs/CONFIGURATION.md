@@ -210,7 +210,7 @@ Routines are not configured here: an external scheduler (the `amesh` CLI; see [O
 | `claude-cli`  | `configDir` (`null` = `~/.claude`; exactly one entry must be `null`), `classes`.                                                                       |
 | `agent-cli`   | `workDir` (required, absolute), `command`, `model`, `classes`.                                                                                         |
 | `openai-http` | `baseUrl` (loopback only, default `http://127.0.0.1:20128/v1`), `model` (required), `keyRef` (`keychain:9router`), `classes`.                          |
-| `ninerouter`  | `baseUrl` (https, or http on loopback / a private tailnet; default `http://127.0.0.1:20128`), `model` (required), `keyRef`, `capabilities`, `classes`. |
+| `ninerouter`  | `baseUrl` (https, or http on loopback / a private tailnet; default `http://127.0.0.1:20128`), `model` (required), `keyRef`, `capabilities`, `classes`, `lastResort` (default `false`), `lastResortWaitMinutes` (default `15`). |
 
 `groups` is an array of at most 5 group-assistant entries, managed by `wa agent group set`:
 
