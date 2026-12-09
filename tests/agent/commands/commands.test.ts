@@ -140,7 +140,7 @@ describe("CommandRouter", () => {
     }
 
     // The slash form of a known command goes with its canonical verb; the rest is passed as typed and the service parses it.
-    expect(asked).toEqual(["sim A7K2", "yes A7K2", "nao A7K2", "não A7K2", "no A7K2", "/não A7K2"]);
+    expect(asked).toEqual(["sim A7K2", "yes A7K2", "nao A7K2", "não A7K2", "no A7K2", "no A7K2"]);
   });
 
   it("given every approval outcome, when replied, then each has a distinct message", async () => {
