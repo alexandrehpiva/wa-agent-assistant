@@ -3,6 +3,7 @@
  * data. No control or direction characters, and every line of the excerpt is QUOTED (`> `), so that no line
  * starts with an approval verb (`yes A7K2`) or with `/` (a command).
  */
+import { t } from "../../i18n/index.js";
 
 /** Control characters (except \n and \t), zero-width characters and bidi direction marks. */
 const CONTROL_AND_INVISIBLE = /[\p{Cc}\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2069\uFEFF]/gu;
@@ -20,7 +21,7 @@ export function safeSessionName(name: string | null | undefined): string {
     .replace(/"/g, "'")
     .trim();
   const clipped = [...flat].slice(0, 80).join("").trim();
-  return clipped === "" ? "unnamed" : clipped;
+  return clipped === "" ? t("sessionsNotify.text.unnamedSession") : clipped;
 }
 
 /**
@@ -38,7 +39,7 @@ export function clipText(text: string, max: number): string {
 
 /** Cut notice for a session excerpt (shown to the owner in the relay and to the model in the questions block). */
 export function clipNotice(shown: number, total: number): string {
-  return `[truncated: ${shown} of ${total} characters; the full text stays with the session, ask to read it]`;
+  return t("sessionsNotify.text.truncated", { shown, total });
 }
 
 /**
