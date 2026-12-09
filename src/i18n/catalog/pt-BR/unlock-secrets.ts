@@ -174,6 +174,34 @@ const ptBR: Shape<typeof en> = {
     listHeader: "Isso está liberado agora:\n{lines}",
     listNoExpiry: "sem prazo",
     listStillValid: "ainda vale {expiry}",
+    refusals: {
+      cardNotSent: "Não consegui enviar o cartão de confirmação; não pedi nada.",
+      confirmCardSent:
+        "confirm_card_sent: este turno leu conteúdo de terceiros, então, para um desbloqueio amplo (todas as sessões ou sem prazo), o daemon mandou ao dono um cartão numerado; ele responde 1 (ou com as próprias palavras) e só então o daemon pede o código. Termine seu turno com resposta vazia; nunca peça para ele digitar nada.",
+      notEnrolled: "O código de confirmação não está configurado; o dono já foi avisado de como fazer.",
+      locked: "Os códigos de confirmação estão bloqueados depois de erros repetidos.",
+      pendingExists:
+        "Outro pedido de desbloqueio já está esperando o código. O dono já recebeu o pedido dele: não diga que falhou e não peça de novo.",
+      pendingReplaced:
+        "Outro pedido de confirmação tomou o lugar deste enquanto ele era enviado. Ao dono foi dito que só vale o pedido mais recente: não peça de novo até ele terminar.",
+      codeNotSent: "Não consegui pedir o código ao dono; não pedi nada.",
+      taintedRun: "Esta execução leu conteúdo não confiável, então não pode pedir um desbloqueio.",
+      noRun: "Só uma execução do assistente pode usar esta ferramenta.",
+      runUnknown: "Esta execução não está ativa.",
+      notOwnerRun:
+        "Só uma execução iniciada pela mensagem do próprio dono no chat dele pode usar esta ferramenta.",
+      unknownSession: "Nenhuma sessão corresponde a esse nome ou id.",
+      ambiguousSession: "Mais de uma sessão corresponde; pergunte ao dono qual delas.",
+      mainConversation: "A conversa principal do assistente nunca pode ser desbloqueada.",
+      noExpiryOverCeiling:
+        "expiry_over_ceiling: nada foi pedido. Um desbloqueio sem prazo está acima do teto do dono, de {ceiling} minutos (assistant.unlock.maxExpiryMinutes). Escolha uma duração para este trabalho de no máximo {ceiling} minutos, ou diga ao dono, em uma frase curta, que o maior prazo que você pode pedir é {expiry} e pergunte por quanto tempo ele quer.",
+      expiryRequired:
+        "expiry_required: nada foi pedido. Não existe duração padrão: todo desbloqueio precisa de uma duração escolhida para o trabalho. Se o dono deu uma duração, passe ela. Se ele pediu um trabalho (pesquisa, download, uma rotina, uma mudança), passe expiresInMinutes dimensionado para esse trabalho (tamanho e natureza dele, com uma folga pequena). Se não há contexto de trabalho (ele só pediu para criar ou desbloquear uma sessão), pergunte a ele em uma frase curta por quanto tempo deixar desbloqueado e chame de novo com a resposta dele.",
+      expiryRequiredWithCeiling:
+        "expiry_required: nada foi pedido. Não existe duração padrão: todo desbloqueio precisa de uma duração escolhida para o trabalho. Se o dono deu uma duração, passe ela. Se ele pediu um trabalho (pesquisa, download, uma rotina, uma mudança), passe expiresInMinutes dimensionado para esse trabalho (tamanho e natureza dele, com uma folga pequena), no máximo {ceiling}. Se não há contexto de trabalho (ele só pediu para criar ou desbloquear uma sessão), pergunte a ele em uma frase curta por quanto tempo deixar desbloqueado e chame de novo com a resposta dele.",
+      expiryOverCeiling:
+        "expiry_over_ceiling: nada foi pedido. {minutes} minutos estão acima do teto do dono, de {ceiling} minutos (assistant.unlock.maxExpiryMinutes). Chame de novo com no máximo {ceiling} minutos se isso bastar para o trabalho; senão, diga ao dono, em uma frase curta, que o maior prazo que você pode pedir é {expiry}.",
+    },
   },
   cli: {
     invalidExpires: 'Valor inválido em --expires "{text}".',
@@ -218,6 +246,7 @@ Exemplos:
       one: "{count} liberação revogada.",
       other: "{count} liberações revogadas.",
     },
+    unsupported: "Este cliente não consegue acessar os módulos do assistente.",
   },
   marker: {
     runKind: {
@@ -273,6 +302,13 @@ Exemplos:
   service: {
     allSessionsName: "todas as sessões",
     noBypassMarker: "sem bypass: {marker}",
+    refusals: {
+      onlyOwnerCli: "Só o CLI do dono pode conceder um desbloqueio aqui.",
+      kindNotLaunched:
+        'Este daemon não inicia execuções do tipo "{kind}", então um desbloqueio para ele não faria nada.',
+      runKindNever: "Este tipo de execução nunca pode ser desbloqueado.",
+      mainConversation: "A conversa principal do assistente nunca pode ser desbloqueada.",
+    },
   },
   openCodeNote: {
     note: "O daemon já pediu ao dono o código do autenticador, então o bypass está esperando por ele. Não diga que falhou nem que foi recusado, não peça para ele repetir nada e não abra outro pedido; no máximo diga que o pedido de código está aberto.",
