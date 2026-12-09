@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { t } from "../i18n/index.js";
 
 export const MCP_SERVER_NAME = "wa";
 
@@ -66,11 +67,12 @@ export function mcpServersJson(options: McpConfigOptions): { mcpServers: Record<
   };
 }
 
-export const MCP_CONFIG_LOCATIONS: Record<Exclude<McpClient, "claude-code">, string> = {
-  "claude-desktop":
-    "~/Library/Application Support/Claude/claude_desktop_config.json (macOS) or %APPDATA%\\Claude\\claude_desktop_config.json (Windows)",
-  cursor: "~/.cursor/mcp.json (global) or .cursor/mcp.json (per project)",
-};
+/** Where the config goes for a client other than the Claude Code command, in the current language. */
+export function mcpConfigLocation(client: Exclude<McpClient, "claude-code">): string {
+  return client === "claude-desktop"
+    ? t("cliCore.mcpConfig.desktopLocation")
+    : t("cliCore.mcpConfig.cursorLocation");
+}
 
 export interface McpConfigBundle {
   client: McpClient;
@@ -91,19 +93,19 @@ export function buildMcpConfigs(
       client: "claude-code",
       title: "Claude Code",
       snippet: claudeCodeCommand(options),
-      where: "Run this command once in your terminal",
+      where: t("cliCore.mcpConfig.claudeCodeWhere"),
     },
     "claude-desktop": {
       client: "claude-desktop",
       title: "Claude Desktop",
       snippet: json,
-      where: `Merge into ${MCP_CONFIG_LOCATIONS["claude-desktop"]}, then restart Claude Desktop`,
+      where: t("cliCore.mcpConfig.desktopWhere", { location: mcpConfigLocation("claude-desktop") }),
     },
     cursor: {
       client: "cursor",
       title: "Cursor",
       snippet: json,
-      where: `Merge into ${MCP_CONFIG_LOCATIONS.cursor}`,
+      where: t("cliCore.mcpConfig.cursorWhere", { location: mcpConfigLocation("cursor") }),
     },
   };
   return clients.map((c) => all[c]);

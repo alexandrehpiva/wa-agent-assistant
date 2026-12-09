@@ -7,6 +7,7 @@
 import type { Command } from "commander";
 import { isoLocal } from "../../core/text.js";
 import { WaError } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import { ACCEPTABLE_WARNINGS, type AcceptedWarning, DoctorWarningId } from "../../policy/index.js";
 import { type CliContext, UsageError } from "../context.js";
 import { renderTable } from "../render.js";
@@ -31,7 +32,8 @@ export function acceptableIds(): string[] {
 
 function requireKnownId(id: string): DoctorWarningId {
   const found = Object.values(DoctorWarningId).find((known) => known === id);
-  if (!found) throw new UsageError(`Unknown warning "${id}". Acceptable: ${acceptableIds().join(", ")}.`);
+  if (!found)
+    throw new UsageError(t("cliCore.doctorAccept.unknownWarning", { id, ids: acceptableIds().join(", ") }));
   return found;
 }
 
@@ -41,7 +43,8 @@ export function withAccepted(
   id: DoctorWarningId,
   decidedOn: string,
 ): AcceptedWarning[] {
-  if (!DAY.test(decidedOn)) throw new UsageError(`--decided-on must be YYYY-MM-DD, got "${decidedOn}".`);
+  if (!DAY.test(decidedOn))
+    throw new UsageError(t("cliCore.doctorAccept.decidedOnInvalid", { value: decidedOn }));
   return [...current.filter((w) => w.id !== id), { id, state: ACCEPTABLE_WARNINGS[id].state, decidedOn }];
 }
 
@@ -64,9 +67,9 @@ export function registerDoctorAccept(doctor: Command, ctx: CliContext): void {
   ctx.action(
     doctor
       .command("accept")
-      .description("Record that a doctor warning is already decided (no id: list what can be accepted)")
-      .argument("[id]", `warning to accept: ${acceptableIds().join(", ")}`)
-      .option("--decided-on <date>", "day of your decision, YYYY-MM-DD (default: today)"),
+      .description(t("cliCore.doctorAccept.acceptDesc"))
+      .argument("[id]", t("cliCore.doctorAccept.acceptIdArg", { ids: acceptableIds().join(", ") }))
+      .option("--decided-on <date>", t("cliCore.doctorAccept.decidedOnOpt")),
     async (call) => {
       const current = await read();
       const raw = String(call.args[0] ?? "").trim();
@@ -74,13 +77,13 @@ export function registerDoctorAccept(doctor: Command, ctx: CliContext): void {
         const rows = Object.values(DoctorWarningId).map((id) => ({
           id,
           what: ACCEPTABLE_WARNINGS[id].what,
-          accepted: current.find((w) => w.id === id)?.decidedOn ?? "no",
+          accepted: current.find((w) => w.id === id)?.decidedOn ?? t("cliCore.doctorAccept.noValue"),
         }));
         await ctx.emit(call, rows, () =>
           renderTable(rows, [
             { header: "id", value: (r) => r.id },
-            { header: "what", value: (r) => r.what },
-            { header: "accepted on", value: (r) => r.accepted },
+            { header: t("cliCore.doctorAccept.whatHeader"), value: (r) => r.what },
+            { header: t("cliCore.doctorAccept.acceptedOnHeader"), value: (r) => r.accepted },
           ]),
         );
         return;
@@ -91,11 +94,8 @@ export function registerDoctorAccept(doctor: Command, ctx: CliContext): void {
           ? isoLocal(ctx.now(), await ctx.timeZone()).slice(0, 10)
           : String(call.opts.decidedOn);
       const out = await write(withAccepted(current, id, decidedOn));
-      await ctx.emit(
-        call,
-        out,
-        () =>
-          `${ACCEPTABLE_WARNINGS[id].what} accepted (decision of ${decidedOn}). Undo: wa doctor revoke ${id}`,
+      await ctx.emit(call, out, () =>
+        t("cliCore.doctorAccept.accepted", { what: ACCEPTABLE_WARNINGS[id].what, decidedOn, id }),
       );
     },
   );
@@ -103,12 +103,14 @@ export function registerDoctorAccept(doctor: Command, ctx: CliContext): void {
   ctx.action(
     doctor
       .command("revoke")
-      .description("Undo an accepted doctor warning (it shows up again)")
-      .argument("<id>", `warning to revoke: ${acceptableIds().join(", ")}`),
+      .description(t("cliCore.doctorAccept.revokeDesc"))
+      .argument("<id>", t("cliCore.doctorAccept.revokeIdArg", { ids: acceptableIds().join(", ") })),
     async (call) => {
       const id = requireKnownId(String(call.args[0] ?? "").trim());
       const out = await write(withoutAccepted(await read(), id));
-      await ctx.emit(call, out, () => `${ACCEPTABLE_WARNINGS[id].what}: acceptance revoked.`);
+      await ctx.emit(call, out, () =>
+        t("cliCore.doctorAccept.revoked", { what: ACCEPTABLE_WARNINGS[id].what }),
+      );
     },
   );
 }

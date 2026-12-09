@@ -4,6 +4,7 @@
  * rebuild plus `launchctl kickstart -k` never reaches it. All I/O goes through `SupervisionEnv`.
  */
 import type { LaunchdState } from "../client/launchd-managed.js";
+import { t } from "../i18n/index.js";
 import type { DoctorCheck } from "./doctor.js";
 
 export interface DaemonHealth {
@@ -38,26 +39,34 @@ export async function daemonSupervisionChecks(env: SupervisionEnv): Promise<Doct
   const state = await env.launchd().catch((): LaunchdState => "absent");
   const kick = `launchctl kickstart -k gui/$(id -u)/${env.label}`;
   if (state === "absent") {
-    checks.push({ name: "Daemon supervisor", status: "ok", detail: `no LaunchAgent; daemon pid ${pid}` });
+    checks.push({
+      name: t("cliCore.daemonDoctor.supervisor"),
+      status: "ok",
+      detail: t("cliCore.daemonDoctor.noLaunchAgent", { pid }),
+    });
   } else {
     const jobPid = await env.jobPid().catch(() => null);
     if (jobPid === pid) {
-      checks.push({ name: "Daemon supervisor", status: "ok", detail: `launchd (pid ${pid})` });
+      checks.push({
+        name: t("cliCore.daemonDoctor.supervisor"),
+        status: "ok",
+        detail: t("cliCore.daemonDoctor.launchdPid", { pid }),
+      });
     } else {
       const job =
         state === "not_loaded"
-          ? "the LaunchAgent is unloaded"
+          ? t("cliCore.daemonDoctor.unloaded")
           : jobPid === null
-            ? "the launchd job is not running"
-            : `the launchd job is pid ${jobPid}`;
+            ? t("cliCore.daemonDoctor.jobNotRunning")
+            : t("cliCore.daemonDoctor.jobPid", { jobPid });
       checks.push({
-        name: "Daemon supervisor",
+        name: t("cliCore.daemonDoctor.supervisor"),
         status: "fail",
-        detail: `the daemon answering the socket (pid ${pid}) runs outside launchd; ${job}. A build and "${kick}" do not reach it.`,
+        detail: t("cliCore.daemonDoctor.outsideLaunchd", { pid, job, kick }),
         fix:
           state === "not_loaded"
-            ? `Stop it (kill ${pid}) and load the job: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/${env.label}.plist`
-            : `Restart the launchd job ("${kick}"): the launchd daemon asks the stray one to exit and takes over. Or stop it yourself: kill ${pid}.`,
+            ? t("cliCore.daemonDoctor.stopAndLoad", { pid, label: env.label })
+            : t("cliCore.daemonDoctor.restartJob", { kick, pid }),
       });
     }
   }
@@ -75,15 +84,22 @@ export async function daemonSupervisionChecks(env: SupervisionEnv): Promise<Doct
   checks.push(
     current > loaded.at + BUILD_SLACK_MS
       ? {
-          name: "Daemon build",
+          name: t("cliCore.daemonDoctor.buildName"),
           status: "warn",
-          detail: `the running daemon is older than dist/ (daemon ${loaded.what} ${env.clock(loaded.at)}, dist built ${env.clock(current)})`,
-          fix: `Restart it so it loads the new build: ${kick}`,
+          detail: t("cliCore.daemonDoctor.olderBuild", {
+            what:
+              loaded.what === "built"
+                ? t("cliCore.daemonDoctor.whatBuilt")
+                : t("cliCore.daemonDoctor.whatStarted"),
+            loadedAt: env.clock(loaded.at),
+            builtAt: env.clock(current),
+          }),
+          fix: t("cliCore.daemonDoctor.restartNewBuild", { kick }),
         }
       : {
-          name: "Daemon build",
+          name: t("cliCore.daemonDoctor.buildName"),
           status: "ok",
-          detail: `daemon runs the current build (${env.clock(current)})`,
+          detail: t("cliCore.daemonDoctor.currentBuild", { time: env.clock(current) }),
         },
   );
   return checks;

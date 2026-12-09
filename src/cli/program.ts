@@ -4,6 +4,7 @@
  */
 import { Command, CommanderError } from "commander";
 import type { AssistantModuleDescriptor } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { registerActions } from "./commands/actions.js";
 import { registerAdmin } from "./commands/admin.js";
 import { registerAlias } from "./commands/alias.js";
@@ -30,24 +31,13 @@ export function buildProgram(
   });
   program.exitOverride();
   program
-    .description("Give AI agents (and yourself) safe, auditable access to WhatsApp Web from the terminal")
+    .description(t("cliCore.program.programDesc"))
     .version(deps.version, "-V, --version")
-    .option("--json", "machine-readable JSON output")
-    .option("--home <dir>", "state directory (default: $WA_AGENT_HOME or ~/.wa-agent)")
-    .showHelpAfterError("(run with --help for usage)")
+    .option("--json", t("cliCore.program.jsonOpt"))
+    .option("--home <dir>", t("cliCore.program.homeOpt"))
+    .showHelpAfterError(t("cliCore.program.runWithHelp"))
     .showSuggestionAfterError()
-    .addHelpText(
-      "after",
-      `
-Getting started:
-  $ wa login                  link your phone (scan the QR code)
-  $ wa chats --unread         see what is waiting
-  $ wa messages Maria         read a conversation
-  $ wa mcp                    config to plug this into Claude Code / Desktop / Cursor
-
-Safe by default: only reading is allowed until you change the policy (wa policy show).
-Exit codes: 0 ok, 1 error, 2 usage, 3 denied by policy, 4 not connected / daemon down.`,
-    );
+    .addHelpText("after", t("cliCore.program.programHelp"));
 
   registerSession(program, ctx);
   registerRead(program, ctx);
@@ -86,7 +76,9 @@ export async function runProgram(program: Command, deps: CliDeps, argv: string[]
         `${JSON.stringify({ error: { code: failure.code, message: failure.message, hint: failure.hint } })}\n`,
       );
     } else {
-      deps.io.err(`error: ${failure.message}\n${failure.hint ? `hint: ${failure.hint}\n` : ""}`);
+      deps.io.err(
+        `${t("cliCore.program.errorLine", { message: failure.message })}\n${failure.hint ? `${t("cliCore.program.hintLine", { hint: failure.hint })}\n` : ""}`,
+      );
     }
     return failure.exitCode;
   }

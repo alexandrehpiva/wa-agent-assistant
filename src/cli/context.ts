@@ -2,6 +2,7 @@
 import type { Command } from "commander";
 import type { WaApi } from "../core/api.js";
 import { type ErrorCode, type PolicyConfig, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import type { DoctorEnv } from "./doctor.js";
 import type { McpConfigOptions } from "./mcp-config.js";
 
@@ -124,11 +125,11 @@ export class CliContext {
     if (call.opts.yes) return;
     if (!this.deps.io.interactive) {
       throw new UsageError(
-        `Confirmation required: ${question}`,
-        "Re-run with --yes to confirm non-interactively.",
+        t("cliCore.context.confirmationRequired", { question }),
+        t("cliCore.context.rerunWithYes"),
       );
     }
-    if (!(await this.deps.io.confirm(question))) throw new UsageError("Aborted: nothing was changed.");
+    if (!(await this.deps.io.confirm(question))) throw new UsageError(t("cliCore.context.aborted"));
   }
 
   /** Registers a command action, handing it an already normalized `Call`. */
@@ -146,15 +147,25 @@ export class CliContext {
   }
 }
 
-const CLI_HINTS: Partial<Record<ErrorCode, string>> = {
-  POLICY_DENIED:
-    "The safety policy blocks this. See it with `wa policy show`; change it with `wa policy set mode <readonly|interact|draft|send>` (and `wa policy allow <number>` for recipients).",
-  NOT_CONNECTED: "Check `wa status`; if it says logged out or awaiting login, run `wa login`.",
-  LOGGED_OUT: "The session was unlinked. Run `wa login` and scan the QR code again.",
-  AMBIGUOUS_CHAT: "Several chats match that name: repeat the command with the JID or phone number.",
-  NOT_FOUND: "Check the identifier with `wa chats`, `wa contacts <name>` or `wa messages <chat>`.",
-  RATE_LIMITED: "Wait before sending again; limits are shown by `wa policy show`.",
-};
+/** Hint shown with a core error code, in the current language. */
+function cliHint(code: ErrorCode): string | undefined {
+  switch (code) {
+    case "POLICY_DENIED":
+      return t("cliCore.context.policyDeniedHint");
+    case "NOT_CONNECTED":
+      return t("cliCore.context.notConnectedHint");
+    case "LOGGED_OUT":
+      return t("cliCore.context.loggedOutHint");
+    case "AMBIGUOUS_CHAT":
+      return t("cliCore.context.ambiguousChatHint");
+    case "NOT_FOUND":
+      return t("cliCore.context.notFoundHint");
+    case "RATE_LIMITED":
+      return t("cliCore.context.rateLimitedHint");
+    default:
+      return undefined;
+  }
+}
 
 export interface FailureReport {
   exitCode: number;
@@ -189,8 +200,8 @@ export function classifyFailure(error: unknown): FailureReport {
     return {
       exitCode: EXIT.notConnected,
       code: "DAEMON_UNAVAILABLE",
-      message: "Cannot reach the wa daemon.",
-      hint: "Run `wa daemon start`, or `wa doctor` to diagnose.",
+      message: t("cliCore.context.daemonUnavailable"),
+      hint: t("cliCore.context.daemonUnavailableHint"),
     };
   }
   if (error instanceof WaError) {
@@ -202,7 +213,7 @@ export function classifyFailure(error: unknown): FailureReport {
           : error.code === "INVALID_INPUT"
             ? EXIT.usage
             : EXIT.error;
-    return { exitCode, code: error.code, message: error.message, hint: CLI_HINTS[error.code] };
+    return { exitCode, code: error.code, message: error.message, hint: cliHint(error.code) };
   }
   return {
     exitCode: EXIT.error,

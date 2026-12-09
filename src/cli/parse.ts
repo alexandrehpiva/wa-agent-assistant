@@ -1,6 +1,7 @@
 /** Command-line argument conversions (time, duration, integers, media kind). */
 import { extname } from "node:path";
 import type { MediaKind } from "../core/api.js";
+import { t } from "../i18n/index.js";
 import { UsageError } from "./context.js";
 
 const UNIT_MS: Record<string, number> = {
@@ -18,10 +19,7 @@ export function parseTime(text: string, now: number, flag: string): number {
   if (/^\d{10,}$/.test(text.trim())) return Number(text);
   const parsed = Date.parse(text);
   if (Number.isNaN(parsed)) {
-    throw new UsageError(
-      `Invalid value for ${flag}: "${text}"`,
-      'Use an ISO date (2026-11-20T10:00), epoch ms, or a relative time like "2h" or "3d".',
-    );
+    throw new UsageError(t("cliCore.parse.invalidValue", { flag, text }), t("cliCore.parse.isoHint"));
   }
   return parsed;
 }
@@ -31,24 +29,21 @@ export function parseDuration(text: string, flag: string): number {
   if (text === "forever") return 365 * 86_400_000;
   const match = /^(\d+)([mhdw])$/.exec(text.trim());
   if (!match)
-    throw new UsageError(
-      `Invalid duration for ${flag}: "${text}"`,
-      'Use values like "30m", "8h", "1d", "1w" or "forever".',
-    );
+    throw new UsageError(t("cliCore.parse.invalidDuration", { flag, text }), t("cliCore.parse.durationHint"));
   return Number(match[1]) * (UNIT_MS[match[2] ?? "m"] ?? 0);
 }
 
 export function parsePositiveInt(text: string, flag: string): number {
   const value = Number(text);
   if (!Number.isInteger(value) || value < 1)
-    throw new UsageError(`${flag} must be a positive integer (got "${text}")`);
+    throw new UsageError(t("cliCore.parse.positiveInt", { flag, text }));
   return value;
 }
 
 export function parseNonNegativeInt(text: string, flag: string): number {
   const value = Number(text);
   if (text.trim() === "" || !Number.isInteger(value) || value < 0) {
-    throw new UsageError(`${flag} must be a non-negative integer (got "${text}")`);
+    throw new UsageError(t("cliCore.parse.nonNegativeInt", { flag, text }));
   }
   return value;
 }
@@ -56,7 +51,7 @@ export function parseNonNegativeInt(text: string, flag: string): number {
 export function parseFloatStrict(text: string, name: string): number {
   const value = Number(text);
   if (text.trim() === "" || Number.isNaN(value))
-    throw new UsageError(`${name} must be a number (got "${text}")`);
+    throw new UsageError(t("cliCore.parse.mustBeNumber", { name, text }));
   return value;
 }
 
