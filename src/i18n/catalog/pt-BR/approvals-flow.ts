@@ -16,12 +16,12 @@ const ptBR: Shape<typeof en> = {
       "{summary} [AVISO: {redactions} valor(es) parecido(s) com segredo estão ocultos neste resumo, mas serão enviados exatamente como escritos]",
     fallbackCard:
       'Aprovação {code}: {summary}\nResponda "sim {code}" para permitir ou "não {code}" para negar. Expira em {ttlMin} min.',
-    delegatedNote: " Este pedido vem de uma sessão do Claude que eu rodo para você.",
-    taintedNote: " Este pedido veio de conteúdo de outras pessoas, não de você, então olhe com cuidado.",
+    delegatedNote: " Esse pedido vem de uma sessão do Claude que estou rodando pra você.",
+    taintedNote: " Esse pedido veio de conteúdo de outras pessoas, não de você, então confere com calma.",
     strictRouteNote:
-      " Para liberar, responda A ESTA mensagem (deslize para responder) com sim; um sim solto ou um joinha não conta neste caso.",
+      " Pra liberar, responda a ESTA mensagem (deslizando pra responder) com sim; um sim solto ou um joinha não vale nesse caso.",
     redactionsNote:
-      " Aviso: {redactions} valor(es) parecido(s) com segredo estão ocultos neste resumo, mas serão enviados exatamente como escritos.",
+      " Aviso: {redactions} valor(es) que parecem segredo estão escondidos neste resumo, mas vão exatamente como foram escritos.",
     ownerDenied: "O dono negou esta ação.",
     requestLabel: "o pedido",
   },
