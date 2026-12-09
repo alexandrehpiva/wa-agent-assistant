@@ -75,6 +75,7 @@ import {
 import { createEnginePolicy } from "./engine-policy.js";
 import { createGateAuthenticator, GateCodeBridge } from "./gate-code.js";
 import { createDeniedRequestMemory } from "./gate-denied-requests.js";
+import { applyLanguage } from "./language-config.js";
 import { acquireDaemonLock } from "./lock.js";
 import { createDaemonLogger } from "./logging.js";
 import { notifyMac } from "./mac-notify.js";
@@ -228,6 +229,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   let assistant: AssistantRuntime | null = null;
   try {
     const loaded = await loadDaemonConfig(paths);
+    applyLanguage(loaded.language);
     const initial = loaded.policy;
     let assistantConfig = loaded.assistant;
     store =
@@ -486,7 +488,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       return run;
     };
 
-    const adopt = async (next: DaemonConfig): Promise<void> => {
+    const adopt = async (next: EffectiveConfig): Promise<void> => {
       currentPolicy = next.policy;
       policy.replace(next.policy);
       candidate = { policy: next.policy, assistant: next.assistant };
@@ -498,6 +500,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       serialized(async () => {
         const reloaded = await loadDaemonConfig(paths);
         const next: EffectiveConfig = { policy: reloaded.policy, assistant: reloaded.assistant };
+        // The language is outside the approved configuration (never looser): it applies on its own, no dialog.
+        applyLanguage(reloaded.language);
         // Looser than the approved one requires the dialog; if denied it throws and the previous policy stays in force.
         await gate.requireForConfigChange(
           "admin.reload.escalation",
