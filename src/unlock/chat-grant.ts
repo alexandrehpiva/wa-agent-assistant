@@ -445,14 +445,11 @@ export class ChatGrantService {
           : "";
     const text = t("unlockSecrets.chatGrant.cardText", { what, expiry });
     const sent = await this.tell(text);
-    if (!sent)
-      throw new GrantRefusedError("send_failed", "Could not send the confirmation card; nothing was asked.");
+    if (!sent) throw new GrantRefusedError("send_failed", t("unlockSecrets.chatGrant.refusals.cardNotSent"));
     this.confirmCard = card;
-    throw new GrantRefusedError(
-      "confirm_card_sent",
-      "confirm_card_sent: this turn read third-party content, so for a wide unlock (all sessions or no expiry) the daemon sent the owner a numbered card; he answers 1 (or in his own words) and only then the daemon asks for the code. End your turn with an empty answer; never ask him to type anything.",
-      { ownerNotified: true },
-    );
+    throw new GrantRefusedError("confirm_card_sent", t("unlockSecrets.chatGrant.refusals.confirmCardSent"), {
+      ownerNotified: true,
+    });
   }
 
   /** Open confirmation card, without third-party text (for the card interpreter). */
@@ -499,10 +496,7 @@ export class ChatGrantService {
   private async assertOwnerChoseTarget(input: UnlockRequestInput, runId: string): Promise<void> {
     const check = this.deps.ownerTarget;
     if (!check) {
-      throw new GrantRefusedError(
-        "tainted_run",
-        "This run read untrusted content, so it cannot request an unlock.",
-      );
+      throw new GrantRefusedError("tainted_run", t("unlockSecrets.chatGrant.refusals.taintedRun"));
     }
     const session = await this.resolveSession(input.session);
     const verdict = await check.check(runId, session.id);
@@ -527,27 +521,20 @@ export class ChatGrantService {
     const gateStatus = this.deps.gate.status();
     if (!gateStatus.enrolled) {
       await this.tell(this.own.render("not_enrolled", requestId));
-      throw new GrantRefusedError(
-        "not_enrolled",
-        "The confirmation code is not set up; the owner was told how.",
-        {
-          ownerNotified: true,
-        },
-      );
+      throw new GrantRefusedError("not_enrolled", t("unlockSecrets.chatGrant.refusals.notEnrolled"), {
+        ownerNotified: true,
+      });
     }
     const now = this.deps.clock.now();
     if (gateStatus.lockedUntil !== null && now < gateStatus.lockedUntil) {
       await this.tell(this.deps.voice.render("code_locked_out", { requestId }));
-      throw new GrantRefusedError("locked", "Confirmation codes are locked after repeated errors.", {
+      throw new GrantRefusedError("locked", t("unlockSecrets.chatGrant.refusals.locked"), {
         ownerNotified: true,
       });
     }
     // From here until the request is stored there is no `await` outside the send, and `reserving` covers the send.
     if (this.reserving || this.pendingNow(now).length > 0 || this.deps.gate.pendingRequest(now)) {
-      throw new GrantRefusedError(
-        "pending_exists",
-        "Another unlock request is already waiting for its code. The owner was already asked for it: do not tell him it failed and do not ask again.",
-      );
+      throw new GrantRefusedError("pending_exists", t("unlockSecrets.chatGrant.refusals.pendingExists"));
     }
     this.reserving = true;
     // The gate slot is reserved BEFORE the send (the check above and this line have no `await` between them), so
@@ -564,18 +551,12 @@ export class ChatGrantService {
       } catch (error) {
         this.deps.gate.cancelRequest(requestId);
         this.deps.logger?.warn({ errorClass: errorClass(error) }, "unlock request: could not ask the owner");
-        throw new GrantRefusedError(
-          "send_failed",
-          "Could not ask the owner for the code; nothing was requested.",
-        );
+        throw new GrantRefusedError("send_failed", t("unlockSecrets.chatGrant.refusals.codeNotSent"));
       }
       if (this.reservationLost) {
         // Another module opened its own request during the send: theirs wins, ours no longer accepts a code.
         this.deps.logger?.warn({ requestId }, "unlock request: gate slot taken while sending");
-        throw new GrantRefusedError(
-          "pending_exists",
-          "Another confirmation request took the place of this one while it was being sent. The owner was told only the newest request counts: do not ask again until it ends.",
-        );
+        throw new GrantRefusedError("pending_exists", t("unlockSecrets.chatGrant.refusals.pendingReplaced"));
       }
       const at = this.deps.clock.now();
       const validUntil = at + this.validityMs;
@@ -808,15 +789,14 @@ export class ChatGrantService {
    * the caller (requesting needs a target pointed at by the owner; revoking and listing always work).
    */
   private assertOwnerRun(runId: string | null): GrantRunContext {
-    if (runId === null) throw new GrantRefusedError("no_run", "Only an assistant run can use this tool.");
+    if (runId === null) throw new GrantRefusedError("no_run", t("unlockSecrets.chatGrant.refusals.noRun"));
     const context = this.deps.runs.get(runId);
-    if (context === null) throw new GrantRefusedError("run_unknown", "This run is not active.");
+    if (context === null)
+      throw new GrantRefusedError("run_unknown", t("unlockSecrets.chatGrant.refusals.runUnknown"));
     if (context.trigger !== "owner_chat") {
-      throw new GrantRefusedError(
-        "not_owner_run",
-        "Only a run started by the owner's own message in his chat may use this tool.",
-        { trigger: context.trigger },
-      );
+      throw new GrantRefusedError("not_owner_run", t("unlockSecrets.chatGrant.refusals.notOwnerRun"), {
+        trigger: context.trigger,
+      });
     }
     return context;
   }
@@ -833,14 +813,19 @@ export class ChatGrantService {
       if (ceiling === null) return null;
       throw new GrantRefusedError(
         "expiry_over_ceiling",
-        `expiry_over_ceiling: nothing was asked. An unlock with no expiry is above the owner's ceiling of ${ceiling} minutes (assistant.unlock.maxExpiryMinutes). Pick a duration for this job of at most ${ceiling} minutes, or tell the owner in one short sentence that the longest you can ask for is ${describeExpiry(ceiling * 60)} and ask how long he wants.`,
+        t("unlockSecrets.chatGrant.refusals.noExpiryOverCeiling", {
+          ceiling,
+          expiry: describeExpiry(ceiling * 60),
+        }),
         { maxExpiryMinutes: ceiling },
       );
     }
     if (minutes === undefined) {
       throw new GrantRefusedError(
         "expiry_required",
-        `expiry_required: nothing was asked. There is no default duration: every unlock needs one chosen for the job. If the owner gave a duration, pass it. If he asked for a job (research, download, a routine, a change), pass expiresInMinutes sized to that job (its size and nature, with a little slack)${ceiling === null ? "" : `, at most ${ceiling}`}. If there is no job context (he only asked to create or unlock a session), ask him in one short sentence for how long to leave it unlocked and call again with his answer.`,
+        ceiling === null
+          ? t("unlockSecrets.chatGrant.refusals.expiryRequired")
+          : t("unlockSecrets.chatGrant.refusals.expiryRequiredWithCeiling", { ceiling }),
         ceiling === null ? {} : { maxExpiryMinutes: ceiling },
       );
     }
@@ -853,7 +838,11 @@ export class ChatGrantService {
     if (ceiling !== null && minutes > ceiling) {
       throw new GrantRefusedError(
         "expiry_over_ceiling",
-        `expiry_over_ceiling: nothing was asked. ${minutes} minutes is above the owner's ceiling of ${ceiling} minutes (assistant.unlock.maxExpiryMinutes). Call again with at most ${ceiling} minutes if that is enough for the job; otherwise tell the owner in one short sentence that the longest you can ask for is ${describeExpiry(ceiling * 60)}.`,
+        t("unlockSecrets.chatGrant.refusals.expiryOverCeiling", {
+          minutes,
+          ceiling,
+          expiry: describeExpiry(ceiling * 60),
+        }),
         { maxExpiryMinutes: ceiling },
       );
     }
@@ -875,11 +864,11 @@ export class ChatGrantService {
     }
     const found = await this.deps.sessions.resolve(ref.trim());
     if (found.status === "none")
-      throw new GrantRefusedError("unknown_session", "No session matches that name or id.");
+      throw new GrantRefusedError("unknown_session", t("unlockSecrets.chatGrant.refusals.unknownSession"));
     if (found.status === "ambiguous") {
       throw new GrantRefusedError(
         "ambiguous_session",
-        "More than one session matches; ask the owner which one.",
+        t("unlockSecrets.chatGrant.refusals.ambiguousSession"),
         {
           candidates: found.names.slice(0, 10),
         },
@@ -888,7 +877,7 @@ export class ChatGrantService {
     if (this.deps.isMainConversationSession?.(found.id.toLowerCase())) {
       throw new GrantRefusedError(
         "main_conversation",
-        "The main assistant conversation can never be unlocked.",
+        t("unlockSecrets.chatGrant.refusals.mainConversation"),
       );
     }
     return { id: found.id.toLowerCase(), name: found.name };

@@ -19,7 +19,7 @@ interface ModuleCaller {
 async function callRoute<T>(ctx: CliContext, method: string, input: unknown): Promise<T> {
   const api = (await ctx.api()) as unknown as Partial<ModuleCaller>;
   if (typeof api.callModule !== "function") {
-    throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+    throw new WaError("UNSUPPORTED", t("unlockSecrets.cli.unsupported"));
   }
   return api.callModule<T>(method, input);
 }

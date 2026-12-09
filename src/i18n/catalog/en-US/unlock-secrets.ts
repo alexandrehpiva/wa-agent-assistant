@@ -170,6 +170,33 @@ export default {
     listHeader: "This is unlocked right now:\n{lines}",
     listNoExpiry: "with no expiry",
     listStillValid: "still valid {expiry}",
+    refusals: {
+      cardNotSent: "Could not send the confirmation card; nothing was asked.",
+      confirmCardSent:
+        "confirm_card_sent: this turn read third-party content, so for a wide unlock (all sessions or no expiry) the daemon sent the owner a numbered card; he answers 1 (or in his own words) and only then the daemon asks for the code. End your turn with an empty answer; never ask him to type anything.",
+      notEnrolled: "The confirmation code is not set up; the owner was told how.",
+      locked: "Confirmation codes are locked after repeated errors.",
+      pendingExists:
+        "Another unlock request is already waiting for its code. The owner was already asked for it: do not tell him it failed and do not ask again.",
+      pendingReplaced:
+        "Another confirmation request took the place of this one while it was being sent. The owner was told only the newest request counts: do not ask again until it ends.",
+      codeNotSent: "Could not ask the owner for the code; nothing was requested.",
+      taintedRun: "This run read untrusted content, so it cannot request an unlock.",
+      noRun: "Only an assistant run can use this tool.",
+      runUnknown: "This run is not active.",
+      notOwnerRun: "Only a run started by the owner's own message in his chat may use this tool.",
+      unknownSession: "No session matches that name or id.",
+      ambiguousSession: "More than one session matches; ask the owner which one.",
+      mainConversation: "The main assistant conversation can never be unlocked.",
+      noExpiryOverCeiling:
+        "expiry_over_ceiling: nothing was asked. An unlock with no expiry is above the owner's ceiling of {ceiling} minutes (assistant.unlock.maxExpiryMinutes). Pick a duration for this job of at most {ceiling} minutes, or tell the owner in one short sentence that the longest you can ask for is {expiry} and ask how long he wants.",
+      expiryRequired:
+        "expiry_required: nothing was asked. There is no default duration: every unlock needs one chosen for the job. If the owner gave a duration, pass it. If he asked for a job (research, download, a routine, a change), pass expiresInMinutes sized to that job (its size and nature, with a little slack). If there is no job context (he only asked to create or unlock a session), ask him in one short sentence for how long to leave it unlocked and call again with his answer.",
+      expiryRequiredWithCeiling:
+        "expiry_required: nothing was asked. There is no default duration: every unlock needs one chosen for the job. If the owner gave a duration, pass it. If he asked for a job (research, download, a routine, a change), pass expiresInMinutes sized to that job (its size and nature, with a little slack), at most {ceiling}. If there is no job context (he only asked to create or unlock a session), ask him in one short sentence for how long to leave it unlocked and call again with his answer.",
+      expiryOverCeiling:
+        "expiry_over_ceiling: nothing was asked. {minutes} minutes is above the owner's ceiling of {ceiling} minutes (assistant.unlock.maxExpiryMinutes). Call again with at most {ceiling} minutes if that is enough for the job; otherwise tell the owner in one short sentence that the longest you can ask for is {expiry}.",
+    },
   },
   cli: {
     invalidExpires: 'Invalid --expires "{text}".',
@@ -213,6 +240,7 @@ Examples:
       one: "Revoked {count} unlock.",
       other: "Revoked {count} unlocks.",
     },
+    unsupported: "This client cannot reach the assistant modules.",
   },
   marker: {
     runKind: {
@@ -268,6 +296,13 @@ Examples:
   service: {
     allSessionsName: "all sessions",
     noBypassMarker: "no bypass: {marker}",
+    refusals: {
+      onlyOwnerCli: "Only the owner CLI can grant an unlock here.",
+      kindNotLaunched:
+        'This daemon does not launch runs of kind "{kind}", so an unlock for it would do nothing.',
+      runKindNever: "This kind of run can never be unlocked.",
+      mainConversation: "The main assistant conversation can never be unlocked.",
+    },
   },
   openCodeNote: {
     note: "The owner was already asked for the authenticator code by the daemon, so the bypass is waiting for him. Do not tell him it failed or was refused, do not ask him to repeat anything and do not open another request; at most say the code request is open.",
