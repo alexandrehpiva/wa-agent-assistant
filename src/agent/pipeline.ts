@@ -47,6 +47,7 @@ import type { DownloadMediaResult, MessageTarget } from "../core/api.js";
 import { clipWithMarker } from "../core/text.js";
 import type { Message } from "../core/types.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import {
   type AssistantConfig,
   isAgentCliBackend,
@@ -436,8 +437,8 @@ const NO_ROW_REASONS: ReadonlySet<IgnoreReason> = new Set([
 
 export function formatAge(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 120) return `${minutes} min`;
-  return `${Math.round(minutes / 60)} h`;
+  if (minutes < 120) return t("agentRuntime.pipeline.ageMinutes", { count: minutes });
+  return t("agentRuntime.pipeline.ageHours", { count: Math.round(minutes / 60) });
 }
 
 function oneLine(text: string, max: number): string {
@@ -446,22 +447,32 @@ function oneLine(text: string, max: number): string {
 }
 
 /** Fixed reply to a lone code with no open request (daemon text, never model output). */
-export const LONE_CODE_NOTICE =
-  "That looks like a code, but there is no open vault request right now. I did not pass it on to anyone. Wait for the vault to ask and send it again.";
+export function loneCodeNotice(): string {
+  return t("agentRuntime.pipeline.loneCodeNotice");
+}
 
 /** The message is only a card option digit (closed format, the same as the daemon cards). */
 const LATE_OPTION_DIGIT = /^[1-9]\s*[.!]?$/;
 
-/** Why each late message was not run, in words for the owner. */
-const LATE_SKIP_TEXT: Readonly<Record<LateSkipReason, string>> = {
-  [LateSkipReason.LoneCode]: "it was a lone security code, and I never run or repeat those",
-  [LateSkipReason.Command]: "it was a command or an approval reply, and it has expired",
-  [LateSkipReason.CardReply]: "it was a reply to a card or request of mine that has expired",
-  [LateSkipReason.NotOwnerRequest]: "it was not a request from you (an assistant or forwarded message)",
-  [LateSkipReason.TooOld]: "it is more than 24 hours old",
-  [LateSkipReason.OverLimit]: `it went over the limit of ${LATE_MAX_MESSAGES} messages at a time`,
-  [LateSkipReason.Unsupported]: "it is a type I do not handle",
-};
+/** Why each late message was not run, in words for the owner (the reason keeps its enum value in code). */
+function lateSkipText(reason: LateSkipReason): string {
+  switch (reason) {
+    case LateSkipReason.LoneCode:
+      return t("agentRuntime.pipeline.lateSkip.loneCode");
+    case LateSkipReason.Command:
+      return t("agentRuntime.pipeline.lateSkip.command");
+    case LateSkipReason.CardReply:
+      return t("agentRuntime.pipeline.lateSkip.cardReply");
+    case LateSkipReason.NotOwnerRequest:
+      return t("agentRuntime.pipeline.lateSkip.notOwnerRequest");
+    case LateSkipReason.TooOld:
+      return t("agentRuntime.pipeline.lateSkip.tooOld");
+    case LateSkipReason.OverLimit:
+      return t("agentRuntime.pipeline.lateSkip.overLimit", { limit: LATE_MAX_MESSAGES });
+    case LateSkipReason.Unsupported:
+      return t("agentRuntime.pipeline.lateSkip.unsupported");
+  }
+}
 
 /** Reasons where showing the excerpt helps the owner and exposes nothing (never a lone code, command or card reply). */
 const LATE_EXCERPT_REASONS: ReadonlySet<LateSkipReason> = new Set([
@@ -471,25 +482,30 @@ const LATE_EXCERPT_REASONS: ReadonlySet<LateSkipReason> = new Set([
 ]);
 
 function lateKindLabel(c: InboundCandidate): string {
-  if (c.kind === "voice" || c.kind === "audio") return "voice note";
-  if (c.kind === "image") return "image";
-  return "message";
+  if (c.kind === "voice" || c.kind === "audio") return t("agentRuntime.pipeline.lateKind.voiceNote");
+  if (c.kind === "image") return t("agentRuntime.pipeline.lateKind.image");
+  return t("agentRuntime.pipeline.lateKind.message");
 }
 
 /** Line for a late message with the local time (and the excerpt, when it is safe to show). */
 export function lateLine(c: InboundCandidate, now: number, withExcerpt: boolean): string {
   const text = c.text?.trim() ?? "";
-  const excerpt = withExcerpt && text !== "" ? `: "${oneLine(text, LATE_NOTICE_EXCERPT_CHARS)}"` : "";
+  const excerpt =
+    withExcerpt && text !== ""
+      ? t("agentRuntime.pipeline.lateExcerpt", { text: oneLine(text, LATE_NOTICE_EXCERPT_CHARS) })
+      : "";
   return `${formatLocal(c.timestamp, now)}, ${lateKindLabel(c)}${excerpt}`;
 }
 
 /** What was NOT run and why. */
 export function lateSkippedNotice(skipped: readonly LateSkip[], now: number): string {
-  const lines = skipped.map(
-    (entry) =>
-      `- ${lateLine(entry.candidate, now, LATE_EXCERPT_REASONS.has(entry.reason))}: I did not run it because ${LATE_SKIP_TEXT[entry.reason]}.`,
+  const lines = skipped.map((entry) =>
+    t("agentRuntime.pipeline.lateSkippedItem", {
+      line: lateLine(entry.candidate, now, LATE_EXCERPT_REASONS.has(entry.reason)),
+      reason: lateSkipText(entry.reason),
+    }),
   );
-  return ["Of the messages that arrived late, I did not run these:", ...lines].join("\n");
+  return [t("agentRuntime.pipeline.lateSkippedHeader"), ...lines].join("\n");
 }
 
 export class AgentPipeline {
@@ -593,7 +609,7 @@ export class AgentPipeline {
     // A lone security code with no open request never goes to the model, a session or the reply router.
     if (this.isLoneOwnerCode(candidate)) {
       this.detach(
-        this.say(LONE_CODE_NOTICE, "notice", null, options.capture)
+        this.say(loneCodeNotice(), "notice", null, options.capture)
           .catch((error) => this.deps.logger.error({ err: errorMessage(error) }, "lone code notice failed"))
           .finally(() => {
             // Its own reason, so the row does not come back in the next turn's `<owner_messages>` block.
@@ -938,7 +954,7 @@ export class AgentPipeline {
   async digestStale(count: number, oldestAgeMs: number): Promise<void> {
     if (count <= 0) return;
     await this.announce(
-      `I was offline and ${count} message(s) from you (the oldest ${formatAge(oldestAgeMs)} ago) went unprocessed. I deleted nothing: they are kept and I will pick them up when the assistant can (you can also ask from the Mac with wa agent catch-up).`,
+      t("agentRuntime.pipeline.digestStale", { count, age: formatAge(oldestAgeMs) }),
       "notice",
       null,
     );
@@ -991,14 +1007,17 @@ export class AgentPipeline {
     const audio = this.deps.config().audio;
     if (reason === "too_large") {
       await this.say(
-        `That audio is over the limit (${audio.maxSeconds} s or ${Math.round(audio.maxBytes / 1_048_576)} MB), so I did not process it.`,
+        t("agentRuntime.pipeline.audioTooLarge", {
+          seconds: audio.maxSeconds,
+          megabytes: Math.round(audio.maxBytes / 1_048_576),
+        }),
         "notice",
         null,
         options.capture,
       );
     } else if (reason === "unsupported_kind") {
       await this.say(
-        `I do not know how to handle messages of type ${c.kind} yet.`,
+        t("agentRuntime.pipeline.unsupportedKind", { kind: c.kind }),
         "notice",
         null,
         options.capture,
@@ -1042,8 +1061,10 @@ export class AgentPipeline {
         this.finishRow(c, "done", "unsupported_kind");
         await this.say(
           path
-            ? `Saved the document (${oneLine(c.media?.fileName ?? "file", 60)}). I can't read documents yet.`
-            : "I can't read documents yet.",
+            ? t("agentRuntime.pipeline.documentSaved", {
+                name: oneLine(c.media?.fileName ?? t("agentRuntime.pipeline.defaultFileName"), 60),
+              })
+            : t("agentRuntime.pipeline.documentNotRead"),
           "notice",
           null,
           options.capture,
@@ -1076,12 +1097,7 @@ export class AgentPipeline {
     release: () => void,
   ): Promise<void> {
     this.finishRow(c, "skipped_policy", "unsupported_kind");
-    await this.say(
-      "I'm waiting for the authenticator code. Type it here in the chat; I won't open audio or photos right now.",
-      "notice",
-      null,
-      options.capture,
-    );
+    await this.say(t("agentRuntime.pipeline.waitingCodeMedia"), "notice", null, options.capture);
     release();
   }
 
@@ -1091,7 +1107,7 @@ export class AgentPipeline {
     const audio = this.deps.audio;
     if (!audio) {
       this.finishRow(c, "skipped_policy", "unsupported_kind");
-      await this.say("For now I can't listen to audio.", "notice", null, options.capture);
+      await this.say(t("agentRuntime.pipeline.audioUnavailable"), "notice", null, options.capture);
       item.settle();
       return false;
     }
@@ -1112,7 +1128,7 @@ export class AgentPipeline {
       item.text = result.text.trim();
       if (item.text === "") {
         this.finishRow(c, "failed", "empty");
-        await this.say("I couldn't make out anything in that audio.", "notice", null, options.capture);
+        await this.say(t("agentRuntime.pipeline.audioNothingHeard"), "notice", null, options.capture);
         item.settle();
         return false;
       }
@@ -1156,7 +1172,13 @@ export class AgentPipeline {
       }
       if (this.deps.config().audio.echoTranscript) {
         // Each echo part records the originating note, so quoting one part reaches the whole note.
-        await this.say(`Got the audio: ${item.text}`, "transcript_echo", null, options.capture, c.messageId);
+        await this.say(
+          t("agentRuntime.pipeline.gotAudio", { text: item.text }),
+          "transcript_echo",
+          null,
+          options.capture,
+          c.messageId,
+        );
       }
       return true;
     } catch (error) {
@@ -1164,8 +1186,8 @@ export class AgentPipeline {
         this.finishRow(c, "cancelled", null);
       } else {
         this.finishRow(c, "failed", null);
-        const why = isAudioError(error) ? error.message : "unexpected error";
-        await this.say(`Could not transcribe the audio (${why}).`, "notice", null, options.capture);
+        const why = isAudioError(error) ? error.message : t("agentRuntime.pipeline.unexpectedError");
+        await this.say(t("agentRuntime.pipeline.transcribeFailed", { why }), "notice", null, options.capture);
       }
       item.settle();
       return false;
@@ -1245,12 +1267,7 @@ export class AgentPipeline {
     }
     if (this.queue.enqueue(item) === "full") {
       this.finishRow(item.candidate, "skipped_policy", "rate_limited");
-      void this.say(
-        "I'm busy and the queue is full. Try again in a moment.",
-        "notice",
-        null,
-        item.capture,
-      ).then(item.settle);
+      void this.say(t("agentRuntime.pipeline.busyQueue"), "notice", null, item.capture).then(item.settle);
     }
   }
 
@@ -1674,9 +1691,9 @@ export class AgentPipeline {
     if (result.failure === "usage_limit" && result.usageLimitQueued) return;
     const breaker = this.deps.limiter.recordFailure();
     if (breaker.tripped) {
-      this.pause(`${breaker.failures} consecutive failures`);
+      this.pause(t("agentRuntime.pipeline.breakerReason", { count: breaker.failures }));
       await sink(
-        `Paused after ${breaker.failures} consecutive failed requests. Fix the cause and send /resume (the Mac asks for confirmation).`,
+        t("agentRuntime.pipeline.breakerPaused", { count: breaker.failures }),
         "notice",
         record.runId,
       );
@@ -1788,13 +1805,15 @@ export class AgentPipeline {
     );
     const answered = this.deps.config().backends.find((entry) => entry.id === result.backendId);
     if (answered && isOpenAiHttpBackend(answered)) {
-      notice +=
-        " This turn used the local 9router (a text-only model; the WhatsApp tools stay with the daemon through the reply).";
+      notice += t("agentRuntime.pipeline.turn9router");
     } else if (answered && isAgentCliBackend(answered)) {
-      notice += " This turn used the Cursor Agent with the WhatsApp tools (MCP wa in the child process).";
+      notice += t("agentRuntime.pipeline.turnCursor");
     } else if (answered && isGatewayBackend(answered)) {
-      const model = ` with the model ${answered.model}`;
-      notice += ` This turn used ${describeBackend(answered).displayName}${model}, in the same harness as Claude and with the same tools.`;
+      const model = t("agentRuntime.pipeline.turnModel", { model: answered.model });
+      notice += t("agentRuntime.pipeline.turnGateway", {
+        name: describeBackend(answered).displayName,
+        model,
+      });
     }
     await sink(notice, "notice", runId);
   }
@@ -1907,7 +1926,7 @@ export class AgentPipeline {
         continue;
       }
       images.push(loaded.image);
-      const label = `image ${images.length}`;
+      const label = t("agentRuntime.pipeline.imageLabel", { n: images.length });
       labelOf.set(id, label);
       requestImage.set(id, { label });
     }
@@ -1918,11 +1937,11 @@ export class AgentPipeline {
       if (!hop.image) continue;
       const loaded = await loadModelImage(hop.image.path, hop.image.mimetype);
       if (!loaded.ok) {
-        hop.imageNote = `not attached: ${loaded.reason}`;
+        hop.imageNote = t("agentRuntime.pipeline.notAttached", { reason: loaded.reason });
         continue;
       }
       images.push(loaded.image);
-      hopLabel.set(hop, `image ${images.length}`);
+      hopLabel.set(hop, t("agentRuntime.pipeline.imageLabel", { n: images.length }));
     }
     let chainBlock: string | null = null;
     try {
@@ -2237,7 +2256,7 @@ export class AgentPipeline {
   /** `wa agent kill`: cancels everything and leaves the agent paused. */
   kill(): { cancelledRuns: number } {
     const wasRunning = this.currentRunId !== null;
-    this.pause("killed with `wa agent kill`");
+    this.pause(t("agentRuntime.pipeline.killedFromCli"));
     return { cancelledRuns: wasRunning ? 1 : 0 };
   }
 
@@ -2255,7 +2274,9 @@ export class AgentPipeline {
     return {
       enabled: true,
       paused: state.paused || (this.deps.pauseFileExists?.() ?? false),
-      pausedReason: state.pausedReason ?? (this.deps.pauseFileExists?.() ? "PAUSE file present" : null),
+      pausedReason:
+        state.pausedReason ??
+        (this.deps.pauseFileExists?.() ? t("agentRuntime.pipeline.pauseFilePresent") : null),
       runningRunId: this.currentRunId,
       queueDepth: this.queue.depth,
       lastSeq: state.lastSeq,
@@ -2269,11 +2290,27 @@ export class AgentPipeline {
     const s = this.status();
     const usage = this.deps.limiter.usage();
     const limits = this.deps.config().limits;
+    const state = s.paused
+      ? s.pausedReason
+        ? t("agentRuntime.pipeline.statePausedReason", { reason: oneLine(s.pausedReason, 80) })
+        : t("agentRuntime.pipeline.statePaused")
+      : s.runningRunId
+        ? t("agentRuntime.pipeline.stateWorking")
+        : t("agentRuntime.pipeline.stateIdle");
+    const cap =
+      limits.dailyBudgetUsd === null
+        ? t("agentRuntime.pipeline.capNone")
+        : t("agentRuntime.pipeline.capOf", { budget: limits.dailyBudgetUsd.toFixed(2) });
     return [
-      `State: ${s.paused ? `paused${s.pausedReason ? ` (${oneLine(s.pausedReason, 80)})` : ""}` : s.runningRunId ? "working" : "idle"}`,
-      `Queue: ${s.queueDepth}   Pending approvals: ${s.pendingApprovals}`,
-      `Last hour: ${usage.runsLastHour}/${limits.runsPerHour} runs   Last 24 h: USD ${usage.spentUsd.toFixed(2)}${limits.dailyBudgetUsd === null ? " (no daily cap)" : ` of ${limits.dailyBudgetUsd.toFixed(2)}`}`,
-      `Session turns: ${s.session.turns}   Consecutive failures: ${s.consecutiveFailures}`,
+      t("agentRuntime.pipeline.stateLine", { state }),
+      t("agentRuntime.pipeline.queueLine", { depth: s.queueDepth, approvals: s.pendingApprovals }),
+      t("agentRuntime.pipeline.spendLine", {
+        runs: usage.runsLastHour,
+        runsLimit: limits.runsPerHour,
+        spent: usage.spentUsd.toFixed(2),
+        cap,
+      }),
+      t("agentRuntime.pipeline.sessionLine", { turns: s.session.turns, failures: s.consecutiveFailures }),
     ].join("\n");
   }
 
@@ -2484,19 +2521,15 @@ export class AgentPipeline {
       return { ran: 0, skipped };
     }
     const cards = this.deps.lateCards;
-    const lines = runnable.map((c) => `- ${lateLine(c, now, true)}`);
-    const tail = cards
-      ? "What should I do? Reply 1 to run all of them, 2 to choose which ones, 3 to discard them."
-      : "They are kept; just ask from the Mac with wa agent catch-up and I will handle them.";
+    const lines = runnable.map((c) =>
+      t("agentRuntime.pipeline.lateRunnableItem", { line: lateLine(c, now, true) }),
+    );
+    const tail = cards ? t("agentRuntime.pipeline.lateAskTail") : t("agentRuntime.pipeline.lateKeptTail");
     const skippedPart = skipped.length > 0 ? `\n\n${lateSkippedNotice(skipped, now)}` : "";
     cards?.open(runnable.map((c) => c.messageId));
     await this.announce(
-      [
-        `I was offline and ${runnable.length} message(s) from you arrived in the meantime:`,
-        ...lines,
-        "",
-        tail,
-      ].join("\n") + skippedPart,
+      [t("agentRuntime.pipeline.lateArrived", { count: runnable.length }), ...lines, "", tail].join("\n") +
+        skippedPart,
       "notice",
       null,
     );
@@ -2553,9 +2586,10 @@ export class AgentPipeline {
         const text = found.find((m) => m.id === last.messageId)?.text;
         if (text) snippet = ` '${oneLine(text, 60)}'`;
       }
-      const many = sweep.inbox.length > 1 ? ` (${sweep.inbox.length} requests; the last one)` : "";
+      const many =
+        sweep.inbox.length > 1 ? t("agentRuntime.pipeline.restartMany", { count: sweep.inbox.length }) : "";
       this.bootNotices.push({
-        text: `A restart interrupted your request${many}${snippet}. It was not completed; if you still want it, just say so.`,
+        text: t("agentRuntime.pipeline.restartInterrupted", { many, snippet }),
         purpose: "notice",
         runId: null,
       });
@@ -2667,11 +2701,7 @@ export class AgentPipeline {
       messageId: c.messageId,
       at: c.timestamp,
       // Truncation carries an explicit marker, never silent.
-      text: clipWithMarker(
-        c.text,
-        MAX_FORWARDED_CHARS,
-        "the whole forwarded message is in the owner's own WhatsApp chat; read it with wa_get_message_context if you need it",
-      ),
+      text: clipWithMarker(c.text, MAX_FORWARDED_CHARS, t("agentRuntime.pipeline.forwardedReadRest")),
     });
     while (this.forwarded.length > MAX_FORWARDED_CONTEXT) this.forwarded.shift();
   }

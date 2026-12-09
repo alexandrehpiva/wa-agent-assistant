@@ -30,6 +30,7 @@ import type {
 } from "../core/agent-ports.js";
 import { processEnv } from "../core/env.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
 import {
   type AssistantConfig,
@@ -530,7 +531,7 @@ class AgentRuntime implements AssistantRuntime {
         await parts.gate?.require(
           "assistant.enable",
           {
-            operation: "resume the assistant",
+            operation: t("agentRuntime.runtime.resumeOperation"),
             source: source === "cli" ? "wa agent resume" : "self chat /resume",
           },
           source === "cli" ? "cli" : "unknown",
@@ -630,7 +631,7 @@ class AgentRuntime implements AssistantRuntime {
     return {
       agentStatus: async (): Promise<AgentStatus> => pipeline.status(),
       agentPause: async (input) => {
-        pipeline.pause(input.reason?.trim() || "paused with `wa agent pause`");
+        pipeline.pause(input.reason?.trim() || t("agentRuntime.runtime.pausedFromCli"));
         return { paused: true };
       },
       agentResume: async () => {
