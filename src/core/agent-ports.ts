@@ -78,7 +78,12 @@ export type IgnoreReason =
   | "command_handled"
   /** A lone security code; the row ends up `done` but is never a forwardable owner utterance. */
   | "lone_code"
-  | "rate_limited";
+  | "rate_limited"
+  /**
+   * The owner's request is parked (`skipped_stale` row) because every account is at its usage limit; the
+   * `UsageWaitResumer` runs it again when one comes back. Still the owner's speech.
+   */
+  | "usage_wait";
 
 export interface TriggerPolicy {
   decide(c: InboundCandidate, now: number): TriggerDecision;

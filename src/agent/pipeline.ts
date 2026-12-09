@@ -95,7 +95,7 @@ import {
 } from "./inbox/late-types.js";
 import type { ReplyRouter } from "./inbox/reply-router.js";
 import type { DefaultTriggerPolicy } from "./inbox/trigger-policy.js";
-import { backendSwitchNotice, type RunLimiter, usageLimitNotice } from "./limits.js";
+import { backendSwitchNotice, type RunLimiter, usageLimitNotice, usageWaitNotice } from "./limits.js";
 import { buildTurnPrompt, type ForwardedContext, PERSONA_VERSION, type TurnRequest } from "./prompt.js";
 import { describeBackend } from "./providers/provider-description.js";
 import { RunQueue } from "./queue.js";
@@ -112,6 +112,7 @@ import type { RunnerRequest } from "./runner/claude-runner.js";
 import type { AgentStoreEx } from "./store/agent-store.js";
 import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
 import { buildHistoryBlock, HISTORY_MAX_AGE_MS, type HistoryBlock } from "./trusted-history.js";
+import type { UsageWaitPort } from "./usage-wait.js";
 import { OwnerVoiceTranscripts, TURN_FILL_DEADLINE_MS } from "./voice-transcripts.js";
 
 /** Forwarded context is valid for 10 minutes. */
@@ -201,6 +202,11 @@ export interface PipelineDeps {
   reply: ReplySender;
   runTokens: RunTokenIssuer;
   limiter: RunLimiter;
+  /**
+   * Where the owner's requests wait while every account is at its usage limit. Absent: the request is refused with
+   * the limit notice and nothing resumes it.
+   */
+  usageWait?: UsageWaitPort;
   clock: Clock;
   logger: AssistantRuntimeDeps["logger"];
   /** Working directory of `claude` (already created by the runtime). */
@@ -1278,6 +1284,8 @@ export class AgentPipeline {
       }
     };
 
+    const park = (retryAt?: number, runId?: string) => this.parkOwnerBatch(batch, retryAt, runId);
+
     try {
       if (signal.aborted) {
         finishAll("cancelled", null);
@@ -1291,7 +1299,10 @@ export class AgentPipeline {
       if (!verdict.ok) {
         finishAll("skipped_policy", "rate_limited");
         const relayed = await this.relayWhileLimited(batch);
-        await sink(relayed === null ? verdict.message : `${verdict.message}\n\n${relayed}`, "notice", null);
+        // Every account at its plan limit: a request that was not relayed is kept and resumed when one comes back.
+        const parked = verdict.reason === "blocked" && relayed === null && park(verdict.retryAt);
+        const notice = parked ? usageWaitNotice(verdict.retryAt, this.deps.clock.now()) : verdict.message;
+        await sink(relayed === null ? notice : `${notice}\n\n${relayed}`, "notice", null);
         return;
       }
 
@@ -1595,6 +1606,7 @@ export class AgentPipeline {
         markupFallback,
         autoRetry,
         calls: callsOfRun,
+        park,
       });
     } finally {
       settleAll();
@@ -1608,7 +1620,13 @@ export class AgentPipeline {
     answered: { fresh: boolean; memoryHash: string | null },
     sink: (text: string, purpose: LedgerPurpose, runId: string | null) => Promise<void>,
     finishAll: (status: InboxRow["status"], reason: IgnoreReason | null, runId?: string) => void,
-    outcome: { markupFallback: boolean; autoRetry: AutoRetryState; calls: readonly ToolCallRecord[] } = {
+    outcome: {
+      markupFallback: boolean;
+      autoRetry: AutoRetryState;
+      calls: readonly ToolCallRecord[];
+      /** Parks the batch's requests until an account comes back; `false` = it cannot be parked. */
+      park?: (retryAt: number | undefined, runId: string) => boolean;
+    } = {
       markupFallback: false,
       autoRetry: "none",
       calls: [],
@@ -1655,19 +1673,31 @@ export class AgentPipeline {
       finishAll("cancelled", null, record.runId);
       return;
     }
-    finishAll("failed", null, record.runId);
     const now = this.deps.clock.now();
-    await sink(
-      failureNotice({
-        result,
-        config: this.deps.config(),
-        autoRetry: outcome.autoRetry,
-        calls: outcome.calls,
-        usageLimit: (resetsAt) => usageLimitNotice(resetsAt === null ? null : toEpochMs(resetsAt), now),
-      }),
-      "notice",
-      record.runId,
-    );
+    // The run hit the limit and every account is now blocked: when it did nothing yet, the request is kept (not
+    // failed) and resumed on its own. After tool calls it stays failed: running it again could repeat their effects.
+    const wait =
+      result.failure === "usage_limit" && outcome.calls.length === 0 ? this.deps.limiter.check() : null;
+    const parkedAt =
+      wait !== null && !wait.ok && wait.reason === "blocked" && outcome.park?.(wait.retryAt, record.runId)
+        ? wait
+        : null;
+    if (parkedAt !== null) {
+      await sink(usageWaitNotice(parkedAt.retryAt, now), "notice", record.runId);
+    } else {
+      finishAll("failed", null, record.runId);
+      await sink(
+        failureNotice({
+          result,
+          config: this.deps.config(),
+          autoRetry: outcome.autoRetry,
+          calls: outcome.calls,
+          usageLimit: (resetsAt) => usageLimitNotice(resetsAt === null ? null : toEpochMs(resetsAt), now),
+        }),
+        "notice",
+        record.runId,
+      );
+    }
     // With more than one account in the class, the usage limit is handled by the queue (per-account block and limiter
     // wait): one account at its limit and another logged out do not pause the assistant. With a single account, it
     // counts toward the circuit breaker.
@@ -2217,6 +2247,8 @@ export class AgentPipeline {
       pausedAt: null,
       consecutiveFailures: 0,
     });
+    // Requests parked for the usage limit were not resumed while paused.
+    this.deps.usageWait?.poke();
   }
 
   /** Cancels the current run, the preparation (transcription) and the pending items. */
@@ -2655,6 +2687,32 @@ export class AgentPipeline {
       runId: null,
       textLen: c.text === null ? null : c.text.length,
     };
+  }
+
+  /**
+   * Parks the owner's requests of the batch (`skipped_stale` with reason `usage_wait`, so a restart keeps them) and
+   * hands their ids to the resumer. Only requests the late-recovery path can read back are parked: all of them from
+   * the owner's phone in the self chat.
+   */
+  private parkOwnerBatch(batch: readonly WorkItem[], retryAt: number | undefined, runId?: string): boolean {
+    const port = this.deps.usageWait;
+    const self = this.deps.host.selfJid();
+    if (!port || self === null || !this.deps.host.getMessageContext || batch.length === 0) return false;
+    const parkable = batch.every(
+      ({ candidate: c }) => c.source === "phone" && c.fromMe && c.chatJid === self,
+    );
+    if (!parkable) return false;
+    for (const { candidate } of batch) {
+      this.deps.store.inbox.setStatus(candidate.messageId, "skipped_stale", {
+        reason: "usage_wait",
+        ...(runId ? { runId } : {}),
+      });
+    }
+    port.park(
+      batch.map((item) => item.candidate.messageId),
+      retryAt,
+    );
+    return true;
   }
 
   private finishRow(c: InboundCandidate, status: InboxRow["status"], reason: IgnoreReason | null): void {
