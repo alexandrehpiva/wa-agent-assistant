@@ -1423,7 +1423,7 @@ export class WaService implements RpcTarget, AssistantHost {
       await this.requireHuman("alias.remove", { alias: input.alias.trim() });
       const existing = this.store.resolveAlias(input.alias);
       if (!existing)
-        throw new WaError("NOT_FOUND", `No alias "${input.alias.trim()}". List them with listAliases.`);
+        throw new WaError("NOT_FOUND", t("misc.waService.aliasNotFound", { alias: input.alias.trim() }));
       ctx.chatJid = existing.jid;
       this.store.removeAlias(input.alias);
       return { ok: true } as const;
@@ -1478,7 +1478,7 @@ export class WaService implements RpcTarget, AssistantHost {
       });
     }
     if (!found) {
-      throw new WaError("NOT_FOUND", `No local chat for ${jid}: it has no synced messages yet.`);
+      throw new WaError("NOT_FOUND", t("misc.waService.noLocalChat", { jid }));
     }
     return this.presentChat(found);
   }
@@ -1542,7 +1542,7 @@ export class WaService implements RpcTarget, AssistantHost {
     const { jid, name } = await this.resolver.resolve(chat);
     const found = this.store.getContact(jid);
     if (found) return found;
-    if (jidKind(jid) !== "user") throw new WaError("NOT_FOUND", `No contact known for ${jid}.`);
+    if (jidKind(jid) !== "user") throw new WaError("NOT_FOUND", t("misc.waService.noContactKnown", { jid }));
     return { jid, phone: jidToPhone(jid), name, pushName: null, isBusiness: false };
   }
 
@@ -2208,9 +2208,9 @@ export class WaService implements RpcTarget, AssistantHost {
 
   private async prepareLocation(input: SendLocationInput): Promise<PreparedSend> {
     if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90)
-      throw new WaError("INVALID_INPUT", "`latitude` must be between -90 and 90.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.latitudeRange"));
     if (!Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180)
-      throw new WaError("INVALID_INPUT", "`longitude` must be between -180 and 180.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.longitudeRange"));
     const chat = await this.resolver.resolve(input.chat);
     return {
       draftInput: { type: "location", input: { ...input, chat: chat.jid } },
@@ -2292,11 +2292,12 @@ export class WaService implements RpcTarget, AssistantHost {
   private async preparePoll(input: SendPollInput): Promise<PreparedSend> {
     const options = input.options.map((o) => o.trim());
     if (options.length < 2 || options.length > 12)
-      throw new WaError("INVALID_INPUT", "`options` must have between 2 and 12 entries.");
-    if (options.some((o) => o === "")) throw new WaError("INVALID_INPUT", "Poll options cannot be empty.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.pollOptionsCount"));
+    if (options.some((o) => o === ""))
+      throw new WaError("INVALID_INPUT", t("misc.waService.pollOptionEmpty"));
     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length)
-      throw new WaError("INVALID_INPUT", "Poll options must be unique.");
-    if (input.question.trim() === "") throw new WaError("INVALID_INPUT", "`question` is empty.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.pollOptionsUnique"));
+    if (input.question.trim() === "") throw new WaError("INVALID_INPUT", t("misc.waService.questionEmpty"));
     const chat = await this.resolver.resolve(input.chat);
     const multipleAnswers = input.multipleAnswers ?? false;
     return {
@@ -2430,9 +2431,13 @@ export class WaService implements RpcTarget, AssistantHost {
   async discardDraft(input: { draftId: string }): Promise<{ ok: true }> {
     this.policy.assertCanRead();
     const draft = this.store.getDraft(input.draftId);
-    if (!draft) throw new WaError("NOT_FOUND", `Draft ${input.draftId} was not found.`);
+    if (!draft)
+      throw new WaError("NOT_FOUND", t("misc.waService.discardDraftNotFound", { id: input.draftId }));
     if (draft.status !== "pending")
-      throw new WaError("INVALID_INPUT", `Draft ${draft.id} is already ${draft.status}.`);
+      throw new WaError(
+        "INVALID_INPUT",
+        t("misc.waService.discardDraftNotPending", { id: draft.id, status: draft.status }),
+      );
     this.store.setDraftStatus(draft.id, "discarded");
     return { ok: true };
   }
@@ -2442,7 +2447,7 @@ export class WaService implements RpcTarget, AssistantHost {
   private async resolveGroup(chat: string): Promise<ResolvedChat> {
     const resolved = await this.resolver.resolve(chat);
     if (jidKind(resolved.jid) !== "group") {
-      throw new WaError("INVALID_INPUT", `${resolved.jid} is not a group chat (group JIDs end with @g.us).`);
+      throw new WaError("INVALID_INPUT", t("misc.waService.notGroupChat", { jid: resolved.jid }));
     }
     return resolved;
   }

@@ -233,6 +233,18 @@ const ptBR: Shape<typeof en> = {
       '"{target}" é um grupo. Para dar apelido a um grupo, informe o JID do grupo (por exemplo 120363000000000000@g.us).',
     aliasNotUserOrGroup: "Só conversas de usuário, contatos e grupos podem ter apelido (recebi {jid}).",
     updateNeedsField: "Informe pelo menos um de `subject` ou `description`.",
+    aliasNotFound: 'Não há apelido "{alias}". Liste os apelidos com listAliases.',
+    noLocalChat: "Não há conversa local para {jid}: ainda não há mensagens sincronizadas.",
+    noContactKnown: "Nenhum contato conhecido para {jid}.",
+    latitudeRange: "`latitude` precisa estar entre -90 e 90.",
+    longitudeRange: "`longitude` precisa estar entre -180 e 180.",
+    pollOptionsCount: "`options` precisa ter de 2 a 12 opções.",
+    pollOptionEmpty: "As opções da enquete não podem estar vazias.",
+    pollOptionsUnique: "As opções da enquete precisam ser diferentes entre si.",
+    questionEmpty: "`question` está vazio.",
+    discardDraftNotFound: "O rascunho {id} não foi encontrado.",
+    discardDraftNotPending: "O rascunho {id} já está {status}.",
+    notGroupChat: "{jid} não é um chat de grupo (JIDs de grupo terminam em @g.us).",
   },
   browserTools: {
     systemPrompt: {

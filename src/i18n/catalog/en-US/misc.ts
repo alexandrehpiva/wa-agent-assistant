@@ -227,6 +227,18 @@ export default {
       '"{target}" is a group. To alias a group, pass its explicit group JID (e.g. 120363000000000000@g.us).',
     aliasNotUserOrGroup: "Only user chats, contacts and groups can have an alias (got {jid}).",
     updateNeedsField: "Provide at least one of `subject` or `description`.",
+    aliasNotFound: 'No alias "{alias}". List them with listAliases.',
+    noLocalChat: "No local chat for {jid}: it has no synced messages yet.",
+    noContactKnown: "No contact known for {jid}.",
+    latitudeRange: "`latitude` must be between -90 and 90.",
+    longitudeRange: "`longitude` must be between -180 and 180.",
+    pollOptionsCount: "`options` must have between 2 and 12 entries.",
+    pollOptionEmpty: "Poll options cannot be empty.",
+    pollOptionsUnique: "Poll options must be unique.",
+    questionEmpty: "`question` is empty.",
+    discardDraftNotFound: "Draft {id} was not found.",
+    discardDraftNotPending: "Draft {id} is already {status}.",
+    notGroupChat: "{jid} is not a group chat (group JIDs end with @g.us).",
   },
   browserTools: {
     systemPrompt: {
