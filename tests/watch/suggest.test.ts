@@ -3,7 +3,7 @@ import type { ContextPack } from "../../src/watch/context.js";
 import { findUngrounded, invalidBases, markUngrounded } from "../../src/watch/grounding.js";
 import {
   buildSuggestPrompt,
-  CHECKED_NOTE,
+  checkedNote,
   parseSuggestion,
   type SuggestRunner,
   suggestReply,
@@ -121,7 +121,7 @@ describe("grounded suggestion: hallucination regression", () => {
     expect(out.message).not.toContain("Friday [confirm]");
     expect(out.message).toContain('Unknown: confirm "R$ 12.000"');
     expect(out.message).toContain("Confidence: low.");
-    expect(out.message).toContain(CHECKED_NOTE);
+    expect(out.message).toContain(checkedNote());
   });
 
   it("Given the same question, when the second draft asks back instead of inventing, then it is delivered clean with its base and gaps", async () => {
@@ -393,7 +393,7 @@ describe("scheduled summary: hallucination regression", () => {
     });
     expect(runner.prompts[1]).toContain("basis cites an id that does not exist");
     expect(out.kind).toBe("summarized");
-    expect(out.message).toContain(CHECKED_NOTE);
+    expect(out.message).toContain(checkedNote());
   });
 
   it("Given two answers out of format, when summarizing, then only the fixed notice goes out", async () => {

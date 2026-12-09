@@ -9,6 +9,7 @@
 
 import type { Alias, Contact, GroupInfo } from "../core/types.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { maskPhone, ruleText, safe } from "./text.js";
 import {
   type ActiveWindow,
@@ -86,7 +87,7 @@ function norm(text: string): string {
 }
 
 function contactName(c: Contact): string {
-  return safe(c.alias ?? c.name ?? c.verifiedName ?? c.pushName ?? "no name");
+  return safe(c.alias ?? c.name ?? c.verifiedName ?? c.pushName ?? t("watch.proposal.noName"));
 }
 
 /**
@@ -106,12 +107,20 @@ export async function resolveCandidates(
   };
   const digits = query.replace(/\D/g, "");
   if (/^\+?[\d\s()-]{10,}$/.test(query.trim()) && digits.length >= 10 && digits.length <= 15) {
-    push({ chatJid: `${digits}@s.whatsapp.net`, kind: "person", display: `number ${maskPhone(digits)}` });
+    push({
+      chatJid: `${digits}@s.whatsapp.net`,
+      kind: "person",
+      display: t("watch.proposal.displayNumber", { number: maskPhone(digits) }),
+    });
   }
   for (const a of await ports.listAliases()) {
     if (norm(a.alias) === q) {
       const kind: WatchTargetKind = a.jid.endsWith("@g.us") ? "group" : "person";
-      push({ chatJid: a.jid, kind, display: `alias "${safe(a.alias)}" (${maskPhone(a.jid)})` });
+      push({
+        chatJid: a.jid,
+        kind,
+        display: t("watch.proposal.displayAlias", { alias: safe(a.alias), chat: maskPhone(a.jid) }),
+      });
     }
   }
   const groups = async () => {
@@ -119,7 +128,7 @@ export async function resolveCandidates(
       push({
         chatJid: g.jid,
         kind: "group",
-        display: `group "${safe(g.subject)}" (${g.participants.length} people)`,
+        display: t("watch.proposal.displayGroup", { subject: safe(g.subject), count: g.participants.length }),
       });
     }
   };
@@ -168,16 +177,21 @@ export function ruleOf(base: ProposalSpec["base"]): string {
   return ruleText(job);
 }
 
-const ACTION_TEXT: Record<WatchAction, string> = {
-  suggest_reply: "I send you a suggested reply here, with its basis and what I do not know",
-  notify: "I notify you here (without suggesting text)",
-  summarize: "I send you a summary of what was said here, with the basis and what is waiting for you",
-};
+function actionText(action: WatchAction): string {
+  switch (action) {
+    case "suggest_reply":
+      return t("watch.proposal.action.suggestReply");
+    case "notify":
+      return t("watch.proposal.action.notify");
+    case "summarize":
+      return t("watch.proposal.action.summarize");
+  }
+}
 
 function groupNote(mode: GroupMode | undefined, cooldownSec: number): string {
   return mode === "all"
-    ? ` (group: every message, at most one notice every ${Math.round(cooldownSec / 60)} min)`
-    : " (group: only when they mention you or reply to a message of yours)";
+    ? t("watch.proposal.groupEveryNote", { minutes: Math.round(cooldownSec / 60) })
+    : t("watch.proposal.groupMentionNote");
 }
 
 /** Builds the proposal: candidates, sessions and paths checked. Fails clearly when something was not found. */
@@ -186,13 +200,13 @@ export async function buildProposal(input: ProposeInput, ports: ProposalPorts): 
   if (input.targets.length > WATCH_LIMITS.maxTargets)
     throw new WaError("INVALID_INPUT", `at most ${WATCH_LIMITS.maxTargets} chats per watch`);
   const targets: ProposalSpec["targets"] = [];
-  for (const t of input.targets) {
-    const candidates = await resolveCandidates(t.query, ports, t.kind);
+  for (const target of input.targets) {
+    const candidates = await resolveCandidates(target.query, ports, target.kind);
     targets.push({
-      label: (t.label ?? t.query).trim().slice(0, WATCH_LIMITS.maxLabelChars),
-      query: t.query,
+      label: (target.label ?? target.query).trim().slice(0, WATCH_LIMITS.maxLabelChars),
+      query: target.query,
       candidates,
-      ...(t.groupMode ? { groupMode: t.groupMode } : {}),
+      ...(target.groupMode ? { groupMode: target.groupMode } : {}),
     });
   }
   const sessions: string[] = [];
@@ -247,44 +261,54 @@ export async function buildProposal(input: ProposeInput, ports: ProposalPorts): 
 
 export const LETTERS = "ABCDEFGHIJ";
 /** Giving up is done through the conversation (the card interpreter reads it); there is no magic word. */
-export const GIVE_UP = "To give up, just tell me.";
+export function giveUpText(): string {
+  return t("watch.proposal.giveUp");
+}
 
 /** Card written by the daemon. Only owner labels, sanitized names and masked numbers. */
 export function proposalCard(p: ProposalSpec): string {
   const b = p.base;
-  const lines = [`[New watch] "${safe(b.name)}": check it before I activate it.`, "Who to watch:"];
+  const lines = [t("watch.proposal.cardTitle", { name: safe(b.name) }), t("watch.proposal.whoToWatch")];
   const cooldown = b.triggerConfig?.groupCooldownSec ?? DEFAULT_TRIGGER_CONFIG.groupCooldownSec;
   const keyword = b.trigger === "keyword" || b.trigger === "schedule";
-  p.targets.forEach((t, i) => {
+  p.targets.forEach((target, i) => {
     const options =
-      t.candidates.length === 0
-        ? `I found nobody for "${safe(t.query)}"`
-        : t.candidates
+      target.candidates.length === 0
+        ? t("watch.proposal.nobodyFound", { query: safe(target.query) })
+        : target.candidates
             .map(
               (c, j) =>
-                `${j + 1}) ${c.display}${c.kind === "group" && !keyword ? groupNote(t.groupMode, cooldown) : ""}`,
+                `${j + 1}) ${c.display}${c.kind === "group" && !keyword ? groupNote(target.groupMode, cooldown) : ""}`,
             )
             .join("  ");
-    lines.push(`${LETTERS[i]}) ${safe(t.label)}: ${options}`);
+    lines.push(`${LETTERS[i]}) ${safe(target.label)}: ${options}`);
   });
   lines.push(
-    `Rule: ${ruleOf(b)}; ${ACTION_TEXT[b.action]}.${b.trigger === "schedule" ? "" : " Once per burst."} I never send, react or mark anything as read for them.`,
+    t("watch.proposal.ruleLine", {
+      rule: ruleOf(b),
+      action: actionText(b.action),
+      once: b.trigger === "schedule" ? "" : t("watch.proposal.oncePerBurst"),
+    }),
   );
   const sources = [
-    ...p.sessionNames.map((n) => `session "${safe(n)}"`),
+    ...p.sessionNames.map((n) => t("watch.proposal.sessionSource", { name: safe(n) })),
     ...b.context.paths.map((path) => `"${safe(path.split("/").slice(-2).join("/"))}"`),
   ];
   lines.push(
-    `Context: the last ${b.context.messages} messages of the chat${sources.length ? `, ${sources.join(", ")} (read-only)` : ""}.`,
+    t("watch.proposal.contextLine", {
+      messages: b.context.messages,
+      sources: sources.length ? t("watch.proposal.sourcesSuffix", { sources: sources.join(", ") }) : "",
+    }),
   );
-  if (b.instructions) lines.push(`Instructions: ${safe(b.instructions)}`);
-  if (p.targets.some((t) => t.candidates.length === 0)) {
-    lines.push("I cannot activate it like this: tell me again who it is, with another name or the number.");
-  } else if (p.targets.every((t) => t.candidates.length === 1)) {
-    lines.push(`Reply 1 to activate. ${GIVE_UP}`);
+  if (b.instructions)
+    lines.push(t("watch.proposal.instructionsLine", { instructions: safe(b.instructions) }));
+  if (p.targets.some((target) => target.candidates.length === 0)) {
+    lines.push(t("watch.proposal.cannotActivate"));
+  } else if (p.targets.every((target) => target.candidates.length === 1)) {
+    lines.push(t("watch.proposal.replyOne", { giveUp: giveUpText() }));
   } else {
     const example = p.targets.map(() => "1").join(", ");
-    lines.push(`Reply with the number of each one, in order (e.g. "${example}"). ${GIVE_UP}`);
+    lines.push(t("watch.proposal.replyNumbers", { example, giveUp: giveUpText() }));
   }
   return lines.join("\n");
 }
@@ -317,13 +341,16 @@ export function checkPicks(picks: readonly number[], p: Pick<ProposalSpec, "targ
   if (picks.length !== p.targets.length) {
     return {
       kind: "invalid",
-      reason: `expected ${p.targets.length} picks, one for each (got ${picks.length})`,
+      reason: t("watch.proposal.expectedPicks", { expected: p.targets.length, got: picks.length }),
     };
   }
   for (const [i, pick] of picks.entries()) {
     const max = p.targets[i]?.candidates.length ?? 0;
     if (!Number.isInteger(pick) || pick < 1 || pick > max)
-      return { kind: "invalid", reason: `option ${pick} does not exist for ${LETTERS[i]}` };
+      return {
+        kind: "invalid",
+        reason: t("watch.proposal.optionMissing", { pick, letter: LETTERS[i] ?? "" }),
+      };
   }
   return { kind: "confirm", picks: [...picks] };
 }

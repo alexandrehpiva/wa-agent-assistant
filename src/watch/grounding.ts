@@ -9,6 +9,7 @@
  * the model's job, and the daemon does not pretend that a word regex is a check. The owner is told in the message
  * itself that only this was checked.
  */
+import { t } from "../i18n/index.js";
 import type { ContextPack } from "./context.js";
 
 export const ISSUE_KINDS = ["number", "url", "email", "leak", "base"] as const;
@@ -108,12 +109,12 @@ export function markUngrounded(text: string, issues: readonly GroundingIssue[]):
   for (const issue of issues) {
     if (issue.kind === "base") continue;
     if (issue.kind === "leak") {
-      out = out.replace(issue.value, "[removed]");
+      out = out.replace(issue.value, t("watch.grounding.removedMark"));
       continue;
     }
     const at = out.indexOf(issue.value);
     if (at >= 0)
-      out = `${out.slice(0, at + issue.value.length)} [confirm]${out.slice(at + issue.value.length)}`;
+      out = `${out.slice(0, at + issue.value.length)}${t("watch.grounding.confirmMark")}${out.slice(at + issue.value.length)}`;
   }
   return out;
 }
