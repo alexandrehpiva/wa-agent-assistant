@@ -23,11 +23,11 @@ const ptBR: Shape<typeof en> = {
     staleOutsideWindow: "[Vigílias] Fora do horário das vigílias, chegaram mensagens que você não respondeu:",
     staleItem: "{name}: {label}, {messages} {span}",
     staleNoSuggestions: "Não sugeri respostas para essas porque já passou muito tempo. Se quiser, me peça.",
-    limitPerHour: `{header} Chegou ao limite de {max} avisos por hora. Até a próxima hora as rajadas novas ficam sem aviso (vejo tudo com /watches).`,
+    limitPerHour: `{header} Chegou ao limite de {max} avisos por hora. Até a próxima hora as rajadas novas ficam sem aviso (vejo tudo com /vigias).`,
     limitPerDay:
       "{header} Chegou ao limite de {max} avisos no dia. Até amanhã as rajadas novas ficam sem aviso.",
     pausedByFailures:
-      "{header} Pausei a vigília depois de {failures} falhas seguidas. Para retomar: /watch resume {name}.",
+      "{header} Pausei a vigília depois de {failures} falhas seguidas. Para retomar: /vigia retoma {name}.",
     state: { active: "ativa", paused: "pausada", deleted: "apagada" },
     action: { suggestReply: "sugere resposta", summarize: "resume", notifyOnly: "só avisa" },
     mentionsOnly: " (só menção)",
@@ -163,7 +163,7 @@ const ptBR: Shape<typeof en> = {
     optionMissing: "a opção {pick} não existe para {letter}",
   },
   service: {
-    cardClosed: "Esse cartão da vigília não está mais aberto.",
+    cardClosed: "Esse cartão de vigília não está mais aberto.",
     maskedGroup: "grupo",
     editCardTitle: `{header} Mudar assim (confira antes de eu aplicar):`,
     editAddLine: "incluir {letter}) {label}: {options}",
@@ -246,23 +246,22 @@ const ptBR: Shape<typeof en> = {
     label: {
       instructions: "suas instruções da vigília",
     },
-    checkedNote:
-      "Só conferi números, links, e-mails e as fontes citadas; o resto é da IA e pode estar errado.",
+    checkedNote: "Conferi só números, links, e-mails e as fontes citadas; o resto é da IA e pode ter erro.",
     confidence: { high: "alta", medium: "média", low: "baixa" },
     out: {
-      missingFact: `confirmar "{value}" (não encontrado no contexto)`,
+      missingFact: `confirmar "{value}" (não achei no contexto)`,
       whatArrived: "O que chegou: {summary}",
-      suggestedReply: "Resposta sugerida (confira antes de enviar):",
+      suggestedReply: "Sugestão de resposta (confira antes de enviar):",
       basedOn: "Baseado em: {sources}",
       basedOnNothing: "nada do contexto (só um pedido de tempo ou uma pergunta de volta)",
       basedOnPeriod: "as mensagens do período",
       unknown: "Não sei: {missing}",
       lowAudio: "Áudio transcrito com baixa confiança: {ids}.",
       confidence: "Confiança: {level}.",
-      confirmLegend: `"[confirmar]" = não encontrei isso nas mensagens nem nas suas fontes.`,
-      digestLegend: `"[confirmar]" = não encontrei isso nas mensagens.`,
-      digestTruncated: "Só li as mensagens mais recentes do período (o resto ficou de fora).",
-      waitingForYou: "Esperando por você: {items}",
+      confirmLegend: `"[confirmar]" = não achei isso nas mensagens nem nas suas fontes.`,
+      digestLegend: `"[confirmar]" = não achei isso nas mensagens.`,
+      digestTruncated: "Li só as mensagens mais recentes do período (o resto ficou de fora).",
+      waitingForYou: "Esperando você: {items}",
     },
     fallback: {
       suggest:
@@ -272,8 +271,8 @@ const ptBR: Shape<typeof en> = {
     why: {
       runFailed: "a execução falhou",
       notExpected: "a resposta não veio no formato esperado",
-      ungroundedDraft: "o rascunho afirmou coisas que não encontrei nas mensagens nem nas suas fontes",
-      ungroundedSummary: "o resumo afirmou coisas que não encontrei nas mensagens",
+      ungroundedDraft: "o rascunho afirmava coisas que não achei nas mensagens nem nas suas fontes",
+      ungroundedSummary: "o resumo afirmava coisas que não achei nas mensagens",
     },
   },
   module: {
