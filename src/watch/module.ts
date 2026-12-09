@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { AssistantModuleDescriptor, ModuleRpcContext } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { registerWatchCli } from "./cli.js";
 import { triggerFromInput } from "./proposal.js";
 import type { WatchService } from "./service.js";
@@ -419,16 +420,17 @@ function queriesFromOwner(ownerText: string, queries: readonly string[]): boolea
  * hours) still proposes when each person or group (and, in an edit, the watch name) is in the owner's words; the
  * numbered card remains the lock, and nothing changes without his answer.
  */
-const TAINTED_PROPOSE =
-  "watch_tainted: this turn read third-party content and the people or groups of the watch are not in the owner's own words of this message, so no card was sent. Ask the owner, in the language he writes in and in one short sentence, who exactly he wants watched (names as he says them). Never ask him to type a phrase or a command.";
+function taintedProposeText(): string {
+  return t("watch.module.taintedPropose");
+}
 
 function requireOwnerTurn(
   b: WatchBinding,
   ctx: ModuleRpcContext,
   ownerWords: readonly string[],
   messages: { notOwner: string; tainted: string } = {
-    notOwner: "a watch is created only from the owner's own request in his chat",
-    tainted: TAINTED_PROPOSE,
+    notOwner: t("watch.module.notOwnerCreate"),
+    tainted: taintedProposeText(),
   },
 ): boolean {
   const run = ctx.runId ? b.runContext(ctx.runId) : null;
@@ -452,15 +454,19 @@ function requireOwnerTurn(
 function ownerWatchChange(name: string, ctx: ModuleRpcContext, verb: "resume" | "delete"): unknown {
   const b = need();
   const simulated = requireOwnerTurn(b, ctx, [name], {
-    notOwner: `a watch is ${verb === "resume" ? "resumed" : "deleted"} only from the owner's own request in his chat`,
-    tainted:
-      "watch_tainted: this turn read third-party content and the watch name is not in the owner's own words of this message, so nothing changed. Ask the owner, in the language he writes in and in one short sentence, which watch he means. Never ask him to type a phrase or a command.",
+    notOwner: t("watch.module.notOwnerChange", {
+      action: verb === "resume" ? t("watch.module.resumedWord") : t("watch.module.deletedWord"),
+    }),
+    tainted: t("watch.module.taintedChange"),
   });
   const job = b.service.store.resolveJob(name);
   if (!job || job.state === "deleted")
     throw new WaError("NOT_FOUND", `no watch named "${name}"`, { reason: "not_found" });
   if (simulated)
-    return { [verb === "resume" ? "resumed" : "deleted"]: job.name, note: "simulated: nothing changed" };
+    return {
+      [verb === "resume" ? "resumed" : "deleted"]: job.name,
+      note: t("watch.module.simulatedNothing"),
+    };
   if (verb === "resume") return { resumed: b.service.resume(job.id).job.name };
   return { deleted: b.service.remove(job.id).removed };
 }
@@ -469,14 +475,12 @@ function ownerWatchChange(name: string, ctx: ModuleRpcContext, verb: "resume" | 
 function afterCard(b: WatchBinding, ctx: ModuleRpcContext, simulated: boolean, card: string, ready: boolean) {
   if (simulated && ctx.runId) {
     b.markRunTainted(ctx.runId);
-    return { ok: true, ready, card, note: "simulated: the card was not sent" };
+    return { ok: true, ready, card, note: t("watch.module.simulatedNoCard") };
   }
   return {
     ok: true,
     ready,
-    note: ready
-      ? "The daemon sent the owner a card with the numbered options. Do not repeat or summarize it; say in one short sentence that he answers the card with the numbers or in his own words (the daemon reads the numbers; his words go through the daemon's card interpreter). Nothing changes until he answers."
-      : "The daemon sent the owner a card saying it could not find someone. Ask him, in one short sentence, for another name or the phone number.",
+    note: ready ? t("watch.module.cardSentNumbered") : t("watch.module.cardSentNobody"),
   };
 }
 
