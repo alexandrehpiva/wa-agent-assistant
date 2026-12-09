@@ -79,13 +79,13 @@ describe("owner chat in Portuguese", () => {
     expect(texts).not.toContain("Paused.");
   });
 
-  it("Given Portuguese is on, When the owner sends /uso, sim and nao style approvals, Then the old words are understood", async () => {
+  it("Given Portuguese is on, When the owner sends /uso, /sim and /não approvals, Then the old words are understood", async () => {
     const h = createHarness({ deps: { language: control() } });
     await say(h, "/lang pt");
 
     await say(h, "/uso");
-    await say(h, "sim ZZZZ");
-    await say(h, "não ZZZZ");
+    await say(h, "/sim ZZZZ");
+    await say(h, "/não ZZZZ");
     const texts = h.reply.texts();
 
     expect(texts.some((text) => text.includes("O /usage não está disponível"))).toBe(true);
