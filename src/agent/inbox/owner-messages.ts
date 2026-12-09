@@ -11,6 +11,7 @@
  */
 import type { InboxRow, InboxStatus } from "../../core/agent-ports.js";
 import type { Message } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import { formatLocal } from "../daemon-state.js";
 import { neutralize } from "../prompt.js";
 
@@ -258,16 +259,28 @@ export function buildOwnerMessagesBlock(
   const current = new Set(currentIds);
   // A voice note without text appears with its id and what to do, and never disappears (the model once guessed the content).
   const gapLines = gaps.map((g) =>
-    g.reason === "media_unavailable"
-      ? `- id ${safeId(g.id)} at ${formatLocal(g.at, now)}, voice note: NOT AVAILABLE ANY MORE (WhatsApp no longer serves this audio, so nobody can hear it); if it matters, tell the owner that this audio is no longer available and never guess what it said`
-      : `- id ${safeId(g.id)} at ${formatLocal(g.at, now)}, voice note: no transcript yet; read it with wa_read_message (messageId ${safeId(g.id)}) before using or relaying it, never guess what it said`,
+    t(
+      g.reason === "media_unavailable"
+        ? "agentChat.ownerMessages.gapUnavailable"
+        : "agentChat.ownerMessages.gapNoTranscript",
+      { id: safeId(g.id), time: formatLocal(g.at, now) },
+    ),
   );
   return [
     "<owner_messages>",
-    "The owner's own recent messages in this chat (oldest first), read by the daemon from its database; a voice note shows the daemon's transcript. To pass any of them on to a session exactly as he wrote or spoke it, call wa_sessions_inbox_send with that session and ownerMessageIds: [the id] (several ids in order for a request split over messages). The daemon checks each id itself and delivers the stored text, so this works in any turn, also one that read third-party content.",
-    ...messages.map(
-      (m) =>
-        `- id ${safeId(m.id)} at ${formatLocal(m.at, now)}, ${m.kind === "voice" ? "voice note" : "typed"}${current.has(m.id) ? " (this turn)" : ""}${m.lateMin !== undefined ? ` (NOT PROCESSED: it arrived ${m.lateMin} min late while the assistant was offline, so nothing was done with it yet)` : ""}: "${excerpt(m.text)}"`,
+    t("agentChat.ownerMessages.preamble"),
+    ...messages.map((m) =>
+      t("agentChat.ownerMessages.line", {
+        id: safeId(m.id),
+        time: formatLocal(m.at, now),
+        kind:
+          m.kind === "voice"
+            ? t("agentChat.ownerMessages.kindVoice")
+            : t("agentChat.ownerMessages.kindTyped"),
+        thisTurn: current.has(m.id) ? t("agentChat.ownerMessages.thisTurn") : "",
+        late: m.lateMin !== undefined ? t("agentChat.ownerMessages.late", { min: m.lateMin }) : "",
+        text: excerpt(m.text),
+      }),
     ),
     ...gapLines,
     "</owner_messages>",

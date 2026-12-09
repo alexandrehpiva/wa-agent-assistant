@@ -7,6 +7,7 @@
  * No phonetic key, no stop-word list, no verbs: tolerance to voice errors ("Atla" for "Atlas") is the model's job,
  * since it sees the catalog and passes the right name.
  */
+import { t } from "../../i18n/index.js";
 import { containsPhrase, containsWordsInOrder, normalizeText } from "./text.js";
 
 export interface SessionRef {
@@ -194,7 +195,7 @@ export function literalMentions(
  * message (a card with a generic option); carrying the id prefix means it only matches if the owner writes the id.
  */
 export function unnamedSessionName(sessionId: string): string {
-  return `unnamed (${sessionId.slice(0, 8).toLowerCase()})`;
+  return t("agentChat.sessionMatch.unnamedSession", { id: sessionId.slice(0, 8).toLowerCase() });
 }
 
 /** A lone digit picking a card option ("2", "2."), or `null`. Structural: no "the", "option" or "yes" words. */
