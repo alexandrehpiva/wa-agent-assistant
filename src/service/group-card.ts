@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import type { GroupParticipantAction, MediaKind } from "../core/api.js";
 import { sanitizeOutboundText } from "../core/sanitize-outbound.js";
 import { WaError } from "../core/types.js";
+import { t, tn } from "../i18n/index.js";
 
 /** Cap on a card's content (a send to the own chat accepts 20 thousand characters, leaving room for the rest). */
 export const GROUP_CARD_MAX_CONTENT_CHARS = 15_000;
@@ -51,7 +52,7 @@ function excerpt(text: string): string {
   const clean = sanitizeOutboundText(text).trim();
   return clean.length <= THIRD_PARTY_EXCERPT_CHARS
     ? clean
-    : `${clean.slice(0, THIRD_PARTY_EXCERPT_CHARS - 3)}... (excerpt)`;
+    : t("misc.groupCard.excerptTruncated", { text: clean.slice(0, THIRD_PARTY_EXCERPT_CHARS - 3) });
 }
 
 /** Trailing digits of the group id shown on the card (a stable differentiator between groups with the same name). */
@@ -64,12 +65,14 @@ const GROUP_ID_TAIL_DIGITS = 6;
 export function groupLabel(name: string | null, jid: string, participants: number | null = null): string {
   const clean = name ? oneLine(name, GROUP_NAME_MAX_CHARS) : "";
   const user = jid.slice(0, jid.indexOf("@") < 0 ? jid.length : jid.indexOf("@"));
-  const people =
+  const id = user.slice(-GROUP_ID_TAIL_DIGITS);
+  const facts =
     participants === null
-      ? "unknown participants"
-      : `${participants} participant${participants === 1 ? "" : "s"}`;
-  const facts = `(${people}, id ending in ${user.slice(-GROUP_ID_TAIL_DIGITS)})`;
-  return clean === "" ? `no name ${facts}` : `${quoted(clean)} ${facts}`;
+      ? t("misc.groupCard.label.unknownFacts", { id })
+      : tn("misc.groupCard.label.facts", participants, { id });
+  return clean === ""
+    ? t("misc.groupCard.label.noName", { facts })
+    : t("misc.groupCard.label.named", { name: quoted(clean), facts });
 }
 
 /** Normalized name to compare groups and chats (no accents, case, control characters or repeated spaces). */
@@ -85,20 +88,19 @@ export function normalizedName(name: string): string {
 /** Card warning when another known group or chat has the same normalized name. */
 export function sameNameWarning(others: number, creating = false): string | null {
   if (others <= 0) return null;
-  const which = others === 1 ? "another group or chat" : `${others} other groups or chats`;
   return creating
-    ? `Warning: ${which} with this same name already exists.`
-    : `Warning: ${which} with this same name exists. Check the participant count and the end of the id before answering.`;
+    ? tn("misc.groupCard.sameName.creating", others)
+    : tn("misc.groupCard.sameName.existing", others);
 }
 
 /** Where a person's name on the card comes from (the number always comes first and is never cut). */
 export type PersonNameSource = "alias" | "saved" | "verified" | "self_declared";
 
-const NAME_SOURCE_WORDS: Readonly<Record<PersonNameSource, string>> = {
-  alias: "alias you gave",
-  saved: "name saved by you",
-  verified: "verified business name",
-  self_declared: "name the person chose",
+const NAME_SOURCE_WORDS: Readonly<Record<PersonNameSource, () => string>> = {
+  alias: () => t("misc.groupCard.nameSource.alias"),
+  saved: () => t("misc.groupCard.nameSource.saved"),
+  verified: () => t("misc.groupCard.nameSource.verified"),
+  self_declared: () => t("misc.groupCard.nameSource.selfDeclared"),
 };
 
 /**
@@ -113,29 +115,33 @@ export function personLine(input: {
 }): string {
   const name = input.name ? oneLine(input.name, 60) : "";
   if (name === "" || input.source === null) return input.number;
-  return `${input.number} (${NAME_SOURCE_WORDS[input.source]}: ${quoted(name)})`;
+  return t("misc.groupCard.person.withName", {
+    number: input.number,
+    source: NAME_SOURCE_WORDS[input.source](),
+    name: quoted(name),
+  });
 }
 
-const MEDIA_WORDS: Readonly<Record<MediaKind, string>> = {
-  image: "Photo",
-  video: "Video",
-  audio: "Audio",
-  voice: "Voice note",
-  document: "Document",
-  sticker: "Sticker",
+const MEDIA_WORDS: Readonly<Record<MediaKind, () => string>> = {
+  image: () => t("misc.groupCard.media.image"),
+  video: () => t("misc.groupCard.media.video"),
+  audio: () => t("misc.groupCard.media.audio"),
+  voice: () => t("misc.groupCard.media.voice"),
+  document: () => t("misc.groupCard.media.document"),
+  sticker: () => t("misc.groupCard.media.sticker"),
 };
 
-const PARTICIPANT_WORDS: Readonly<Record<GroupParticipantAction, string>> = {
-  add: "Add",
-  remove: "Remove",
-  promote: "Make admin",
-  demote: "Remove admin",
+const PARTICIPANT_WORDS: Readonly<Record<GroupParticipantAction, () => string>> = {
+  add: () => t("misc.groupCard.participantAction.add"),
+  remove: () => t("misc.groupCard.participantAction.remove"),
+  promote: () => t("misc.groupCard.participantAction.promote"),
+  demote: () => t("misc.groupCard.participantAction.demote"),
 };
 
 function sizeWords(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return t("misc.groupCard.size.bytes", { size: bytes });
+  if (bytes < 1024 * 1024) return t("misc.groupCard.size.kb", { size: Math.round(bytes / 1024) });
+  return t("misc.groupCard.size.mb", { size: (bytes / (1024 * 1024)).toFixed(1) });
 }
 
 /** `"text"` as a card block. */
@@ -157,9 +163,9 @@ function replyLine(reply: ReplyContext): string {
   const clean = reply.text === null ? "" : sanitizeOutboundText(reply.text).replace(/\s+/g, " ").trim();
   const shown =
     clean === ""
-      ? `(${reply.kind}, no text)`
+      ? t("misc.groupCard.reply.noText", { kind: reply.kind })
       : quoted(clean.length <= REPLY_EXCERPT_CHARS ? clean : `${clean.slice(0, REPLY_EXCERPT_CHARS - 3)}...`);
-  return `In reply to the message from ${reply.author}: ${shown}`;
+  return t("misc.groupCard.reply.from", { author: reply.author, shown });
 }
 
 /** Text to the group: the exact text, the quoted message (author and excerpt) and each mentioned person, by number. */
@@ -172,7 +178,7 @@ export function textBody(
   return [
     quoted(text),
     ...(options.reply ? [replyLine(options.reply)] : []),
-    ...(mentions.length > 0 ? [`Mentioning: ${mentions.join(", ")}`] : []),
+    ...(mentions.length > 0 ? [t("misc.groupCard.mentioning", { mentions: mentions.join(", ") })] : []),
   ].join("\n");
 }
 
@@ -197,7 +203,11 @@ export function mediaBody(input: {
   reply?: ReplyContext | null;
 }): string {
   const lines = [
-    `${MEDIA_WORDS[input.kind]}, file ${quoted(oneLine(input.realName, 120))} (${sizeWords(input.sizeBytes)})`,
+    t("misc.groupCard.media.fileLine", {
+      kind: MEDIA_WORDS[input.kind](),
+      file: quoted(oneLine(input.realName, 120)),
+      size: sizeWords(input.sizeBytes),
+    }),
   ];
   if (
     input.declaredName !== undefined &&
@@ -212,15 +222,16 @@ export function mediaBody(input: {
         { reason: "group_text_not_displayable", field: "fileName" },
       );
     }
-    lines.push(`Name that will appear in the group (chosen by the requester): ${quoted(input.declaredName)}`);
+    lines.push(t("misc.groupCard.media.declaredName", { name: quoted(input.declaredName) }));
   }
-  if (input.sha256) lines.push(`File check (sha256): ${input.sha256.slice(0, SHA_SHOWN_CHARS)}`);
+  if (input.sha256)
+    lines.push(t("misc.groupCard.media.sha256", { sha256: input.sha256.slice(0, SHA_SHOWN_CHARS) }));
   if (input.caption !== undefined) {
     assertShownExactly(input.caption, "caption");
-    lines.push(`Caption: ${quoted(input.caption)}`);
+    lines.push(t("misc.groupCard.media.caption", { caption: quoted(input.caption) }));
   }
   if (input.reply) lines.push(replyLine(input.reply));
-  lines.push("The exact media is in the message right above this card.");
+  lines.push(t("misc.groupCard.exactMediaAbove"));
   return lines.join("\n");
 }
 
@@ -230,14 +241,16 @@ export function locationBody(input: {
   name?: string;
   address?: string;
 }): string {
-  const lines = [`Location ${input.latitude}, ${input.longitude}`];
+  const lines = [
+    t("misc.groupCard.location.coordinates", { latitude: input.latitude, longitude: input.longitude }),
+  ];
   if (input.name !== undefined) {
     assertShownExactly(input.name, "name");
-    lines.push(`Name: ${quoted(input.name)}`);
+    lines.push(t("misc.groupCard.nameLine", { name: quoted(input.name) }));
   }
   if (input.address !== undefined) {
     assertShownExactly(input.address, "address");
-    lines.push(`Address: ${quoted(input.address)}`);
+    lines.push(t("misc.groupCard.location.address", { address: quoted(input.address) }));
   }
   return lines.join("\n");
 }
@@ -246,7 +259,7 @@ export function contactBody(contacts: readonly { displayName: string; phone: str
   return contacts
     .map((c) => {
       assertShownExactly(c.displayName, "contacts.displayName");
-      return `Contact: ${quoted(c.displayName)} (+${c.phone})`;
+      return t("misc.groupCard.contact.line", { name: quoted(c.displayName), phone: c.phone });
     })
     .join("\n");
 }
@@ -255,9 +268,9 @@ export function pollBody(question: string, options: readonly string[], multipleA
   assertShownExactly(question, "question");
   for (const option of options) assertShownExactly(option, "options");
   return [
-    `Poll: ${quoted(question)}`,
+    t("misc.groupCard.poll.question", { question: quoted(question) }),
     ...options.map((o) => `- ${o}`),
-    multipleAnswers ? "(more than one answer allowed)" : "(one answer per person)",
+    multipleAnswers ? t("misc.groupCard.poll.multipleAnswers") : t("misc.groupCard.poll.oneAnswer"),
   ].join("\n");
 }
 
@@ -276,19 +289,21 @@ export function forwardBody(input: {
   mediaPreview: boolean;
 }): string {
   const lines = [
-    `Forwarded message (${input.kind}), as is.`,
-    `Source: ${input.source}, written by ${input.author}.`,
+    t("misc.groupCard.forward.header", { kind: input.kind }),
+    t("misc.groupCard.forward.source", { source: input.source, author: input.author }),
   ];
   if (input.text !== null && input.text.trim() !== "") lines.push(quoted(excerpt(input.text)));
-  if (input.mediaPreview) lines.push("The exact media is in the message right above this card.");
+  if (input.mediaPreview) lines.push(t("misc.groupCard.exactMediaAbove"));
   return lines.join("\n");
 }
 
 export function editBody(original: string | null, text: string): string {
   assertShownExactly(text, "text");
   return [
-    `New text: ${quoted(text)}`,
-    original !== null && original.trim() !== "" ? `Current message: ${quoted(excerpt(original))}` : null,
+    t("misc.groupCard.edit.newText", { text: quoted(text) }),
+    original !== null && original.trim() !== ""
+      ? t("misc.groupCard.edit.current", { text: quoted(excerpt(original)) })
+      : null,
   ]
     .filter((line): line is string => line !== null)
     .join("\n");
@@ -296,40 +311,45 @@ export function editBody(original: string | null, text: string): string {
 
 export function deleteBody(kind: string, text: string | null): string {
   return text !== null && text.trim() !== ""
-    ? `Delete for everyone this message: ${quoted(excerpt(text))}`
-    : `Delete for everyone a message (${kind})`;
+    ? t("misc.groupCard.delete.thisMessage", { text: quoted(excerpt(text)) })
+    : t("misc.groupCard.delete.aMessage", { kind });
 }
 
 export function reactBody(emoji: string, kind: string, text: string | null): string {
   const target =
     text !== null && text.trim() !== ""
-      ? `on the message ${quoted(excerpt(text))}`
-      : `on a message (${kind})`;
-  return emoji === "" ? `Remove my reaction ${target}` : `React with ${emoji} ${target}`;
+      ? t("misc.groupCard.react.onMessage", { text: quoted(excerpt(text)) })
+      : t("misc.groupCard.react.onMessageKind", { kind });
+  return emoji === ""
+    ? t("misc.groupCard.react.remove", { target })
+    : t("misc.groupCard.react.add", { emoji, target });
 }
 
 export function groupUpdateBody(input: { subject?: string; description?: string }): string {
   const lines: string[] = [];
   if (input.subject !== undefined) {
     assertShownExactly(input.subject, "subject");
-    lines.push(`New group name: ${quoted(input.subject)}`);
+    lines.push(t("misc.groupCard.groupUpdate.subject", { name: quoted(input.subject) }));
   }
   if (input.description !== undefined) {
     assertShownExactly(input.description, "description");
-    lines.push(`New description: ${quoted(input.description)}`);
+    lines.push(t("misc.groupCard.groupUpdate.description", { description: quoted(input.description) }));
   }
   return lines.join("\n");
 }
 
 /** `people` already comes from `personLine` (whole number first): nothing is cut here. */
 export function participantsBody(action: GroupParticipantAction, people: readonly string[]): string {
-  return `${PARTICIPANT_WORDS[action]}: ${people.join(", ")}`;
+  return t("misc.groupCard.participants", { action: PARTICIPANT_WORDS[action](), people: people.join(", ") });
 }
 
 /** `people` already comes from `personLine` (whole number first): nothing is cut here. */
 export function createGroupBody(subject: string, people: readonly string[]): string {
   assertShownExactly(subject, "subject");
-  return [`Name: ${quoted(subject)}`, `Participants: ${people.join(", ")}`].join("\n");
+  return [
+    t("misc.groupCard.nameLine", { name: quoted(subject) }),
+    t("misc.groupCard.createGroup.participants", { people: people.join(", ") }),
+  ].join("\n");
 }
 
 /** Hash that binds the owner's answer to this group, this action and this content (with the input to be executed). */
