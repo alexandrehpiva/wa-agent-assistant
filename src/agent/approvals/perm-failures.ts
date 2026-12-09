@@ -6,6 +6,7 @@
  * what happened to the permission step and tell the model to report that to the owner; (3) no content: no
  * tool input, no summary, no code, no token.
  */
+import { t } from "../../i18n/index.js";
 
 /** Failures seen by the `wa-perm` client or the daemon route before/outside the owner's decision. */
 export const PERM_FAILURE = {
@@ -36,23 +37,50 @@ export const APPROVAL_END = {
 } as const;
 export type ApprovalEndClass = (typeof APPROVAL_END)[keyof typeof APPROVAL_END];
 
-const NEUTRAL =
-  "Nothing here tells you whether the underlying action happened, so say nothing either way about its outcome. Report only what happened to the permission step and ask the owner what to do next.";
+/** The shared closing sentence, after the situation sentence, in the current language. */
+function withNeutral(situation: string): string {
+  return `${situation} ${t("approvalsCards.permFailures.neutral")}`;
+}
 
+// Each text is read when accessed, so it follows the current language.
 export const PERM_FAILURE_TEXT: Readonly<Record<PermFailureClass, string>> = {
-  daemon_unreachable: `The permission step could not reach the assistant daemon, so this tool call got no permission decision. ${NEUTRAL}`,
-  token_revoked: `The permission step was refused because the credentials of this run are no longer valid, so this tool call got no permission decision. ${NEUTRAL}`,
-  payload_invalid: `The permission step could not read the request because its format was invalid, so this tool call got no permission decision. ${NEUTRAL}`,
-  hook_failed: `The permission step failed inside the daemon before the owner could be asked, so this tool call got no permission decision. ${NEUTRAL}`,
-  wait_timeout: `The permission step stopped waiting for an answer before one arrived, so this tool call got no permission decision. ${NEUTRAL}`,
-  other: `The permission step failed for an unexpected reason, so this tool call got no permission decision. ${NEUTRAL}`,
+  get daemon_unreachable() {
+    return withNeutral(t("approvalsCards.permFailures.daemonUnreachable"));
+  },
+  get token_revoked() {
+    return withNeutral(t("approvalsCards.permFailures.tokenRevoked"));
+  },
+  get payload_invalid() {
+    return withNeutral(t("approvalsCards.permFailures.payloadInvalid"));
+  },
+  get hook_failed() {
+    return withNeutral(t("approvalsCards.permFailures.hookFailed"));
+  },
+  get wait_timeout() {
+    return withNeutral(t("approvalsCards.permFailures.waitTimeout"));
+  },
+  get other() {
+    return withNeutral(t("approvalsCards.permFailures.unexpected"));
+  },
 };
 
 export const APPROVAL_END_TEXT: Readonly<Record<ApprovalEndClass, string>> = {
-  expired: `The owner did not answer before the permission request timed out, so this tool call got no permission decision. ${NEUTRAL}`,
-  cancelled_by_caller: `The permission request was withdrawn because the permission step closed its connection, so this tool call got no permission decision. ${NEUTRAL}`,
-  send_failed: `The owner could not be reached to answer the permission request, so this tool call got no permission decision. ${NEUTRAL}`,
-  daemon_restarted: `The assistant daemon restarted while the permission request was waiting, so this tool call got no permission decision. ${NEUTRAL}`,
-  run_ended: `The run ended while the permission request was waiting, so this tool call got no permission decision. ${NEUTRAL}`,
-  cancelled: `The permission request was cancelled before the owner answered, so this tool call got no permission decision. ${NEUTRAL}`,
+  get expired() {
+    return withNeutral(t("approvalsCards.permFailures.expired"));
+  },
+  get cancelled_by_caller() {
+    return withNeutral(t("approvalsCards.permFailures.cancelledByCaller"));
+  },
+  get send_failed() {
+    return withNeutral(t("approvalsCards.permFailures.sendFailed"));
+  },
+  get daemon_restarted() {
+    return withNeutral(t("approvalsCards.permFailures.daemonRestarted"));
+  },
+  get run_ended() {
+    return withNeutral(t("approvalsCards.permFailures.runEnded"));
+  },
+  get cancelled() {
+    return withNeutral(t("approvalsCards.permFailures.cancelled"));
+  },
 };
