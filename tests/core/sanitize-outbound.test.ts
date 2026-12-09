@@ -5,7 +5,7 @@ import { sanitizeOutboundText } from "../../src/core/sanitize-outbound.js";
 import { RESTART_TEXT_SITUATIONS, renderRestartText } from "../../src/ops/daemon-restart.js";
 import { CODE_TEXT_SITUATIONS, PlaceholderCodeTexts } from "../../src/secrets/code-texts.js";
 import { OWNER_TEXTS } from "../../src/sessions/delegation-manager.js";
-import { EMPTY_LIST_TEXTS, NOTHING_TO_REVOKE_TEXTS, OWN_TEXTS } from "../../src/unlock/chat-grant.js";
+import { emptyListTexts, nothingToRevokeTexts, OWN_TEXTS } from "../../src/unlock/chat-grant.js";
 import { describeUnlockedThing } from "../../src/unlock/marker.js";
 
 /** Characters banned from text addressed to the owner (robot, guillemets and curly quotes, dashes, invisibles). */
@@ -45,8 +45,8 @@ describe("owner-facing template pools", () => {
     ["PROMPT_TEMPLATES", Object.values(PROMPT_TEMPLATES).flat()],
     ["REVIVAL_LAUNCH_FAILED_TEXTS", [...REVIVAL_LAUNCH_FAILED_TEXTS]],
     ["OWN_TEXTS", Object.values(OWN_TEXTS).flat()],
-    ["EMPTY_LIST_TEXTS", [...EMPTY_LIST_TEXTS]],
-    ["NOTHING_TO_REVOKE_TEXTS", [...NOTHING_TO_REVOKE_TEXTS]],
+    ["emptyListTexts()", [...emptyListTexts()]],
+    ["nothingToRevokeTexts()", [...nothingToRevokeTexts()]],
     [
       "daemon restart",
       RESTART_TEXT_SITUATIONS.flatMap((s) =>

@@ -22,6 +22,7 @@ import type {
   UnlockTargetKind,
 } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import {
   buildGrantDialogDetails,
   lockMarker,
@@ -378,7 +379,11 @@ export class UnlockServiceImpl implements UnlockService {
         return {
           record,
           role: "standing" as const,
-          marker: lockMarker({ kind: "run_kind", id: record.targetId, name: "all sessions" }),
+          marker: lockMarker({
+            kind: "run_kind",
+            id: record.targetId,
+            name: t("unlockSecrets.service.allSessionsName"),
+          }),
           excludedSessionId: null,
         };
       }
@@ -388,7 +393,7 @@ export class UnlockServiceImpl implements UnlockService {
         return {
           record,
           role: "exclusion" as const,
-          marker: `no bypass: ${lockMarker(target)}`,
+          marker: t("unlockSecrets.service.noBypassMarker", { marker: lockMarker(target) }),
           excludedSessionId: excluded,
         };
       }
