@@ -28,6 +28,8 @@ describe("assistant.backends: single-harness providers", () => {
       keyRef: "keychain:9router",
       capabilities: {},
       classes: ["assistant-turn", "aux-no-tools"],
+      lastResort: false,
+      lastResortWaitMinutes: 15,
     });
     if (nine?.kind !== "ninerouter") throw new Error("unreachable");
     expect(accountOf(nine)).toBe("ninerouter:http://127.0.0.1:20128#cc/claude-sonnet-5");
@@ -113,5 +115,28 @@ describe("assistant.backends: single-harness providers", () => {
         ],
       }),
     ).toContain("must not repeat the same server and model");
+  });
+
+  it("Given a 9router entry with the last-resort role and a Claude account, When reading, Then it is accepted with the default wait of 15 minutes", () => {
+    const [, nine] = parseAssistantConfig({
+      backends: [{ id: "claude-1" }, { id: "nine", kind: "ninerouter", model: "m", lastResort: true }],
+    }).backends;
+
+    expect(nine).toMatchObject({ id: "nine", lastResort: true, lastResortWaitMinutes: 15 });
+  });
+
+  it("Given a last-resort 9router that is the only entry serving a class, When reading, Then it is refused", () => {
+    expect(
+      problemsOf({
+        backends: [
+          { id: "claude-1", classes: ["assistant-turn"] },
+          { id: "nine", kind: "ninerouter", model: "m", lastResort: true },
+        ],
+      }),
+    ).toContain('last-resort backend nine needs another backend that serves "aux-no-tools"');
+  });
+
+  it("Given the last-resort role on a Claude account, When reading, Then it is refused (only gateway entries have the role)", () => {
+    expect(problemsOf({ backends: [{ id: "claude-1", lastResort: true }] })).not.toBe("");
   });
 });

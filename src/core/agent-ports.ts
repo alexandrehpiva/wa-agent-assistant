@@ -379,6 +379,8 @@ export interface ClaudeRunResult {
    * wait), not the circuit breaker; with a single account it counts in the breaker, as before the queue.
    */
   usageLimitQueued?: boolean;
+  /** A configured last-resort entry was tried (or skipped) and could not answer; the failure notice says so. */
+  lastResortSkipped?: BackendSkip;
 }
 export interface ClaudeRunner {
   run(req: ClaudeRunRequest): Promise<ClaudeRunResult>;

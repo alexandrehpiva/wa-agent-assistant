@@ -1825,6 +1825,10 @@ export class AgentPipeline {
     } else if (answered && isGatewayBackend(answered)) {
       const model = ` with the model ${answered.model}`;
       notice += ` This turn used ${describeBackend(answered).displayName}${model}, in the same harness as Claude and with the same tools.`;
+      if (answered.lastResort) {
+        notice +=
+          " This is the last-resort fallback: it only answers while every Claude account is out, under the same permissions and approvals, and it does not read images or serve groups unless declared. I go back to Claude on the next message once an account is available.";
+      }
     }
     await sink(notice, "notice", runId);
   }
