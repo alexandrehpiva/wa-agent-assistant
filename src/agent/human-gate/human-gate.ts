@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import type { Clock, GateAction, HumanGate, HumanPresencePort } from "../../core/agent-ports.js";
 import type { ActorKind } from "../../core/types.js";
 import { WaError } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import {
   type ConfigChange,
   type ConfigDiff,
@@ -111,12 +112,10 @@ export function needsAuthenticatorCode(changes: readonly ConfigChange[]): boolea
 }
 
 /** Who asked, in the code message for a browser window with cookies (fixed daemon text). */
-export const BROWSER_SESSION_REQUESTER =
-  "a group assistant, which wants to open a browser with a copy of your cookies to serve a request from the group";
+export const BROWSER_SESSION_REQUESTER = () => t("approvalsFlow.humanGate.browserSessionRequester");
 
 /** Who asked, as the message to the owner words it, when the call came from a command without a terminal. */
-export const NO_TERMINAL_REQUESTER =
-  "a command without a terminal, coming from an agent session or another program on your Mac, and not from you here in the chat";
+export const NO_TERMINAL_REQUESTER = () => t("approvalsFlow.humanGate.noTerminalRequester");
 
 /** Actions a command without a terminal may request through WhatsApp. The others stay terminal-only. */
 export const NO_TERMINAL_WHATSAPP_ACTIONS: readonly GateAction[] = [
@@ -273,9 +272,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
     shown = shown.filter((t) => now - t < windowMs);
     if (shown.length >= maxDialogs) {
       lockedUntil = now + lockoutMs;
-      options.notify?.(
-        "Too many confirmation requests arrived within 10 minutes. I will deny the next ones for 10 minutes, for safety.",
-      );
+      options.notify?.(t("approvalsFlow.humanGate.tooManyConfirmations"));
       return false;
     }
     shown.push(now);
@@ -300,7 +297,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       if (!reserveDialog()) return "rate-limited";
       const result = await presence
         .confirm({
-          title: DIALOG_TITLE,
+          title: DIALOG_TITLE(),
           body: buildDialogBody(
             action,
             details,
@@ -370,7 +367,11 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       if (!reserveDialog()) return "rate-limited";
       record(action, "asked", claimedActor);
       const asked = await authenticator
-        .askOwner({ action, words: exact.words, requester: currentGateRequester() ?? NO_TERMINAL_REQUESTER })
+        .askOwner({
+          action,
+          words: exact.words,
+          requester: currentGateRequester() ?? NO_TERMINAL_REQUESTER(),
+        })
         .catch((): "unavailable" => "unavailable");
       return asked === "locked" ? "code-locked" : asked;
     });
@@ -383,9 +384,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       // redone right away, when the owner asks; the hourly cap still applies.
       if (answer === "denied") await denied?.remember(fingerprint).catch(() => undefined);
       if (answer === "timeout") {
-        options.notify?.(
-          `The request to ${counted} expired without the code, so nothing changed. If you still want it, just ask again.`,
-        );
+        options.notify?.(t("approvalsFlow.humanGate.requestExpired", { counted }));
       }
       refuse(answer, answer);
     }
@@ -517,7 +516,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       await runWithGateCode(
         null,
         () => authorize("group.browser.session", { group: ask.groupName }, "cli", [change]),
-        { noTerminal: true, requester: BROWSER_SESSION_REQUESTER },
+        { noTerminal: true, requester: BROWSER_SESSION_REQUESTER() },
       );
     },
 
@@ -530,7 +529,9 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
         const shownChanges = diff.looser.slice(0, MAX_DIFF_DETAILS);
         for (const change of shownChanges) details[change.path] = `${change.before} -> ${change.after}`;
         if (diff.looser.length > shownChanges.length) {
-          details["more changes"] = String(diff.looser.length - shownChanges.length);
+          details[t("approvalsFlow.humanGate.moreChanges")] = String(
+            diff.looser.length - shownChanges.length,
+          );
         }
         await authorize(action, details, claimedActor, diff.looser);
       } else {

@@ -64,9 +64,9 @@ describe("card offering to put a closed session on the open list", () => {
     expect(currentGateRequester()).toBeNull();
     const seen = runWithGateCode(null, () => currentGateRequester(), {
       noTerminal: true,
-      requester: OPEN_CARD_REQUESTER,
+      requester: OPEN_CARD_REQUESTER(),
     });
-    expect(seen).toBe(OPEN_CARD_REQUESTER);
+    expect(seen).toBe(OPEN_CARD_REQUESTER());
     expect(runWithGateCode(null, () => currentGateRequester(), { noTerminal: true })).toBeNull();
   });
 });

@@ -6,8 +6,9 @@
 import type { GateAction } from "../../core/agent-ports.js";
 import { isoLocal } from "../../core/text.js";
 import type { ActorKind } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 
-export const DIALOG_TITLE = "wa-agent-assistant: approve this action?";
+export const DIALOG_TITLE = () => t("approvalsFlow.dialogText.title");
 const MAX_DETAIL_LINES = 14;
 const MAX_VALUE_CHARS = 160;
 
@@ -37,17 +38,18 @@ export function buildDialogBody(
   const entries = Object.entries(details);
   const shown = entries.slice(0, MAX_DETAIL_LINES);
   const lines = [
-    `Action: ${action}`,
-    `Claimed actor: ${claimedActor} (unverified)`,
-    `Time: ${isoLocal(at.getTime(), timeZone)}`,
+    t("approvalsFlow.dialogText.action", { action }),
+    t("approvalsFlow.dialogText.claimedActor", { actor: claimedActor }),
+    t("approvalsFlow.dialogText.time", { time: isoLocal(at.getTime(), timeZone) }),
   ];
   if (shown.length > 0) {
-    lines.push("Details:");
+    lines.push(t("approvalsFlow.dialogText.details"));
     for (const [key, value] of shown) {
       lines.push(`- ${sanitizeDialogValue(key)}: ${sanitizeDialogValue(value)}`);
     }
-    if (entries.length > shown.length) lines.push(`- (+${entries.length - shown.length} more)`);
+    if (entries.length > shown.length)
+      lines.push(`- ${t("approvalsFlow.dialogText.moreDetails", { count: entries.length - shown.length })}`);
   }
-  lines.push("", "If you did not just run a wa command, press Deny.");
+  lines.push("", t("approvalsFlow.dialogText.pressDeny"));
   return lines.join("\n");
 }
