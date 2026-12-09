@@ -418,7 +418,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
           runWithGateCode(
             null,
             () => updateOpenList([...assistantConfig.inbox.openSessions, sessionId]).then(() => undefined),
-            { noTerminal: true, requester: OPEN_CARD_REQUESTER },
+            { noTerminal: true, requester: OPEN_CARD_REQUESTER() },
           ),
       },
       ...(options.keychain ? { keychain: options.keychain } : {}),

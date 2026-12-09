@@ -9,6 +9,7 @@
 import { execFile } from "node:child_process";
 import type { HumanPresencePort } from "../../core/agent-ports.js";
 import { EnvKey, processEnv, readEnv } from "../../core/env.js";
+import { t } from "../../i18n/index.js";
 import { isControlChar } from "./dialog-text.js";
 
 export type PresenceResult = Awaited<ReturnType<HumanPresencePort["confirm"]>>;
@@ -32,8 +33,9 @@ export interface OsascriptPresenceOptions {
   osascriptPath?: string;
 }
 
-const APPROVE_BUTTON = "Approve";
-const DENY_BUTTON = "Deny";
+/** Button labels of the Mac dialog (read at call time: the language is not known when modules load). */
+const approveButton = (): string => t("approvalsFlow.osascriptPresence.approveButton");
+const denyButton = (): string => t("approvalsFlow.osascriptPresence.denyButton");
 /** Slack beyond `giving up after`, so osascript can finish on its own before the kill. */
 const KILL_GRACE_MS = 10_000;
 
@@ -71,7 +73,8 @@ export function clampTimeoutSec(timeoutSec: number): number {
 export function buildDialogScript(req: { title: string; body: string; timeoutSec: number }): string {
   const body = escapeAppleScriptString(req.body);
   const title = escapeAppleScriptString(req.title);
-  return `display dialog "${body}" with title "${title}" buttons {"${DENY_BUTTON}", "${APPROVE_BUTTON}"} default button "${DENY_BUTTON}" cancel button "${DENY_BUTTON}" with icon caution giving up after ${clampTimeoutSec(req.timeoutSec)}`;
+  const deny = denyButton();
+  return `display dialog "${body}" with title "${title}" buttons {"${deny}", "${approveButton()}"} default button "${deny}" cancel button "${deny}" with icon caution giving up after ${clampTimeoutSec(req.timeoutSec)}`;
 }
 
 /** Parses the `button returned:X, gave up:true|false` output; anything unrecognized denies. */
@@ -79,7 +82,7 @@ export function parseDialogOutput(stdout: string): PresenceResult {
   const match = /button returned:(.*?), gave up:(true|false)/s.exec(stdout);
   if (!match) return "denied";
   if (match[2] === "true") return "timeout";
-  return match[1]?.trim() === APPROVE_BUTTON ? "approved" : "denied";
+  return match[1]?.trim() === approveButton() ? "approved" : "denied";
 }
 
 export class OsascriptPresence implements HumanPresencePort {

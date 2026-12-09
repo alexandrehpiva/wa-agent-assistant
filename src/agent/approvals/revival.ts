@@ -18,6 +18,7 @@
 import { randomBytes } from "node:crypto";
 import type { ApprovalRecord, Clock, SelfChatSender, Tier } from "../../core/agent-ports.js";
 import type { SqlDatabase } from "../../core/sql.js";
+import { t } from "../../i18n/index.js";
 import type { ApprovalAuditEvent, ApprovalLogger, ApprovalReplyRoute, Live } from "./approval-service.js";
 import { canonicalJson, hashInput } from "./approval-service.js";
 import type { LateReplyEnd } from "./notice-texts.js";
@@ -288,7 +289,7 @@ export function isRevivable(input: { tier: Tier; tainted: boolean; maxTier: Revi
 
 /** Prompt of the revived run, built by the daemon (never by the model) from the stored tool and input. */
 export function buildRevivalPrompt(toolName: string, inputJson: string): string {
-  return `Perform exactly this one action and then stop: call ${toolName} with this input: ${inputJson}. Do nothing else.`;
+  return t("approvalsFlow.revival.revivalPrompt", { toolName, inputJson });
 }
 
 /** Id of the revived run (the daemon picks it before starting the run, so the pre-authorization is born bound to it). */
