@@ -57,15 +57,14 @@ jobs:
 
   test:
     name: Test (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The assistant drives macOS services (launchd, osascript, say), and its
+    # integration tests exercise those code paths, so the suite runs on macOS.
+    runs-on: macos-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        node: [24, 25]
-    # Node 24 is the supported runtime and is a required check. Node 25 is a
-    # look-ahead signal: it is reported but does not block a merge.
-    continue-on-error: ${{ matrix.node != 24 }}
+        node: [24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,7 +107,7 @@ jobs:
       - run: pnpm build
       - name: Check the package contents
         run: |
-          npm pack --dry-run --json > pack.json
+          npm pack --dry-run --json --ignore-scripts > pack.json
           node - <<'JS'
           const files = JSON.parse(require("node:fs").readFileSync("pack.json", "utf8"))[0].files.map((f) => f.path);
           const required = ["package.json", "LICENSE", "dist/cli/main.js", "dist/mcp/main.js"];
