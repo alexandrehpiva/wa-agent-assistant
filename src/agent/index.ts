@@ -17,11 +17,11 @@ export {
 } from "./module.js";
 export { AgentPipeline, type PipelineDeps } from "./pipeline.js";
 export {
-  ASSISTANT_PERSONA,
+  assistantPersona,
   buildTurnPrompt,
-  GROUP_ASSISTANT_PERSONA,
   neutralize,
   PERSONA_VERSION,
+  personaVersionFor,
 } from "./prompt.js";
 export { RunQueue } from "./queue.js";
 export { type AssistantParts, createAssistantRuntimeFactory, type PartsContext } from "./runtime.js";

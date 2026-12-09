@@ -96,7 +96,7 @@ import {
 import type { ReplyRouter } from "./inbox/reply-router.js";
 import type { DefaultTriggerPolicy } from "./inbox/trigger-policy.js";
 import { backendSwitchNotice, type RunLimiter, usageLimitNotice } from "./limits.js";
-import { buildTurnPrompt, type ForwardedContext, PERSONA_VERSION, type TurnRequest } from "./prompt.js";
+import { buildTurnPrompt, type ForwardedContext, personaVersionFor, type TurnRequest } from "./prompt.js";
 import { describeBackend } from "./providers/provider-description.js";
 import { RunQueue } from "./queue.js";
 import { isBlankReply } from "./reply/blank-reply.js";
@@ -1756,7 +1756,7 @@ export class AgentPipeline {
     const rotate =
       state.claudeSessionId === null ||
       taintedConversation ||
-      state.personaVersion !== PERSONA_VERSION ||
+      state.personaVersion !== personaVersionFor() ||
       state.sessionTurns >= config.rotateAfterTurns ||
       now - lastActivity > idleMs;
     if (rotate) {
@@ -1766,7 +1766,7 @@ export class AgentPipeline {
         sessionTurns: 0,
         sessionLastTotalCost: 0,
         memoryHashSent: null,
-        personaVersion: PERSONA_VERSION,
+        personaVersion: personaVersionFor(),
       });
     }
     // `--resume` only after Claude has recorded at least one turn in this session.
