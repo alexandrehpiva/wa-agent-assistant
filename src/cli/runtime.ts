@@ -292,7 +292,7 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
         if (!confirmed || holder === null) {
           throw new WaError(
             "NOT_CONNECTED",
-            `launchd daemon: another process (pid ${holder ?? "?"}) holds the daemon lock and could not be confirmed as a wa daemon of ${paths.stateDir}; exiting non-zero so launchd retries.`,
+            t("cliCore.runtime.launchdLockUnconfirmed", { holder: holder ?? "?", stateDir: paths.stateDir }),
             { reason: "lock_held_unconfirmed" },
           );
         }
@@ -302,7 +302,7 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
         if (isAlive(holder) || (await fetchHealth(paths.socketPath)) !== null) {
           throw new WaError(
             "NOT_CONNECTED",
-            `launchd daemon: the stray daemon (pid ${holder}) did not stop within ${stopWaitMs} ms; exiting non-zero so launchd retries.`,
+            t("cliCore.runtime.launchdStrayNotStopped", { holder, ms: stopWaitMs }),
             { reason: "stray_did_not_stop" },
           );
         }

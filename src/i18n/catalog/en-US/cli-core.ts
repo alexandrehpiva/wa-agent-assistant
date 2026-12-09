@@ -111,6 +111,7 @@ Examples:
     revokeDesc: "Undo an accepted doctor warning (it shows up again)",
     revokeIdArg: "warning to revoke: {ids}",
     revoked: "{what}: acceptance revoked.",
+    cannotReachModules: "This client cannot reach the assistant modules.",
   },
   group: {
     adminNote:
@@ -426,5 +427,9 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 denied by policy, 4 not connected / daemon
     settingsDrift: "Claude settings changed since the bypass was granted: {drift}",
     settingsDriftFix:
       "Review the changed settings (hooks, permissions). If they are yours, run `wa unlock revoke` and grant again to record the new state.",
+    launchdLockUnconfirmed:
+      "launchd daemon: another process (pid {holder}) holds the daemon lock and could not be confirmed as a wa daemon of {stateDir}; exiting non-zero so launchd retries.",
+    launchdStrayNotStopped:
+      "launchd daemon: the stray daemon (pid {holder}) did not stop within {ms} ms; exiting non-zero so launchd retries.",
   },
 } as const;

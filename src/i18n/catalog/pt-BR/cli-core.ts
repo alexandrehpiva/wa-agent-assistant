@@ -114,6 +114,7 @@ Exemplos:
     revokeDesc: "Desfaz um aviso do doctor aceito (ele volta a aparecer)",
     revokeIdArg: "aviso a revogar: {ids}",
     revoked: "{what}: aceite revogado.",
+    cannotReachModules: "Este cliente não consegue acessar os módulos do assistente.",
   },
   group: {
     adminNote:
@@ -433,6 +434,10 @@ Códigos de saída: 0 ok, 1 erro, 2 uso, 3 negado pela política, 4 não conecta
     settingsDrift: "as configurações do Claude mudaram desde que o bypass foi liberado: {drift}",
     settingsDriftFix:
       "Revise as configurações alteradas (hooks, permissões). Se forem suas, rode `wa unlock revoke` e libere de novo para registrar o novo estado.",
+    launchdLockUnconfirmed:
+      "daemon do launchd: outro processo (pid {holder}) segura o lock do daemon e não foi possível confirmar que é um daemon do wa de {stateDir}; saindo com código diferente de zero para o launchd tentar de novo.",
+    launchdStrayNotStopped:
+      "daemon do launchd: o daemon avulso (pid {holder}) não parou em {ms} ms; saindo com código diferente de zero para o launchd tentar de novo.",
   },
 };
 export default ptBR;
