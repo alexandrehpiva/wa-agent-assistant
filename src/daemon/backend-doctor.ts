@@ -32,6 +32,7 @@ import {
   defaultAssistantConfig,
   isClaudeCliBackend,
   isGatewayBackend,
+  isLastResortBackend,
   parseAssistantConfig,
 } from "../policy/assistant-config-schema.js";
 import { defaultPolicyConfig } from "../policy/config-schema.js";
@@ -162,6 +163,7 @@ export function backendDoctorChecks(input: BackendDoctorInput): DoctorCheck[] {
     input.backends.filter(
       (other) =>
         other !== spec &&
+        !isLastResortBackend(other) &&
         other.classes.some((taskClass) => spec.classes.includes(taskClass)) &&
         blockOf(other) === null &&
         !needsLogin(other),
@@ -197,7 +199,59 @@ export function backendDoctorChecks(input: BackendDoctorInput): DoctorCheck[] {
     const checked = (input.login.get(spec.id) ?? null) === null ? "; login not checked" : "";
     return { name, status: "ok", detail: `ok (${servesWords(spec)}${checked}${gatewayWords(spec)})` };
   });
-  return [...lines, ...homeCheck(input.backends), ...stateChecks(input)];
+  return [
+    ...lines,
+    ...lastResortChecks(input, blockOf, needsLogin),
+    ...homeCheck(input.backends),
+    ...stateChecks(input),
+  ];
+}
+
+/**
+ * One line per last-resort entry: is it armed (key present), would it answer right now (every other entry out for at
+ * least its wait) and what it does not serve. Reports only; nothing here starts a run or reads the key.
+ */
+function lastResortChecks(
+  input: BackendDoctorInput,
+  blockOf: (spec: BackendSpec) => BackendStateRecord | null,
+  needsLogin: (spec: BackendSpec) => boolean,
+): DoctorCheck[] {
+  return input.backends.filter(isLastResortBackend).map((spec): DoctorCheck => {
+    const name = `Assistant last-resort fallback ${spec.id}`;
+    if (needsLogin(spec)) {
+      return {
+        name,
+        status: "warn",
+        detail:
+          "configured but not armed: no key in the Keychain, so it is skipped when every Claude account is out",
+        fix: `Run \`${describeBackend(spec).loginHint}\`.`,
+      };
+    }
+    const waitMs = spec.lastResortWaitMinutes * 60_000;
+    const others = input.backends.filter(
+      (other) => !isLastResortBackend(other) && other.classes.some((c) => spec.classes.includes(c)),
+    );
+    const out = others.filter((other) => {
+      if (needsLogin(other)) return true;
+      const block = blockOf(other);
+      const usage = block?.blockReason === "usage_limit" || block?.blockReason === "usage_limit_no_reset";
+      return usage && block?.blockedUntil !== null && block?.blockedUntil !== undefined
+        ? block.blockReason === "usage_limit_no_reset" || block.blockedUntil - input.now >= waitMs
+        : false;
+    });
+    const answersNow = others.length > 0 && out.length === others.length;
+    const capabilities = describeBackend(spec).capabilities ?? GATEWAY_DEFAULT_CAPABILITIES;
+    const lacks = [
+      ...(capabilities.images ? [] : ["images"]),
+      ...(capabilities.anthropicServerTools ? [] : ["groups"]),
+      "dev sessions",
+    ].join(", ");
+    return {
+      name,
+      status: "ok",
+      detail: `armed (model ${spec.model}); answers only when every other entry is out for ${spec.lastResortWaitMinutes} min or more; ${out.length} of ${others.length} other entries out, so it ${answersNow ? "would answer now" : "stays idle now"}; does not serve ${lacks}`,
+    };
+  });
 }
 
 const defaultExec: ExecText = (command, args, options) =>

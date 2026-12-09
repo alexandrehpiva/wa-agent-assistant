@@ -490,3 +490,92 @@ describe("wa doctor: agent-cli backend", () => {
     });
   });
 });
+
+describe("wa doctor: last-resort fallback", () => {
+  const stateOf = (account: string, backendId: string, blockedUntil: number) => ({
+    account,
+    backendId,
+    blockedUntil,
+    blockReason: "usage_limit" as const,
+    blockedAt: 0,
+    lastAnsweredAt: null,
+    lastFailure: null,
+    updatedAt: 0,
+  });
+  const withGrok = () =>
+    queue([
+      { id: "claude-1" },
+      { id: "claude-2", configDir: account2 },
+      { id: "grok", kind: "ninerouter", model: "bzl/grok-4.3", lastResort: true },
+    ]);
+  const lines = (checks: ReturnType<typeof backendDoctorChecks>) =>
+    checks.filter((check) => check.name === "Assistant last-resort fallback grok");
+
+  it("Given a queue without a last-resort entry, When building the lines, Then there is no fallback line", () => {
+    const checks = backendDoctorChecks({
+      backends: twoAccounts(),
+      running: "running",
+      approvedWaitsRestart: false,
+      pending: null,
+      states: [],
+      login: new Map(),
+      now: clock.now(),
+    });
+
+    expect(checks.some((check) => check.name.includes("last-resort"))).toBe(false);
+  });
+
+  it("Given Claude free and the key present, When building the lines, Then the fallback is armed, idle, and says what it does not serve", () => {
+    const [line] = lines(
+      backendDoctorChecks({
+        backends: withGrok(),
+        running: "running",
+        approvedWaitsRestart: false,
+        pending: null,
+        states: [],
+        login: new Map([["grok", { loggedIn: true }]]),
+        now: clock.now(),
+      }),
+    );
+
+    expect(line?.status).toBe("ok");
+    expect(line?.detail).toContain("armed (model bzl/grok-4.3)");
+    expect(line?.detail).toContain("0 of 2 other entries out, so it stays idle now");
+    expect(line?.detail).toContain("does not serve images, groups, dev sessions");
+  });
+
+  it("Given both Claude accounts out for hours, When building the lines, Then the fallback would answer now", () => {
+    const backends = withGrok();
+    const out = clock.now() + 5 * 3_600_000;
+    const [line] = lines(
+      backendDoctorChecks({
+        backends,
+        running: "running",
+        approvedWaitsRestart: false,
+        pending: null,
+        states: [stateOf(HOME_ACCOUNT_LABEL, "claude-1", out), stateOf(account2, "claude-2", out)],
+        login: new Map(),
+        now: clock.now(),
+      }),
+    );
+
+    expect(line?.detail).toContain("2 of 2 other entries out, so it would answer now");
+  });
+
+  it("Given the key is missing, When building the lines, Then the fallback is not armed and the fix is the key command", () => {
+    const [line] = lines(
+      backendDoctorChecks({
+        backends: withGrok(),
+        running: "running",
+        approvedWaitsRestart: false,
+        pending: null,
+        states: [],
+        login: new Map([["grok", { loggedIn: false }]]),
+        now: clock.now(),
+      }),
+    );
+
+    expect(line).toMatchObject({ status: "warn", fix: "Run `wa 9router key set`." });
+    expect(line?.detail).toContain("not armed");
+  });
+});
