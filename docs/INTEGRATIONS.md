@@ -11,6 +11,7 @@ How other programs on the same Mac plug into WhatsApp Agent Assistant, and what 
 | **Owner channel**                                   | local program to you, to ask an approval code   | Programs that need your authenticator approval                  | [Owner channel](#owner-channel)                            |
 | **Inbox hook**                                      | your WhatsApp messages to a Claude Code session | Claude Code sessions                                            | [Inbox hook](#inbox-hook-for-claude-code-sessions)         |
 | **Credential-vault bridge**                         | local vault to you, to ask an approval code     | Local credential vaults                                         | [Vault bridge](#credential-vault-and-authenticator-bridge) |
+| **Optional external tools**                         | daemon to programs you install                  | Anyone enabling routines, Teams watches, voice or Cursor        | [Optional external tools](#optional-external-tools)        |
 
 Every integration respects the same rules: the daemon is the only program that talks to WhatsApp; third-party text is untrusted; a loosening of any boundary needs your authenticator code. See [SECURITY-MODEL.md](SECURITY-MODEL.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -122,7 +123,7 @@ Do not parse stderr for logic; use it for logs and hints. Treat every non-zero c
 
 - The call is made by a local process and is accepted without a token. Anything that can reach the daemon socket can send a notice; the boundary is your OS user.
 - The notice is addressed to **your own chat only**. A local tool cannot choose a recipient.
-- The `--source` label is **not an identity proof**. Another local program can use the same label. Treat the header as a convenience, not authentication.
+- The `--source` label is **not an identity proof** and is chosen by the caller: any local process can pick any label, so the per-label limit of 40 notices per hour does not bound a process that rotates labels. Only the global limit of 120 notices per hour does. Treat the header as a convenience, not authentication.
 - The text is untrusted: do not put secrets in it. Known secret shapes are redacted, but redaction is best effort.
 - The route is available only to the local CLI actor; MCP clients and the assistant cannot call it.
 
@@ -259,6 +260,78 @@ The daemon can act as a **client** of a local credential-vault program that serv
 Wire summary (JSON lines): the daemon sends requests `{ "id", "method", "params" }` and reads `{ "id", "ok", "result" | "error": { "code" } }` or unsolicited `{ "notice": { "type", ... } }`. Methods used: `subscribe`, `pending_approvals`, `approve` (`shortCode`, `code`), `deny` (`shortCode`), `submit_site_code`. Notice types include approval needed, code needed, code rejected, window closed, request closed, access granted and panic. Text coming from the vault is untrusted: reduced to one line of at most 140 characters, without links. Before connecting the daemon verifies that the socket is owned by your user and that its directory is not writable by others.
 
 This integration is optional and silent when the vault is not running.
+
+## Optional external tools
+
+The daemon can call a few programs that this project does not ship. **Every feature works without them, except the feature that names the program.** A missing program fails when that feature is first used (or is reported by `wa doctor`), never at daemon start, and never blocks the rest. Where the project does not know of a public program that implements a contract, the entry says "any program that implements this contract": you can write one, or leave the feature off.
+
+All of them are started without a shell, with arguments as a list, a time limit, and a minimal environment.
+
+| Program                                      | Needed for                                                             | Where it is looked up                                                                                     | Without it                                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `claude` (Claude Code CLI)                   | The default assistant backend (`claude-cli`)                           | `assistant.runner.command`, then `PATH` and `~/.local/bin`                                                | The assistant cannot answer                                                               |
+| `agent` or `cursor-agent` (Cursor Agent CLI) | Cursor chats (`wa_cursor_sessions_*`) and the `agent-cli` backend      | `assistant.runner.agentCommand` / `assistant.cursorSessions.agentCommand`, then `PATH` and `~/.local/bin` | Cursor chat tools report that the CLI is missing                                          |
+| `amesh`                                      | Routines (`wa_routines_*`) and group-assistant schedules               | `PATH`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`                                             | Routine and schedule tools report `amesh_unavailable`                                     |
+| `teams`                                      | `wa watch` Teams sources and Teams reply cards                         | `watch.teamsCommand`, then `PATH` and the usual folders                                                   | Teams sources do not start (reported once); WhatsApp watches are unaffected               |
+| `claude-session`                             | Transcript continuity (`wa_claude_session_*`)                          | `~/.local/bin/claude-session`                                                                             | The three continuity tools fail                                                           |
+| `ffmpeg`                                     | Voice-note conversion, voice replies, photo resizing                   | `PATH`                                                                                                    | Voice notes are not transcribed, voice replies fall back or fail                          |
+| `whisper-cli` (whisper.cpp)                  | Local voice transcription (default engine)                             | `audio.transcriber.whisperCpp.command`, then `PATH`, `/opt/homebrew/bin`, `/usr/local/bin`                | Falls back to `transcribe-cli` when configured, otherwise voice notes are not transcribed |
+| `transcribe-cli`                             | Fallback or alternative voice transcription                            | `audio.transcriber.command`, then `PATH` and `~/.local/bin`                                               | No fallback transcriber                                                                   |
+| Piper environment, `say`, mlx-audio          | Voice replies                                                          | `scripts/tts-setup.sh` (Piper, mlx-audio); `say` ships with macOS                                         | Voice replies fail; text replies are unaffected                                           |
+| 9router gateway (HTTP)                       | The `openai-http` and `ninerouter` backends                            | `baseUrl` of the backend entry                                                                            | Those backends are unavailable; `claude-cli` is unaffected                                |
+| Chromium-family browser                      | Isolated browser for sessions in `auto` mode, group-assistant browsing | `assistant.sessions.browser.executablePath`, otherwise the system default                                 | Browser tools report that no browser was found                                            |
+| Credential vault socket                      | Approval bridge                                                        | See [Credential-vault and authenticator bridge](#credential-vault-and-authenticator-bridge)               | Silent                                                                                    |
+
+Settings are listed in [CONFIGURATION.md](CONFIGURATION.md).
+
+### `amesh` (scheduler)
+
+Used for routines and for group-assistant schedules; the project stores no routine itself. Any program that implements this contract works under that name. The daemon only calls these subcommands, with no edit or pause (pausing recreates the routine):
+
+| Call                                                                                                                                                                    | Expectation                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `amesh routine list --json [--node <name>]`                                                                                                                             | Exit `0`, stdout a JSON array of routines |
+| `amesh routine add <name> --cron "<5 fields>" (--shell <command> or --prompt <text>) [--cwd <dir>] [--overlap <mode>] [--catch-up] [--disabled] [--node <name>] --json` | Exit `0` on success                       |
+| `amesh routine rm <id> [--node <name>]`                                                                                                                                 | Exit `0` on success                       |
+
+A routine in the list needs `id` (string), `name` (string), `cron` (string) and `task` with `kind` `shell` or `agent` (plus optional `command`, `prompt`, `cwd`). Optional: `enabled` (default true), `overlap`, `catch_up`. Names match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, cron has only digits and `*/,-` and spaces, ids match `^[A-Za-z0-9-]{8,64}$`, and node names match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`; the daemon refuses anything else before the call. Each call has a 20 second limit. The time zone of a cron expression is whatever the scheduler uses.
+
+### `teams` (Teams CLI)
+
+Used by `wa watch` Teams sources. Any program that implements this contract works. Arguments the daemon passes (the account alias matches `^[a-z0-9][a-z0-9-]{0,31}$`):
+
+| Call                                                              | Expectation                                                                                                                 |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `teams chats --account <alias> --json --limit <n> [--cursor <c>]` | JSON `{ "items": [{ "id", "chatType", "topic" }], "nextCursor" }`                                                           |
+| `teams messages <chatId> --account <alias> --json --limit <n>`    | JSON `{ "items": [{ "id", "createdAt", "from": { "displayName" }, "text", "kind", "deleted", "fromSelf" }] }`, newest first |
+| `teams send --account <alias> --to <chatId> --stdin`              | Reads the text from stdin; exit `0` when sent                                                                               |
+| `teams events --account <alias> --follow --json [--cursor <c>]`   | Long-running; prints one JSON object per line                                                                               |
+
+`chatType` is one of `oneOnOne`, `group`, `meeting`, `channel`, `team`, `self` (anything else counts as `unknown`). The events stream prints `teams/event@1` lines (`schema`, `id`, `kind` of `message.created`, `message.edited` or `message.deleted`, `account`, `occurredAt` ISO 8601, `chat` with `id` and `type`, `message` with `fromSelf` and `mentionsSelf`) and `teams/cursor@1` lines (`schema`, `account`, `cursor`, `gap`, `at`). Extra fields are ignored; a different schema version stops the reader and tells you once. Failures are read from the last stderr line of the form `error <CODE>: <reason>`; the daemon never reads message text from stderr. The program may refuse a chat that is not on its approved list (the daemon reports `target_not_approved`); a send that times out is treated as uncertain and is never resent. Message text is read in memory at fire time and not stored.
+
+### `claude-session` (transcript continuity)
+
+Any program that implements this contract works. All calls take the path of the Claude Code transcript (`.jsonl`):
+
+| Call                                                                            | Expectation                                                                 |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `claude-session leaf <path>`                                                    | Exit `0`, JSON with `leafUuid` (a UUID) and `stamp` (`SIZE:MTIME_NS`)       |
+| `claude-session check <path>`                                                   | Exit `0` when the chain is intact, `1` when broken; optional JSON with `ok` |
+| `claude-session append <path> --stamp <stamp> --user <text> --assistant <text>` | Appends one turn only if the file still matches the stamp                   |
+
+The daemon refuses to append while a Claude Code process holds the file, and copies the transcript to a `.bak-<timestamp>` file first.
+
+### `transcribe-cli` (voice fallback)
+
+Any program that implements this contract works. The daemon runs `transcribe-cli transcribe <wav> --model whisper --whisper-size <tiny|base|small|medium|large|turbo> [--language <code>]` and reads stdout. An optional first line starting with `modelo=` carries metadata (`idioma=<code>`, `tempo=<seconds>s`; the key names are Portuguese for historical reasons) and is stripped; the rest is the transcript. Exit non-zero means failure. Stderr is ignored.
+
+### Cursor Agent CLI
+
+The daemon uses `agent create-chat` (prints a chat UUID), and `agent -p --output-format stream-json --trust --workspace <dir> --resume <id> [--force] [--model <m>] <prompt>`. Chat ids are validated (`^[a-z0-9][a-z0-9-]{0,63}$`) before they reach the command line or the inbox folder.
+
+### 9router gateway
+
+An OpenAI-compatible HTTP gateway you run yourself. `openai-http` calls `<baseUrl>/chat/completions` on loopback only; `ninerouter` lets the Claude Code CLI send `POST /v1/messages` through a local relay of the daemon, so the child never sees the gateway key. The key is stored with `wa 9router key set` (Keychain). See [CONFIGURATION.md](CONFIGURATION.md#backends-and-groups).
 
 ## Writing a new integration
 
