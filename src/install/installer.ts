@@ -1,0 +1,232 @@
+/**
+ * Orchestration of `wa install` / `wa uninstall` / `wa install status`. Idempotent: a second run with the
+ * same content calls neither `bootout` nor `claude mcp add`. It only talks to the world through the ports
+ * (`InstallEnv`).
+ */
+import { WaError } from "../core/types.js";
+import { bootstrapConfig } from "./bootstrap.js";
+import { checkClaudeVersion, DEFAULT_MIN_CLAUDE_VERSION, nodeMajor } from "./doctor-checks.js";
+import { desiredMcpRegistration, registerMcp, sameRegistration, unregisterMcp } from "./mcp-register.js";
+import { desiredPlist, plistHash, plistPathFor } from "./plist.js";
+import { DEFAULT_LABEL, type InstallEnv, MCP_SERVER_NAME } from "./ports.js";
+
+export interface InstallOptions {
+  withAssistant: boolean;
+  /** `false` = `--no-mcp`. */
+  registerMcp: boolean;
+  label: string;
+  minClaudeVersion: string;
+}
+
+export function defaultInstallOptions(overrides: Partial<InstallOptions> = {}): InstallOptions {
+  return {
+    withAssistant: false,
+    registerMcp: true,
+    label: DEFAULT_LABEL,
+    minClaudeVersion: DEFAULT_MIN_CLAUDE_VERSION,
+    ...overrides,
+  };
+}
+
+export interface PlanStep {
+  description: string;
+  /** Command that would be run, for display (never run in dry-run). */
+  command?: string;
+}
+
+/** Plan shown by `--dry-run`: it calls no side-effect port. */
+export function planInstall(env: InstallEnv, options: InstallOptions): PlanStep[] {
+  const plist = desiredPlist(env, options.label);
+  const domain = `gui/${env.uid}`;
+  const steps: PlanStep[] = [
+    { description: "Check prerequisites (node >= 24, claude present and logged in)" },
+    {
+      description: `Create ${env.stateDir} (0700) and ${env.configPath} (0600, assistant ${options.withAssistant ? "enabled" : "disabled"})`,
+    },
+    {
+      description: `Write ${plist.path} (0644) only if its content changed (sha256 ${plist.hash.slice(0, 12)})`,
+    },
+    {
+      description: "Unload the service if loaded and the plist changed",
+      command: `launchctl bootout ${domain}/${options.label}`,
+    },
+    {
+      description: "Load the service (skipped when already loaded with identical plist)",
+      command: `launchctl bootstrap ${domain} ${plist.path}`,
+    },
+    { description: "Start it now", command: `launchctl kickstart ${domain}/${options.label}` },
+  ];
+  if (options.registerMcp) {
+    const mcp = desiredMcpRegistration(env.nodePath, env.mcpEntry, env.customHome);
+    const envFlags = Object.entries(mcp.env)
+      .map(([k, v]) => ` --env ${k}=${v}`)
+      .join("");
+    steps.push({
+      description:
+        "Register the MCP server in Claude Code, user scope (skipped when already registered identically)",
+      command: `claude mcp add --scope user ${MCP_SERVER_NAME}${envFlags} -- ${[mcp.command, ...mcp.args].join(" ")}`,
+    });
+  }
+  return steps;
+}
+
+export interface InstallReport {
+  actions: string[];
+  warnings: string[];
+  plistPath: string;
+  plistChanged: boolean;
+  mcp: "added" | "replaced" | "unchanged" | "skipped";
+}
+
+export async function runInstall(env: InstallEnv, options: InstallOptions): Promise<InstallReport> {
+  const actions: string[] = [];
+  const warnings: string[] = [];
+
+  // 1. prerequisites (nothing is written before they pass)
+  if (nodeMajor(env.nodeVersion) < 24) {
+    throw new WaError("INVALID_INPUT", `Node ${env.nodeVersion} is too old: Node 24 or newer is required.`);
+  }
+  if (!(await env.entriesExist())) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `Build output not found at ${env.cliEntry}. Run \`pnpm build\` first.`,
+    );
+  }
+  let mcpEnabled = options.registerMcp;
+  if (!env.claude) {
+    if (options.withAssistant) {
+      throw new WaError(
+        "INVALID_INPUT",
+        "`claude` was not found on this machine; --with-assistant needs it.",
+      );
+    }
+    if (mcpEnabled) warnings.push("`claude` not found: skipping the MCP registration.");
+    mcpEnabled = false;
+  } else {
+    const version = await checkClaudeVersion(env.claude, options.minClaudeVersion);
+    if (!version.ok) {
+      if (options.withAssistant) throw new WaError("INVALID_INPUT", `claude: ${version.detail}`);
+      warnings.push(`claude: ${version.detail}`);
+    }
+    const auth = await env.claude.authStatus();
+    if (!auth.loggedIn) {
+      warnings.push("claude is not logged in (`claude auth login`); the assistant cannot run until it is.");
+    }
+  }
+
+  // 2. state and configuration
+  const boot = await bootstrapConfig(env, { withAssistant: options.withAssistant });
+  actions.push(...boot.actions);
+
+  // 3. plist + launchd
+  const domain = `gui/${env.uid}`;
+  const plist = desiredPlist(env, options.label);
+  const existing = await env.fs.readText(plist.path);
+  const identical = existing !== null && plistHash(existing) === plist.hash;
+  const state = await env.launchctl.print(domain, options.label);
+  if (!identical) {
+    await env.fs.mkdir(env.launchAgentsDir, 0o755).catch(() => undefined);
+    await env.fs.writeText(plist.path, plist.content, 0o644);
+    actions.push(`wrote ${plist.path}`);
+    if (state.loaded) {
+      await env.launchctl.bootout(domain, options.label);
+      actions.push("launchctl bootout (plist changed)");
+    }
+    await env.launchctl.bootstrap(domain, plist.path);
+    await env.launchctl.kickstart(domain, options.label, true);
+    actions.push("launchctl bootstrap + kickstart");
+  } else if (!state.loaded) {
+    await env.launchctl.bootstrap(domain, plist.path);
+    await env.launchctl.kickstart(domain, options.label, false);
+    actions.push("launchctl bootstrap + kickstart (plist was identical but not loaded)");
+  } else {
+    actions.push("launchd service already installed and up to date");
+  }
+
+  // 4. MCP
+  let mcp: InstallReport["mcp"] = "skipped";
+  if (mcpEnabled && env.claude) {
+    mcp = await registerMcp(env.claude, desiredMcpRegistration(env.nodePath, env.mcpEntry, env.customHome));
+    actions.push(mcp === "unchanged" ? "MCP server already registered" : `MCP server ${mcp} (user scope)`);
+  }
+  return { actions, warnings, plistPath: plist.path, plistChanged: !identical, mcp };
+}
+
+export interface UninstallReport {
+  actions: string[];
+}
+
+export async function runUninstall(
+  env: InstallEnv,
+  options: { label: string; purgeConfig: boolean; registerMcp: boolean },
+): Promise<UninstallReport> {
+  const actions: string[] = [];
+  const domain = `gui/${env.uid}`;
+  const state = await env.launchctl.print(domain, options.label);
+  if (state.loaded) {
+    await env.launchctl.bootout(domain, options.label);
+    actions.push("launchctl bootout");
+  }
+  const path = plistPathFor(env.launchAgentsDir, options.label);
+  if ((await env.fs.readText(path)) !== null) {
+    await env.fs.remove(path);
+    actions.push(`removed ${path}`);
+  }
+  if (options.registerMcp && env.claude) {
+    if ((await unregisterMcp(env.claude)) === "removed") actions.push("MCP server removed (user scope)");
+  }
+  if (options.purgeConfig && (await env.fs.readText(env.configPath)) !== null) {
+    await env.fs.remove(env.configPath);
+    actions.push(`removed ${env.configPath}`);
+  }
+  if (actions.length === 0) actions.push("nothing to uninstall");
+  return { actions };
+}
+
+export interface InstallStatus {
+  label: string;
+  plistPath: string;
+  plistPresent: boolean;
+  plistUpToDate: boolean;
+  launchd: { loaded: boolean; state?: string; pid?: number };
+  daemonHealthy: boolean;
+  mcp: { registered: boolean; upToDate: boolean } | "unknown";
+  assistantEnabled: boolean | "unknown";
+}
+
+export async function installStatus(env: InstallEnv, label: string): Promise<InstallStatus> {
+  const domain = `gui/${env.uid}`;
+  const plist = desiredPlist(env, label);
+  const existing = await env.fs.readText(plist.path);
+  const launchd = await env.launchctl.print(domain, label);
+  let mcp: InstallStatus["mcp"] = "unknown";
+  if (env.claude) {
+    const current = await env.claude.mcpGet(MCP_SERVER_NAME);
+    mcp = {
+      registered: current !== null,
+      upToDate:
+        current !== null &&
+        sameRegistration(current, desiredMcpRegistration(env.nodePath, env.mcpEntry, env.customHome)),
+    };
+  }
+  let assistantEnabled: InstallStatus["assistantEnabled"] = "unknown";
+  const config = await env.fs.readText(env.configPath);
+  if (config !== null) {
+    try {
+      const parsed = JSON.parse(config) as { assistant?: { enabled?: unknown } };
+      assistantEnabled = parsed.assistant?.enabled === true;
+    } catch {
+      assistantEnabled = "unknown";
+    }
+  } else assistantEnabled = false;
+  return {
+    label,
+    plistPath: plist.path,
+    plistPresent: existing !== null,
+    plistUpToDate: existing !== null && plistHash(existing) === plist.hash,
+    launchd,
+    daemonHealthy: await env.daemonRunning(),
+    mcp,
+    assistantEnabled,
+  };
+}

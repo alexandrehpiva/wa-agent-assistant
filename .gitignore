@@ -1,0 +1,26 @@
+node_modules/
+dist/
+# work folders of the swap build (scripts/build.mjs)
+.dist-build-*/
+.dist-old-*/
+coverage/
+.env
+.env.*
+*.log
+.DS_Store
+# local state never goes to git
+.wa-agent/
+*.sqlite
+*.sqlite-*
+*.tgz
+.vscode/
+.idea/
+# session, credentials and state artifacts: never in git, even if WA_AGENT_HOME points inside the repo
+auth/
+creds.json
+qr.png
+qr.html
+backups/
+mcp-http.token
+
+__pycache__/

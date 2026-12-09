@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/alexandrehpiva/wa-agent-assistant/security/advisories/new
+    about: Do not open a public issue. Use GitHub private vulnerability reporting; see SECURITY.md.
+  - name: Security policy
+    url: https://github.com/alexandrehpiva/wa-agent-assistant/blob/main/SECURITY.md
+    about: Supported versions, scope and what to expect after a report.

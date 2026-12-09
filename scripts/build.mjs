@@ -1,0 +1,106 @@
+// Clean build with a single swap: `tsc` compiles into a fresh, empty sibling folder and, only if it compiles, that
+// folder takes the place of `dist/` through two consecutive `rename` calls (same disk, each one atomic). This way no
+// file from a deleted source is left behind in `dist/` (`tsc` alone never deletes anything), and the daemon that
+// runs from `dist/` under launchd never sees a half-written tree: it sees either the whole old one or the whole
+// new one. A compile error leaves `dist/` untouched.
+//
+// Usage: `node scripts/build.mjs [--out-dir <folder>]` (default `dist`, relative to the repository). `--out-dir`
+// points to a temporary folder when you want to validate the build without touching the daemon's `dist/`.
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Prefixes of the work folders, siblings of the target (same disk, so `rename` is atomic). */
+export function workDirNames(outDir) {
+  const name = basename(outDir);
+  return { staging: `.${name}-build-`, old: `.${name}-old-` };
+}
+
+/**
+ * Compiles into `<parent>/.<name>-build-<pid>` and swaps it with `outDir`. `compile(dir)` receives the work folder
+ * and throws on error. Leftovers of an interrupted build (from both work folders) are deleted first.
+ */
+export function swapBuild({ outDir, compile, pid = process.pid }) {
+  const target = resolve(outDir);
+  const parent = dirname(target);
+  const prefixes = workDirNames(target);
+  for (const entry of existsSync(parent) ? readdirSync(parent) : []) {
+    if (entry.startsWith(prefixes.staging) || entry.startsWith(prefixes.old))
+      rmSync(join(parent, entry), { recursive: true, force: true });
+  }
+  const staging = join(parent, `${prefixes.staging}${pid}`);
+  const old = join(parent, `${prefixes.old}${pid}`);
+  try {
+    compile(staging);
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+  if (!existsSync(staging) || readdirSync(staging).length === 0) {
+    rmSync(staging, { recursive: true, force: true });
+    throw new Error(`the compiler produced nothing in ${staging}; ${target} was left as it was`);
+  }
+  const hadTarget = existsSync(target);
+  if (hadTarget) renameSync(target, old);
+  try {
+    renameSync(staging, target);
+  } catch (error) {
+    if (hadTarget) renameSync(old, target);
+    rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+  rmSync(old, { recursive: true, force: true });
+  return { outDir: target };
+}
+
+function tscInto(dir) {
+  execFileSync("tsc", ["-p", join(repoRoot, "tsconfig.build.json"), "--outDir", dir], {
+    stdio: "inherit",
+    cwd: repoRoot,
+  });
+}
+
+/**
+ * `tsc` only emits `.js`: the Python speech worker and the lock files of its dependencies are copied to
+ * `<dir>/tts/worker/` inside the same work folder, before the swap (so they go in with the same atomic swap).
+ * Copies only `*.py` and the locks (`*.lock`: the mlx-audio one and the Piper one); throws if the worker is missing
+ * (a `dist/` without it would break speech silently).
+ */
+export function copyTtsWorker(dir, srcRoot = repoRoot) {
+  const from = join(srcRoot, "src", "tts", "worker");
+  const to = join(dir, "tts", "worker");
+  const files = existsSync(from)
+    ? readdirSync(from).filter((name) => name.endsWith(".py") || name.endsWith(".lock"))
+    : [];
+  if (!files.some((name) => name.endsWith(".py"))) throw new Error(`no speech worker found in ${from}`);
+  mkdirSync(to, { recursive: true });
+  for (const name of files) copyFileSync(join(from, name), join(to, name));
+  return files.sort();
+}
+
+function buildInto(dir) {
+  tscInto(dir);
+  copyTtsWorker(dir);
+}
+
+function parseOutDir(argv) {
+  const i = argv.indexOf("--out-dir");
+  if (i < 0) return join(repoRoot, "dist");
+  const value = argv[i + 1];
+  if (!value) throw new Error("--out-dir needs a folder");
+  return resolve(value);
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+  try {
+    const { outDir } = swapBuild({ outDir: parseOutDir(process.argv.slice(2)), compile: buildInto });
+    console.log(`build ok: ${outDir}`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+}

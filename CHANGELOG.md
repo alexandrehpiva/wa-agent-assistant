@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+Initial public release.
+
+### Added
+
+#### Daemon, CLI and MCP server
+
+- Local daemon that owns one WhatsApp Web session (Baileys), reachable only over a unix socket (mode 0600) inside a 0700 state directory, with a SQLite message store, reconnection with backoff and a refusal to fight another instance of the same session.
+- `wa` CLI: login by QR code or pairing code, logout, status, doctor, daemon management, chats, messages, search, contacts, groups, new-message polling and long-poll wait, media download, number check, read receipts, reactions, star, pin, mute, archive, typing, send (text, media, location, contact, poll), reply, forward, edit, delete, drafts, group administration, aliases, policy, audit, MCP configuration printer, `--json` output and stable exit codes.
+- `wa-mcp` MCP server with 45 core tools (one per API method), two read-only resources (`wa://status`, `wa://policy`), three tool profiles (`full`, `readonly`, `assistant`), stdio and Streamable HTTP transports on `127.0.0.1` with bearer-token authentication and Host/Origin checks, and structured errors with actionable hints.
+- Third-party text delivered as data in `untrusted_*` fields, with strict validation of ids, mimetypes and reactions.
+
+#### Safety and privacy
+
+- Read-only policy by default with four modes (`readonly`, `interact`, `draft`, `send`), a recipient allowlist that fails closed, account-wide and per-chat rate limits with jitter, dry-run mode, media root and size limits, and conditional group sends confirmed one by one on WhatsApp.
+- Drafts with a separate confirmation step; confirmation by agents is off unless enabled.
+- Audit log of every write attempt (metadata only, never message text).
+- Human gate for loosening settings and owner-only actions, satisfied by an authenticator (TOTP) code typed in the terminal or sent over WhatsApp; the seed is stored only in the macOS Keychain.
+- Encryption at rest for the databases and the WhatsApp session (SQLCipher, key in the Keychain), verified online backups, restore and rollback (`wa db`).
+- Owner channel protocol that lets other local programs ask the owner for a confirmation code over WhatsApp without a model seeing it.
+
+#### Assistant layer (optional, off by default)
+
+- Self-chat assistant: requests from your own chat run a restricted headless `claude`, with chat commands handled by the daemon (`/status`, `/pause`, `/resume`, `/cancel`, `/retry`, `/new`, `/usage`, `/help`), tiered tool approvals (T0 to T3) answered in WhatsApp or on the Mac, taint tracking for runs that read third-party content, a process sandbox, per-run, hourly and daily limits, a circuit breaker and a layered kill switch.
+- Automatic retry of interrupted runs, late-message recovery, simulated requests for testing, run traces and `wa agent` administration.
+- Memory: durable notes with full-text search and version history, standing directives, working memory by subject, export and import.
+- Voice: local transcription with whisper.cpp and a fallback transcriber, transcript correction, vocabulary hints, reading of any stored message (text, voice, photo, document, video), and spoken replies with a local text-to-speech engine (Piper, optional mlx-audio, macOS `say` fallback).
+- Claude Code sessions: list, search and read sessions; delegate messages or new work in restricted headless runs (`readonly`, `approve-each`, `auto`); session inbox with signed notes, hook and doorbell; bypass grants after an authenticator code; an isolated headless browser for sessions.
+- Notices from sessions and local tools: `wa notify` with questions, final reports and attachments, and `wa notify --source <label>` for local programs that are not Claude Code sessions.
+- Watches over WhatsApp and Microsoft Teams chats (silence, keyword, unanswered and scheduled triggers) with notices, suggested replies and summaries checked against their sources.
+- Group assistant for selected groups: research answers, shared shopping list, optional browser and skills, photo posting, replay of unanswered messages and run traces.
+- Routines through an external scheduler, Cursor Agent chats and inbox, Claude Code transcript continuity, VS Code quit by authenticator code, daemon restart from WhatsApp (off by default) and a problem diary.
+- Ordered backend queue with failover across Claude accounts, Cursor Agent and OpenAI-compatible gateways, with usage reporting.
+- `wa install` / `wa uninstall` for a macOS LaunchAgent and MCP registration, and `wa doctor` checks for every part of the assistant.
+
+#### Project
+
+- TypeScript (strict, ESM) on Node 24 or newer, layered modules that talk through `src/core` contracts with the rule enforced by a test, Biome, Vitest with fakes (no live WhatsApp), madge cycle check, lefthook hooks, Conventional Commits enforced by commitlint, and CI.
+- Documentation: README, MCP reference, assistant guide, configuration reference, troubleshooting, development guide, architecture, security model and encryption runbook.
+
+[Unreleased]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/alexandrehpiva/wa-agent-assistant/releases/tag/v0.1.0

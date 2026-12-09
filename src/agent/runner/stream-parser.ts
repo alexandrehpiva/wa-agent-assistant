@@ -1,0 +1,256 @@
+/**
+ * Tolerant parser for the `--output-format stream-json` output of `claude -p`. Each line is a JSON
+ * object; unknown events are ignored and malformed lines are counted and skipped (the format is internal
+ * to Claude Code and changes between versions). All content is untrusted data: nothing here interprets
+ * text as instructions.
+ */
+import type { ClaudeEvent } from "../../core/agent-ports.js";
+import { GROUP_BROWSER_TOOL_PREFIX, GROUP_BUILTIN_TOOLS } from "./launch-profile.js";
+
+/** Maximum size of one line: above it the buffer is dropped and the line counts as malformed. */
+const MAX_LINE_BYTES = 8 * 1024 * 1024;
+
+export interface ParsedResult {
+  isError: boolean;
+  subtype: string | null;
+  terminalReason: string | null;
+  apiErrorStatus: number | null;
+  text: string;
+  sessionId: string | null;
+  numTurns: number;
+  totalCostUsd: number;
+  permissionDenials: { toolName: string; toolUseId: string }[];
+  raw: unknown;
+}
+
+/** Accumulated stream state, read by the runner at the end (or when the process is killed). */
+export interface StreamState {
+  sessionId: string | null;
+  /** `system/hook_*` events seen: must be 0 with `--setting-sources ""`. */
+  hookEvents: number;
+  apiKeySource: string | null;
+  /** `system/api_retry` with `error: authentication_failed`. */
+  authenticationFailed: boolean;
+  /** Last `rate_limit_event`. */
+  rateLimit: { status: string; resetsAt: number | null } | null;
+  malformedLines: number;
+  unknownEvents: number;
+  result: ParsedResult | null;
+}
+
+type Json = Record<string, unknown>;
+
+function isObject(v: unknown): v is Json {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function str(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** Web tools whose result the event carries (the group assistant checks the reply against the research). */
+export const WEB_TOOL_NAMES: readonly string[] = GROUP_BUILTIN_TOOLS;
+/** The daemon browser also returns web content (pages, image addresses). */
+export const BROWSER_TOOL_PREFIX = GROUP_BROWSER_TOOL_PREFIX;
+
+/** Does the tool bring web content (WebSearch, WebFetch or the group browser)? */
+export function isWebContentTool(name: string): boolean {
+  return WEB_TOOL_NAMES.includes(name) || name.startsWith(BROWSER_TOOL_PREFIX);
+}
+/** Cap on the web result text the event carries. */
+export const WEB_RESULT_TEXT_CAP = 40_000;
+
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content.slice(0, WEB_RESULT_TEXT_CAP);
+  if (!Array.isArray(content)) return "";
+  const parts: string[] = [];
+  for (const block of content) {
+    if (isObject(block) && typeof block.text === "string") parts.push(block.text);
+  }
+  return parts.join("\n").slice(0, WEB_RESULT_TEXT_CAP);
+}
+
+export class StreamParser {
+  /** Tool name of each `tool_use` seen, to know which tool a `tool_result` came from. */
+  private readonly toolNames = new Map<string, string>();
+
+  readonly state: StreamState = {
+    sessionId: null,
+    hookEvents: 0,
+    apiKeySource: null,
+    authenticationFailed: false,
+    rateLimit: null,
+    malformedLines: 0,
+    unknownEvents: 0,
+    result: null,
+  };
+  private buffer = "";
+  private overflow = false;
+
+  constructor(private readonly onEvent: (e: ClaudeEvent) => void = () => {}) {}
+
+  /** Feeds a chunk of stdout; processes the complete lines. */
+  feed(chunk: string): void {
+    this.buffer += chunk;
+    let idx = this.buffer.indexOf("\n");
+    while (idx >= 0) {
+      const line = this.buffer.slice(0, idx);
+      this.buffer = this.buffer.slice(idx + 1);
+      if (this.overflow) {
+        this.overflow = false;
+      } else {
+        this.parseLine(line);
+      }
+      idx = this.buffer.indexOf("\n");
+    }
+    if (this.buffer.length > MAX_LINE_BYTES) {
+      this.buffer = "";
+      this.overflow = true;
+      this.state.malformedLines++;
+    }
+  }
+
+  /** Processes the last line that has no trailing `\n`. */
+  end(): void {
+    if (this.buffer.trim().length > 0 && !this.overflow) this.parseLine(this.buffer);
+    this.buffer = "";
+  }
+
+  private parseLine(line: string): void {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      this.state.malformedLines++;
+      return;
+    }
+    if (!isObject(parsed)) {
+      this.state.malformedLines++;
+      return;
+    }
+    this.handle(parsed);
+  }
+
+  private emit(e: ClaudeEvent): void {
+    try {
+      this.onEvent(e);
+    } catch {
+      // A faulty consumer does not break reading the stream.
+    }
+  }
+
+  private handle(obj: Json): void {
+    const sid = str(obj.session_id);
+    if (sid) this.state.sessionId = sid;
+    switch (obj.type) {
+      case "system":
+        this.handleSystem(obj);
+        return;
+      case "assistant":
+        this.handleMessage(obj, "assistant");
+        return;
+      case "user":
+        this.handleMessage(obj, "user");
+        return;
+      case "rate_limit_event":
+        this.handleRateLimit(obj);
+        return;
+      case "thinking":
+        return;
+      case "result":
+        this.handleResult(obj);
+        return;
+      default:
+        this.state.unknownEvents++;
+    }
+  }
+
+  private handleSystem(obj: Json): void {
+    const subtype = str(obj.subtype);
+    if (subtype === "init") {
+      this.state.apiKeySource = str(obj.apiKeySource);
+      const tools = Array.isArray(obj.tools)
+        ? obj.tools.filter((t): t is string => typeof t === "string")
+        : [];
+      const mcpServers = (Array.isArray(obj.mcp_servers) ? obj.mcp_servers : []).flatMap((s) =>
+        isObject(s) && typeof s.name === "string"
+          ? [{ name: s.name, status: str(s.status) ?? "unknown" }]
+          : [],
+      );
+      this.emit({ type: "init", sessionId: str(obj.session_id) ?? "", tools, mcpServers });
+    } else if (subtype === "api_retry") {
+      const err = str(obj.error);
+      if (err === "authentication_failed" || num(obj.error_status) === 401)
+        this.state.authenticationFailed = true;
+    } else if (subtype?.startsWith("hook_")) {
+      this.state.hookEvents++;
+    } else {
+      this.state.unknownEvents++;
+    }
+  }
+
+  private handleMessage(obj: Json, role: "assistant" | "user"): void {
+    const message = obj.message;
+    if (isObject(message) && message.error === "authentication_failed")
+      this.state.authenticationFailed = true;
+    const content = isObject(message) && Array.isArray(message.content) ? message.content : [];
+    for (const block of content) {
+      if (!isObject(block)) continue;
+      if (role === "assistant" && block.type === "text" && typeof block.text === "string") {
+        this.emit({ type: "text", text: block.text });
+      } else if (role === "assistant" && block.type === "tool_use" && typeof block.id === "string") {
+        this.toolNames.set(block.id, str(block.name) ?? "");
+        this.emit({
+          type: "tool_use",
+          toolUseId: block.id,
+          name: str(block.name) ?? "",
+          input: block.input ?? {},
+        });
+      } else if (role === "user" && block.type === "tool_result" && typeof block.tool_use_id === "string") {
+        const isWeb = isWebContentTool(this.toolNames.get(block.tool_use_id) ?? "");
+        const content = isWeb && block.is_error !== true ? resultText(block.content) : "";
+        this.emit({
+          type: "tool_result",
+          toolUseId: block.tool_use_id,
+          isError: block.is_error === true,
+          ...(content !== "" ? { content } : {}),
+        });
+      }
+    }
+  }
+
+  private handleRateLimit(obj: Json): void {
+    const info = obj.rate_limit_info;
+    if (!isObject(info)) {
+      this.state.unknownEvents++;
+      return;
+    }
+    const status = str(info.status) ?? "unknown";
+    const resetsAt = num(info.resetsAt);
+    this.state.rateLimit = { status, resetsAt };
+    this.emit({ type: "rate_limit", status, resetsAt });
+  }
+
+  private handleResult(obj: Json): void {
+    const denials = (Array.isArray(obj.permission_denials) ? obj.permission_denials : []).flatMap((d) =>
+      isObject(d) ? [{ toolName: str(d.tool_name) ?? "", toolUseId: str(d.tool_use_id) ?? "" }] : [],
+    );
+    this.state.result = {
+      isError: obj.is_error === true,
+      subtype: str(obj.subtype),
+      terminalReason: str(obj.terminal_reason),
+      apiErrorStatus: num(obj.api_error_status),
+      text: typeof obj.result === "string" ? obj.result : "",
+      sessionId: str(obj.session_id),
+      numTurns: num(obj.num_turns) ?? 0,
+      totalCostUsd: num(obj.total_cost_usd) ?? 0,
+      permissionDenials: denials,
+      raw: obj,
+    };
+    this.emit({ type: "result", raw: obj });
+  }
+}

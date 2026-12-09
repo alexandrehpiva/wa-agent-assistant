@@ -1,0 +1,709 @@
+/**
+ * Composition root of the assistant inside the daemon (`AssistantRuntime`). The factory
+ * `createAssistantRuntimeFactory(parts)` is the injection point: the integrator supplies the parts that belong to
+ * other packages (reply sender, approvals, audio, human gate, MCP server) and the runtime wires everything:
+ * `agent.sqlite`, memory, the ledger in the `WaService`, the reply limiter, the pipeline and the inbox watcher.
+ * A failure in `start()` is isolated by the daemon (it carries on without an assistant).
+ */
+
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { AudioPipeline } from "../audio/pipeline.js";
+import type {
+  AgentStatus,
+  ApprovalRecord,
+  ApprovalService,
+  AssistantModuleDescriptor,
+  AssistantRuntime,
+  AssistantRuntimeDeps,
+  AssistantRuntimeFactory,
+  ClaudeRunner,
+  HumanGate,
+  InboundCandidate,
+  ReplySender,
+  RunRecord,
+  RunTrace,
+  SimulateResult,
+} from "../core/agent-ports.js";
+import { processEnv } from "../core/env.js";
+import { WaError } from "../core/types.js";
+import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
+import {
+  type AssistantConfig,
+  accountConfigDirs,
+  assistantWorkspaceDir,
+} from "../policy/assistant-config-schema.js";
+import type { OpenAiKeyProbe } from "./backend-login-probe.js";
+import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/account-registry.js";
+import { BackendQueue, createClaudeCliRouter } from "./backends/index.js";
+import { ConversationService } from "./conversation/service.js";
+import { DefaultTriggerPolicy, InboxWatcher, LateMessages, LoopGuard } from "./inbox/index.js";
+import { RunLimiter, SelfSendRateLimiter } from "./limits.js";
+import { type AgentRuntimeApi, agentModule, bindAgent, type SimulateInput, unbindAgent } from "./module.js";
+import { AgentPipeline, type PipelineDeps } from "./pipeline.js";
+import { ASSISTANT_PERSONA, groupAssistantPersona } from "./prompt.js";
+import { defaultRedactor } from "./reply/redactor.js";
+import { buildRunTrace } from "./run-trace.js";
+import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
+import { type AgentStoreEx, type ModuleMigration, SqliteAgentStore } from "./store/index.js";
+import { buildTopicsBlockResult } from "./topics/block.js";
+import { bindTopics, unbindTopics } from "./topics/tool.js";
+import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
+import { HISTORY_MAX_AGE_MS } from "./trusted-history.js";
+import { createQueueUsageProbe } from "./usage-queue.js";
+import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_LIST_LIMIT = 20;
+
+/** What the runtime hands to the parts when creating them. */
+export interface PartsContext {
+  config: AssistantConfig;
+  deps: AssistantRuntimeDeps<AssistantConfig>;
+  store: AgentStoreEx;
+  /** The created pipeline (only after `compose`); useful to hooks that run on calls, not on creation. */
+  pipeline(): AgentPipeline | null;
+  /** The assistant's runner (only after `compose`); delegated sessions use the SAME runner. */
+  runner(): ClaudeRunner | null;
+  /** Thread of the conversation: targets, deliveries, open questions, nicknames and the target check. */
+  conversation: ConversationService;
+  /** Initial Whisper prompt for the audio at hand (the owner's vocabulary); `null` = no prompt. */
+  whisperPrompt?: () => string | null;
+}
+
+/**
+ * Parts the integrator supplies. The required ones are those with no implementation in this package: the
+ * `ReplySender` and the child's MCP server. The rest has a default or is optional.
+ */
+export interface AssistantParts {
+  createReplySender(ctx: PartsContext): ReplySender;
+  /** How the child `claude` launches the `wa` MCP server (the runtime adds `--profile assistant` and the token). */
+  mcpServer: { command: string; args: string[] };
+  /** Default: the `assistant.backends` queue with `assistant.runner.command` and `permissionServer`. */
+  createRunner?(ctx: PartsContext): ClaudeRunner;
+  /** `/usage`. Default: one reading per backend of the queue; tests pass a fake. */
+  usageProbe?: () => Promise<string>;
+  /**
+   * Read-only access to the Claude account registry (duplicate accounts and reserves) and to the identity of each
+   * folder. When absent (tests), the queue is the usual one.
+   */
+  accountRegistry?: AccountRegistryReader;
+  accountIdentity?: AccountIdentityProbe;
+  /** Gateway key for `/usage` (the daemon injects the real keychain). */
+  nineRouterKeychain?: OpenAiKeyProbe;
+  /**
+   * The permission tool's `wa-perm` server. The runtime adds it to every run with the run token in the environment
+   * (the `wa-perm` child authenticates as `assistant`).
+   */
+  permissionServer?: McpServerSpec;
+  /** Extra `wa-perm` environment per run (e.g. the request deadline, read from the live configuration). */
+  permissionEnv?(config: PartsContext["config"]): Record<string, string>;
+  /** Observer of the run lifecycle (the record the `ApprovalService` consults). */
+  createRunObserver?(ctx: PartsContext): NonNullable<PipelineDeps["runObserver"]>;
+  createApprovals?(ctx: PartsContext): ApprovalService;
+  /** Router of the owner's replies (depends on the approvals already created). */
+  createReplyRouter?(ctx: PartsContext): PipelineDeps["replyRouter"];
+  createOwnerIntents?(ctx: PartsContext): PipelineDeps["ownerIntents"];
+  /** Daemon cards and the interpreter of the owner's free-form replies. */
+  createOwnerCards?(ctx: PartsContext): PipelineDeps["ownerCards"];
+  /** Card for late messages (`ask` mode); the daemon wires it to the owner's replies. */
+  lateCards?: NonNullable<PipelineDeps["lateCards"]>;
+  /** Block of open session questions, added to the next request. */
+  createOpenQuestionsBlock?(ctx: PartsContext): NonNullable<PipelineDeps["openQuestionsBlock"]>;
+  /** The `<daemon_state>` block of every turn: the daemon's truth about unlocks and code requests. */
+  createDaemonStateBlock?(ctx: PartsContext): NonNullable<PipelineDeps["daemonStateBlock"]>;
+  /** The `<owner_messages>` block of every turn: the owner's recent messages with their ids, to pass an earlier one on. */
+  createOwnerMessagesBlock?(ctx: PartsContext): NonNullable<PipelineDeps["ownerMessagesBlock"]>;
+  /**
+   * The owner's literal words in the given messages (the same check as the pass-on), so the memory can record a
+   * directive with them. Absent = the assistant does not record directives (only the owner, through the CLI).
+   */
+  createOwnerWordsReader?(
+    ctx: PartsContext,
+  ): (ids: readonly string[]) => { ok: true; text: string } | { ok: false; reason: string };
+  /** Hook of `/cancel` (asynchronous delegations and the pending code request). */
+  createCancelHook?(ctx: PartsContext): NonNullable<PipelineDeps["onCancel"]>;
+  /** Sweep of orphan approvals at boot (before `store.sweepBoot`). */
+  createBootApprovalSweep?(ctx: PartsContext): NonNullable<PipelineDeps["bootApprovalSweep"]>;
+  createAudio?(ctx: PartsContext): Pick<AudioPipeline, "transcribeMessage" | "transcribeFile"> | undefined;
+  /** Names the owner gave their sessions, vocabulary of the voice correction (cached, synchronous list). */
+  transcriptVocabulary?(): readonly string[];
+  /** The text is only a loose security code; keeps it out of the voice vocabulary prompt. */
+  isLoneCode?(text: string): boolean;
+  /** Human gate: `resume` requires it (a dialog on the Mac). Absent = no gate (tests only). */
+  gate?: HumanGate;
+  /** Pre-approved tools (the T0 list of `tiers.ts`); default: none (everything goes through the permission tool). */
+  allowedTools?: readonly string[];
+  /** Migrations of the sessions and of other modules, after the memory. */
+  extraMigrations?: readonly ModuleMigration[];
+  /** Migrations of later modules, after the earlier ones (problem diary). */
+  laterMigrations?: readonly ModuleMigration[];
+  /** Problem diary (counters, no text); receives the pipeline's facts. */
+  createDiary?(ctx: PartsContext): PipelineDeps["diary"];
+  /** Binds other modules to the open database (sessions, audio); returns the function that undoes the binding. */
+  bindModules?(ctx: PartsContext & { clock: AssistantRuntimeDeps["clock"] }): (() => void) | undefined;
+  /**
+   * Start of modules that depend on the pipeline already being up (watches). Runs after the `InboxWatcher`; a failure
+   * here is logged and does not bring the assistant down.
+   */
+  afterStart?(ctx: PartsContext): Promise<void>;
+  /** The owner's HOME and the parent environment; default: `os.homedir()` and `process.env`. */
+  home?: string;
+  parentEnv?: NodeJS.ProcessEnv;
+  /** Typing indicator (best effort). */
+  setTyping?: (state: "composing" | "paused") => Promise<unknown>;
+}
+
+export function createAssistantRuntimeFactory(
+  parts: AssistantParts,
+): AssistantRuntimeFactory<AssistantConfig> {
+  return (deps) => new AgentRuntime(deps, parts);
+}
+
+class AgentRuntime implements AssistantRuntime {
+  readonly module: AssistantModuleDescriptor = agentModule as AssistantModuleDescriptor;
+  private started = false;
+  private stopped = false;
+  private store: AgentStoreEx | null = null;
+  private pipeline: AgentPipeline | null = null;
+  private runner: ClaudeRunner | null = null;
+  private watcher: InboxWatcher | null = null;
+  private late: LateMessages | null = null;
+  private teardown: (() => void)[] = [];
+  private cancelPrune: (() => void) | null = null;
+  private partsContext: PartsContext | null = null;
+
+  constructor(
+    private readonly deps: AssistantRuntimeDeps<AssistantConfig>,
+    private readonly parts: AssistantParts,
+  ) {}
+
+  async start(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    const { deps, parts } = this;
+    const config = deps.config;
+    const workspaceDir = assistantWorkspaceDir(config, deps.stateDir);
+    await mkdir(workspaceDir, { recursive: true, mode: 0o700 });
+
+    const store = new SqliteAgentStore({
+      path: join(deps.stateDir, "agent.sqlite"),
+      clock: deps.clock,
+      ...(parts.extraMigrations ? { extraMigrations: parts.extraMigrations } : {}),
+      ...(parts.laterMigrations ? { laterMigrations: parts.laterMigrations } : {}),
+    });
+    this.store = store;
+    try {
+      this.compose(store, workspaceDir);
+      const pipeline = this.pipeline as AgentPipeline;
+      store.prune();
+      this.schedulePrune(store);
+      await pipeline.recoverOnBoot();
+      // Owner voice notes left without a transcript (failure, dead process, start in the middle) are transcribed
+      // again in the background, now and every 15 minutes.
+      pipeline.voice.start();
+      await (this.watcher as InboxWatcher).start();
+      if (parts.afterStart && this.partsContext) {
+        await parts
+          .afterStart(this.partsContext)
+          .catch((error) =>
+            deps.logger.error(
+              { err: error instanceof Error ? error.message : String(error) },
+              "assistant module start failed",
+            ),
+          );
+      }
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.cancelPrune?.();
+    this.cancelPrune = null;
+    unbindAgent();
+    this.watcher?.stop();
+    await this.watcher?.flush().catch(() => undefined);
+    await this.pipeline?.stop().catch(() => undefined);
+    for (const undo of this.teardown.reverse()) {
+      try {
+        undo();
+      } catch (error) {
+        this.deps.logger.warn(
+          { err: error instanceof Error ? error.message : String(error) },
+          "assistant teardown step failed",
+        );
+      }
+    }
+    this.teardown = [];
+    this.store?.close();
+    this.store = null;
+  }
+
+  /** Short run, with no tools, untainted, on the fast correction model; the text goes back to the daemon. */
+  private startFixRun(prompt: string): { outcome: Promise<{ ok: boolean; text: string }>; cancel(): void } {
+    const current = this.pipeline;
+    if (!current) return { outcome: Promise.resolve({ ok: false, text: "" }), cancel: () => undefined };
+    const config = this.deps.config;
+    const handle = current.startDetached({
+      prompt,
+      kind: "transcript_fix",
+      tainted: false,
+      noTools: true,
+      returnText: true,
+      // Fast model and little reasoning; the shape of the answer is checked and the raw text is the fallback.
+      model: config.audio.correction.model,
+      effort: config.audio.correction.effort,
+    });
+    return {
+      outcome: handle.outcome.then((o) => ({ ok: o.status === "completed", text: o.text ?? "" })),
+      cancel: () => handle.cancel(),
+    };
+  }
+
+  // ---- composition -----------------------------------------------------------------------------
+
+  private compose(store: AgentStoreEx, workspaceDir: string): void {
+    const { deps, parts } = this;
+    const config = deps.config;
+    const conversation = new ConversationService({
+      store: store.conversation,
+      clock: deps.clock,
+      logger: { warn: (o, m) => deps.logger.warn(o, m) },
+    });
+    const ctx: PartsContext = {
+      config,
+      deps,
+      store,
+      pipeline: () => this.pipeline,
+      runner: () => this.runner,
+      conversation,
+    };
+    this.partsContext = ctx;
+    const log = deps.logger;
+
+    // Ledger: every send to the self chat (any actor) is recorded BEFORE the driver.
+    this.teardown.push(
+      deps.host.registerSelfChatSend((entry) =>
+        store.ledger.register({
+          messageId: entry.messageId,
+          chatJid: entry.chatJid,
+          purpose: entry.purpose,
+          runId: null,
+        }),
+      ),
+    );
+    deps.host.setSelfSendLimiter(new SelfSendRateLimiter(() => config.limits.repliesPerMinute, deps.clock));
+    this.teardown.push(() => deps.host.setSelfSendLimiter(null));
+    // With the assistant on, only it listens to the self chat; the other sessions receive through the box.
+    deps.host.setSelfChatRouted?.(true);
+    this.teardown.push(() => deps.host.setSelfChatRouted?.(false));
+
+    // Memory: same file, the module's tables.
+    const memoryStore = new SqliteMemoryStore(store.db, {
+      clock: deps.clock,
+      limits: { maxEntries: config.memory.maxEntries, maxEntryChars: config.memory.maxEntryChars },
+    });
+    const memoryInjector = new SqliteMemoryInjector(memoryStore);
+
+    // Voice vocabulary (Whisper prompt and corrector terms), with the extraction run in the background.
+    const voiceVocabulary = new VoiceVocabulary({
+      store: store.vocabulary,
+      clock: deps.clock,
+      toolNames: FIX_TOOL_NAMES,
+      sessionNames: () => parts.transcriptVocabulary?.() ?? [],
+      isLoneCode: (text) => parts.isLoneCode?.(text) === true,
+      contextTexts: async () => {
+        const self = deps.host.selfJid();
+        if (self === null) return [];
+        const page = await deps.host.listMessages({ chat: self, limit: REFRESH_MESSAGES });
+        return page.items
+          .filter((m) => !m.deleted && m.text !== null && m.text.trim() !== "")
+          .sort((a, b) => a.timestamp - b.timestamp)
+          .map((m) => m.text as string);
+      },
+      memoryBlock: (query) =>
+        memoryInjector.build(query, { budgetChars: FIX_MEMORY_BUDGET_CHARS, verifiedOnly: true }).block,
+      enabled: () => config.audio.vocabulary.enabled,
+      refreshEnabled: () => config.audio.correction.enabled,
+      run: (prompt) => this.startFixRun(prompt),
+      logger: log,
+    });
+    ctx.whisperPrompt = () => voiceVocabulary.whisperPrompt();
+
+    const bindExtra = parts.bindModules?.({ ...ctx, clock: deps.clock });
+    if (bindExtra) this.teardown.push(bindExtra);
+
+    const reply = parts.createReplySender(ctx);
+    const runner = parts.createRunner ? parts.createRunner(ctx) : this.defaultRunner(store);
+    this.runner = runner;
+    const approvals = parts.createApprovals?.(ctx);
+    const replyRouter = parts.createReplyRouter?.(ctx);
+    const ownerIntents = parts.createOwnerIntents?.(ctx);
+    const ownerCards = parts.createOwnerCards?.(ctx);
+    const bootApprovalSweep = parts.createBootApprovalSweep?.(ctx);
+    const openQuestionsBlock = parts.createOpenQuestionsBlock?.(ctx);
+    const daemonStateBlock = parts.createDaemonStateBlock?.(ctx);
+    const ownerMessagesBlock = parts.createOwnerMessagesBlock?.(ctx);
+    const onCancel = parts.createCancelHook?.(ctx);
+    const diary = parts.createDiary?.(ctx);
+    const audio = parts.createAudio?.(ctx);
+    const runObserver = parts.createRunObserver?.(ctx);
+
+    const limiter = new RunLimiter({
+      config: () => config.limits,
+      runs: store.runs,
+      state: store.state,
+      backends: new BackendQueue({
+        specs: () => config.backends,
+        state: store.backends,
+        clock: deps.clock,
+        registry: parts.accountRegistry,
+        identity: parts.accountIdentity,
+      }),
+      clock: deps.clock,
+    });
+    const pauseFileExists = () => existsSync(join(deps.stateDir, "PAUSE"));
+    const guard = new LoopGuard({
+      selfJid: () => deps.host.selfJid(),
+      ledger: store.ledger,
+      replyPrefix: () => config.replyPrefix,
+      maxRequestAgeMs: () => config.trigger.maxRequestAgeSec * 1000,
+      isKnown: (chat, id) => store.inbox.has(chat, id),
+    });
+    const policy = new DefaultTriggerPolicy({
+      guard,
+      isEnabled: () => config.enabled,
+      isPaused: () => store.state.get().paused || pauseFileExists(),
+      acceptKinds: () => config.trigger.acceptKinds,
+      audio: {
+        enabled: () => config.audio.enabled && audio !== undefined,
+        maxBytes: () => config.audio.maxBytes,
+        maxSeconds: () => config.audio.maxSeconds,
+      },
+    });
+
+    // Voice transcript correction. Only the owner's data goes in (verified notes and their messages from the
+    // trusted log); the run has no tools, is ephemeral and untainted, and the text goes back to the daemon, never
+    // straight to the owner.
+    const transcriptFixer = audio
+      ? new TranscriptFixer({
+          settings: () => ({
+            enabled: config.audio.correction.enabled,
+            timeoutMs: config.audio.correction.timeoutSec * 1000,
+          }),
+          memoryBlock: (raw) =>
+            memoryInjector.build(raw, { budgetChars: FIX_MEMORY_BUDGET_CHARS, verifiedOnly: true }).block,
+          ownerMessages: () =>
+            store.trustedLog
+              .recent(deps.clock.now() - HISTORY_MAX_AGE_MS, 80)
+              .filter((e) => e.kind === "owner")
+              .map((e) => e.text),
+          sessionNames: () => parts.transcriptVocabulary?.() ?? [],
+          vocabulary: () => voiceVocabulary.correctorTerms(),
+          learn: (terms) => voiceVocabulary.learn(terms, "voice"),
+          afterCorrection: () => voiceVocabulary.refreshIfDue(),
+          run: (prompt) => this.startFixRun(prompt),
+          logger: log,
+        })
+      : undefined;
+
+    const home = parts.home ?? homedir();
+    const parentEnv = parts.parentEnv ?? processEnv();
+    const usageCommand = config.runner.command;
+    const usageProbe =
+      parts.usageProbe ??
+      createQueueUsageProbe({
+        backends: () => config.backends,
+        command: usageCommand,
+        agentCommand: config.runner.agentCommand,
+        home,
+        parentEnv,
+        stateDir: deps.stateDir,
+        clock: deps.clock,
+        backendStates: () => store.backends.list(),
+        assistantUsage: () => limiter.usage(),
+        ...(parts.nineRouterKeychain ? { nineRouterKeychain: parts.nineRouterKeychain } : {}),
+      });
+    const pipeline = new AgentPipeline({
+      config: () => config,
+      usageProbe,
+      store,
+      conversation,
+      host: {
+        selfJid: () => deps.host.selfJid(),
+        getMessageContext: (input) => deps.host.getMessageContext(input),
+        downloadMedia: (input) => deps.host.downloadMedia(input),
+      },
+      policy,
+      runner,
+      reply,
+      runTokens: deps.runTokens,
+      limiter,
+      clock: deps.clock,
+      logger: log,
+      workspaceDir,
+      buildLaunch: (_runId, token, launchOptions) =>
+        launchOptions?.group
+          ? {
+              profile: buildGroupProfile({
+                home,
+                stateDir: deps.stateDir,
+                parentEnv,
+                model: launchOptions.model ?? config.runner.model,
+                effort: launchOptions.effort ?? config.runner.effort,
+                fallbackModel: config.runner.fallbackModel,
+                appendSystemPrompt: groupAssistantPersona(
+                  launchOptions.groupBrowser === true,
+                  launchOptions.groupList === true,
+                ),
+                accountDirs: accountConfigDirs(config.backends),
+                ...(launchOptions.groupBrowser ? { browser: true } : {}),
+                ...(launchOptions.groupList ? { list: true } : {}),
+              }),
+              mcpConfig: undefined,
+            }
+          : {
+              profile: buildAssistantProfile({
+                home,
+                stateDir: deps.stateDir,
+                parentEnv,
+                model: launchOptions?.model ?? config.runner.model,
+                effort: launchOptions?.effort ?? config.runner.effort,
+                fallbackModel: config.runner.fallbackModel,
+                workspaceDir,
+                builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
+                allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
+                allowedTools: parts.allowedTools ?? [],
+                appendSystemPrompt: ASSISTANT_PERSONA,
+                permissionMode: config.runner.permissionMode,
+                accountDirs: accountConfigDirs(config.backends),
+                ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
+              }),
+              ...(parts.permissionServer
+                ? {
+                    permissionServer: {
+                      ...parts.permissionServer,
+                      env: {
+                        ...parts.permissionServer.env,
+                        ...parts.permissionEnv?.(config),
+                        WA_RUN_TOKEN: token,
+                        WA_AGENT_HOME: deps.stateDir,
+                      },
+                    },
+                  }
+                : {}),
+              mcpConfig: launchOptions?.noTools
+                ? undefined
+                : {
+                    wa: {
+                      command: parts.mcpServer.command,
+                      args: [...parts.mcpServer.args, "--profile", "assistant"],
+                      // The run token goes through the environment (never argv) and the child finds the socket via WA_AGENT_HOME.
+                      env: { WA_RUN_TOKEN: token, WA_AGENT_HOME: deps.stateDir },
+                    },
+                  },
+            },
+      ...(audio ? { audio } : {}),
+      ...(transcriptFixer ? { transcriptFixer } : {}),
+      ...(runObserver ? { runObserver } : {}),
+      memoryInjector,
+      ...(approvals ? { approvals } : {}),
+      ...(replyRouter ? { replyRouter } : {}),
+      ...(ownerIntents ? { ownerIntents } : {}),
+      ...(ownerCards ? { ownerCards } : {}),
+      ...(parts.lateCards ? { lateCards: parts.lateCards } : {}),
+      ...(bootApprovalSweep ? { bootApprovalSweep } : {}),
+      ...(openQuestionsBlock ? { openQuestionsBlock } : {}),
+      ...(daemonStateBlock ? { daemonStateBlock } : {}),
+      ...(ownerMessagesBlock ? { ownerMessagesBlock } : {}),
+      topicsBlock: ({ now }) => buildTopicsBlockResult(store.topics, now),
+      ...(onCancel ? { onCancel } : {}),
+      ...(diary ? { diary } : {}),
+      resumeGuard: async (source) => {
+        await parts.gate?.require(
+          "assistant.enable",
+          {
+            operation: "resume the assistant",
+            source: source === "cli" ? "wa agent resume" : "self chat /resume",
+          },
+          source === "cli" ? "cli" : "unknown",
+        );
+      },
+      pauseFileExists,
+      ...(parts.setTyping ? { setTyping: parts.setTyping } : {}),
+    });
+    this.pipeline = pipeline;
+
+    // The memory must know whether the run read third-party content (writes become "unverified").
+    const ownerWords = parts.createOwnerWordsReader?.(ctx);
+    bindMemory({
+      store: memoryStore,
+      ...(parts.gate ? { gate: parts.gate } : {}),
+      isRunTainted: (runId) => pipeline.isRunTainted(runId),
+      markRunTainted: (runId) => pipeline.markRunTainted(runId),
+      // A directive only with the owner's words and never with the shape of a secret (the reply redactor's patterns).
+      ...(ownerWords ? { ownerWords } : {}),
+      sawUnverifiedContext: (runId) => pipeline.sawUnverifiedContext(runId),
+      looksSecret: (text) => defaultRedactor.redact(text).redactions > 0,
+    });
+    this.teardown.push(() => unbindMemory());
+    // The same applies to the working-memory subjects (provenance of the write and of the read).
+    bindTopics({
+      store: store.topics,
+      isRunTainted: (runId) => pipeline.isRunTainted(runId),
+      markRunTainted: (runId) => pipeline.markRunTainted(runId),
+    });
+    this.teardown.push(() => unbindTopics());
+
+    this.late = new LateMessages({
+      clock: deps.clock,
+      logger: log,
+      mode: () => config.lateMessages,
+      pipeline,
+    });
+    this.teardown.push(() => this.late?.stop());
+    this.watcher = new InboxWatcher({
+      host: deps.host,
+      pipeline,
+      late: this.late,
+      store,
+      clock: deps.clock,
+      logger: log,
+      maxRequestAgeMs: () => config.trigger.maxRequestAgeSec * 1000,
+    });
+
+    bindAgent(this.api(store, pipeline));
+  }
+
+  private defaultRunner(store: AgentStoreEx): ClaudeRunner {
+    const command = this.deps.config.runner.command;
+    if (command === null) {
+      throw new WaError(
+        "INVALID_INPUT",
+        "assistant.runner.command is not set. Set the absolute path of `claude` (wa install resolves it).",
+      );
+    }
+    const agentCommand = this.deps.config.runner.agentCommand;
+    return createClaudeCliRouter({
+      specs: () => this.deps.config.backends,
+      state: store.backends,
+      clock: this.deps.clock,
+      runner: {
+        command,
+        clock: this.deps.clock,
+        ...(this.parts.permissionServer ? { permissionServer: this.parts.permissionServer } : {}),
+      },
+      agentCommand,
+      registry: this.parts.accountRegistry,
+      identity: this.parts.accountIdentity,
+      providersDir: join(this.deps.stateDir, "providers"),
+    });
+  }
+
+  /** Daily retention together with the pruning of raw messages. */
+  private schedulePrune(store: AgentStoreEx): void {
+    const tick = () => {
+      try {
+        store.prune();
+      } catch (error) {
+        this.deps.logger.warn(
+          { err: error instanceof Error ? error.message : String(error) },
+          "assistant prune failed",
+        );
+      }
+      this.cancelPrune = this.deps.clock.setTimer(tick, DAY_MS);
+    };
+    this.cancelPrune = this.deps.clock.setTimer(tick, DAY_MS);
+  }
+
+  // ---- RPC surface -----------------------------------------------------------------------------
+
+  private api(store: AgentStoreEx, pipeline: AgentPipeline): AgentRuntimeApi {
+    const { deps } = this;
+    return {
+      agentStatus: async (): Promise<AgentStatus> => pipeline.status(),
+      agentPause: async (input) => {
+        pipeline.pause(input.reason?.trim() || "paused with `wa agent pause`");
+        return { paused: true };
+      },
+      agentResume: async () => {
+        await pipeline.resume("cli");
+        return { paused: false };
+      },
+      agentKill: async () => pipeline.kill(),
+      agentCatchUp: async (input) => {
+        const report = await pipeline.recoverLate(
+          input.sinceMs === undefined ? {} : { since: input.sinceMs },
+        );
+        return { ran: report.ran, skipped: report.skipped.length };
+      },
+      agentRuns: async (input): Promise<RunRecord[]> => store.runs.list(input?.limit ?? DEFAULT_LIST_LIMIT),
+      // Trace per run (tools, duration, reply sent), with no message content.
+      agentTraces: async (input): Promise<RunTrace[]> => {
+        const limit = input?.limit ?? DEFAULT_LIST_LIMIT;
+        const runId = input?.runId?.trim();
+        const runs =
+          runId === undefined || runId === ""
+            ? store.runs.listSince(input?.sinceMs ?? 0, limit)
+            : runId === "last"
+              ? store.runs.list(1)
+              : [store.runs.get(runId)].filter((r): r is RunRecord => r !== null);
+        return runs.map((r) =>
+          buildRunTrace(r, store.runs.toolsOf(r.runId), store.runs.replyPartsOf(r.runId)),
+        );
+      },
+      agentApprovals: async (input): Promise<ApprovalRecord[]> =>
+        store.approvals.list(input?.limit ?? DEFAULT_LIST_LIMIT),
+      agentSimulate: async (input: SimulateInput): Promise<SimulateResult> => {
+        const self = deps.host.selfJid();
+        if (self === null)
+          throw new WaError("NOT_CONNECTED", "WhatsApp is not connected yet; cannot simulate.");
+        const now = deps.clock.now();
+        const messageId = input.messageId ?? `sim:${randomUUID()}`;
+        const audio = input.audioPath !== undefined;
+        const candidate: InboundCandidate = {
+          messageId,
+          chatJid: self,
+          seq: 0,
+          timestamp: now - (input.ageSec ?? 0) * 1000,
+          receivedAt: now,
+          fromMe: true,
+          kind: audio ? "voice" : "text",
+          text: input.text ?? null,
+          forwarded: input.forwarded ?? false,
+          quotedMessageId: null,
+          media: audio
+            ? {
+                mimetype: null,
+                fileName: null,
+                sizeBytes: null,
+                durationSeconds: null,
+                localPath: input.audioPath ?? null,
+              }
+            : null,
+          source: "simulated",
+        };
+        const capture = input.replyMode === "capture" ? [] : undefined;
+        const result = pipeline.ingest(candidate, {
+          ...(input.audioPath ? { audioPath: input.audioPath } : {}),
+          ...(capture ? { capture } : {}),
+        });
+        await result.done;
+        const row = store.inbox.get(self, messageId);
+        return {
+          decision: result.decision,
+          messageId,
+          runId: row?.runId ?? null,
+          ...(capture ? { captured: capture } : {}),
+        };
+      },
+    };
+  }
+}

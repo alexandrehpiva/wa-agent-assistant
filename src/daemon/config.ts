@@ -1,0 +1,204 @@
+/**
+ * `config.json` (0600): `policy` and `assistant` keys. Unknown keys are rejected with a helpful message.
+ * Atomic writes (temporary file + rename).
+ */
+import { randomBytes } from "node:crypto";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import type { PolicyConfig } from "../core/types.js";
+import { WaError } from "../core/types.js";
+import {
+  type AssistantConfig,
+  canonicalizeMediaRoots,
+  defaultPolicyConfig,
+  parseAssistantConfig,
+  parsePolicyConfig,
+} from "../policy/index.js";
+import type { DaemonPaths } from "./paths.js";
+
+const ALLOWED_TOP_LEVEL_KEYS = ["policy", "assistant"] as const;
+
+export type PolicyPatch = {
+  [K in keyof PolicyConfig]?: PolicyConfig[K] extends object
+    ? PolicyConfig[K] extends unknown[]
+      ? PolicyConfig[K]
+      : Partial<PolicyConfig[K]>
+    : PolicyConfig[K];
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Full daemon configuration: policy and assistant (each key validated by its strict schema). */
+export interface DaemonConfig {
+  policy: PolicyConfig;
+  assistant: AssistantConfig;
+}
+
+/**
+ * Reads `config.json`; a missing file = safe defaults (assistant disabled). Errors say what to fix.
+ * An invalid `assistant` key is also an error (fail closed), including an unknown key inside it.
+ */
+export async function loadDaemonConfig(paths: DaemonPaths): Promise<DaemonConfig> {
+  let text: string;
+  try {
+    text = await readFile(paths.configPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { policy: defaultPolicyConfig(paths.stateDir), assistant: parseAssistantConfig(undefined) };
+    }
+    throw error;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `${paths.configPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!isPlainObject(raw)) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `${paths.configPath} must contain a JSON object like {"policy": {...}}.`,
+    );
+  }
+  const unknownKeys = Object.keys(raw).filter(
+    (key) => !(ALLOWED_TOP_LEVEL_KEYS as readonly string[]).includes(key),
+  );
+  if (unknownKeys.length > 0) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `Unknown key(s) in ${paths.configPath}: ${unknownKeys.join(", ")}. Allowed top-level keys: ${ALLOWED_TOP_LEVEL_KEYS.join(", ")}.`,
+      { unknownKeys },
+    );
+  }
+  const parsed = parsePolicyConfig(raw.policy ?? {}, { stateDir: paths.stateDir });
+  return {
+    policy: { ...parsed, mediaRoots: await canonicalizeMediaRoots(parsed.mediaRoots, paths.stateDir) },
+    assistant: parseAssistantConfig(raw.assistant),
+  };
+}
+
+/** Policy only (kept for existing callers); validates the whole file. */
+export async function loadPolicyConfig(paths: DaemonPaths): Promise<PolicyConfig> {
+  return (await loadDaemonConfig(paths)).policy;
+}
+
+/** Assistant configuration only. */
+export async function loadAssistantConfig(paths: DaemonPaths): Promise<AssistantConfig> {
+  return (await loadDaemonConfig(paths)).assistant;
+}
+
+/** The raw `assistant` key of the current file, so writing the policy does not erase it. */
+async function readRawAssistantKey(paths: DaemonPaths): Promise<unknown> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(paths.configPath, "utf8"));
+    return isPlainObject(raw) ? raw.assistant : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes the policy atomically with 0600. */
+export async function savePolicyConfig(paths: DaemonPaths, policy: PolicyConfig): Promise<void> {
+  const validated = parsePolicyConfig(policy);
+  const assistant = await readRawAssistantKey(paths);
+  const temp = `${paths.configPath}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    const content = { policy: validated, ...(assistant === undefined ? {} : { assistant }) };
+    await writeFile(temp, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600 });
+    await rename(temp, paths.configPath);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}
+
+/** Applies a partial patch over the current policy (merging `rateLimits`), validates and canonicalizes. Does not write. */
+export async function mergePolicyPatch(
+  current: PolicyConfig,
+  partial: PolicyPatch,
+  stateDir: string,
+): Promise<PolicyConfig> {
+  const parsed = parsePolicyConfig({
+    ...current,
+    ...partial,
+    rateLimits: { ...current.rateLimits, ...(partial.rateLimits ?? {}) },
+  });
+  return { ...parsed, mediaRoots: await canonicalizeMediaRoots(parsed.mediaRoots, stateDir) };
+}
+
+/** Applies a partial patch (merging `rateLimits`), validates and writes. Returns the resulting policy. */
+export async function updatePolicyConfig(paths: DaemonPaths, partial: PolicyPatch): Promise<PolicyConfig> {
+  const current = await loadPolicyConfig(paths);
+  const merged = await mergePolicyPatch(current, partial, paths.stateDir);
+  await savePolicyConfig(paths, merged);
+  return merged;
+}
+
+/**
+ * Turns `assistant.enabled` on or off in the file, preserving the rest (policy and other assistant keys).
+ * The resulting `assistant` key is validated by the strict schema before writing.
+ */
+export async function saveAssistantEnabled(paths: DaemonPaths, enabled: boolean): Promise<void> {
+  await saveAssistantPatch(paths, (current) => ({ ...current, enabled }));
+}
+
+/**
+ * Writes only `assistant.inbox.openSessions`, preserving the rest of the file. The change already went through the
+ * human gate in the caller; here it only validates and writes atomically.
+ */
+export async function saveAssistantInboxOpenSessions(
+  paths: DaemonPaths,
+  openSessions: string[],
+): Promise<void> {
+  await saveAssistantPatch(paths, (current) => {
+    const inbox = isPlainObject(current.inbox) ? current.inbox : {};
+    return { ...current, inbox: { ...inbox, openSessions } };
+  });
+}
+
+/**
+ * Writes only `assistant.groups`, preserving the rest of the file. The change already went through the human gate
+ * in the caller; here it only validates (strict schema) and writes atomically.
+ */
+export async function saveAssistantGroups(paths: DaemonPaths, groups: unknown[]): Promise<void> {
+  await saveAssistantPatch(paths, (current) => ({ ...current, groups }));
+}
+
+/** Writes only `assistant.doctor.acceptedWarnings` (doctor display), preserving the rest of the file. */
+export async function saveAssistantAcceptedWarnings(
+  paths: DaemonPaths,
+  acceptedWarnings: unknown[],
+): Promise<void> {
+  await saveAssistantPatch(paths, (current) => ({
+    ...current,
+    doctor: { ...(isPlainObject(current.doctor) ? current.doctor : {}), acceptedWarnings },
+  }));
+}
+
+async function saveAssistantPatch(
+  paths: DaemonPaths,
+  patch: (current: Record<string, unknown>) => Record<string, unknown>,
+): Promise<void> {
+  let raw: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(await readFile(paths.configPath, "utf8"));
+    if (isPlainObject(parsed)) raw = parsed;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const current = isPlainObject(raw.assistant) ? raw.assistant : {};
+  const assistant = patch(current);
+  parseAssistantConfig(assistant);
+  const temp = `${paths.configPath}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await writeFile(temp, `${JSON.stringify({ ...raw, assistant }, null, 2)}\n`, { mode: 0o600 });
+    await rename(temp, paths.configPath);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}

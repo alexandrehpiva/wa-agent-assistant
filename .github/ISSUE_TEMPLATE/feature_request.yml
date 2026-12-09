@@ -1,0 +1,39 @@
+name: Feature request
+description: Propose a new capability or an improvement.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do that you cannot do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What would you like to happen? A sketch of the command, tool or configuration is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: writes
+    attributes:
+      label: Does it let an agent send, change or delete anything on WhatsApp?
+      description: Write capabilities must respect the policy (mode, allowlist, rate limits, dry run) and be audited.
+      options: ["No, read-only", "Yes", "Not sure"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and the documentation first.
+          required: true
+        - label: I am willing to help with a pull request (optional).

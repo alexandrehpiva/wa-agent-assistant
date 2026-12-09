@@ -1,0 +1,14 @@
+# Code owners. Enable "Require review from Code Owners" in the branch protection
+# rules to make these reviews mandatory (see docs/BRANCH-PROTECTION.md).
+# The last matching pattern wins.
+
+*                       @alexandrehpiva
+
+# Changes that can alter what an agent is allowed to do get a maintainer's eyes.
+/src/policy/            @alexandrehpiva
+/src/service/           @alexandrehpiva
+/src/daemon/            @alexandrehpiva
+/src/secrets/           @alexandrehpiva
+/docs/SECURITY-MODEL.md @alexandrehpiva
+/SECURITY.md            @alexandrehpiva
+/.github/               @alexandrehpiva

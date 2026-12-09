@@ -1,0 +1,114 @@
+/** Fakes for the installer ports: nothing here touches the real launchd, `claude` or disk. */
+import type {
+  ClaudeCliPort,
+  InstallEnv,
+  InstallFs,
+  LaunchctlPort,
+  LaunchctlState,
+  McpRegistration,
+} from "../../src/install/ports.js";
+
+export class FakeLaunchctl implements LaunchctlPort {
+  calls: string[] = [];
+  loaded = false;
+  async bootstrap(domain: string, plistPath: string): Promise<void> {
+    this.calls.push(`bootstrap ${domain} ${plistPath}`);
+    this.loaded = true;
+  }
+  async bootout(domain: string, label: string): Promise<void> {
+    this.calls.push(`bootout ${domain}/${label}`);
+    this.loaded = false;
+  }
+  async kickstart(domain: string, label: string, kill: boolean): Promise<void> {
+    this.calls.push(`kickstart${kill ? " -k" : ""} ${domain}/${label}`);
+  }
+  async print(): Promise<LaunchctlState> {
+    return this.loaded ? { loaded: true, state: "running", pid: 99 } : { loaded: false };
+  }
+}
+
+export class FakeClaude implements ClaudeCliPort {
+  calls: string[] = [];
+  registered: McpRegistration | null = null;
+  versionText = "2.1.0 (Claude Code)";
+  loggedIn = true;
+  async version(): Promise<string> {
+    return this.versionText;
+  }
+  async authStatus(): Promise<{ loggedIn: boolean; detail: string }> {
+    return { loggedIn: this.loggedIn, detail: this.loggedIn ? "logged in" : "not logged in" };
+  }
+  async mcpGet(): Promise<McpRegistration | null> {
+    return this.registered;
+  }
+  async mcpAdd(name: string, registration: McpRegistration): Promise<void> {
+    this.calls.push(`add ${name}`);
+    this.registered = registration;
+  }
+  async mcpRemove(name: string): Promise<void> {
+    this.calls.push(`remove ${name}`);
+    this.registered = null;
+  }
+}
+
+/** In-memory file system; the keys are paths. */
+export class FakeFs implements InstallFs {
+  files = new Map<string, { content: string; mode: number }>();
+  dirs = new Map<string, number>();
+  writes: string[] = [];
+  async readText(path: string): Promise<string | null> {
+    return this.files.get(path)?.content ?? null;
+  }
+  async writeText(path: string, content: string, mode: number): Promise<void> {
+    this.writes.push(path);
+    this.files.set(path, { content, mode });
+  }
+  async mkdir(path: string, mode: number): Promise<void> {
+    this.dirs.set(path, mode);
+  }
+  async chmod(path: string, mode: number): Promise<void> {
+    const file = this.files.get(path);
+    if (file) file.mode = mode;
+    else this.dirs.set(path, mode);
+  }
+  async remove(path: string): Promise<void> {
+    this.files.delete(path);
+  }
+  async stat(path: string): Promise<{ exists: boolean; mode: number }> {
+    const file = this.files.get(path);
+    if (file) return { exists: true, mode: file.mode };
+    const dir = this.dirs.get(path);
+    return dir === undefined ? { exists: false, mode: 0 } : { exists: true, mode: dir };
+  }
+}
+
+export interface FakeEnvBundle {
+  env: InstallEnv;
+  launchctl: FakeLaunchctl;
+  claude: FakeClaude;
+  fs: FakeFs;
+}
+
+export function makeFakeEnv(overrides: Partial<InstallEnv> = {}): FakeEnvBundle {
+  const launchctl = new FakeLaunchctl();
+  const claude = new FakeClaude();
+  const fs = new FakeFs();
+  const env: InstallEnv = {
+    launchctl,
+    claude,
+    claudePath: "/home/test/.local/bin/claude",
+    fs,
+    nodeVersion: "v24.1.0",
+    nodePath: "/opt/homebrew/bin/node",
+    cliEntry: "/pkg/dist/cli/main.js",
+    mcpEntry: "/pkg/dist/mcp/main.js",
+    entriesExist: async () => true,
+    stateDir: "/state/.wa-agent",
+    configPath: "/state/.wa-agent/config.json",
+    launchAgentsDir: "/state/LaunchAgents",
+    uid: 501,
+    daemonRunning: async () => true,
+    ...overrides,
+  };
+  return { env, launchctl, claude, fs };
+}

@@ -1,0 +1,12 @@
+# Dependency build scripts: only esbuild (used by tsx/vite) needs its postinstall.
+# better-sqlite3-multiple-ciphers ships N-API prebuilds (prebuilds/<platform>.node); its implicit node-gyp build stays off.
+# lefthook's git hooks are installed by our own `prepare` script, not by its postinstall.
+allowBuilds:
+  baileys: false
+  better-sqlite3-multiple-ciphers: false
+  esbuild: true
+  lefthook: false
+  protobufjs: false
+
+# Only install versions published at least 24 h (1440 min) ago: lowers the risk of a freshly published, compromised package.
+minimumReleaseAge: 1440

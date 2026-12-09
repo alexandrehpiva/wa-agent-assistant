@@ -1,0 +1,87 @@
+/**
+ * Local state bootstrap: state directory and assistant workspace (0700) and `config.json` (0600).
+ * The assistant stays disabled unless `--with-assistant` is given. Never deletes or reorders the user's keys.
+ */
+import { WaError } from "../core/types.js";
+import { assistantWorkspaceDir, parseAssistantConfig } from "../policy/index.js";
+import type { InstallEnv } from "./ports.js";
+
+export interface BootstrapResult {
+  actions: string[];
+  assistantEnabled: boolean;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function ensureDir(env: InstallEnv, path: string, actions: string[]): Promise<void> {
+  const info = await env.fs.stat(path);
+  if (!info.exists) {
+    await env.fs.mkdir(path, 0o700);
+    actions.push(`created ${path} (0700)`);
+  } else if ((info.mode & 0o077) !== 0) {
+    await env.fs.chmod(path, 0o700);
+    actions.push(`fixed permissions of ${path} to 0700`);
+  }
+}
+
+export async function bootstrapConfig(
+  env: InstallEnv,
+  options: { withAssistant: boolean },
+): Promise<BootstrapResult> {
+  const actions: string[] = [];
+  await ensureDir(env, env.stateDir, actions);
+
+  const existing = await env.fs.readText(env.configPath);
+  let root: Record<string, unknown> = {};
+  if (existing !== null) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(existing);
+    } catch (error) {
+      throw new WaError(
+        "INVALID_INPUT",
+        `${env.configPath} is not valid JSON (${error instanceof Error ? error.message : String(error)}). Fix it before installing.`,
+      );
+    }
+    if (!isPlainObject(parsed)) {
+      throw new WaError("INVALID_INPUT", `${env.configPath} must contain a JSON object.`);
+    }
+    root = parsed;
+  }
+
+  if (root.assistant !== undefined && !isPlainObject(root.assistant)) {
+    throw new WaError("INVALID_INPUT", `"assistant" in ${env.configPath} must be an object.`);
+  }
+  const currentAssistant = isPlainObject(root.assistant) ? root.assistant : {};
+  const nextAssistant = options.withAssistant
+    ? { ...currentAssistant, enabled: true }
+    : existing === null
+      ? { enabled: false }
+      : currentAssistant;
+  // Fail closed: an invalid `assistant` key blocks the install instead of being overwritten.
+  const assistant = parseAssistantConfig(nextAssistant);
+
+  const next = existing === null || options.withAssistant ? { ...root, assistant: nextAssistant } : root;
+  const text = `${JSON.stringify(next, null, 2)}\n`;
+  if (existing === null) {
+    await env.fs.writeText(env.configPath, text, 0o600);
+    actions.push(`created ${env.configPath} (0600, assistant ${assistant.enabled ? "enabled" : "disabled"})`);
+  } else {
+    if (options.withAssistant && JSON.stringify(root.assistant) !== JSON.stringify(nextAssistant)) {
+      await env.fs.writeText(env.configPath, text, 0o600);
+      actions.push("set assistant.enabled=true in config.json");
+    }
+    const info = await env.fs.stat(env.configPath);
+    if ((info.mode & 0o077) !== 0) {
+      await env.fs.chmod(env.configPath, 0o600);
+      actions.push(`fixed permissions of ${env.configPath} to 0600`);
+    }
+  }
+
+  const workspace = assistantWorkspaceDir(assistant, env.stateDir);
+  await ensureDir(env, `${env.stateDir}/assistant`, actions);
+  await ensureDir(env, workspace, actions);
+  return { actions, assistantEnabled: assistant.enabled };
+}

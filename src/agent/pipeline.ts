@@ -1,0 +1,2722 @@
+/**
+ * Assistant pipeline: `ingest(candidate) -> decide -> queue -> run -> reply`.
+ * It is also the entry point of `wa agent simulate`. It only talks to ports: `ClaudeRunner`, `ReplySender`,
+ * `AudioPipeline`, `MemoryInjector`, `ApprovalService`, `RunTokenIssuer`.
+ *
+ * Rules that live here:
+ * - the `agent_inbox` row is created atomically (`begin` ignores a duplicate) and the cursor never moves back;
+ * - a command and an approval reply come BEFORE the trigger and never start a run;
+ * - a forwarded message is context (10 min), never a request;
+ * - messages that arrive during a run become ONE turn after it;
+ * - a run that never reached the model (`startup_timeout`, `tools_unavailable`) is repeated once, because nothing was
+ *   done; a run that stopped midway (deadline, idleness, process ended, `claude` error) gets ONE new attempt in a fresh
+ *   process and conversation, with the exact list of what already ran so nothing is repeated (instead of asking the
+ *   owner to send `/retry`); `/cancel`, pause and shutdown never get a new attempt, and `/retry` stays available;
+ *   a daemon restart in the middle of a run still waits for `/retry`;
+ * - a reply with a tool call written as text never reaches the owner: the daemon continues the same session once
+ *   asking for the real call and, if markup comes again, sends a fixed sentence;
+ * - 3 failures in a row pause the assistant (circuit breaker); resuming requires the human gate.
+ */
+import { randomUUID } from "node:crypto";
+import { isAudioError } from "../audio/errors.js";
+import type { AudioPipeline } from "../audio/pipeline.js";
+import type {
+  AgentState,
+  AgentStatus,
+  ApprovalService,
+  AssistantRuntimeDeps,
+  ClaudeEvent,
+  ClaudeRunner,
+  ClaudeRunRequest,
+  ClaudeRunResult,
+  Clock,
+  IgnoreReason,
+  InboundCandidate,
+  InboxRow,
+  LedgerPurpose,
+  MemoryInjector,
+  ModelImage,
+  ReplySender,
+  RequestOrigin,
+  RunRecord,
+  RunTokenIssuer,
+  RunTriggerKind,
+  TriggerDecision,
+} from "../core/agent-ports.js";
+import type { DownloadMediaResult, MessageTarget } from "../core/api.js";
+import { clipWithMarker } from "../core/text.js";
+import type { Message } from "../core/types.js";
+import { WaError } from "../core/types.js";
+import {
+  type AssistantConfig,
+  isAgentCliBackend,
+  isGatewayBackend,
+  isOpenAiHttpBackend,
+} from "../policy/assistant-config-schema.js";
+import { parseApprovalReply } from "./approvals/reply-grammar.js";
+import {
+  type AutoRetryState,
+  autoRetryNote,
+  failureNotice,
+  isAutoRetryable,
+  type ToolCallRecord,
+  trackToolEvent,
+} from "./auto-retry.js";
+import { toEpochMs } from "./backends/queue.js";
+import { CARD_REPLY_MAX_CHARS } from "./cards/interpreter.js";
+import { type CommandActions, CommandRouter, type RetryOutcome } from "./commands.js";
+import { loadModelImage } from "./conversation/images.js";
+import {
+  buildPendingQuestionBlock,
+  extractTrailingQuestion,
+  PENDING_QUESTION_WINDOW_MS,
+} from "./conversation/pending-question.js";
+import { buildQuotedBlock } from "./conversation/quote.js";
+import {
+  buildQuoteChainBlock,
+  type QuoteChain,
+  type QuoteChainSources,
+  type QuoteHop,
+  walkQuoteChain,
+} from "./conversation/quote-chain.js";
+import type { ConversationService, QuoteContext } from "./conversation/service.js";
+import { formatLocal } from "./daemon-state.js";
+import { candidateFromMessage } from "./inbox/candidate.js";
+import type { LateCards } from "./inbox/late-cards.js";
+import {
+  LATE_LOOKUP_ROWS,
+  LATE_MAX_AGE_MS,
+  LATE_MAX_MESSAGES,
+  LATE_NOTICE_EXCERPT_CHARS,
+  type LateRecoveryReport,
+  type LateRecoveryRequest,
+  type LateSkip,
+  LateSkipReason,
+} from "./inbox/late-types.js";
+import type { ReplyRouter } from "./inbox/reply-router.js";
+import type { DefaultTriggerPolicy } from "./inbox/trigger-policy.js";
+import { backendSwitchNotice, type RunLimiter, usageLimitNotice } from "./limits.js";
+import { buildTurnPrompt, type ForwardedContext, PERSONA_VERSION, type TurnRequest } from "./prompt.js";
+import { describeBackend } from "./providers/provider-description.js";
+import { RunQueue } from "./queue.js";
+import { isBlankReply } from "./reply/blank-reply.js";
+import { PresenceController } from "./reply/presence.js";
+import {
+  containsToolCallMarkup,
+  TOOL_MARKUP_CONTINUATION,
+  TOOL_MARKUP_FALLBACK,
+  toolMarkupFreshRetryNote,
+} from "./reply/tool-markup.js";
+import { ToolOutcome, toolSummaryFromDuration } from "./run-trace.js";
+import type { RunnerRequest } from "./runner/claude-runner.js";
+import type { AgentStoreEx } from "./store/agent-store.js";
+import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
+import { buildHistoryBlock, HISTORY_MAX_AGE_MS, type HistoryBlock } from "./trusted-history.js";
+import { OwnerVoiceTranscripts, TURN_FILL_DEADLINE_MS } from "./voice-transcripts.js";
+
+/** Forwarded context is valid for 10 minutes. */
+export const FORWARDED_CONTEXT_TTL_MS = 10 * 60 * 1000;
+const MAX_FORWARDED_CONTEXT = 5;
+/** Forwarded text is kept up to 20,000 characters (it can be clipped again later). */
+const MAX_FORWARDED_CHARS = 20_000;
+const REQUEST_CACHE_SIZE = 20;
+const BOOT_NOTICE_RETRY_MS = 30_000;
+const BOOT_NOTICE_MAX_TRIES = 20;
+/** How many recent runs the per-session taint lookup inspects (the session rotates well before that). */
+const SESSION_TAINT_LOOKBACK = 200;
+/** Cap on tool calls without a result kept to measure duration. */
+const TOOL_START_CAP = 500;
+/** How many times a run that never reached the model is repeated (nothing was done, so it is safe). */
+const STARTUP_RETRIES = 1;
+const DEFAULT_STARTUP_RETRY_DELAY_MS = 5000;
+/** Startup failures, before the model acts: no side effect is possible. */
+const STARTUP_FAILURES: ReadonlySet<string> = new Set(["startup_timeout", "tools_unavailable"]);
+
+/** Continuation result summed with the first attempt (costs and steps belong to both processes). */
+function mergeRuns(first: ClaudeRunResult, second: ClaudeRunResult): ClaudeRunResult {
+  const backendSwitch = second.backendSwitch ?? first.backendSwitch;
+  return {
+    ...second,
+    // A conversation that restarted on another account in the first part is still a new one.
+    ...(first.conversationRestarted || second.conversationRestarted ? { conversationRestarted: true } : {}),
+    ...(backendSwitch ? { backendSwitch } : {}),
+    numTurns: first.numTurns + second.numTurns,
+    costUsdDelta: first.costUsdDelta + second.costUsdDelta,
+    costUsdTotal: Math.max(first.costUsdTotal, second.costUsdTotal),
+    permissionDenials: [...first.permissionDenials, ...second.permissionDenials],
+  };
+}
+
+/**
+ * `wa_*` tools that do NOT read third-party content: every other tool taints the run. Also outside tainting: the
+ * assistant's own tools that only return enumerations or act on the owner.
+ * `wa_topics_*` are outside too (the assistant's own working memory); reading an `unverified` topic taints by ROUTE,
+ * like `wa_memory_*`.
+ * `wa_read_message` taints by ROUTE (the reader marks the run before returning any content that is not the owner's own
+ * text or voice), not by name.
+ */
+const UNTAINTED_WA_TOOL =
+  /^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message)$/;
+const WA_TOOL_PREFIX = "mcp__wa__";
+const PERMISSION_TOOL_PREFIX = "mcp__wa-perm__";
+
+/** What the pipeline needs from the host (a subset of `WaApi & AssistantHost`). */
+export interface PipelineHost {
+  selfJid(): string | null;
+  getMessageContext?(input: MessageTarget & { before?: number; after?: number }): Promise<Message[]>;
+  downloadMedia?(input: MessageTarget): Promise<DownloadMediaResult>;
+  setTyping?(input: { chat: string; state: "composing" | "recording" | "paused" }): Promise<unknown>;
+}
+
+/** `buildLaunch` options for runs outside the main conversation. */
+export interface LaunchOptions {
+  /** `--no-session-persistence`: the run leaves no transcript (wake and revival). */
+  ephemeral?: boolean;
+  /** No `wa` MCP and no built-in tools (watch suggestion). */
+  noTools?: boolean;
+  /** Model and effort of this run (fast voice fix); absent = the assistant's own. */
+  model?: string;
+  effort?: string;
+  /** Group assistant profile (only WebSearch and WebFetch, no MCP, no permission tool). */
+  group?: boolean;
+  /** The group run gets the daemon's browser (unlocks only the `mcp__gbrowser__*` tools). */
+  groupBrowser?: boolean;
+  /** The group run gets the shopping-list tools (`mcp__gbrowser__list_*`). */
+  groupList?: boolean;
+}
+
+export interface LaunchParts {
+  profile: ClaudeRunRequest["profile"];
+  mcpConfig: ClaudeRunRequest["mcpConfig"];
+  /** `wa-perm` of this run (with the run token in the environment). */
+  permissionServer?: ClaudeRunRequest["permissionServer"];
+}
+
+export interface PipelineDeps {
+  config: () => AssistantConfig;
+  store: AgentStoreEx;
+  host: PipelineHost;
+  policy: DefaultTriggerPolicy;
+  runner: ClaudeRunner;
+  reply: ReplySender;
+  runTokens: RunTokenIssuer;
+  limiter: RunLimiter;
+  clock: Clock;
+  logger: AssistantRuntimeDeps["logger"];
+  /** Working directory of `claude` (already created by the runtime). */
+  workspaceDir: string;
+  /** Builds the profile and `--mcp-config` of ONE run (the token goes in the MCP child's environment). */
+  buildLaunch(runId: string, token: string, options?: LaunchOptions): LaunchParts;
+  commands?: CommandRouter;
+  /** Card for late messages in `ask` mode (absent = only lists them and points to `wa agent catch-up`). */
+  lateCards?: Pick<LateCards, "open">;
+  /** `/usage`: reads the Claude Code account usage without running the assistant. */
+  usageProbe?: () => Promise<string>;
+  audio?: Pick<AudioPipeline, "transcribeMessage" | "transcribeFile">;
+  /**
+   * Voice transcript correction before the echo (a tool-less run with only the owner's data). Never throws; at worst
+   * it returns the raw text. Absent = the raw transcript stands.
+   */
+  transcriptFixer?: Pick<TranscriptFixer, "correct">;
+  memoryInjector?: MemoryInjector;
+  approvals?: Pick<ApprovalService, "matchReply" | "cancelRun" | "listPending">;
+  /**
+   * Router for the owner's replies (quote, bare reply, reply to a session question). Runs after the loop
+   * guard and before the command planner; `handled` ends the item without waking the assistant.
+   */
+  replyRouter?: Pick<ReplyRouter, "routeSync">;
+  /**
+   * Owner intents recognized by the daemon, without a model (granting or revoking a bypass). `match` is synchronous and
+   * returns the action to run, or `null` to continue to the assistant; the action returns the reply text (or
+   * `null` when the service already spoke to the owner).
+   */
+  ownerIntents?: {
+    /**
+     * `owner` (id and instant of the owner's message) lets the group card check ordering: a bare digit only decides the
+     * card that is the daemon's latest output and came before the message.
+     */
+    match(
+      text: string,
+      owner?: { messageId: string; timestamp: number },
+    ): (() => Promise<string | null>) | null;
+    /**
+     * "send to session X: ..." (or choosing the number of such a request): the daemon delivers the owner's literal
+     * message to the session inbox, without a model. It also works with a quote (the quote can give the target).
+     */
+    matchRelay?(input: {
+      text: string;
+      messageId: string;
+      quotedMessageId: string | null;
+      /**
+       * The assistant cannot run (limit); the loose form ("... Send to session X") also works,
+       * and the daemon carries the owner's whole message.
+       */
+      loose?: boolean;
+    }): (() => Promise<string | null>) | null;
+    /** Is an authenticator code request waiting? Voice and images do not pass in this interval. */
+    codeRequestPending?(): boolean;
+    /**
+     * Is the message only a security code (4 to 10 digits, with or without separators, and a short code)? If it got
+     * here, no secrets screen claimed it (there is no open request): it goes neither to the model nor to a session.
+     */
+    isLoneCode?(text: string): boolean;
+  };
+  /**
+   * Daemon cards waiting for a reply (approval, watch, held message, broad grant). The owner's free-words reply
+   * ("yes", "go ahead", "never mind", "the first one") is read by an interpreter (a tool-less model) that only returns
+   * which card and which option; the daemon validates that the card is open, belongs to the owner and has not
+   * expired, and applies it. Digit, code and reaction stay structural, before this.
+   */
+  ownerCards?: {
+    /** Is a card open? Synchronous. */
+    hasOpen(): boolean;
+    /**
+     * Is a group-send card requested by this run waiting for the owner? While there is one, the run's idle clock does
+     * not kill it (the send is parked on the owner's reply, as in an approval).
+     */
+    pendingForRun?(runId: string): boolean;
+    /** The digit 1 or 2 quoting a group-send card message (structural, no model). */
+    matchQuoted?(text: string, quotedMessageId: string): (() => Promise<string | null>) | null;
+    /** Interprets and applies. `handled: false` = it was not a card reply: the message follows the common path. */
+    answer(input: {
+      text: string;
+      messageId: string;
+      timestamp: number;
+      quotedMessageId: string | null;
+    }): Promise<{ handled: boolean; reply: string | null }>;
+  };
+  /**
+   * Sweep of approval requests that were `pending` when the daemon went down. Runs BEFORE `store.sweepBoot`
+   * (which does not touch approvals) and never blocks startup: a failure becomes a log.
+   */
+  bootApprovalSweep?: () => Promise<unknown>;
+  /** `<open_session_questions>` block for the owner's next request; `null` without an open question. */
+  openQuestionsBlock?: () => string | null;
+  /**
+   * `<daemon_state>` block of every turn: grants, open code request, inbox, session mode and the daemon's latest
+   * actions, all assembled by the daemon. `null` when there is nothing to say.
+   */
+  daemonStateBlock?: () => string | null | Promise<string | null>;
+  /**
+   * `<owner_messages>` block: the owner's recent utterances with the id of each, assembled by the daemon from its own
+   * database, so the model can forward an earlier message by id (`ownerMessageIds`).
+   */
+  ownerMessagesBlock?: (input: { now: number; currentIds: readonly string[] }) => string | null;
+  /**
+   * `<conversation_topics>` block: the assistant's working memory by topic, assembled by the daemon on every turn
+   * (with `--resume` or after a rotation). `null` = no block; a failure to build it becomes a warning and the turn goes on.
+   */
+  topicsBlock?: (input: { now: number }) => { text: string; includesUnverified: boolean } | null;
+  /** Wait before repeating a run that never reached the model (default 5 s; 0 in tests). */
+  startupRetryDelayMs?: number;
+  /**
+   * Conversation thread: `<conversation_state>` block of every turn, quote as a target, turn context for the target
+   * check and the action ledger. Absent = none of that (simple tests).
+   */
+  conversation?: ConversationService;
+  /** `/cancel`: also cancels what the pipeline cannot see (async delegations, open code request). */
+  onCancel?: () => void;
+  /** Problem diary: only kind and tool, never text. */
+  diary?: { record(event: { kind: "launch_error"; at: number }): void };
+  /** Human gate for `resume`: throws if not approved. Absent = no gate (tests). */
+  resumeGuard?: (source: "chat" | "cli") => Promise<void>;
+  /** Does `<state>/PAUSE` exist? (layer 3 of the stop button). */
+  pauseFileExists?: () => boolean;
+  /** Typing indicator (best effort). */
+  setTyping?: (state: "composing" | "paused") => Promise<unknown>;
+  /**
+   * Run lifecycle observer: the daemon wires this to the registry that `ApprovalService`
+   * consults (active run, `tool_use` seen in the stream). Observer errors are isolated.
+   */
+  runObserver?: {
+    begin(runId: string): void;
+    event(runId: string, event: ClaudeEvent): void;
+    end(runId: string): void;
+  };
+}
+
+export interface DetachedRunRequest {
+  prompt: string;
+  kind: "notify_wake" | "revival" | "watch_fire" | "card_reply" | "transcript_fix" | "group_reply";
+  /** Tainted from the first token (wake). Revival is not tainted. */
+  tainted: boolean;
+  /** Already known run id (revival: the pre-authorization is tied to it). */
+  runId?: string;
+  /**
+   * Watch: the final text goes back to the caller in `text` (status `completed`) instead of going to the owner; the
+   * caller verifies and delivers it.
+   */
+  returnText?: boolean;
+  /** No tools at all (neither the `wa` MCP nor the built-in ones): the model only reads the prompt. */
+  noTools?: boolean;
+  /** Own model and effort of this run (voice fix); absent = the assistant's own. */
+  model?: string;
+  effort?: string;
+  /** Runs with the group assistant profile (implies no `wa` MCP and no owner tools). */
+  group?: boolean;
+  /** Sees the run events (the group assistant checks whether a web search happened). */
+  onEvent?: (event: ClaudeEvent) => void;
+  /** Group browser of this run (the daemon's HTTP MCP server). Only with `group`. */
+  groupBrowser?: { url: string; token: string };
+  /** The server above also serves the group's shopping-list tools. */
+  groupList?: boolean;
+  /** `false` = the server above serves only the list (no browser tools); absent = with them. */
+  groupBrowserTools?: boolean;
+}
+
+export interface DetachedRunOutcome {
+  status: "replied" | "completed" | "failed" | "limit" | "paused";
+  messageId: string | null;
+  /** Only with `returnText`. */
+  text?: string;
+  /** What is known about the model run (account that answered, turns, cost, failure), for the group trace. */
+  run?: {
+    account: string | null;
+    numTurns: number;
+    costUsd: number;
+    failure: string | null;
+    sessionId: string;
+  };
+}
+
+export interface DetachedRunHandle {
+  runId: string;
+  outcome: Promise<DetachedRunOutcome>;
+  cancel(): void;
+}
+
+export interface IngestOptions {
+  /** Local audio (only from `simulate`): skips the download. */
+  audioPath?: string;
+  /** Replies go to this array instead of the chat (only from `simulate`). */
+  capture?: string[];
+}
+
+/** Internal options for preparing a late message (the item goes back to the caller instead of entering the queue). */
+interface PrepareOptions extends IngestOptions {
+  collect?: (item: WorkItem) => void;
+}
+
+export interface IngestResult {
+  decision: TriggerDecision;
+  /** Resolves when the item finished (run completed, command handled or discarded). */
+  done: Promise<void>;
+}
+
+interface WorkItem {
+  candidate: InboundCandidate;
+  origin: RequestOrigin;
+  /** Request text (the transcript, for voice; the corrected one when the correction applied). */
+  text: string;
+  /** What Whisper returned, when the correction changed the text. */
+  rawTranscript?: string;
+  attachmentPath: string | null;
+  /** `mimetype` of the downloaded image (the real type is checked from the first bytes). */
+  imageMime?: string | null;
+  capture?: string[];
+  /** Owner message that arrived late and had not been processed yet (recovery turn). */
+  late?: boolean;
+  /** The recovery turn only lists and asks (the card's "choose" option). */
+  lateChoose?: boolean;
+  settle: () => void;
+}
+
+interface CachedRequest {
+  candidate: InboundCandidate;
+  options: IngestOptions;
+}
+
+/** Reasons that leave no inbox row: they are not owner messages (or already have a row). */
+const NO_ROW_REASONS: ReadonlySet<IgnoreReason> = new Set([
+  "not_from_me",
+  "not_self_chat",
+  "own_reply",
+  "duplicate",
+]);
+
+export function formatAge(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 120) return `${minutes} min`;
+  return `${Math.round(minutes / 60)} h`;
+}
+
+function oneLine(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** Fixed reply to a lone code with no open request (daemon text, never model output). */
+export const LONE_CODE_NOTICE =
+  "That looks like a code, but there is no open vault request right now. I did not pass it on to anyone. Wait for the vault to ask and send it again.";
+
+/** The message is only a card option digit (closed format, the same as the daemon cards). */
+const LATE_OPTION_DIGIT = /^[1-9]\s*[.!]?$/;
+
+/** Why each late message was not run, in words for the owner. */
+const LATE_SKIP_TEXT: Readonly<Record<LateSkipReason, string>> = {
+  [LateSkipReason.LoneCode]: "it was a lone security code, and I never run or repeat those",
+  [LateSkipReason.Command]: "it was a command or an approval reply, and it has expired",
+  [LateSkipReason.CardReply]: "it was a reply to a card or request of mine that has expired",
+  [LateSkipReason.NotOwnerRequest]: "it was not a request from you (an assistant or forwarded message)",
+  [LateSkipReason.TooOld]: "it is more than 24 hours old",
+  [LateSkipReason.OverLimit]: `it went over the limit of ${LATE_MAX_MESSAGES} messages at a time`,
+  [LateSkipReason.Unsupported]: "it is a type I do not handle",
+};
+
+/** Reasons where showing the excerpt helps the owner and exposes nothing (never a lone code, command or card reply). */
+const LATE_EXCERPT_REASONS: ReadonlySet<LateSkipReason> = new Set([
+  LateSkipReason.TooOld,
+  LateSkipReason.OverLimit,
+  LateSkipReason.Unsupported,
+]);
+
+function lateKindLabel(c: InboundCandidate): string {
+  if (c.kind === "voice" || c.kind === "audio") return "voice note";
+  if (c.kind === "image") return "image";
+  return "message";
+}
+
+/** Line for a late message with the local time (and the excerpt, when it is safe to show). */
+export function lateLine(c: InboundCandidate, now: number, withExcerpt: boolean): string {
+  const text = c.text?.trim() ?? "";
+  const excerpt = withExcerpt && text !== "" ? `: "${oneLine(text, LATE_NOTICE_EXCERPT_CHARS)}"` : "";
+  return `${formatLocal(c.timestamp, now)}, ${lateKindLabel(c)}${excerpt}`;
+}
+
+/** What was NOT run and why. */
+export function lateSkippedNotice(skipped: readonly LateSkip[], now: number): string {
+  const lines = skipped.map(
+    (entry) =>
+      `- ${lateLine(entry.candidate, now, LATE_EXCERPT_REASONS.has(entry.reason))}: I did not run it because ${LATE_SKIP_TEXT[entry.reason]}.`,
+  );
+  return ["Of the messages that arrived late, I did not run these:", ...lines].join("\n");
+}
+
+export class AgentPipeline {
+  private readonly queue: RunQueue<WorkItem>;
+  private readonly forwarded: (ForwardedContext & { messageId: string })[] = [];
+  private readonly requestCache = new Map<string, CachedRequest>();
+  private readonly preparing = new Set<AbortController>();
+  private readonly detached = new Set<Promise<unknown>>();
+  private readonly taintedRuns = new Set<string>();
+  /**
+   * Runs whose prompt showed an `unverified` note or topic (text that may have come from third parties, labeled as
+   * data). It does not taint the run (the other capabilities stay the same), but the run does not record a directive.
+   */
+  private readonly unverifiedContextRuns = new Set<string>();
+  /** Claude conversations that already carried `unverified` context (`--resume` loads that text). */
+  private readonly unverifiedContextSessions = new Set<string>();
+  private readonly commands: CommandRouter;
+  private readonly detachedControllers = new Set<AbortController>();
+  private currentRunId: string | null = null;
+  private stopping = false;
+  private bootNotices: { text: string; purpose: LedgerPurpose; runId: string | null }[] = [];
+  private flushingNotices = false;
+  private cancelBootRetry: (() => void) | null = null;
+  /** Images without a caption waiting for the owner's next message. */
+  private held: WorkItem[] = [];
+  private cancelHeldTimer: (() => void) | null = null;
+  /**
+   * Tools each in-flight run already called, with the outcome seen in the stream (a new attempt in a fresh process
+   * does not repeat them).
+   */
+  private readonly toolsCalled = new Map<string, ToolCallRecord[]>();
+  /** `tool_use` still without a result (start of each call, for the trace duration). */
+  private readonly toolStarts = new Map<string, { runId: string; name: string; at: number }>();
+
+  /** "typing..." in the owner chat, with a run count and renewal. */
+  private readonly presence: PresenceController;
+
+  /**
+   * The only path that transcribes, corrects and stores the owner's voice (turn, recovery and tools). The
+   * daemon calls `voice.ensure` in the tools and `voice.start` at startup.
+   */
+  readonly voice: OwnerVoiceTranscripts;
+
+  constructor(private readonly deps: PipelineDeps) {
+    this.commands = deps.commands ?? new CommandRouter();
+    this.voice = new OwnerVoiceTranscripts({
+      ...(deps.audio ? { audio: deps.audio } : {}),
+      ...(deps.transcriptFixer ? { fixer: deps.transcriptFixer } : {}),
+      store: deps.store,
+      message: async (chatJid, id) => {
+        const read = deps.host.getMessageContext;
+        if (!read || id.startsWith("sim:")) return null;
+        const found = await read({ chat: chatJid, messageId: id, before: 0, after: 0 });
+        return found.find((m) => m.id === id) ?? null;
+      },
+      selfJid: () => deps.host.selfJid(),
+      clock: deps.clock,
+      logger: deps.logger,
+      codeRequestPending: () => this.codeRequestPending(),
+      isPaused: () => this.isPaused(),
+    });
+    this.presence = new PresenceController({
+      send: (state) => deps.setTyping?.(state),
+      enabled: () => deps.setTyping !== undefined && deps.config().reply.typingIndicator,
+    });
+    const trigger = deps.config().trigger;
+    this.queue = new RunQueue<WorkItem>({
+      clock: deps.clock,
+      coalesceWindowMs: trigger.coalesceWindowMs,
+      maxQueue: trigger.maxQueue,
+      execute: (batch, signal) => this.executeBatch(batch, signal),
+      onError: (error, batch) => {
+        this.deps.logger.error({ err: errorMessage(error) }, "assistant run crashed");
+        for (const item of batch) item.settle();
+      },
+    });
+  }
+
+  // ---- entry --------------------------------------------------------------------------------
+
+  /**
+   * Admits a candidate. The synchronous part (guard, inbox row, cursor, decision) happens before the first
+   * `await`, so calls in sequence preserve order. Long work (command with a dialog, transcription, run) goes on in
+   * the background; `done` resolves when it ends.
+   */
+  ingest(candidate: InboundCandidate, options: IngestOptions = {}): IngestResult {
+    const now = this.deps.clock.now();
+    const blocked = this.deps.policy.guard(candidate, now);
+    if (blocked) return this.rejectedByGuard(candidate, blocked, now);
+
+    // Atomic claim: INSERT OR IGNORE. Failing here is a last-minute redelivery.
+    const claimed = this.deps.store.inbox.begin(this.rowFor(candidate, now, "queued", null));
+    if (!claimed) return this.ignored("duplicate");
+    this.deps.store.inbox.setCursor(candidate.seq);
+
+    let release!: () => void;
+    const done = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    // A lone security code with no open request never goes to the model, a session or the reply router.
+    if (this.isLoneOwnerCode(candidate)) {
+      this.detach(
+        this.say(LONE_CODE_NOTICE, "notice", null, options.capture)
+          .catch((error) => this.deps.logger.error({ err: errorMessage(error) }, "lone code notice failed"))
+          .finally(() => {
+            // Its own reason, so the row does not come back in the next turn's `<owner_messages>` block.
+            this.finishRow(candidate, "done", "lone_code");
+            release();
+          }),
+      );
+      return { decision: { trigger: false, reason: "command_handled" }, done };
+    }
+
+    // The owner's reply to a request or question (quote/bare): synchronous decision, before commands.
+    const routed = this.deps.replyRouter?.routeSync(candidate, { tainted: this.taintedInbound(candidate) });
+    if (routed?.handled) {
+      const text = routed.reply;
+      this.detach(
+        Promise.resolve(text)
+          .then((reply) => (reply === null ? undefined : this.say(reply, "notice", null, options.capture)))
+          .catch((error) =>
+            this.deps.logger.error({ err: errorMessage(error) }, "assistant reply route failed"),
+          )
+          .finally(() => {
+            this.finishRow(candidate, "done", "command_handled");
+            release();
+          }),
+      );
+      return { decision: { trigger: false, reason: "command_handled" }, done };
+    }
+
+    // The owner's literal request to carry their words to a session: the daemon delivers it, without a model.
+    if (candidate.kind === "text" && candidate.text !== null && !candidate.forwarded) {
+      const relay = this.deps.ownerIntents?.matchRelay?.({
+        text: candidate.text,
+        messageId: candidate.messageId,
+        quotedMessageId: candidate.quotedMessageId,
+      });
+      if (relay) {
+        this.recordTrusted("owner", candidate.text);
+        this.detach(
+          relay()
+            .then((reply) => {
+              if (reply === null) return undefined;
+              this.recordTrusted("daemon", reply);
+              return this.say(reply, "notice", null, options.capture);
+            })
+            .catch((error) =>
+              this.deps.logger.error({ err: errorMessage(error) }, "assistant owner relay failed"),
+            )
+            .finally(() => {
+              this.finishRow(candidate, "done", "command_handled");
+              release();
+            }),
+        );
+        return { decision: { trigger: false, reason: "command_handled" }, done };
+      }
+    }
+
+    // The owner's literal intent (granting or revoking a bypass): resolved by the daemon, the model takes no part.
+    // Quotes and forwarded messages are left out: the phrase must be the owner's, new, in their own chat (the guard
+    // already blocked the rest). The exception is a digit quoting a group-send card (structural: the quoted message is the card's).
+    if (candidate.kind === "text" && candidate.text !== null && !candidate.forwarded) {
+      const action =
+        candidate.quotedMessageId === null
+          ? this.deps.ownerIntents?.match(candidate.text, {
+              messageId: candidate.messageId,
+              timestamp: candidate.timestamp,
+            })
+          : this.deps.ownerCards?.matchQuoted?.(candidate.text, candidate.quotedMessageId);
+      if (action) {
+        this.recordTrusted("owner", candidate.text);
+        this.detach(
+          action()
+            .then((reply) => {
+              if (reply === null) return undefined;
+              this.recordTrusted("daemon", reply);
+              return this.say(reply, "notice", null, options.capture);
+            })
+            .catch((error) =>
+              this.deps.logger.error({ err: errorMessage(error) }, "assistant owner intent failed"),
+            )
+            .finally(() => {
+              this.finishRow(candidate, "done", "command_handled");
+              release();
+            }),
+        );
+        return { decision: { trigger: false, reason: "command_handled" }, done };
+      }
+    }
+
+    // A free-words reply to a daemon card. The interpreter runs outside the queue (a pending approval holds the queue
+    // until answered); if it was not a reply, the message follows the common path.
+    if (this.wantsCardInterpreter(candidate)) {
+      const cards = this.deps.ownerCards as NonNullable<PipelineDeps["ownerCards"]>;
+      this.detach(
+        cards
+          .answer({
+            text: candidate.text as string,
+            messageId: candidate.messageId,
+            timestamp: candidate.timestamp,
+            quotedMessageId: candidate.quotedMessageId,
+          })
+          .catch((error) => {
+            this.deps.logger.warn({ err: errorMessage(error) }, "card interpreter failed");
+            return { handled: false, reply: null };
+          })
+          .then(async (out) => {
+            if (out.handled) {
+              this.recordTrusted("owner", candidate.text as string);
+              if (out.reply !== null) {
+                this.recordTrusted("daemon", out.reply);
+                await this.say(out.reply, "notice", null, options.capture);
+              }
+              this.finishRow(candidate, "done", "command_handled");
+              release();
+              return;
+            }
+            this.continueAfterCards(candidate, options, release);
+          }),
+      );
+      return { decision: { trigger: false, reason: "command_handled" }, done };
+    }
+    return this.continueAfterCards(candidate, options, release, done);
+  }
+
+  private isLoneOwnerCode(c: InboundCandidate): boolean {
+    if (c.kind !== "text" || c.text === null || c.forwarded || c.quotedMessageId !== null) return false;
+    try {
+      return this.deps.ownerIntents?.isLoneCode?.(c.text) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Free text from the owner with a card open: goes to the interpreter (never a slash command or a typed code). */
+  private wantsCardInterpreter(c: InboundCandidate): boolean {
+    if (c.kind !== "text" || c.text === null || c.forwarded || !this.deps.ownerCards) return false;
+    const text = c.text.trim();
+    if (text === "" || text.length > CARD_REPLY_MAX_CHARS || text.startsWith("/")) return false;
+    if (parseApprovalReply(text) !== null) return false;
+    try {
+      return this.deps.ownerCards.hasOpen();
+    } catch {
+      return false;
+    }
+  }
+
+  private continueAfterCards(
+    candidate: InboundCandidate,
+    options: IngestOptions,
+    release: () => void,
+    done?: Promise<void>,
+  ): IngestResult {
+    const finished = done ?? Promise.resolve();
+    // Commands and approval replies come before the trigger and also apply while the assistant is paused.
+    const plan = this.commands.plan(candidate, this.deps.approvals);
+    if (plan) {
+      this.detach(
+        this.commands
+          .execute(plan, {
+            reply: (text) => this.say(text, "notice", null, options.capture).then(() => undefined),
+            actions: this.commandActions(candidate),
+          })
+          .catch((error) => this.deps.logger.error({ err: errorMessage(error) }, "assistant command failed"))
+          .finally(() => {
+            this.finishRow(candidate, "done", "command_handled");
+            release();
+          }),
+      );
+      return { decision: { trigger: false, reason: "command_handled" }, done: finished };
+    }
+    return { decision: this.afterCommands(candidate, options, release), done: finished };
+  }
+
+  /** A message from the owner in their own chat is not a third party; forwarded ones were already blocked by the guard. */
+  private taintedInbound(_candidate: InboundCandidate): boolean {
+    return false;
+  }
+
+  private hasPendingApproval(runId: string): boolean {
+    if (this.deps.approvals?.listPending().some((record) => record.runId === runId)) return true;
+    try {
+      return this.deps.ownerCards?.pendingForRun?.(runId) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Server truth about a run, for granting a bypass from the phone. `null` = unknown. */
+  runContext(runId: string): { tainted: boolean; trigger: RunTriggerKind } | null {
+    const row = this.deps.store.runs.get(runId);
+    if (row?.status !== "running") return null;
+    return { tainted: this.taintedRuns.has(runId) || row.tainted, trigger: row.triggerKind };
+  }
+
+  /**
+   * Run outside the queue and the main conversation: a new ephemeral session, without `--resume`.
+   * Serves the session-notice wake (tainted) and the revival of a late request (given run id, not
+   * tainted). Respects pause and the limiter; the final text goes to the owner through the normal reply path.
+   */
+  startDetached(request: DetachedRunRequest): DetachedRunHandle {
+    const controller = new AbortController();
+    const runId = request.runId ?? `run_${randomUUID()}`;
+    if (request.tainted) this.taintedRuns.add(runId);
+    this.detachedControllers.add(controller);
+    const outcome = this.runDetached(runId, request, controller.signal).finally(() => {
+      this.detachedControllers.delete(controller);
+    });
+    return { runId, outcome, cancel: () => controller.abort() };
+  }
+
+  private async runDetached(
+    runId: string,
+    request: DetachedRunRequest,
+    signal: AbortSignal,
+  ): Promise<DetachedRunOutcome> {
+    if (this.stopping || this.isPaused()) return { status: "paused", messageId: null };
+    const taskClass = request.noTools || request.group ? "aux-no-tools" : "assistant-turn";
+    if (!this.deps.limiter.check(taskClass).ok) return { status: "limit", messageId: null };
+    const config = this.deps.config();
+    const now = this.deps.clock.now();
+    const sessionId = randomUUID();
+    const token = this.deps.runTokens.issue(runId);
+    const record: RunRecord = {
+      runId,
+      triggerKind: request.kind,
+      inboxIds: [],
+      startedAt: now,
+      endedAt: null,
+      status: "running",
+      claudeSessionId: sessionId,
+      model: request.model ?? config.runner.model,
+      numTurns: null,
+      costUsd: null,
+      failure: null,
+      tainted: false,
+      delegatedSessionId: null,
+    };
+    this.deps.store.runs.insert(record);
+    const hash = this.deps.runTokens.hashOf(runId);
+    if (hash) this.deps.store.runs.setTokenHash(runId, hash);
+    this.observe(() => this.deps.runObserver?.begin(runId));
+    const endPresence = this.presence.begin();
+    const turn: { account: string | null; ranTools: boolean } = { account: null, ranTools: false };
+    let result: ClaudeRunResult;
+    try {
+      const launch = this.deps.buildLaunch(runId, token, {
+        ephemeral: true,
+        ...(request.noTools ? { noTools: true } : {}),
+        ...(request.group ? { group: true } : {}),
+        ...(request.group && request.groupBrowser && request.groupBrowserTools !== false
+          ? { groupBrowser: true }
+          : {}),
+        ...(request.group && request.groupList ? { groupList: true } : {}),
+        ...(request.model ? { model: request.model } : {}),
+        ...(request.effort ? { effort: request.effort } : {}),
+      });
+      const run: RunnerRequest = {
+        runId,
+        prompt: request.prompt,
+        sessionId,
+        resume: false,
+        cwd: this.deps.workspaceDir,
+        profile: launch.profile,
+        mcpConfig: launch.mcpConfig,
+        ...(request.group && request.groupBrowser ? { groupBrowser: request.groupBrowser } : {}),
+        ...(launch.permissionServer ? { permissionServer: launch.permissionServer } : {}),
+        signal,
+        limits: {
+          wallClockMs: config.runner.wallClockSec * 1000,
+          idleMs: config.runner.idleSec * 1000,
+          maxTurns: config.runner.maxTurns,
+          maxBudgetUsd: config.runner.maxBudgetUsdPerRun,
+        },
+        onEvent: (event) => {
+          this.onEvent(runId, event);
+          try {
+            request.onEvent?.(event);
+          } catch {
+            // A faulty observer never brings the run down.
+          }
+        },
+        previousCostUsdTotal: 0,
+        approvalPending: () => this.hasPendingApproval(runId),
+        taskClass,
+        turn,
+      };
+      result = await this.runWithRecovery(run, signal);
+    } catch (error) {
+      this.deps.logger.error({ err: errorMessage(error) }, "detached runner threw");
+      result = {
+        ok: false,
+        text: "",
+        sessionId,
+        numTurns: 0,
+        costUsdDelta: 0,
+        costUsdTotal: 0,
+        permissionDenials: [],
+        failure: "spawn_error",
+      };
+      this.recordLaunchError();
+    } finally {
+      this.deps.runTokens.revoke(runId);
+      this.observe(() => this.deps.runObserver?.end(runId));
+      endPresence();
+    }
+    this.deps.approvals?.cancelRun(runId, "run ended");
+    const cancelled = signal.aborted && !result.ok;
+    this.deps.store.runs.update(runId, {
+      endedAt: this.deps.clock.now(),
+      status: result.ok ? "ok" : cancelled ? "cancelled" : "error",
+      claudeSessionId: result.sessionId,
+      numTurns: result.numTurns,
+      costUsd: result.costUsdDelta,
+      failure: result.ok ? null : (result.failure ?? "spawn_error"),
+      tainted: this.taintedRuns.has(runId),
+    });
+    const detail: NonNullable<DetachedRunOutcome["run"]> = {
+      account: turn.account,
+      numTurns: result.numTurns,
+      costUsd: result.costUsdDelta,
+      failure: result.ok ? null : (result.failure ?? "spawn_error"),
+      sessionId: result.sessionId,
+    };
+    if (!result.ok || this.stopping || cancelled) return { status: "failed", messageId: null, run: detail };
+    const text = result.text.trim();
+    if (text === "") return { status: "failed", messageId: null, run: detail };
+    if (request.returnText) return { status: "completed", messageId: null, text, run: detail };
+    // A tool call written as text does not go to the owner; the caller (wake, revival) falls back to its own
+    // fallback, as on a failure.
+    if (containsToolCallMarkup(text)) {
+      this.deps.logger.warn({ event: "tool_markup_withheld", kind: request.kind }, "tool markup withheld");
+      return { status: "failed", messageId: null };
+    }
+    const replied = await this.say(text, "reply", runId);
+    return { status: replied ? "replied" : "failed", messageId: null };
+  }
+
+  /**
+   * Single notice for the late messages that were NOT handled now (assistant paused or off). The text does not
+   * tell the owner to resend anything; the messages stay stored and `wa agent catch-up` picks them up. It goes out
+   * through the startup notice queue, which retries.
+   */
+  async digestStale(count: number, oldestAgeMs: number): Promise<void> {
+    if (count <= 0) return;
+    await this.announce(
+      `I was offline and ${count} message(s) from you (the oldest ${formatAge(oldestAgeMs)} ago) went unprocessed. I deleted nothing: they are kept and I will pick them up when the assistant can (you can also ask from the Mac with wa agent catch-up).`,
+      "notice",
+      null,
+    );
+  }
+
+  // ---- decision ------------------------------------------------------------------------------
+
+  private rejectedByGuard(c: InboundCandidate, reason: IgnoreReason, now: number): IngestResult {
+    if (c.seq > 0 && reason !== "duplicate") this.deps.store.inbox.setCursor(c.seq);
+    if (!NO_ROW_REASONS.has(reason)) {
+      const status = reason === "stale" ? "skipped_stale" : "skipped_policy";
+      this.deps.store.inbox.begin(this.rowFor(c, now, status, reason));
+      if (reason === "forwarded") this.rememberForwarded(c);
+    }
+    return this.ignored(reason);
+  }
+
+  private ignored(reason: IgnoreReason): IngestResult {
+    return { decision: { trigger: false, reason }, done: Promise.resolve() };
+  }
+
+  /** After the commands: trigger decision, final row and enqueueing. */
+  private afterCommands(c: InboundCandidate, options: IngestOptions, release: () => void): TriggerDecision {
+    const decision = this.deps.policy.decideEligible(c);
+    if (!decision.trigger) {
+      this.skipRow(c, decision.reason);
+      void this.explainSkip(c, decision.reason, options).then(release);
+      return decision;
+    }
+    this.requestCache.set(c.messageId, { candidate: c, options });
+    if (this.requestCache.size > REQUEST_CACHE_SIZE) {
+      const oldest = this.requestCache.keys().next().value;
+      if (oldest !== undefined) this.requestCache.delete(oldest);
+    }
+    this.detach(this.prepare(c, decision.origin, options, release));
+    return decision;
+  }
+
+  private skipRow(c: InboundCandidate, reason: IgnoreReason): void {
+    const status = reason === "paused" ? "skipped_paused" : "skipped_policy";
+    this.deps.store.inbox.setStatus(c.messageId, status, { reason });
+  }
+
+  /** The owner only gets a reply when the reason is actionable (unsupported type, large audio). */
+  private async explainSkip(
+    c: InboundCandidate,
+    reason: IgnoreReason,
+    options: IngestOptions,
+  ): Promise<void> {
+    const audio = this.deps.config().audio;
+    if (reason === "too_large") {
+      await this.say(
+        `That audio is over the limit (${audio.maxSeconds} s or ${Math.round(audio.maxBytes / 1_048_576)} MB), so I did not process it.`,
+        "notice",
+        null,
+        options.capture,
+      );
+    } else if (reason === "unsupported_kind") {
+      await this.say(
+        `I do not know how to handle messages of type ${c.kind} yet.`,
+        "notice",
+        null,
+        options.capture,
+      );
+    }
+  }
+
+  // ---- preparation (voice, image, document) and queue ----------------------------------------
+
+  private async prepare(
+    c: InboundCandidate,
+    origin: RequestOrigin,
+    options: PrepareOptions,
+    release: () => void,
+  ): Promise<void> {
+    const item: WorkItem = {
+      candidate: c,
+      origin,
+      text: c.text ?? "",
+      attachmentPath: null,
+      ...(options.capture ? { capture: options.capture } : {}),
+      settle: release,
+    };
+    try {
+      // With an authenticator code pending, audio and images are not transcribed, echoed or passed on to the
+      // model: the code must be typed (voice and photo would leave it in the chat and in the transcript).
+      if ((origin === "voice" || origin === "image") && this.codeRequestPending()) {
+        await this.refuseMediaWhileCodePending(c, options, release);
+        return;
+      }
+      if (origin === "voice") {
+        if (!(await this.transcribe(item, options))) return;
+      } else if (origin === "image") {
+        // The image goes to the model as an image (with or without a caption). Without a caption, it waits for the next
+        // message from the owner (who usually asks about it) so both go in one turn; after the deadline, it goes alone.
+        item.attachmentPath = await this.download(c);
+        item.imageMime = c.media?.mimetype ?? null;
+        if (item.text.trim() === "" && !options.collect && this.holdBareImage(item)) return;
+      } else if (origin === "document") {
+        const path = await this.download(c);
+        this.finishRow(c, "done", "unsupported_kind");
+        await this.say(
+          path
+            ? `Saved the document (${oneLine(c.media?.fileName ?? "file", 60)}). I can't read documents yet.`
+            : "I can't read documents yet.",
+          "notice",
+          null,
+          options.capture,
+        );
+        release();
+        return;
+      }
+    } catch (error) {
+      this.deps.logger.error({ err: errorMessage(error) }, "could not prepare the request");
+      this.finishRow(c, "failed", null);
+      release();
+      return;
+    }
+    if (options.collect) options.collect(item);
+    else this.enqueue(item);
+  }
+
+  /** An authenticator code is expected (voice and images are not opened; also applies to `wa_read_message`). */
+  codeRequestPending(): boolean {
+    try {
+      return this.deps.ownerIntents?.codeRequestPending?.() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async refuseMediaWhileCodePending(
+    c: InboundCandidate,
+    options: IngestOptions,
+    release: () => void,
+  ): Promise<void> {
+    this.finishRow(c, "skipped_policy", "unsupported_kind");
+    await this.say(
+      "I'm waiting for the authenticator code. Type it here in the chat; I won't open audio or photos right now.",
+      "notice",
+      null,
+      options.capture,
+    );
+    release();
+  }
+
+  /** Voice: transcribes, echoes and swaps the text. `false` = the request ended here (failure). */
+  private async transcribe(item: WorkItem, options: IngestOptions): Promise<boolean> {
+    const c = item.candidate;
+    const audio = this.deps.audio;
+    if (!audio) {
+      this.finishRow(c, "skipped_policy", "unsupported_kind");
+      await this.say("For now I can't listen to audio.", "notice", null, options.capture);
+      item.settle();
+      return false;
+    }
+    const controller = new AbortController();
+    this.preparing.add(controller);
+    try {
+      const result = options.audioPath
+        ? await audio.transcribeFile(options.audioPath, controller.signal)
+        : await audio.transcribeMessage(
+            { id: c.messageId, chatJid: c.chatJid, kind: c.kind, media: c.media },
+            controller.signal,
+          );
+      if (controller.signal.aborted) {
+        this.finishRow(c, "cancelled", null);
+        item.settle();
+        return false;
+      }
+      item.text = result.text.trim();
+      if (item.text === "") {
+        this.finishRow(c, "failed", "empty");
+        await this.say("I couldn't make out anything in that audio.", "notice", null, options.capture);
+        item.settle();
+        return false;
+      }
+      if (this.codeRequestPending()) {
+        // The code request opened while transcribing: the text (which may be the code) is discarded without an echo.
+        item.text = "";
+        await this.refuseMediaWhileCodePending(c, options, item.settle);
+        return false;
+      }
+      // Before the echo, the corrected reading of names and terms (a tool-less run with only the owner's data). The raw
+      // one is stored for audit and is used when the correction fails, times out or comes back in the wrong format.
+      const raw = item.text;
+      const correctionStart = Date.now();
+      const fixed = await this.fixTranscript(raw, controller.signal);
+      // Timing of each audio step (download, ffmpeg, Whisper, correction) and which transcriber ran; no text.
+      this.deps.logger.info(
+        {
+          event: "voice_timing",
+          ...(result.timings ?? {}),
+          correctionMs: Date.now() - correctionStart,
+          correction: fixed.outcome,
+          transcriber: result.transcriber,
+          whisperPromptChars: result.promptChars ?? 0,
+          audioMs: result.durationMs,
+        },
+        "voice note timing",
+      );
+      if (controller.signal.aborted) {
+        this.finishRow(c, "cancelled", null);
+        item.settle();
+        return false;
+      }
+      item.text = fixed.text;
+      if (fixed.text !== raw) item.rawTranscript = raw;
+      this.recordVoiceTranscript(c, raw, fixed);
+      if (this.codeRequestPending()) {
+        // The code request opened while correcting: same discard as above.
+        item.text = "";
+        await this.refuseMediaWhileCodePending(c, options, item.settle);
+        return false;
+      }
+      if (this.deps.config().audio.echoTranscript) {
+        // Each echo part records the originating note, so quoting one part reaches the whole note.
+        await this.say(`Got the audio: ${item.text}`, "transcript_echo", null, options.capture, c.messageId);
+      }
+      return true;
+    } catch (error) {
+      if (controller.signal.aborted) {
+        this.finishRow(c, "cancelled", null);
+      } else {
+        this.finishRow(c, "failed", null);
+        const why = isAudioError(error) ? error.message : "unexpected error";
+        await this.say(`Could not transcribe the audio (${why}).`, "notice", null, options.capture);
+      }
+      item.settle();
+      return false;
+    } finally {
+      this.preparing.delete(controller);
+    }
+  }
+
+  /** Corrects the transcript through the same path as recovery. */
+  private fixTranscript(raw: string, signal: AbortSignal): Promise<TranscriptFixResult> {
+    return this.voice.correct(raw, signal);
+  }
+
+  /** Stores the raw and the effective transcript; a storage failure never brings the turn down. */
+  private recordVoiceTranscript(c: InboundCandidate, raw: string, fixed: TranscriptFixResult): void {
+    this.voice.record(c.chatJid, c.messageId, raw, fixed);
+  }
+
+  private async download(c: InboundCandidate): Promise<string | null> {
+    if (!this.deps.host.downloadMedia || c.messageId.startsWith("sim:")) return null;
+    try {
+      return (await this.deps.host.downloadMedia({ chat: c.chatJid, messageId: c.messageId })).path;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "could not download media");
+      return null;
+    }
+  }
+
+  /**
+   * Holds a caption-less image for `trigger.bareImageWaitMs`. The next owner message to reach the queue takes the held
+   * ones along (one turn); if nothing arrives, they go alone when the deadline expires. `false` = no wait.
+   */
+  private holdBareImage(item: WorkItem): boolean {
+    const wait = this.deps.config().trigger.bareImageWaitMs;
+    if (wait <= 0 || this.stopping) return false;
+    this.held.push(item);
+    this.cancelHeldTimer?.();
+    this.cancelHeldTimer = this.deps.clock.setTimer(() => {
+      this.cancelHeldTimer = null;
+      this.flushHeld();
+    }, wait);
+    return true;
+  }
+
+  /** Sends the held images to the queue (before the message that arrived, in the order they came). */
+  private flushHeld(): void {
+    this.cancelHeldTimer?.();
+    this.cancelHeldTimer = null;
+    const held = this.held;
+    this.held = [];
+    for (const item of held) this.enqueueOne(item);
+  }
+
+  /** `/cancel`, pause and shutdown: held images do not run. */
+  private dropHeld(status: InboxRow["status"]): number {
+    this.cancelHeldTimer?.();
+    this.cancelHeldTimer = null;
+    const held = this.held;
+    this.held = [];
+    for (const item of held) {
+      this.finishRow(item.candidate, status, null);
+      item.settle();
+    }
+    return held.length;
+  }
+
+  private enqueue(item: WorkItem): void {
+    this.flushHeld();
+    this.enqueueOne(item);
+  }
+
+  private enqueueOne(item: WorkItem): void {
+    if (this.stopping) {
+      this.finishRow(item.candidate, "interrupted", null);
+      item.settle();
+      return;
+    }
+    if (this.queue.enqueue(item) === "full") {
+      this.finishRow(item.candidate, "skipped_policy", "rate_limited");
+      void this.say(
+        "I'm busy and the queue is full. Try again in a moment.",
+        "notice",
+        null,
+        item.capture,
+      ).then(item.settle);
+    }
+  }
+
+  // ---- execution -----------------------------------------------------------------------------
+
+  private async executeBatch(batch: WorkItem[], signal: AbortSignal): Promise<void> {
+    const settleAll = () => {
+      for (const item of batch) item.settle();
+    };
+    const captures = batch.map((i) => i.capture);
+    const allLate = batch.every((item) => item.late === true);
+    const sink = (text: string, purpose: LedgerPurpose, runId: string | null) => {
+      // Fixed-text notice from the daemon itself: goes into the trusted history (never the model's reply).
+      if (purpose === "notice") this.recordTrusted("daemon", text);
+      // The recovery reply goes out through the startup-notice queue, which retries if sending fails.
+      if (allLate) return this.announce(text, purpose, runId);
+      return this.sayBatch(text, purpose, runId, captures, batch.length);
+    };
+    const finishAll = (status: InboxRow["status"], reason: IgnoreReason | null, runId?: string) => {
+      for (const item of batch) {
+        this.deps.store.inbox.setStatus(item.candidate.messageId, status, {
+          reason,
+          ...(runId ? { runId } : {}),
+        });
+      }
+    };
+
+    try {
+      if (signal.aborted) {
+        finishAll("cancelled", null);
+        return;
+      }
+      if (this.isPaused()) {
+        finishAll("skipped_paused", "paused");
+        return;
+      }
+      const verdict = this.deps.limiter.check();
+      if (!verdict.ok) {
+        finishAll("skipped_policy", "rate_limited");
+        const relayed = await this.relayWhileLimited(batch);
+        await sink(relayed === null ? verdict.message : `${verdict.message}\n\n${relayed}`, "notice", null);
+        return;
+      }
+
+      const config = this.deps.config();
+      const now = this.deps.clock.now();
+      const session = this.prepareSession(now);
+      const runId = `run_${randomUUID()}`;
+      // Images of the turn and the quote chain (text, transcript and image of each link).
+      const quote = await this.quoteContext(batch);
+      const media = await this.turnMedia(batch, now, quote);
+      const requests: TurnRequest[] = batch.map((item) => {
+        const image = media.requestImage.get(item.candidate.messageId);
+        return {
+          text: item.text,
+          origin: item.origin,
+          at: item.candidate.timestamp,
+          ...(image ? { image } : {}),
+          ...(item.rawTranscript ? { rawTranscript: item.rawTranscript } : {}),
+          ...(item.late ? { late: true } : {}),
+        };
+      });
+      const memory = this.deps.memoryInjector?.build(requests.map((r) => r.text).join("\n"), {
+        budgetChars: config.memory.injectBudgetChars,
+        ...(session.resume && session.state.memoryHashSent
+          ? { alreadySentHash: session.state.memoryHashSent }
+          : {}),
+      });
+      const forwarded = this.takeForwarded(now);
+      const openQuestions = this.deps.openQuestionsBlock?.() ?? null;
+      const daemonState = await this.daemonState();
+      const quotedBlock = media.chainBlock ?? (quote ? buildQuotedBlock(quote) : null);
+      // Before recording this batch's utterances (the "did the owner speak afterwards?" check reads the trusted record).
+      const pending = quotedBlock ? null : await this.pendingQuestion(now);
+      const conversationState = await this.conversationState(now);
+      const topics = this.topics(now);
+      // A recent voice note from the owner that has no text yet is transcribed before the block, with a short deadline.
+      await this.fillOwnerVoice(config.inbox.messageTtlHours, signal);
+      const ownerMessages = this.ownerMessages(
+        now,
+        batch.map((item) => item.candidate.messageId),
+      );
+      // Restarted conversation (rotation by contamination, turns, idleness or persona): the trusted history
+      // goes in the prompt. Built BEFORE recording this batch's requests, so as not to repeat them.
+      const history = session.resume ? null : this.historyBlock(now);
+      // A retry in a new process (marker emitted twice) starts a new conversation and needs the history.
+      const retryHistory = session.resume ? this.historyBlock(now) : history;
+      const promptInput: Parameters<typeof buildTurnPrompt>[0] = {
+        requests,
+        forwarded,
+        ...(memory ? { memoryBlock: memory.block } : {}),
+        ...(openQuestions ? { openQuestionsBlock: openQuestions } : {}),
+        ...(daemonState ? { daemonStateBlock: daemonState } : {}),
+        ...(conversationState ? { conversationStateBlock: conversationState } : {}),
+        ...(topics ? { conversationTopicsBlock: topics.text } : {}),
+        ...(ownerMessages ? { ownerMessagesBlock: ownerMessages } : {}),
+        ...(history ? { historyBlock: history.text } : {}),
+        ...(quotedBlock ? { quotedBlock } : {}),
+        ...(pending ? { pendingQuestionBlock: buildPendingQuestionBlock(pending) } : {}),
+        ...(batch.some((item) => item.lateChoose) ? { lateChoose: true } : {}),
+        now,
+      };
+      const prompt = buildTurnPrompt(promptInput);
+      // New conversation (other account, or the recoveries below in a new process): restarts with the trusted history
+      // and the full memory (built only when it happens).
+      let restart: { prompt: string; memoryHash: string | null } | null = null;
+      const restartTurn = (): { prompt: string; memoryHash: string | null } => {
+        if (restart) return restart;
+        if (!session.resume) {
+          restart = { prompt, memoryHash: memory?.hash ?? null };
+          return restart;
+        }
+        const fullMemory = this.deps.memoryInjector?.build(requests.map((r) => r.text).join("\n"), {
+          budgetChars: config.memory.injectBudgetChars,
+        });
+        restart = {
+          prompt: buildTurnPrompt({
+            ...promptInput,
+            ...(retryHistory ? { historyBlock: retryHistory.text } : {}),
+            ...(fullMemory ? { memoryBlock: fullMemory.block } : {}),
+          }),
+          memoryHash: fullMemory?.hash ?? null,
+        };
+        return restart;
+      };
+      for (const r of requests) this.recordTrusted("owner", r.text);
+      this.deps.conversation?.beginTurn(runId, { texts: requests.map((r) => r.text), quote });
+      await this.noteOwnerNamed(runId);
+
+      // Input taint: forwarded text is third-party, and a session that already read third-party content carries it
+      // in `--resume` (tool results stay in the conversation).
+      // The pending question and the replies of turns that read third parties enter as data and taint the
+      // run, like forwarded text.
+      if (
+        forwarded.length > 0 ||
+        pending?.fromTaintedTurn === true ||
+        history?.carriesTaintedText === true ||
+        // A link in the quote chain that is neither from the owner nor a clean run's reply is third-party data.
+        media.chain?.tainted === true ||
+        (session.resume && this.isSessionTainted(session.sessionId))
+      ) {
+        this.taintedRuns.add(runId);
+      }
+      // The turn saw `unverified` text (now or earlier in the same conversation): no directive is recorded.
+      if (
+        memory?.includesUnverified === true ||
+        topics?.includesUnverified === true ||
+        (session.resume && this.unverifiedContextSessions.has(session.sessionId))
+      ) {
+        this.unverifiedContextRuns.add(runId);
+        this.unverifiedContextSessions.add(session.sessionId);
+      }
+      const token = this.deps.runTokens.issue(runId);
+      const inboxIds = batch.map((i) => i.candidate.messageId);
+      const record: RunRecord = {
+        runId,
+        // A turn made only of late messages from the owner has its own trigger (relay authorized by the owner).
+        triggerKind: batch.some((i) => i.candidate.source === "simulated")
+          ? "simulated"
+          : allLate
+            ? "late_recovery"
+            : "phone",
+        inboxIds,
+        startedAt: now,
+        endedAt: null,
+        status: "running",
+        claudeSessionId: session.sessionId,
+        model: config.runner.model,
+        numTurns: null,
+        costUsd: null,
+        failure: null,
+        tainted: false,
+        delegatedSessionId: null,
+      };
+      this.deps.store.runs.insert(record);
+      const hash = this.deps.runTokens.hashOf(runId);
+      if (hash) this.deps.store.runs.setTokenHash(runId, hash);
+      finishAll("running", null, runId);
+      this.currentRunId = runId;
+      this.toolsCalled.set(runId, []);
+      this.observe(() => this.deps.runObserver?.begin(runId));
+      const endPresence = this.presence.begin();
+
+      let result: ClaudeRunResult;
+      let markupFallback = false;
+      let autoRetry: AutoRetryState = "none";
+      let callsOfRun: ToolCallRecord[] = [];
+      try {
+        const launch = this.deps.buildLaunch(runId, token);
+        const request: RunnerRequest = {
+          runId,
+          prompt,
+          sessionId: session.sessionId,
+          resume: session.resume,
+          cwd: this.deps.workspaceDir,
+          profile: launch.profile,
+          mcpConfig: launch.mcpConfig,
+          ...(launch.permissionServer ? { permissionServer: launch.permissionServer } : {}),
+          signal,
+          limits: {
+            wallClockMs: config.runner.wallClockSec * 1000,
+            idleMs: config.runner.idleSec * 1000,
+            maxTurns: config.runner.maxTurns,
+            maxBudgetUsd: config.runner.maxBudgetUsdPerRun,
+          },
+          onEvent: (event) => this.onEvent(runId, event),
+          previousCostUsdTotal: session.resume ? session.state.sessionLastTotalCost : 0,
+          approvalPending: () => this.hasPendingApproval(runId),
+          ...(media.images.length > 0 ? { images: media.images } : {}),
+          taskClass: "assistant-turn",
+          mainConversation: {
+            restartPrompt: () => restartTurn().prompt,
+            onRestart: () => {
+              if (retryHistory?.carriesTaintedText === true) this.taintedRuns.add(runId);
+            },
+          },
+          // The same object goes into the recoveries below, which spread `request`: once a tool has run, none of them
+          // switches accounts.
+          turn: { account: null, ranTools: false },
+        };
+        result = await this.runWithRecovery(request, signal);
+        // Stopped midway (deadline, idleness, process ended, `claude` error). Instead of asking the owner to type /retry,
+        // the daemon tries ONCE in a new process and a new conversation (the dead conversation may have been left with a
+        // call without a result, which breaks `--resume`). The note names every action with effects that already ran or
+        // may have run, so the model does not repeat it; `/cancel`, pause, shutdown and a pending approval do not retry.
+        if (!result.ok && isAutoRetryable(result.failure)) {
+          const skip = this.autoRetrySkip(runId, signal);
+          if (skip === null) {
+            const failed = result;
+            const calls = [...(this.toolsCalled.get(runId) ?? [])];
+            this.deps.logger.warn(
+              { event: "run_auto_retry", failure: failed.failure, toolCalls: calls.length },
+              "run failed midway; retrying once in a fresh process",
+            );
+            if (retryHistory?.carriesTaintedText === true) this.taintedRuns.add(runId);
+            const retried = await this.runWithRecovery(
+              {
+                ...request,
+                prompt: `${restartTurn().prompt}\n\n${autoRetryNote({ failure: failed.failure, calls, limits: config.runner })}`,
+                sessionId: randomUUID(),
+                resume: false,
+                previousCostUsdTotal: 0,
+              },
+              signal,
+            );
+            result = { ...mergeRuns(failed, retried), costUsdTotal: retried.costUsdTotal };
+            autoRetry = "retried";
+            if (result.ok) this.deps.logger.info({ event: "run_auto_retry_ok" }, "automatic retry answered");
+          } else if (skip !== "cancelled") {
+            autoRetry = skip;
+          }
+        }
+        // Reply with a tool call written as text. Continues the SAME session once, asking for the real call; the run,
+        // the token and the conversation turn stay the same, so nothing already done is repeated.
+        if (result.ok && containsToolCallMarkup(result.text) && !signal.aborted && !this.stopping) {
+          this.deps.logger.warn({ event: "tool_markup_withheld", attempt: 1 }, "tool markup withheld");
+          // The continuation stays on the account that answered: restarting on another would repeat the whole turn.
+          const { images: _sentAlready, mainConversation: _stays, ...continuation } = request;
+          const second = await this.runWithRecovery(
+            {
+              ...continuation,
+              prompt: TOOL_MARKUP_CONTINUATION,
+              sessionId: result.sessionId,
+              resume: true,
+              previousCostUsdTotal: result.costUsdTotal,
+            },
+            signal,
+          );
+          result = mergeRuns(result, second);
+          if (result.ok && containsToolCallMarkup(result.text)) {
+            this.deps.logger.warn({ event: "tool_markup_withheld", attempt: 2 }, "tool markup withheld");
+            // Instead of asking the owner to type /retry, the daemon tries ONCE in a new process and a new conversation
+            // (the previous conversation already has the markup, which pulls in more markup). The tools that already ran
+            // are named so they are not repeated; a repeated note to the inbox is blocked by the daemon anyway.
+            const before = result;
+            let fresh: ClaudeRunResult | null = null;
+            if (!signal.aborted && !this.stopping) {
+              if (retryHistory?.carriesTaintedText === true) this.taintedRuns.add(runId);
+              fresh = await this.runWithRecovery(
+                {
+                  ...request,
+                  prompt: `${restartTurn().prompt}\n\n${toolMarkupFreshRetryNote((this.toolsCalled.get(runId) ?? []).map((call) => call.name))}`,
+                  sessionId: randomUUID(),
+                  resume: false,
+                  previousCostUsdTotal: 0,
+                },
+                signal,
+              );
+            }
+            if (fresh?.ok && !containsToolCallMarkup(fresh.text)) {
+              this.deps.logger.info({ event: "tool_markup_fresh_retry_ok" }, "fresh retry answered");
+              result = { ...mergeRuns(before, fresh), costUsdTotal: fresh.costUsdTotal };
+            } else {
+              this.deps.logger.warn({ event: "tool_markup_withheld", attempt: 3 }, "tool markup withheld");
+              const merged = fresh ? mergeRuns(before, fresh) : before;
+              result = {
+                ...merged,
+                ok: true,
+                text: before.text,
+                sessionId: before.sessionId,
+                costUsdTotal: before.costUsdTotal,
+              };
+              delete result.failure;
+              delete result.usageLimitResetsAt;
+              markupFallback = true;
+            }
+          }
+        }
+      } catch (error) {
+        this.deps.logger.error({ err: errorMessage(error) }, "runner threw");
+        result = {
+          ok: false,
+          text: "",
+          sessionId: session.sessionId,
+          numTurns: 0,
+          costUsdDelta: 0,
+          costUsdTotal: 0,
+          permissionDenials: [],
+          failure: "spawn_error",
+        };
+        this.recordLaunchError();
+      } finally {
+        this.deps.runTokens.revoke(runId);
+        this.observe(() => this.deps.runObserver?.end(runId));
+        this.currentRunId = null;
+        callsOfRun = this.toolsCalled.get(runId) ?? [];
+        this.toolsCalled.delete(runId);
+        endPresence();
+        this.deps.conversation?.endTurn(runId);
+      }
+      this.deps.approvals?.cancelRun(runId, "run ended");
+
+      if (this.stopping) {
+        // Shutdown: rows stay `running` so the next startup sweep notifies the owner.
+        return;
+      }
+      // Whoever answered was not the resumed conversation (account switch or recovery in a new process): the session is
+      // new and the memory sent is the full one from the restart.
+      const fresh = result.conversationRestarted === true || result.sessionId !== session.sessionId;
+      const answered = { fresh, memoryHash: fresh ? restartTurn().memoryHash : (memory?.hash ?? null) };
+      await this.finishRun(record, result, signal, answered, sink, finishAll, {
+        markupFallback,
+        autoRetry,
+        calls: callsOfRun,
+      });
+    } finally {
+      settleAll();
+    }
+  }
+
+  private async finishRun(
+    record: RunRecord,
+    result: ClaudeRunResult,
+    signal: AbortSignal,
+    answered: { fresh: boolean; memoryHash: string | null },
+    sink: (text: string, purpose: LedgerPurpose, runId: string | null) => Promise<void>,
+    finishAll: (status: InboxRow["status"], reason: IgnoreReason | null, runId?: string) => void,
+    outcome: { markupFallback: boolean; autoRetry: AutoRetryState; calls: readonly ToolCallRecord[] } = {
+      markupFallback: false,
+      autoRetry: "none",
+      calls: [],
+    },
+  ): Promise<void> {
+    const { markupFallback } = outcome;
+    const store = this.deps.store;
+    const cancelled = signal.aborted && !result.ok;
+    const ended = this.deps.clock.now();
+    store.runs.update(record.runId, {
+      endedAt: ended,
+      status: result.ok ? "ok" : cancelled ? "cancelled" : "error",
+      claudeSessionId: result.sessionId,
+      numTurns: result.numTurns,
+      costUsd: result.costUsdDelta,
+      failure: result.ok ? null : (result.failure ?? "spawn_error"),
+      tainted: this.taintedRuns.has(record.runId),
+    });
+    this.updateSession(result, answered);
+
+    if (result.ok) {
+      this.deps.limiter.recordSuccess();
+      finishAll("done", null, record.runId);
+      // The continuation also wrote the tool call as text: the owner gets the fixed sentence, never the markup.
+      if (markupFallback) {
+        await sink(TOOL_MARKUP_FALLBACK, "notice", record.runId);
+        await this.noticeBackendSwitch(result, sink, record.runId);
+        return;
+      }
+      // The daemon just asked for the authenticator code (its message already names the session and the deadline) and
+      // the model ended with no text, as the tool note instructs: the owner gets a single message, not a "Done." too.
+      if (isBlankReply(result.text) && this.codeRequestPending()) return;
+      // The model's text is sent as written. The truth lives in `<daemon_state>` and in the tool notes, and the code
+      // request itself is a daemon message.
+      const original = isBlankReply(result.text) ? "Done." : result.text;
+      // Every reply goes back into the history; a tainted run's reply is marked as data when read.
+      this.recordTrusted("assistant", original, record.runId);
+      if (this.taintedRuns.has(record.runId)) this.deps.conversation?.recordTaintedAnswer(record.runId);
+      await sink(original, "reply", record.runId);
+      await this.noticeBackendSwitch(result, sink, record.runId);
+      return;
+    }
+    if (cancelled) {
+      finishAll("cancelled", null, record.runId);
+      return;
+    }
+    finishAll("failed", null, record.runId);
+    const now = this.deps.clock.now();
+    await sink(
+      failureNotice({
+        result,
+        config: this.deps.config(),
+        autoRetry: outcome.autoRetry,
+        calls: outcome.calls,
+        usageLimit: (resetsAt) => usageLimitNotice(resetsAt === null ? null : toEpochMs(resetsAt), now),
+      }),
+      "notice",
+      record.runId,
+    );
+    // With more than one account in the class, the usage limit is handled by the queue (per-account block and limiter
+    // wait): one account at its limit and another logged out do not pause the assistant. With a single account, it
+    // counts toward the circuit breaker.
+    if (result.failure === "usage_limit" && result.usageLimitQueued) return;
+    const breaker = this.deps.limiter.recordFailure();
+    if (breaker.tripped) {
+      this.pause(`${breaker.failures} consecutive failures`);
+      await sink(
+        `Paused after ${breaker.failures} consecutive failed requests. Fix the cause and send /resume (the Mac asks for confirmation).`,
+        "notice",
+        record.runId,
+      );
+    }
+  }
+
+  /**
+   * Why NOT to retry on its own right now (`null` = may retry). `/cancel` aborts the signal; a pause (command or
+   * file) and shutdown also block it, and so does an open approval request from the run (another attempt would open
+   * a second card for the same action, and the owner can still answer the first).
+   */
+  private autoRetrySkip(
+    runId: string,
+    signal: AbortSignal,
+  ): "cancelled" | "paused" | "approval_pending" | null {
+    if (signal.aborted || this.stopping) return "cancelled";
+    if (this.isPaused()) return "paused";
+    if (this.hasPendingApproval(runId)) return "approval_pending";
+    return null;
+  }
+
+  /**
+   * Runs, and if the run never got to run the model (`startup_timeout`, `tools_unavailable`), repeats once after a
+   * short pause. A new session gets another id (the dead attempt may have created the session file).
+   */
+  private async runWithRecovery(request: RunnerRequest, signal: AbortSignal): Promise<ClaudeRunResult> {
+    let current = request;
+    let result = await this.deps.runner.run(current);
+    for (let attempt = 1; attempt <= STARTUP_RETRIES; attempt++) {
+      if (result.ok || !STARTUP_FAILURES.has(result.failure ?? "") || signal.aborted || this.stopping) break;
+      this.deps.logger.warn(
+        { event: "run_startup_retry", failure: result.failure, attempt },
+        "run did not start; retrying",
+      );
+      this.recordLaunchError();
+      await this.delay(this.deps.startupRetryDelayMs ?? DEFAULT_STARTUP_RETRY_DELAY_MS, signal);
+      if (signal.aborted || this.stopping) break;
+      current = { ...current, sessionId: current.resume ? current.sessionId : randomUUID() };
+      const next = await this.deps.runner.run(current);
+      // The cost of the call that did not start (and of the accounts it tried before) stays in the budget; the total
+      // is that of the last attempt's session.
+      result = { ...next, costUsdDelta: result.costUsdDelta + next.costUsdDelta };
+    }
+    return result;
+  }
+
+  private delay(ms: number, signal: AbortSignal): Promise<void> {
+    if (ms <= 0 || signal.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const onAbort = (): void => {
+        cancel();
+        resolve();
+      };
+      const cancel = this.deps.clock.setTimer(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  /** Picks the Claude session: continues it, or rotates on turn count, idleness or a persona change. */
+  private prepareSession(now: number): { sessionId: string; resume: boolean; state: AgentState } {
+    const config = this.deps.config().session;
+    let state = this.deps.store.state.get();
+    const lastActivity = this.deps.store.runs.list(1)[0]?.endedAt ?? state.sessionStartedAt ?? now;
+    const idleMs = config.rotateAfterIdleHours * 3_600_000;
+    // A tainted conversation is not resumed (taint is sticky across `--resume`); the turn starts over in a clean
+    // session and the trusted history goes in the prompt.
+    const taintedConversation =
+      state.claudeSessionId !== null &&
+      state.sessionTurns > 0 &&
+      this.isSessionTainted(state.claudeSessionId);
+    if (taintedConversation) {
+      this.deps.logger.info({ event: "main_conversation_rotated" }, "tainted main conversation rotated");
+    }
+    const rotate =
+      state.claudeSessionId === null ||
+      taintedConversation ||
+      state.personaVersion !== PERSONA_VERSION ||
+      state.sessionTurns >= config.rotateAfterTurns ||
+      now - lastActivity > idleMs;
+    if (rotate) {
+      state = this.deps.store.state.patch({
+        claudeSessionId: randomUUID(),
+        sessionStartedAt: now,
+        sessionTurns: 0,
+        sessionLastTotalCost: 0,
+        memoryHashSent: null,
+        personaVersion: PERSONA_VERSION,
+      });
+    }
+    // `--resume` only after Claude has recorded at least one turn in this session.
+    return { sessionId: state.claudeSessionId ?? randomUUID(), resume: state.sessionTurns > 0, state };
+  }
+
+  /** The reply came from a different queue account than last time; the owner is told so, and why. */
+  private async noticeBackendSwitch(
+    result: ClaudeRunResult,
+    sink: (text: string, purpose: LedgerPurpose, runId: string | null) => Promise<void>,
+    runId: string,
+  ): Promise<void> {
+    if (!result.backendSwitch || result.backendId === undefined) return;
+    let notice = backendSwitchNotice(
+      result.backendId,
+      result.backendSwitch,
+      result.conversationRestarted === true,
+      this.deps.clock.now(),
+    );
+    const answered = this.deps.config().backends.find((entry) => entry.id === result.backendId);
+    if (answered && isOpenAiHttpBackend(answered)) {
+      notice +=
+        " This turn used the local 9router (a text-only model; the WhatsApp tools stay with the daemon through the reply).";
+    } else if (answered && isAgentCliBackend(answered)) {
+      notice += " This turn used the Cursor Agent with the WhatsApp tools (MCP wa in the child process).";
+    } else if (answered && isGatewayBackend(answered)) {
+      const model = ` with the model ${answered.model}`;
+      notice += ` This turn used ${describeBackend(answered).displayName}${model}, in the same harness as Claude and with the same tools.`;
+    }
+    await sink(notice, "notice", runId);
+  }
+
+  private updateSession(
+    result: ClaudeRunResult,
+    answered: { fresh: boolean; memoryHash: string | null },
+  ): void {
+    const { memoryHash } = answered;
+    const state = this.deps.store.state.get();
+    if (result.ok && answered.fresh) {
+      // New conversation (on another account or in a new recovery process); this is its first turn.
+      this.deps.store.state.patch({
+        claudeSessionId: result.sessionId,
+        sessionStartedAt: this.deps.clock.now(),
+        sessionTurns: 1,
+        sessionLastTotalCost: result.costUsdTotal,
+        memoryHashSent: memoryHash,
+      });
+      return;
+    }
+    if (result.ok) {
+      this.deps.store.state.patch({
+        claudeSessionId: result.sessionId,
+        sessionTurns: state.sessionTurns + 1,
+        sessionLastTotalCost: result.costUsdTotal,
+        memoryHashSent: memoryHash ?? state.memoryHashSent,
+      });
+      return;
+    }
+    // A session that never recorded a turn: the next request uses a new id (avoids "session already in use").
+    if (state.sessionTurns === 0) this.deps.store.state.patch({ claudeSessionId: null });
+  }
+
+  /** Writes to the trusted log; a write failure never breaks the turn. */
+  private recordTrusted(
+    kind: "owner" | "daemon" | "assistant",
+    text: string,
+    runId: string | null = null,
+  ): void {
+    if (text.trim() === "") return;
+    try {
+      this.deps.store.trustedLog.add({ kind, text, at: this.deps.clock.now(), runId });
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "trusted log write failed");
+    }
+  }
+
+  private historyBlock(now: number): HistoryBlock | null {
+    try {
+      return buildHistoryBlock(this.deps.store.trustedLog.recent(now - HISTORY_MAX_AGE_MS, 80), now);
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "trusted history read failed");
+      return null;
+    }
+  }
+
+  /** The owner's quote of an assistant output: the most recent one in the batch that the ledger recognizes. */
+  private async quoteContext(batch: readonly WorkItem[]): Promise<QuoteContext | null> {
+    const conversation = this.deps.conversation;
+    const self = this.deps.host.selfJid();
+    if (!conversation || self === null) return null;
+    for (const item of [...batch].reverse()) {
+      const quotedId = item.candidate.quotedMessageId;
+      if (quotedId === null || item.candidate.chatJid !== self) continue;
+      try {
+        const found = await this.deps.host.getMessageContext?.({
+          chat: self,
+          messageId: quotedId,
+          before: 0,
+          after: 0,
+        });
+        const text = found?.find((m) => m.id === quotedId)?.text ?? null;
+        const quote = conversation.quoteOf(self, quotedId, text);
+        if (quote) return quote;
+      } catch (error) {
+        this.deps.logger.warn({ err: errorMessage(error) }, "could not read the quoted message");
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Images the model sees this turn (the batch's own first, then those from the quote chain) and the
+   * `<quoted_chain>` block. A read failure never breaks the turn: the image becomes a note ("not attached").
+   */
+  private async turnMedia(
+    batch: readonly WorkItem[],
+    now: number,
+    quote: QuoteContext | null,
+  ): Promise<{
+    images: ModelImage[];
+    requestImage: Map<string, { label: string } | { note: string }>;
+    chain: QuoteChain | null;
+    chainBlock: string | null;
+  }> {
+    const images: ModelImage[] = [];
+    const requestImage = new Map<string, { label: string } | { note: string }>();
+    const labelOf = new Map<string, string>();
+    for (const item of batch) {
+      if (item.origin !== "image") continue;
+      const id = item.candidate.messageId;
+      if (!item.attachmentPath) {
+        requestImage.set(id, { note: "the daemon could not download it" });
+        continue;
+      }
+      const loaded = await loadModelImage(item.attachmentPath, item.imageMime ?? null);
+      if (!loaded.ok) {
+        requestImage.set(id, { note: loaded.reason });
+        continue;
+      }
+      images.push(loaded.image);
+      const label = `image ${images.length}`;
+      labelOf.set(id, label);
+      requestImage.set(id, { label });
+    }
+    const chain = await this.quoteChain(batch);
+    if (!chain) return { images, requestImage, chain: null, chainBlock: null };
+    const hopLabel = new Map<QuoteHop, string>();
+    for (const hop of chain.hops) {
+      if (!hop.image) continue;
+      const loaded = await loadModelImage(hop.image.path, hop.image.mimetype);
+      if (!loaded.ok) {
+        hop.imageNote = `not attached: ${loaded.reason}`;
+        continue;
+      }
+      images.push(loaded.image);
+      hopLabel.set(hop, `image ${images.length}`);
+    }
+    let chainBlock: string | null = null;
+    try {
+      chainBlock = buildQuoteChainBlock(
+        chain,
+        now,
+        (hop) => hopLabel.get(hop) ?? labelOf.get(hop.id) ?? null,
+        (sessionId) => (quote?.targetSession === sessionId ? quote.targetName : null),
+      );
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "quote chain block failed");
+    }
+    return { images, requestImage, chain, chainBlock };
+  }
+
+  /** The quote chain of the most recent message in the batch that quotes another, in the owner's own chat. */
+  private async quoteChain(batch: readonly WorkItem[]): Promise<QuoteChain | null> {
+    const self = this.deps.host.selfJid();
+    const read = this.deps.host.getMessageContext;
+    if (self === null || !read) return null;
+    const quoting = [...batch]
+      .reverse()
+      .find((item) => item.candidate.quotedMessageId !== null && item.candidate.chatJid === self);
+    if (!quoting) return null;
+    const store = this.deps.store;
+    const sources: QuoteChainSources = {
+      selfJid: self,
+      message: async (chat, id) => {
+        try {
+          const found = await read({ chat, messageId: id, before: 0, after: 0 });
+          return found.find((m) => m.id === id) ?? null;
+        } catch {
+          return null;
+        }
+      },
+      outbound: (chat, id) =>
+        this.deps.conversation?.store.outbound(chat, id) ??
+        (store.ledger.has(chat, id)
+          ? {
+              chatJid: chat,
+              messageId: id,
+              purpose: "other",
+              runId: null,
+              targetSession: null,
+              runTainted: null,
+            }
+          : null),
+      inboxRow: (chat, id) => store.inbox.get(chat, id),
+      // The other parts of a split message, and the session that an owner utterance's turn touched.
+      outboundSiblings: (chat, id, windowMs) =>
+        this.deps.conversation?.store.outboundSiblings(chat, id, windowMs) ?? [],
+      targetOfRun: (runId) => {
+        const conversation = this.deps.conversation?.store;
+        const sessionId = conversation?.singleTargetOfRun(runId) ?? null;
+        if (!conversation || sessionId === null) return null;
+        return { sessionId, name: conversation.targetNameOfRun(runId, sessionId) };
+      },
+      voiceText: (chat, id) => store.voiceTranscripts.get(chat, id)?.usedText ?? null,
+      // An owner voice link with no text is transcribed on the spot (turn deadline); expired media becomes a notice.
+      ensureVoiceText: async (chat, id) => {
+        const got = await this.voice.ensure(chat, id, { timeoutMs: TURN_FILL_DEADLINE_MS });
+        if (got.status === "ok") return { text: got.text };
+        if (got.status === "media_unavailable") return { unavailable: true };
+        return null;
+      },
+      downloadImage: async (chat, id) => {
+        if (!this.deps.host.downloadMedia) return null;
+        try {
+          const got = await this.deps.host.downloadMedia({ chat, messageId: id });
+          return { path: got.path, mimetype: got.mimetype };
+        } catch (error) {
+          this.deps.logger.warn({ err: errorMessage(error) }, "could not download a quoted image");
+          return null;
+        }
+      },
+    };
+    try {
+      return await walkQuoteChain(
+        self,
+        quoting.candidate.quotedMessageId as string,
+        sources,
+        new Set(batch.map((item) => item.candidate.messageId)),
+      );
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "quote chain failed");
+      return null;
+    }
+  }
+
+  /** A session clearly named in the owner's text becomes the target before the run; a failure never breaks the turn. */
+  private async noteOwnerNamed(runId: string): Promise<void> {
+    try {
+      await this.deps.conversation?.noteOwnerNamed(runId);
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "conversation owner-named note failed");
+    }
+  }
+
+  /**
+   * The assistant cannot run (usage limit, daily cap or hourly requests), but the owner asked to relay a message
+   * to a session: the daemon delivers the owner's whole message, with no model, and returns the delivery notice;
+   * `null` when no message in the batch asks for that.
+   */
+  private async relayWhileLimited(batch: readonly WorkItem[]): Promise<string | null> {
+    const matchRelay = this.deps.ownerIntents?.matchRelay;
+    if (!matchRelay) return null;
+    for (const { candidate } of batch) {
+      if (candidate.kind !== "text" || candidate.text === null || candidate.forwarded) continue;
+      const relay = matchRelay({
+        text: candidate.text,
+        messageId: candidate.messageId,
+        quotedMessageId: candidate.quotedMessageId,
+        loose: true,
+      });
+      if (!relay) continue;
+      try {
+        return await relay();
+      } catch (error) {
+        this.deps.logger.error({ err: errorMessage(error) }, "assistant owner relay while limited failed");
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The question the assistant's last reply ended with, if it was under 15 minutes ago and the owner has not
+   * written anything since. The text comes from the daemon's own message store.
+   */
+  private async pendingQuestion(now: number): Promise<{ question: string; fromTaintedTurn: boolean } | null> {
+    const conversation = this.deps.conversation;
+    if (!conversation) return null;
+    try {
+      const reply = conversation.store.latestReply(now - PENDING_QUESTION_WINDOW_MS);
+      if (!reply || conversation.store.ownerSpokeSince(reply.createdAt)) return null;
+      const found = await this.deps.host.getMessageContext?.({
+        chat: reply.chatJid,
+        messageId: reply.messageId,
+        before: 0,
+        after: 0,
+      });
+      const text = found?.find((m) => m.id === reply.messageId)?.text ?? null;
+      const question = text ? extractTrailingQuestion(text) : null;
+      if (!question) return null;
+      return { question, fromTaintedTurn: reply.runTainted !== false };
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "pending question read failed");
+      return null;
+    }
+  }
+
+  private async conversationState(now: number): Promise<string | null> {
+    try {
+      return (await this.deps.conversation?.block(now)) ?? null;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "conversation state block failed");
+      return null;
+    }
+  }
+
+  /** Fills in the missing transcripts in the `<owner_messages>` block; a failure never breaks the turn. */
+  private async fillOwnerVoice(ttlHours: number, signal: AbortSignal): Promise<void> {
+    try {
+      await this.voice.fillRecent(Math.max(1, ttlHours) * 60 * 60 * 1000, signal);
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "voice transcript fill failed");
+    }
+  }
+
+  private topics(now: number): { text: string; includesUnverified: boolean } | null {
+    try {
+      return this.deps.topicsBlock?.({ now }) ?? null;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "conversation topics block failed");
+      return null;
+    }
+  }
+
+  private ownerMessages(now: number, currentIds: readonly string[]): string | null {
+    try {
+      return this.deps.ownerMessagesBlock?.({ now, currentIds }) ?? null;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "owner messages block failed");
+      return null;
+    }
+  }
+
+  private async daemonState(): Promise<string | null> {
+    try {
+      return (await this.deps.daemonStateBlock?.()) ?? null;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "daemon state block failed");
+      return null;
+    }
+  }
+
+  private observe(fn: () => void): void {
+    try {
+      fn();
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "run observer failed");
+    }
+  }
+
+  /** Has the Claude session ever had a tainted run? Then every `--resume` of it starts tainted. */
+  private isSessionTainted(sessionId: string): boolean {
+    return this.deps.store.runs
+      .list(SESSION_TAINT_LOOKBACK)
+      .some((r) => r.claudeSessionId === sessionId && r.tainted);
+  }
+
+  /** The server marks the run as tainted (for example, when `wa_sessions_*` returned content). */
+  markRunTainted(runId: string): void {
+    this.taintedRuns.add(runId);
+  }
+
+  private onEvent(runId: string, event: ClaudeEvent): void {
+    this.observe(() => this.deps.runObserver?.event(runId, event));
+    if (event.type !== "tool_use" && event.type !== "tool_result") return;
+    this.observe(() => this.traceTool(runId, event));
+    const calls = this.toolsCalled.get(runId);
+    if (calls) trackToolEvent(calls, event);
+    if (event.type === "tool_use" && this.isTaintingTool(event.name)) this.taintedRuns.add(runId);
+  }
+
+  /** Records only the tool name, outcome and duration in the run trace (never arguments or content). */
+  private traceTool(runId: string, event: ClaudeEvent): void {
+    const now = this.deps.clock.now();
+    if (event.type === "tool_use") {
+      if (this.toolStarts.size >= TOOL_START_CAP) this.toolStarts.clear();
+      this.toolStarts.set(event.toolUseId, { runId, name: event.name, at: now });
+      return;
+    }
+    if (event.type !== "tool_result") return;
+    const started = this.toolStarts.get(event.toolUseId);
+    if (!started || started.runId !== runId) return;
+    this.toolStarts.delete(event.toolUseId);
+    this.deps.store.runs.recordTool({
+      runId,
+      at: started.at,
+      toolName: started.name,
+      tier: null,
+      decision: event.isError ? ToolOutcome.Error : ToolOutcome.Ok,
+      target: null,
+      summary: toolSummaryFromDuration(now - started.at),
+    });
+  }
+
+  /** Any tool that can bring in third-party text taints the run (memory becomes "unverified"). */
+  private recordLaunchError(): void {
+    try {
+      this.deps.diary?.record({ kind: "launch_error", at: this.deps.clock.now() });
+    } catch {
+      // The diary never brings down a run.
+    }
+  }
+
+  private isTaintingTool(name: string): boolean {
+    if (name.startsWith(PERMISSION_TOOL_PREFIX)) return false;
+    if (name.startsWith(WA_TOOL_PREFIX)) return !UNTAINTED_WA_TOOL.test(name.slice(WA_TOOL_PREFIX.length));
+    return true;
+  }
+
+  /** Did the run prompt show a note or subject marked `unverified`? Unknown counts as yes (safe side). */
+  sawUnverifiedContext(runId: string): boolean {
+    if (this.unverifiedContextRuns.has(runId)) return true;
+    return this.deps.store.runs.get(runId) === null;
+  }
+
+  /** Did the run read third-party content? Unknown counts as tainted (fails to the safe side). */
+  isRunTainted(runId: string): boolean {
+    if (this.taintedRuns.has(runId)) return true;
+    return this.deps.store.runs.get(runId)?.tainted ?? true;
+  }
+
+  // ---- control (commands, routes, runtime) ----------------------------------------------------
+
+  isPaused(): boolean {
+    return this.deps.store.state.get().paused || (this.deps.pauseFileExists?.() ?? false);
+  }
+
+  pause(reason: string): void {
+    this.deps.store.state.patch({ paused: true, pausedReason: reason, pausedAt: this.deps.clock.now() });
+    this.cancelAll("pause");
+  }
+
+  async resume(source: "chat" | "cli"): Promise<void> {
+    await this.deps.resumeGuard?.(source);
+    this.deps.store.state.patch({
+      paused: false,
+      pausedReason: null,
+      pausedAt: null,
+      consecutiveFailures: 0,
+    });
+  }
+
+  /** Cancels the current run, the preparation (transcription) and the pending items. */
+  private cancelAll(reason: "user" | "pause"): { cancelledRun: boolean; dropped: number } {
+    for (const controller of this.preparing) controller.abort();
+    for (const controller of this.detachedControllers) controller.abort();
+    const runId = this.currentRunId;
+    const { cancelledRun, dropped } = this.queue.cancelAll();
+    const heldDropped = this.dropHeld("cancelled");
+    if (runId) this.deps.approvals?.cancelRun(runId, reason === "pause" ? "paused" : "cancelled");
+    for (const item of dropped) {
+      this.finishRow(item.candidate, "cancelled", null);
+      item.settle();
+    }
+    return { cancelledRun, dropped: dropped.length + heldDropped };
+  }
+
+  /** `wa agent kill`: cancels everything and leaves the agent paused. */
+  kill(): { cancelledRuns: number } {
+    const wasRunning = this.currentRunId !== null;
+    this.pause("killed with `wa agent kill`");
+    return { cancelledRuns: wasRunning ? 1 : 0 };
+  }
+
+  newSession(): void {
+    this.deps.store.state.patch({
+      claudeSessionId: null,
+      sessionTurns: 0,
+      sessionLastTotalCost: 0,
+      memoryHashSent: null,
+    });
+  }
+
+  status(): AgentStatus {
+    const state = this.deps.store.state.get();
+    return {
+      enabled: true,
+      paused: state.paused || (this.deps.pauseFileExists?.() ?? false),
+      pausedReason: state.pausedReason ?? (this.deps.pauseFileExists?.() ? "PAUSE file present" : null),
+      runningRunId: this.currentRunId,
+      queueDepth: this.queue.depth,
+      lastSeq: state.lastSeq,
+      consecutiveFailures: state.consecutiveFailures,
+      pendingApprovals: this.deps.approvals?.listPending().length ?? 0,
+      session: { id: state.claudeSessionId, turns: state.sessionTurns, startedAt: state.sessionStartedAt },
+    };
+  }
+
+  private statusText(): string {
+    const s = this.status();
+    const usage = this.deps.limiter.usage();
+    const limits = this.deps.config().limits;
+    return [
+      `State: ${s.paused ? `paused${s.pausedReason ? ` (${oneLine(s.pausedReason, 80)})` : ""}` : s.runningRunId ? "working" : "idle"}`,
+      `Queue: ${s.queueDepth}   Pending approvals: ${s.pendingApprovals}`,
+      `Last hour: ${usage.runsLastHour}/${limits.runsPerHour} runs   Last 24 h: USD ${usage.spentUsd.toFixed(2)}${limits.dailyBudgetUsd === null ? " (no daily cap)" : ` of ${limits.dailyBudgetUsd.toFixed(2)}`}`,
+      `Session turns: ${s.session.turns}   Consecutive failures: ${s.consecutiveFailures}`,
+    ].join("\n");
+  }
+
+  private commandActions(c: InboundCandidate): CommandActions {
+    return {
+      pause: (reason) => this.pause(reason),
+      resume: () => this.resume(c.source === "simulated" ? "cli" : "chat"),
+      cancel: async () => {
+        try {
+          this.deps.onCancel?.();
+        } catch (error) {
+          this.deps.logger.error({ err: errorMessage(error) }, "cancel hook failed");
+        }
+        return this.cancelAll("user");
+      },
+      status: () => this.statusText(),
+      retry: () => this.retry(),
+      newSession: () => this.newSession(),
+      ...(this.deps.usageProbe ? { usage: this.deps.usageProbe } : {}),
+    };
+  }
+
+  // ---- retry and boot recovery ----------------------------------------------------------
+
+  /** Requeues the last interrupted or failed request ONCE (never automatic). */
+  async retry(): Promise<RetryOutcome> {
+    const row = this.deps.store.inbox.latestByStatus(["interrupted", "failed"], 1)[0];
+    if (!row) return "nothing";
+    const cached = this.requestCache.get(row.messageId);
+    let candidate = cached?.candidate ?? null;
+    // Only the local audio of `simulate` is reused; the capture of an old call must not swallow replies.
+    const options: IngestOptions = cached?.options.audioPath ? { audioPath: cached.options.audioPath } : {};
+    if (!candidate && this.deps.host.getMessageContext && !row.messageId.startsWith("sim:")) {
+      const found = await this.deps.host
+        .getMessageContext({ chat: row.chatJid, messageId: row.messageId, before: 0, after: 0 })
+        .catch(() => [] as Message[]);
+      const message = found.find((m) => m.id === row.messageId);
+      if (message) candidate = candidateFromMessage(message, row.source, this.deps.clock.now());
+    }
+    if (!candidate) return "unavailable";
+    if (this.queue.depth >= this.deps.config().trigger.maxQueue) return "busy";
+    this.deps.store.inbox.setStatus(row.messageId, "queued", { reason: null });
+    const origin: RequestOrigin =
+      candidate.kind === "voice" || candidate.kind === "audio"
+        ? "voice"
+        : candidate.kind === "image"
+          ? "image"
+          : "text";
+    this.detach(this.prepare(candidate, origin, options, () => undefined));
+    return "queued";
+  }
+
+  // ---- late owner messages ---------------------------------------------------
+
+  /**
+   * The owner's messages that arrived late and have not been processed yet (`skipped_stale` rows of the self chat),
+   * read from the database, oldest first. Only what is already stored is used: never text from outside.
+   */
+  async loadLateCandidates(request: LateRecoveryRequest = {}): Promise<InboundCandidate[]> {
+    const self = this.deps.host.selfJid();
+    const read = this.deps.host.getMessageContext;
+    if (self === null || !read) return [];
+    const wanted = request.ids ? new Set(request.ids) : null;
+    const rows = this.deps.store.inbox
+      .latestByStatus(["skipped_stale"], LATE_LOOKUP_ROWS)
+      .filter(
+        (row) =>
+          row.chatJid === self &&
+          row.source === "phone" &&
+          (wanted === null || wanted.has(row.messageId)) &&
+          (request.since === undefined || row.msgTimestamp >= request.since),
+      );
+    const now = this.deps.clock.now();
+    const found: InboundCandidate[] = [];
+    for (const row of rows) {
+      const messages = await read({ chat: row.chatJid, messageId: row.messageId, before: 0, after: 0 }).catch(
+        () => [] as Message[],
+      );
+      const message = messages.find((m) => m.id === row.messageId);
+      if (!message) {
+        this.deps.logger.warn({ event: "late_message_unreadable" }, "a late message could not be read back");
+        continue;
+      }
+      found.push(candidateFromMessage(message, row.source, now));
+    }
+    return found.sort((a, b) => a.timestamp - b.timestamp);
+  }
+
+  /**
+   * Splits what the assistant may run from what is only listed. Everything is decided by STRUCTURE (outbound ledger,
+   * kind, closed text shapes and the approval grammar, quote of a daemon output, age, cap), never by words: the
+   * owner's text is only read by whoever is entitled to understand it (the model, during the turn).
+   */
+  classifyLate(
+    candidates: readonly InboundCandidate[],
+    now: number,
+  ): { runnable: InboundCandidate[]; skipped: LateSkip[] } {
+    const self = this.deps.host.selfJid();
+    const skipped: LateSkip[] = [];
+    const eligible: InboundCandidate[] = [];
+    const skip = (candidate: InboundCandidate, reason: LateSkipReason) => skipped.push({ candidate, reason });
+    for (const c of [...candidates].sort((a, b) => a.timestamp - b.timestamp)) {
+      if (
+        !c.fromMe ||
+        c.chatJid !== self ||
+        c.forwarded ||
+        this.deps.store.ledger.has(c.chatJid, c.messageId)
+      ) {
+        skip(c, LateSkipReason.NotOwnerRequest);
+      } else if (now - c.timestamp > LATE_MAX_AGE_MS) {
+        skip(c, LateSkipReason.TooOld);
+      } else if (this.isLoneOwnerCode(c)) {
+        skip(c, LateSkipReason.LoneCode);
+      } else if (this.commands.plan(c) !== null) {
+        skip(c, LateSkipReason.Command);
+      } else if (this.isCardReply(c)) {
+        skip(c, LateSkipReason.CardReply);
+      } else if (this.isUnsupportedLate(c)) {
+        skip(c, LateSkipReason.Unsupported);
+      } else {
+        eligible.push(c);
+      }
+    }
+    // Cap: the most recent ones stay; the oldest are only listed.
+    const over = Math.max(0, eligible.length - LATE_MAX_MESSAGES);
+    for (const c of eligible.slice(0, over)) skip(c, LateSkipReason.OverLimit);
+    return { runnable: eligible.slice(over), skipped };
+  }
+
+  /** Unsupported kind, audio too large or empty message (pause and the master switch being off do not count: nothing is lost). */
+  private isUnsupportedLate(c: InboundCandidate): boolean {
+    const decision = this.deps.policy.decideEligible(c);
+    return (
+      !decision.trigger &&
+      (decision.reason === "unsupported_kind" ||
+        decision.reason === "too_large" ||
+        decision.reason === "empty")
+    );
+  }
+
+  /** Reply to a card, gate or code request: an option digit, or a quote of a daemon output that is not an assistant reply. */
+  private isCardReply(c: InboundCandidate): boolean {
+    if (c.kind === "text" && c.text !== null) {
+      const text = c.text.trim();
+      // Closed formats: the option digit of a card (like the resend card's) and the approval grammar.
+      if (LATE_OPTION_DIGIT.test(text) || parseApprovalReply(text) !== null) return true;
+    }
+    if (c.quotedMessageId === null) return false;
+    const quoted = this.deps.store.outbound.get(c.chatJid, c.quotedMessageId);
+    return quoted !== null && quoted.purpose !== "reply";
+  }
+
+  /**
+   * Runs ONE recovery turn with the owner's late messages (text, transcribed voice, image, as in a normal turn),
+   * marked with the local time and the fact that they "arrived late". The assistant acts as if they were new and
+   * reports what it did and what it left undone. A message excluded by structure only appears as "I did not run
+   * it because...".
+   */
+  async recoverLate(request: LateRecoveryRequest = {}): Promise<LateRecoveryReport> {
+    const candidates = await this.loadLateCandidates(request);
+    if (candidates.length === 0) return { ran: 0, skipped: [] };
+    const now = this.deps.clock.now();
+    const { runnable, skipped } = this.classifyLate(candidates, now);
+    for (const entry of skipped) this.markLateSkipped(entry);
+    if (skipped.length > 0) await this.announce(lateSkippedNotice(skipped, now), "notice", null);
+    if (runnable.length === 0) return { ran: 0, skipped };
+    if (this.stopping || this.isPaused()) {
+      // Nothing runs: the messages stay `skipped_stale` (kept) for `catch-up` to resume.
+      await this.digestStale(runnable.length, now - (runnable[0]?.timestamp ?? now));
+      return { ran: 0, skipped };
+    }
+    const items: WorkItem[] = [];
+    for (const c of runnable) {
+      const decision = this.deps.policy.decideEligible(c);
+      if (!decision.trigger) continue;
+      this.deps.store.inbox.setStatus(c.messageId, "queued", { reason: null });
+      await this.prepare(
+        c,
+        decision.origin,
+        {
+          collect: (item) => {
+            item.late = true;
+            if (request.choose) item.lateChoose = true;
+            items.push(item);
+          },
+        },
+        () => undefined,
+      );
+    }
+    if (items.length === 0) return { ran: 0, skipped };
+    this.queue.enqueueMany(items);
+    return { ran: items.length, skipped };
+  }
+
+  /**
+   * (`assistant.lateMessages = "ask"`): runs nothing. Lists the late messages with the local time, what was left out
+   * and why, and opens the card "1 run all, 2 choose, 3 discard". `discardLate` and `recoverLate` apply the owner's
+   * answer.
+   */
+  async offerLate(request: LateRecoveryRequest = {}): Promise<LateRecoveryReport> {
+    const candidates = await this.loadLateCandidates(request);
+    if (candidates.length === 0) return { ran: 0, skipped: [] };
+    const now = this.deps.clock.now();
+    const { runnable, skipped } = this.classifyLate(candidates, now);
+    for (const entry of skipped) this.markLateSkipped(entry);
+    if (runnable.length === 0) {
+      if (skipped.length > 0) await this.announce(lateSkippedNotice(skipped, now), "notice", null);
+      return { ran: 0, skipped };
+    }
+    const cards = this.deps.lateCards;
+    const lines = runnable.map((c) => `- ${lateLine(c, now, true)}`);
+    const tail = cards
+      ? "What should I do? Reply 1 to run all of them, 2 to choose which ones, 3 to discard them."
+      : "They are kept; just ask from the Mac with wa agent catch-up and I will handle them.";
+    const skippedPart = skipped.length > 0 ? `\n\n${lateSkippedNotice(skipped, now)}` : "";
+    cards?.open(runnable.map((c) => c.messageId));
+    await this.announce(
+      [
+        `I was offline and ${runnable.length} message(s) from you arrived in the meantime:`,
+        ...lines,
+        "",
+        tail,
+      ].join("\n") + skippedPart,
+      "notice",
+      null,
+    );
+    return { ran: 0, skipped };
+  }
+
+  /** The owner discarded the late messages (option 3): they are no longer offered or eligible to be replayed. */
+  discardLate(ids: readonly string[]): number {
+    const self = this.deps.host.selfJid();
+    let count = 0;
+    for (const id of ids) {
+      const row = self === null ? null : this.deps.store.inbox.get(self, id);
+      if (row?.status !== "skipped_stale") continue;
+      this.deps.store.inbox.setStatus(id, "skipped_policy", { reason: "command_handled" });
+      count += 1;
+    }
+    return count;
+  }
+
+  /** Notice to the owner through the boot notice queue (retries if sending fails). */
+  async announceOwner(text: string): Promise<void> {
+    await this.announce(text, "notice", null);
+  }
+
+  /** A late message that does not go to the model is no longer offered again (the old ones and those over the cap stay stored). */
+  private markLateSkipped(entry: LateSkip): void {
+    const { candidate, reason } = entry;
+    if (reason === LateSkipReason.TooOld || reason === LateSkipReason.OverLimit) return;
+    if (reason === LateSkipReason.Unsupported) {
+      this.finishRow(candidate, "skipped_policy", "unsupported_kind");
+      return;
+    }
+    this.finishRow(candidate, "done", "command_handled");
+  }
+
+  /**
+   * Boot: sweeps what was in progress (`interrupted`, no rerun) and schedules ONE notice to the owner as soon
+   * as the connection allows.
+   */
+  async recoverOnBoot(): Promise<{ interrupted: number }> {
+    if (this.deps.bootApprovalSweep) {
+      await this.deps
+        .bootApprovalSweep()
+        .catch((error) => this.deps.logger.error({ err: errorMessage(error) }, "approval boot sweep failed"));
+    }
+    const sweep = this.deps.store.sweepBoot();
+    const last = sweep.inbox[sweep.inbox.length - 1];
+    if (last) {
+      let snippet = "";
+      if (this.deps.host.getMessageContext && !last.messageId.startsWith("sim:")) {
+        const found = await this.deps.host
+          .getMessageContext({ chat: last.chatJid, messageId: last.messageId, before: 0, after: 0 })
+          .catch(() => [] as Message[]);
+        const text = found.find((m) => m.id === last.messageId)?.text;
+        if (text) snippet = ` '${oneLine(text, 60)}'`;
+      }
+      const many = sweep.inbox.length > 1 ? ` (${sweep.inbox.length} requests; the last one)` : "";
+      this.bootNotices.push({
+        text: `A restart interrupted your request${many}${snippet}. It was not completed; if you still want it, just say so.`,
+        purpose: "notice",
+        runId: null,
+      });
+      await this.flushBootNotices(0);
+    }
+    return { interrupted: sweep.inbox.length };
+  }
+
+  /** Delivers through the boot notice queue (with no connection or on failure, it retries). */
+  private async announce(text: string, purpose: LedgerPurpose, runId: string | null): Promise<void> {
+    this.bootNotices.push({ text, purpose, runId });
+    await this.flushBootNotices(0);
+  }
+
+  /** Sends the boot notices; with no connection (or on failure), retries in 30 s, at most 20 times. */
+  private async flushBootNotices(attempt: number): Promise<void> {
+    if (this.stopping || this.bootNotices.length === 0 || this.flushingNotices) return;
+    this.flushingNotices = true;
+    this.cancelBootRetry?.();
+    this.cancelBootRetry = null;
+    let sent = false;
+    try {
+      const entry = this.bootNotices[0];
+      sent =
+        entry !== undefined &&
+        this.deps.host.selfJid() !== null &&
+        (await this.say(entry.text, entry.purpose, entry.runId));
+      if (sent) this.bootNotices.shift();
+    } finally {
+      this.flushingNotices = false;
+    }
+    if (sent) return this.flushBootNotices(0);
+    if (attempt + 1 >= BOOT_NOTICE_MAX_TRIES) return;
+    this.cancelBootRetry = this.deps.clock.setTimer(() => {
+      void this.flushBootNotices(attempt + 1);
+    }, BOOT_NOTICE_RETRY_MS);
+  }
+
+  // ---- output --------------------------------------------------------------------------------
+
+  /** Replies to the owner; a send failure is logged and never brings down the pipeline. `true` = delivered (or captured). */
+  private async say(
+    text: string,
+    purpose: LedgerPurpose,
+    runId: string | null,
+    capture?: string[],
+    sourceMessageId?: string,
+  ): Promise<boolean> {
+    if (capture) {
+      capture.push(text);
+      return true;
+    }
+    try {
+      await this.deps.reply.reply({ runId, text, purpose, ...(sourceMessageId ? { sourceMessageId } : {}) });
+      return true;
+    } catch (error) {
+      this.deps.logger.error({ err: errorMessage(error), purpose }, "could not reply to the owner");
+      return false;
+    }
+  }
+
+  /**
+   * Reply for a group of items: if every item is from `simulate` with a capture, nothing goes to the chat; if there
+   * is a real item, it goes to the chat (and the captured ones get a copy).
+   */
+  private async sayBatch(
+    text: string,
+    purpose: LedgerPurpose,
+    runId: string | null,
+    captures: (string[] | undefined)[],
+    size: number,
+  ): Promise<void> {
+    const present = captures.filter((c): c is string[] => c !== undefined);
+    for (const capture of present) capture.push(text);
+    if (present.length === size) return;
+    await this.say(text, purpose, runId);
+  }
+
+  // ---- helpers ---------------------------------------------------------------------------
+
+  private rowFor(
+    c: InboundCandidate,
+    now: number,
+    status: InboxRow["status"],
+    reason: IgnoreReason | null,
+  ): InboxRow {
+    return {
+      messageId: c.messageId,
+      chatJid: c.chatJid,
+      seq: c.seq,
+      source: c.source,
+      kind: c.kind,
+      msgTimestamp: c.timestamp,
+      receivedAt: c.receivedAt || now,
+      status,
+      reason,
+      runId: null,
+      textLen: c.text === null ? null : c.text.length,
+    };
+  }
+
+  private finishRow(c: InboundCandidate, status: InboxRow["status"], reason: IgnoreReason | null): void {
+    this.deps.store.inbox.setStatus(c.messageId, status, { reason });
+  }
+
+  private rememberForwarded(c: InboundCandidate): void {
+    if (c.text === null || c.text.trim() === "") return;
+    this.forwarded.push({
+      messageId: c.messageId,
+      at: c.timestamp,
+      // Truncation carries an explicit marker, never silent.
+      text: clipWithMarker(
+        c.text,
+        MAX_FORWARDED_CHARS,
+        "the whole forwarded message is in the owner's own WhatsApp chat; read it with wa_get_message_context if you need it",
+      ),
+    });
+    while (this.forwarded.length > MAX_FORWARDED_CONTEXT) this.forwarded.shift();
+  }
+
+  /** Forwarded context that is still valid; it is consumed by the turn that receives it. */
+  private takeForwarded(now: number): ForwardedContext[] {
+    const fresh = this.forwarded.filter((f) => now - f.at <= FORWARDED_CONTEXT_TTL_MS);
+    this.forwarded.length = 0;
+    return fresh.map(({ text, at }) => ({ text, at }));
+  }
+
+  private detach(promise: Promise<unknown>): void {
+    const tracked = promise.catch((error) => {
+      this.deps.logger.error({ err: errorMessage(error) }, "assistant background task failed");
+    });
+    this.detached.add(tracked);
+    void tracked.finally(() => this.detached.delete(tracked));
+  }
+
+  /** Waits for background work and the queue (for tests and for a clean shutdown). */
+  async idle(): Promise<void> {
+    for (;;) {
+      await Promise.all([...this.detached]);
+      await this.queue.whenIdle();
+      if (this.detached.size === 0 && this.queue.depth === 0 && !this.queue.running) return;
+    }
+  }
+
+  /** Shutdown: aborts everything; `running` rows are left for the boot sweep to notify the owner. */
+  async stop(): Promise<void> {
+    this.stopping = true;
+    this.voice.stop();
+    this.cancelBootRetry?.();
+    this.cancelBootRetry = null;
+    for (const controller of this.preparing) controller.abort();
+    const runId = this.currentRunId;
+    if (runId) this.deps.approvals?.cancelRun(runId, "daemon stopping");
+    this.dropHeld("interrupted");
+    this.queue.dispose();
+    await this.idle();
+    this.presence.dispose();
+  }
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof WaError) return `${error.code}: ${error.message}`;
+  return error instanceof Error ? error.message : String(error);
+}

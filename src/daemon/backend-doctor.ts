@@ -1,0 +1,321 @@
+/**
+ * `wa doctor` lists the accounts of the assistant queue, one line per account: ok, blocked until HH:MM (usage
+ * limit, saying whether another account answers meanwhile) or not logged in. Three queues can differ and each
+ * has its own state: the RUNNING one (the assistant the daemon started; only it serves until a restart), the
+ * APPROVED one (approved snapshot; without it, the default, like the daemon at startup), which only takes
+ * effect after a restart, and the PROPOSED one (`config.json`), which says whether it needs the authenticator
+ * code. The per-account lines come from the running queue; with the assistant stopped, from the approved one
+ * it will start with. Reads `agent_backend_state` READ-ONLY and checks each account's login with `claude auth
+ * status` run with its folder; a missing or locked database becomes a warning, never an error. The account
+ * folder only appears in the login command (shell literal), never in the lines.
+ */
+
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { type BackendLoginProbe, probeBackendLogin } from "../agent/backend-login-probe.js";
+import { formatLocal } from "../agent/daemon-state.js";
+import { diffConfigs } from "../agent/human-gate/config-diff.js";
+import { needsAuthenticatorCode } from "../agent/human-gate/index.js";
+import { describeBackend } from "../agent/providers/provider-description.js";
+import { type BackendStateRecord, backendStateFromRow } from "../agent/store/agent-store.js";
+import type { ExecText } from "../agent/usage-probe.js";
+import type { DoctorCheck } from "../cli/doctor.js";
+import { shellQuote } from "../cli/mcp-config.js";
+import { DbPurpose } from "../core/db-key.js";
+import { processEnv } from "../core/env.js";
+import { GATEWAY_DEFAULT_CAPABILITIES } from "../core/model-provider.js";
+import type { SqlDatabase } from "../core/sql.js";
+import {
+  accountOf,
+  type BackendSpec,
+  defaultAssistantConfig,
+  isClaudeCliBackend,
+  isGatewayBackend,
+  parseAssistantConfig,
+} from "../policy/assistant-config-schema.js";
+import { defaultPolicyConfig } from "../policy/config-schema.js";
+import { MacNineRouterKeychain, type NineRouterKeyStore } from "../secrets/ninerouter-keychain.js";
+import { openDatabase } from "../store/db-driver.js";
+import { approvedConfigPath, loadApprovedConfig } from "./approved-config.js";
+
+export type { BackendLoginProbe } from "../agent/backend-login-probe.js";
+
+/** `config.json` queue that differs from the approved one: `needsCode` = adds an account or changes a folder (TOTP gate). */
+export interface PendingBackends {
+  needsCode: boolean;
+}
+
+/**
+ * Queue of the assistant the daemon started: `not_running` = daemon or assistant stopped; `unknown` = the daemon
+ * runs but did not say which queue serves.
+ */
+export type RunningBackends =
+  | { state: "running"; backends: readonly BackendSpec[] }
+  | { state: "not_running" }
+  | { state: "unknown" };
+
+export interface BackendDoctorInput {
+  /** Queue for the per-account lines: the running one or, with the assistant stopped, the approved one. */
+  backends: readonly BackendSpec[];
+  running: RunningBackends["state"];
+  /** Approved queue differs from the running one: only takes effect after the daemon restarts. */
+  approvedWaitsRestart: boolean;
+  pending: PendingBackends | null;
+  states: readonly BackendStateRecord[];
+  login: ReadonlyMap<string, BackendLoginProbe>;
+  now: number;
+}
+
+function loginCommand(spec: BackendSpec): string {
+  if (isClaudeCliBackend(spec) && spec.configDir !== null)
+    return `CLAUDE_CONFIG_DIR=${shellQuote(spec.configDir)} claude auth login`;
+  return describeBackend(spec).loginHint;
+}
+
+/** What the gateway provider does differently from an Anthropic account, in one phrase for the doctor. */
+function gatewayWords(spec: BackendSpec): string {
+  if (!isGatewayBackend(spec)) return "";
+  const capabilities = describeBackend(spec).capabilities ?? GATEWAY_DEFAULT_CAPABILITIES;
+  const words = [
+    `model ${spec.model}`,
+    capabilities.systemPrompt === "native" ? "native persona" : "persona folded into the text",
+    capabilities.parallelToolCalls ? "parallel tools" : "one tool at a time",
+    capabilities.images ? "sees images" : "no images",
+    capabilities.anthropicServerTools ? "serves groups" : "no groups",
+    capabilities.usageProbe === "none" ? "no quota probe" : "quota probe",
+  ];
+  return `; ${words.join(", ")}`;
+}
+
+/** A queue without an Anthropic account is accepted, but dev sessions are left without an account. */
+function homeCheck(backends: readonly BackendSpec[]): DoctorCheck[] {
+  if (backends.some((spec) => isClaudeCliBackend(spec) && spec.configDir === null)) return [];
+  return [
+    {
+      name: "Assistant backends (Anthropic account)",
+      status: "warn",
+      detail:
+        "the queue has no Claude account in ~/.claude: the assistant answers through the other providers, but dev sessions have no account to run on",
+      fix: "Add a claude-cli entry with configDir null when you want dev sessions again.",
+    },
+  ];
+}
+
+function servesWords(spec: BackendSpec): string {
+  const serves = [
+    ...spec.classes,
+    ...(isClaudeCliBackend(spec) && spec.configDir === null ? ["dev sessions"] : []),
+  ];
+  return serves.length > 0 ? `serves ${serves.join(", ")}` : "serves nothing";
+}
+
+function stateChecks(input: BackendDoctorInput): DoctorCheck[] {
+  const checks: DoctorCheck[] = [];
+  if (input.running === "not_running") {
+    checks.push({
+      name: "Assistant backends (running)",
+      status: "ok",
+      detail: "the assistant is not running; the lines above are the approved queue it starts with",
+    });
+  } else if (input.running === "unknown") {
+    checks.push({
+      name: "Assistant backends (running)",
+      status: "warn",
+      detail: "the daemon did not say which queue the assistant runs; the lines above are the approved queue",
+    });
+  }
+  if (input.approvedWaitsRestart) {
+    checks.push({
+      name: "Assistant backends (approved, waiting for restart)",
+      status: "warn",
+      detail: "an approved queue differs from the running one: it takes effect when the daemon restarts",
+      fix: "Restart the daemon when it is convenient.",
+    });
+  }
+  if (input.pending) {
+    checks.push({
+      name: "Assistant backends (proposed)",
+      status: "warn",
+      detail: input.pending.needsCode
+        ? "config.json proposes a different queue: it adds an account or changes a folder, which needs the authenticator code; until then the approved queue stays"
+        : "config.json proposes a different queue that needs no code: the daemon approves it when it reloads config.json and runs it after a restart",
+    });
+  }
+  return checks;
+}
+
+export function backendDoctorChecks(input: BackendDoctorInput): DoctorCheck[] {
+  const states = new Map(input.states.map((state) => [state.account, state]));
+  const blockOf = (spec: BackendSpec) => {
+    const state = states.get(accountOf(spec));
+    return state?.blockedUntil !== null && state?.blockedUntil !== undefined && state.blockedUntil > input.now
+      ? state
+      : null;
+  };
+  const needsLogin = (spec: BackendSpec): boolean => {
+    const probe = input.login.get(spec.id) ?? null;
+    return probe?.loggedIn === false || (probe === null && blockOf(spec)?.blockReason === "needs_login");
+  };
+  /** Accounts free right now that serve some class of `spec` (the router would try them in its place). */
+  const freeFor = (spec: BackendSpec): BackendSpec[] =>
+    input.backends.filter(
+      (other) =>
+        other !== spec &&
+        other.classes.some((taskClass) => spec.classes.includes(taskClass)) &&
+        blockOf(other) === null &&
+        !needsLogin(other),
+    );
+  const lines = input.backends.map((spec): DoctorCheck => {
+    const name = `Assistant backend ${spec.id}`;
+    if (needsLogin(spec)) {
+      return {
+        name,
+        status: "warn",
+        detail: "needs login; skipped until it is logged in",
+        fix: `Run \`${loginCommand(spec)}\`.`,
+      };
+    }
+    const block = blockOf(spec);
+    if (
+      (block?.blockReason === "usage_limit" || block?.blockReason === "usage_limit_no_reset") &&
+      block.blockedUntil !== null
+    ) {
+      const free = freeFor(spec).map((other) => other.id);
+      const meanwhile =
+        free.length === 0
+          ? "no other account in the queue answers meanwhile"
+          : `${free.join(", ")} ${free.length === 1 ? "answers" : "answer"} meanwhile`;
+      const dev = isClaudeCliBackend(spec) && spec.configDir === null ? "; dev sessions wait until then" : "";
+      const at = formatLocal(block.blockedUntil, input.now);
+      const what =
+        block.blockReason === "usage_limit"
+          ? `blocked until ${at} (usage limit)`
+          : `at the usage limit with no reset time given; tried again after ${at}`;
+      return { name, status: "warn", detail: `${what}; ${meanwhile}${dev}` };
+    }
+    const checked = (input.login.get(spec.id) ?? null) === null ? "; login not checked" : "";
+    return { name, status: "ok", detail: `ok (${servesWords(spec)}${checked}${gatewayWords(spec)})` };
+  });
+  return [...lines, ...homeCheck(input.backends), ...stateChecks(input)];
+}
+
+const defaultExec: ExecText = (command, args, options) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      command,
+      [...args],
+      { cwd: options.cwd, env: options.env, timeout: options.timeoutMs, maxBuffer: 1024 * 1024 },
+      (error, stdout) => (error ? reject(error) : resolve(String(stdout))),
+    );
+  });
+
+function readStates(stateDir: string): BackendStateRecord[] {
+  const path = join(stateDir, "agent.sqlite");
+  if (!existsSync(path)) return [];
+  let db: SqlDatabase | null = null;
+  try {
+    db = openDatabase(path, { purpose: DbPurpose.Agent, readOnly: true });
+    db.exec("PRAGMA busy_timeout = 2000");
+    const table = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_backend_state'")
+      .get();
+    if (table === undefined) return [];
+    return (
+      db.prepare("SELECT * FROM agent_backend_state").all() as Parameters<typeof backendStateFromRow>[0][]
+    ).map(backendStateFromRow);
+  } finally {
+    db?.close();
+  }
+}
+
+/** Approved queue: the snapshot's; without it (or corrupt), the default, like the daemon at startup. */
+async function approvedBackends(stateDir: string): Promise<BackendSpec[]> {
+  const approved = await loadApprovedConfig(approvedConfigPath(stateDir), stateDir);
+  return approved.status === "ok" ? approved.config.assistant.backends : defaultAssistantConfig().backends;
+}
+
+const sameQueue = (a: readonly BackendSpec[], b: readonly BackendSpec[]): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+function pendingOf(
+  stateDir: string,
+  approved: readonly BackendSpec[],
+  configured: readonly BackendSpec[],
+): PendingBackends | null {
+  if (sameQueue(approved, configured)) return null;
+  const policy = defaultPolicyConfig(stateDir);
+  const diff = diffConfigs(
+    { policy, assistant: parseAssistantConfig({ backends: approved }) },
+    { policy, assistant: parseAssistantConfig({ backends: configured }) },
+  );
+  return { needsCode: needsAuthenticatorCode(diff.looser) };
+}
+
+/** Asks the daemon which queue the assistant runs (`agentBackends` route, owner only). */
+export async function queryRunningBackends(input: {
+  daemonRunning: () => Promise<boolean>;
+  callModule: <T>(method: string, body: unknown) => Promise<T>;
+}): Promise<RunningBackends> {
+  if (!(await input.daemonRunning().catch(() => false))) return { state: "not_running" };
+  try {
+    const reply = await input.callModule<{ running: BackendSpec[] | null }>("agentBackends", {});
+    return reply.running === null ? { state: "not_running" } : { state: "running", backends: reply.running };
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
+export async function runBackendDoctor(input: {
+  stateDir: string;
+  /** Proposed queue, from `config.json` (the approved one comes from the snapshot). */
+  configured: readonly BackendSpec[];
+  running: RunningBackends;
+  /** Path of `claude`; `null` = login not checked. */
+  command: string | null;
+  /** Path of `agent`; `null` = `agent-cli` login not checked. */
+  agentCommand?: string | null;
+  home: string;
+  parentEnv?: NodeJS.ProcessEnv;
+  exec?: ExecText;
+  nineRouterKeychain?: NineRouterKeyStore;
+  now?: number;
+}): Promise<DoctorCheck[]> {
+  const approved = await approvedBackends(input.stateDir);
+  const backends = input.running.state === "running" ? input.running.backends : approved;
+  const approvedWaitsRestart = input.running.state === "running" && !sameQueue(approved, backends);
+  const pending = pendingOf(input.stateDir, approved, input.configured);
+  let states: BackendStateRecord[];
+  try {
+    states = readStates(input.stateDir);
+  } catch (error) {
+    return [
+      {
+        name: "Assistant backends",
+        status: "warn",
+        detail: `could not read the backend table: ${error instanceof Error ? error.message : String(error)}`,
+      },
+    ];
+  }
+  const probeInput = {
+    command: input.command,
+    agentCommand: input.agentCommand ?? null,
+    home: input.home,
+    parentEnv: input.parentEnv ?? processEnv(),
+    exec: input.exec ?? defaultExec,
+    nineRouterKeychain: input.nineRouterKeychain ?? new MacNineRouterKeychain(),
+  };
+  const login = new Map<string, BackendLoginProbe>();
+  for (const spec of backends) {
+    login.set(spec.id, await probeBackendLogin(spec, probeInput));
+  }
+  return backendDoctorChecks({
+    backends,
+    running: input.running.state,
+    approvedWaitsRestart,
+    pending,
+    states,
+    login,
+    now: input.now ?? Date.now(),
+  });
+}

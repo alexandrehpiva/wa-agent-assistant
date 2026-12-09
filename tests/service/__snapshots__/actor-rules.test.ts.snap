@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`RPC actor rules > Given every module route of the daemon, when reading its actor list, then it is explicit, non-empty and never wider than needed 1`] = `
+[
+  "agentStatus",
+  "memoryAdd",
+  "memoryGet",
+  "memoryHistory",
+  "memoryList",
+  "memoryRemove",
+  "memorySearch",
+  "memoryUpdate",
+  "topicsGet",
+  "topicsList",
+  "transcribe",
+]
+`;

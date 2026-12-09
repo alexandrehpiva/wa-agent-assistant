@@ -1,0 +1,11 @@
+# Synthetic fixtures for the secret redactor (fake values on purpose).
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic secret-shaped fixtures used to test the redactor"
+paths = [
+  '''tests/agent/reply/redactor\.test\.ts''',
+  '''tests/sessions/redact\.test\.ts''',
+  '''tests/policy/assistant-config-schema\.test\.ts''',
+]

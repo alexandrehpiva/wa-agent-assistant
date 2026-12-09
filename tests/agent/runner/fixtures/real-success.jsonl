@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-555555555555","tools":[],"mcp_servers":[],"model":"claude-sonnet-5-5","permissionMode":"default","apiKeySource":"none","claude_code_version":"2.1.325"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"pong"}]},"session_id":"11111111-2222-4333-8444-555555555555"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1800000000,"rateLimitType":"seven_day"},"session_id":"11111111-2222-4333-8444-555555555555"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"pong","total_cost_usd":0.0111853,"permission_denials":[],"terminal_reason":"completed","api_error_status":null,"stop_reason":"end_turn","duration_ms":1998,"session_id":"11111111-2222-4333-8444-555555555555"}
