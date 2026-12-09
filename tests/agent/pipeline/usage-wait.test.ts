@@ -165,4 +165,40 @@ describe("usage limit on every account: park and resume", () => {
 
     expect(h.store.inbox.get(SELF_JID, c.messageId)?.status).toBe("done");
   });
+
+  it("Given every account recorded as blocked but the account manager now sees one free, When the owner asks, Then the advice is read before the limiter decides and the request runs", async () => {
+    const { h, block } = rigWithAdvice();
+    block(NOW + 2 * HOUR);
+
+    const c = candidate(
+      { text: "ping", timestamp: h.clock.now() - 1000, receivedAt: h.clock.now() },
+      h.clock.now(),
+    );
+    h.messages.set(c.messageId, stored(c));
+    await h.send(c);
+    await h.drain();
+
+    expect(h.runner.requests).toHaveLength(1);
+    expect(h.store.inbox.get(SELF_JID, c.messageId)?.status).not.toBe("skipped_stale");
+  });
 });
+
+/** Like `rig`, with an account manager whose fresh reading shows the blocked account is free (a later success). */
+function rigWithAdvice() {
+  const h: Harness = createHarness({
+    deps: {
+      refreshAdvice: async () => {
+        h.store.backends.recordSuccess(
+          { account: HOME_ACCOUNT_LABEL, backendId: "claude-1" },
+          { startedAt: h.clock.now() + 1, answeredMain: false },
+        );
+      },
+    },
+  });
+  const block = (untilMs: number) =>
+    h.store.backends.recordBlock(
+      { account: HOME_ACCOUNT_LABEL, backendId: "claude-1" },
+      { reason: "usage_limit", until: untilMs, failure: "usage_limit" },
+    );
+  return { h, block };
+}

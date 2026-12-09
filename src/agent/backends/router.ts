@@ -278,6 +278,8 @@ export class BackendRouter implements ClaudeRunner {
     if (turn) turn.account = accountOf(spec);
     if (request !== original) original.mainConversation?.onRestart?.();
     const startedAt = this.deps.clock.now();
+    // The account the slot held when the attempt started: a hot swap during the run must not move its limit elsewhere.
+    const identityAtStart = this.deps.queue.identityOf(spec);
     const result = await this.backend(spec).run({
       ...request,
       onEvent: (event: ClaudeEvent) => {
@@ -288,7 +290,7 @@ export class BackendRouter implements ClaudeRunner {
         original.onEvent?.(event);
       },
     });
-    this.record(spec, original, result, startedAt);
+    this.record(spec, original, result, startedAt, identityAtStart);
     return { result, ranTools };
   }
 
@@ -315,7 +317,13 @@ export class BackendRouter implements ClaudeRunner {
     };
   }
 
-  private record(spec: BackendSpec, req: RunnerRequest, result: ClaudeRunResult, startedAt: number): void {
+  private record(
+    spec: BackendSpec,
+    req: RunnerRequest,
+    result: ClaudeRunResult,
+    startedAt: number,
+    identityAtStart: string | null,
+  ): void {
     const ref = refOf(spec);
     if (taskClassOf(req) !== "dev-session") this.deps.state.bindSession(result.sessionId, ref.account);
     if (result.ok) {
@@ -329,9 +337,12 @@ export class BackendRouter implements ClaudeRunner {
     if (result.failure === "usage_limit") {
       const now = this.deps.clock.now();
       const reset = result.usageLimitResetsAt ? toEpochMs(result.usageLimitResetsAt) : null;
-      // The real account behind the folder NOW: the `~/.claude` slot can be hot-swapped later, and this block is the
+      // The real account behind the folder: the `~/.claude` slot can be hot-swapped later, and this block is the
       // limit of the account that hit it, not of whoever the slot holds afterwards.
-      const identity = this.deps.queue.identityOf(spec);
+      // When the slot changed account while the run was going, who hit the limit is unknown: no identity, which
+      // keeps the block on this folder only.
+      const identityNow = this.deps.queue.identityOf(spec);
+      const identity = identityNow === identityAtStart ? identityNow : null;
       // No reset time (or one already past): a short re-check, never an invented reset time.
       this.deps.state.recordBlock(
         ref,

@@ -149,6 +149,22 @@ describe("CcaCliAdvisor", () => {
     expect(warnings).toEqual([AccountAdvisorWarning.Unreadable]);
   });
 
+  it("Given cca failed a moment ago, when refreshed again inside the cache time, then it is not spawned again", async () => {
+    let calls = 0;
+    const { advisor, clock } = make(async () => {
+      calls += 1;
+      throw new Error("boom");
+    });
+
+    await advisor.refresh();
+    clock.advance(ACCOUNT_ADVICE_CACHE_MS - 1);
+    await advisor.refresh();
+    clock.advance(2);
+    await advisor.refresh();
+
+    expect(calls).toBe(2);
+  });
+
   it("Given two refreshes at once, when cca is slow, then it runs once", async () => {
     let calls = 0;
     const { advisor } = make(async () => {

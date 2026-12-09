@@ -139,6 +139,8 @@ export class CcaCliAdvisor implements AccountAdvisor {
   private advice: AccountAdvice | null = null;
   private inflight: Promise<void> | null = null;
   private warned = false;
+  /** When the last attempt ended (also a failed one): a slow or broken `cca` is not asked again on every run. */
+  private lastAttemptAt: number | null = null;
 
   constructor(private readonly options: CcaCliAdvisorOptions) {}
 
@@ -151,6 +153,7 @@ export class CcaCliAdvisor implements AccountAdvisor {
     const now = this.options.clock.now();
     const ttl = this.options.cacheMs ?? ACCOUNT_ADVICE_CACHE_MS;
     if (this.advice !== null && now - this.advice.fetchedAt < ttl) return Promise.resolve();
+    if (this.lastAttemptAt !== null && now - this.lastAttemptAt < ttl) return Promise.resolve();
     this.inflight ??= this.load().finally(() => {
       this.inflight = null;
     });
@@ -170,6 +173,8 @@ export class CcaCliAdvisor implements AccountAdvisor {
       // Whatever was read before ages out by itself; nothing in the log carries the output.
       if (!this.warned) this.options.logger?.warn({}, AccountAdvisorWarning.Unreadable);
       this.warned = true;
+    } finally {
+      this.lastAttemptAt = this.options.clock.now();
     }
   }
 }

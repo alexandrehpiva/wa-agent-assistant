@@ -271,6 +271,34 @@ describe("a usage block belongs to the account that hit it, not to the folder", 
   });
 });
 
+describe("a swap while a run is going", () => {
+  it("Given the slot changes account during a run that hits the limit, when the router records it, then the block carries no identity and stays on that folder", async () => {
+    writeClaudeJson(home, UUID_P);
+    writeClaudeJson(folderM, UUID_M);
+    // The slot holds account P until `claude` is launched, and account M after that.
+    const swapping = {
+      hashOf: (dir: string | null) => (dir === null && fake.spawns().length === 0 ? HASH_P : HASH_M),
+    };
+    const list = specsOf();
+    const router = createClaudeCliRouter({
+      specs: () => list,
+      state: store.backends,
+      clock,
+      runner: { ...fake.runnerOptions(), clock, runtimeDir, killGraceMs: 300 },
+      identity: swapping,
+    });
+    fake.setScenario({
+      steps: scenarios.usageLimit(Math.floor((clock.now() + 5 * HOUR_MS) / 1000)).steps,
+      byConfigDir: { [folderM]: scenarios.success("from M folder").steps },
+    });
+
+    const result = await router.run(request());
+
+    expect(result).toMatchObject({ ok: true, backendId: "claude-2" });
+    expect(store.backends.get(HOME_ACCOUNT_LABEL)?.blockIdentity).toBeNull();
+  });
+});
+
 describe("the account manager's measurement", () => {
   it("Given the manager measures the slot account as blocked, when a turn runs, then it is skipped without launching claude and the next account answers", async () => {
     writeClaudeJson(home, UUID_M);

@@ -207,6 +207,8 @@ export interface PipelineDeps {
    * the limit notice and nothing resumes it.
    */
   usageWait?: UsageWaitPort;
+  /** Asks the account manager for fresh usage before the limiter decides (cached, never throws). */
+  refreshAdvice?(): Promise<void>;
   clock: Clock;
   logger: AssistantRuntimeDeps["logger"];
   /** Working directory of `claude` (already created by the runtime). */
@@ -1295,6 +1297,7 @@ export class AgentPipeline {
         finishAll("skipped_paused", "paused");
         return;
       }
+      await this.deps.refreshAdvice?.().catch(() => undefined);
       const verdict = this.deps.limiter.check();
       if (!verdict.ok) {
         finishAll("skipped_policy", "rate_limited");

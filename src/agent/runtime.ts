@@ -42,6 +42,7 @@ import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/acc
 import { BackendQueue, createClaudeCliRouter } from "./backends/index.js";
 import { ConversationService } from "./conversation/service.js";
 import { DefaultTriggerPolicy, InboxWatcher, LateMessages, LoopGuard } from "./inbox/index.js";
+import { LATE_MAX_AGE_MS } from "./inbox/late-types.js";
 import { RunLimiter, SelfSendRateLimiter } from "./limits.js";
 import { type AgentRuntimeApi, agentModule, bindAgent, type SimulateInput, unbindAgent } from "./module.js";
 import { AgentPipeline, type PipelineDeps } from "./pipeline.js";
@@ -445,7 +446,7 @@ class AgentRuntime implements AssistantRuntime {
       clock: deps.clock,
       logger: log,
       selfJid: () => deps.host.selfJid(),
-      messageTtlMs: () => Math.max(1, config.inbox.messageTtlHours) * HOUR_MS,
+      messageTtlMs: () => Math.min(Math.max(1, config.inbox.messageTtlHours) * HOUR_MS, LATE_MAX_AGE_MS),
       limiter,
       ...(parts.accountAdvisor
         ? { refreshAdvice: () => parts.accountAdvisor?.refresh() ?? Promise.resolve() }
@@ -461,6 +462,9 @@ class AgentRuntime implements AssistantRuntime {
     const pipeline = new AgentPipeline({
       config: () => config,
       usageWait,
+      ...(parts.accountAdvisor
+        ? { refreshAdvice: () => parts.accountAdvisor?.refresh() ?? Promise.resolve() }
+        : {}),
       usageProbe,
       store,
       conversation,
