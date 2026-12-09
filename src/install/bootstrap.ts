@@ -3,6 +3,7 @@
  * The assistant stays disabled unless `--with-assistant` is given. Never deletes or reorders the user's keys.
  */
 import { WaError } from "../core/types.js";
+import { type Locale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import { assistantWorkspaceDir, parseAssistantConfig } from "../policy/index.js";
 import type { InstallEnv } from "./ports.js";
 
@@ -28,7 +29,7 @@ async function ensureDir(env: InstallEnv, path: string, actions: string[]): Prom
 
 export async function bootstrapConfig(
   env: InstallEnv,
-  options: { withAssistant: boolean },
+  options: { withAssistant: boolean; language?: Locale },
 ): Promise<BootstrapResult> {
   const actions: string[] = [];
   await ensureDir(env, env.stateDir, actions);
@@ -63,15 +64,31 @@ export async function bootstrapConfig(
   // Fail closed: an invalid `assistant` key blocks the install instead of being overwritten.
   const assistant = parseAssistantConfig(nextAssistant);
 
-  const next = existing === null || options.withAssistant ? { ...root, assistant: nextAssistant } : root;
+  if (
+    options.language !== undefined &&
+    !(SUPPORTED_LOCALES as readonly string[]).includes(options.language)
+  ) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `Unsupported language "${options.language}". Supported: ${SUPPORTED_LOCALES.join(", ")}.`,
+    );
+  }
+  const languageChanged = options.language !== undefined && root.language !== options.language;
+  const base = existing === null || options.withAssistant ? { ...root, assistant: nextAssistant } : root;
+  const next = options.language === undefined ? base : { ...base, language: options.language };
   const text = `${JSON.stringify(next, null, 2)}\n`;
   if (existing === null) {
     await env.fs.writeText(env.configPath, text, 0o600);
-    actions.push(`created ${env.configPath} (0600, assistant ${assistant.enabled ? "enabled" : "disabled"})`);
+    actions.push(
+      `created ${env.configPath} (0600, assistant ${assistant.enabled ? "enabled" : "disabled"}${options.language ? `, language ${options.language}` : ""})`,
+    );
   } else {
-    if (options.withAssistant && JSON.stringify(root.assistant) !== JSON.stringify(nextAssistant)) {
+    const assistantChanged =
+      options.withAssistant && JSON.stringify(root.assistant) !== JSON.stringify(nextAssistant);
+    if (assistantChanged || languageChanged) {
       await env.fs.writeText(env.configPath, text, 0o600);
-      actions.push("set assistant.enabled=true in config.json");
+      if (assistantChanged) actions.push("set assistant.enabled=true in config.json");
+      if (languageChanged) actions.push(`set language=${options.language} in config.json`);
     }
     const info = await env.fs.stat(env.configPath);
     if ((info.mode & 0o077) !== 0) {
