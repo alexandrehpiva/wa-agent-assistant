@@ -20,7 +20,7 @@ describe("model reply is never rewritten by word lists", () => {
   it("Given an open code request, when the model says the bypass failed, then its text passes intact", async () => {
     const h = withPending(() => true);
     h.runner.enqueue({ text: CONTRADICTION, events: [CREATE_EVENT] });
-    await h.send(candidate({ text: "cria uma sessão de teste e libera bypass nela" }));
+    await h.send(candidate({ text: "create a test session and enable bypass on it" }));
     await h.drain();
     expect(h.reply.texts()).toEqual([CONTRADICTION]);
   });
@@ -28,7 +28,7 @@ describe("model reply is never rewritten by word lists", () => {
   it("Given no open code request, when the model says the bypass failed, then its text passes intact", async () => {
     const h = withPending(() => false);
     h.runner.enqueue({ text: CONTRADICTION });
-    await h.send(candidate({ text: "libera o bypass" }));
+    await h.send(candidate({ text: "enable the bypass" }));
     await h.drain();
     expect(h.reply.texts()).toEqual([CONTRADICTION]);
   });
@@ -41,7 +41,7 @@ describe("single message when the code request is the whole answer", () => {
   it("Given an open code request, when the model ends with an empty answer, then nothing else is sent", async () => {
     const h = withPending(() => true);
     h.runner.enqueue({ text: "" });
-    await h.send(candidate({ text: "desbloqueia a sessão de teste" }));
+    await h.send(candidate({ text: "unlock the test session" }));
     await h.drain();
     expect(h.reply.texts()).toEqual([]);
   });
@@ -49,7 +49,7 @@ describe("single message when the code request is the whole answer", () => {
   it("Given no open code request, when the model ends with an empty answer, then the old fallback still answers", async () => {
     const h = withPending(() => false);
     h.runner.enqueue({ text: "" });
-    await h.send(candidate({ text: "faz isso" }));
+    await h.send(candidate({ text: "do it" }));
     await h.drain();
     expect(h.reply.texts()).toEqual(["Done."]);
   });
@@ -57,7 +57,7 @@ describe("single message when the code request is the whole answer", () => {
   it("Given a final answer that is only markup (<br>), when the model ends, then it is treated as empty and the old fallback answers", async () => {
     const h = withPending(() => false);
     h.runner.enqueue({ text: "<br>" });
-    await h.send(candidate({ text: "avisa a sessão" }));
+    await h.send(candidate({ text: "notify the session" }));
     await h.drain();
     expect(h.reply.texts()).toEqual(["Done."]);
   });
@@ -65,7 +65,7 @@ describe("single message when the code request is the whole answer", () => {
   it("Given an open code request, when the model ends with only markup, then nothing else is sent", async () => {
     const h = withPending(() => true);
     h.runner.enqueue({ text: "<br>" });
-    await h.send(candidate({ text: "desbloqueia a sessão de teste" }));
+    await h.send(candidate({ text: "unlock the test session" }));
     await h.drain();
     expect(h.reply.texts()).toEqual([]);
   });

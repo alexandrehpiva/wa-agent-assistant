@@ -54,7 +54,7 @@ export function escapeAppleScriptString(text: string): string {
   for (const ch of text) {
     if (ch === "\\") out += "\\\\";
     else if (ch === '"') out += '\\"';
-    else if (ch === "\n" || ch === "\r" || ch === " " || ch === " ") out += "\\n";
+    else if (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") out += "\\n";
     else if (ch === "\t") out += " ";
     else if (isControlChar(ch)) out += " ";
     else out += ch;

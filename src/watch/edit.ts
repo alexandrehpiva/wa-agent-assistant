@@ -46,7 +46,11 @@ export interface EditResult {
 }
 
 function fold(text: string): string {
-  return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036F]/g, "")
+    .trim();
 }
 
 function minText(sec: number): string {

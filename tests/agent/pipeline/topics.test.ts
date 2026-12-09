@@ -65,8 +65,8 @@ describe("pipeline topics block", () => {
     const h = harnessWithTopics();
     h.store.topics.create({ title: "Trip to Lisbon", summary: "Chosen flight" }, ORIGIN);
 
-    await turn(h, "oi");
-    await turn(h, "e agora?");
+    await turn(h, "hi");
+    await turn(h, "and now?");
 
     const [first, second] = h.runner.requests;
     expect(first?.resume).toBe(false);
@@ -94,7 +94,7 @@ describe("pipeline topics block", () => {
   it("given no topics, when a turn runs, then the short block that teaches how to create one is there", async () => {
     const h = harnessWithTopics();
 
-    await turn(h, "oi");
+    await turn(h, "hi");
 
     expect(h.runner.requests[0]?.prompt).toContain("No subject is open");
   });
@@ -102,7 +102,7 @@ describe("pipeline topics block", () => {
   it("given no topicsBlock dep, when a turn runs, then there is no topics block", async () => {
     const h = createHarness();
 
-    await turn(h, "oi");
+    await turn(h, "hi");
 
     expect(h.runner.requests[0]?.prompt).not.toContain("<conversation_topics>");
   });
@@ -123,7 +123,7 @@ describe("pipeline topics block", () => {
       },
     });
 
-    await turn(h, "oi");
+    await turn(h, "hi");
 
     expect(h.runner.requests).toHaveLength(1);
     expect(h.runner.requests[0]?.prompt).not.toContain("<conversation_topics>");
@@ -147,7 +147,7 @@ describe("topics tools keep the run clean", () => {
       ],
     });
 
-    await turn(h, "abre um assunto para a viagem");
+    await turn(h, "open a subject for the trip");
 
     const run = h.store.runs.list(1)[0];
     expect(run?.tainted).toBe(false);
@@ -167,9 +167,9 @@ describe("topics tools keep the run clean", () => {
       ],
     });
 
-    await turn(h, "abre um assunto");
-    await turn(h, "e agora?");
-    await turn(h, "e depois?");
+    await turn(h, "open a subject");
+    await turn(h, "and now?");
+    await turn(h, "and then?");
 
     const runs = h.store.runs.list(3);
     expect(runs.map((r) => r.tainted)).toEqual([false, false, false]);
@@ -225,7 +225,7 @@ describe("unverified context blocks directives", () => {
       store: memory.store,
       isRunTainted: (runId) => h.pipeline.isRunTainted(runId),
       sawUnverifiedContext: (runId) => h.pipeline.sawUnverifiedContext(runId),
-      ownerWords: () => ({ ok: true, text: "guarda isso como regra" }),
+      ownerWords: () => ({ ok: true, text: "save this as a rule" }),
     }));
     const call = (module: AssistantModuleDescriptor, method: string, input: unknown, runId: string) => {
       const route = module.rpcRoutes?.[method];
@@ -249,7 +249,7 @@ describe("unverified context blocks directives", () => {
       );
       h.clock.advance(25 * 60 * 60 * 1000);
 
-      await h.send(candidate({ text: "guarda isso como regra" }, h.clock.now()));
+      await h.send(candidate({ text: "save this as a rule" }, h.clock.now()));
       await h.drain();
       const clean = h.store.runs.list(1)[0];
       if (!clean) throw new Error("no run");

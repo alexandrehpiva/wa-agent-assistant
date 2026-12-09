@@ -151,7 +151,7 @@ describe("listing photos: sending", () => {
   });
 
   it("given a caption with a secret-like token and control characters, when sent, then it is cleaned and capped", async () => {
-    const caption = `Room ${"x".repeat(400)} ‮`;
+    const caption = `Room ${"x".repeat(400)} \u202E`;
     const rig = engineRig({
       reply: `Photo.\n${photo(IMG(1), caption)}`,
       run: { usedWeb: true, research: research(IMG(1)) },
@@ -159,7 +159,7 @@ describe("listing photos: sending", () => {
     await ask(rig);
     const sent = rig.host.media[0]?.caption ?? "";
     expect(sent.length).toBeLessThanOrEqual(GROUP_REPLY_PREFIX.length + 1 + 200);
-    expect(sent).not.toContain("‮");
+    expect(sent).not.toContain("\u202E");
   });
 
   it("given an audited URL with a query string, when recorded, then the query never reaches the audit", async () => {

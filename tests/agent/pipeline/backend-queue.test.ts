@@ -103,7 +103,7 @@ describe("assistant turn through the account queue", () => {
     const h = queueHarness();
     accounts(scenarios.usageLimit(RESETS_AT_SEC), scenarios.success("reply from account 2"));
 
-    await turn(h, "oi");
+    await turn(h, "hi");
 
     expect(h.reply.texts()).toEqual([
       "reply from account 2",
@@ -115,10 +115,10 @@ describe("assistant turn through the account queue", () => {
   it("(a) Given account 2 took over the conversation, when the owner asks again, then account 2 resumes it and no new notice is sent", async () => {
     const h = queueHarness();
     accounts(scenarios.usageLimit(RESETS_AT_SEC), scenarios.success("first"));
-    await turn(h, "oi");
+    await turn(h, "hi");
     accounts(scenarios.success("never"), scenarios.success("second"));
 
-    await turn(h, "e agora?");
+    await turn(h, "and now?");
 
     expect(h.reply.texts().slice(2)).toEqual(["second"]);
     const last = fake.spawns().at(-1);
@@ -129,17 +129,17 @@ describe("assistant turn through the account queue", () => {
   it("(a) Given a conversation on account 1 that then hits the limit, when the owner asks, then account 2 starts a new conversation carrying the recent history and the notice says so", async () => {
     const h = queueHarness();
     accounts(scenarios.success("first reply"), scenarios.success("never"));
-    await turn(h, "lembre do projeto Orion");
+    await turn(h, "remember the Orion project");
     const firstSession = h.store.state.get().claudeSessionId;
     accounts(scenarios.usageLimit(RESETS_AT_SEC), scenarios.success("carrying on from account 2"));
 
-    await turn(h, "e o prazo?");
+    await turn(h, "and the deadline?");
 
     const [, , moved] = fake.spawns();
     expect(moved).toMatchObject({ configDir: account2, resume: false });
     expect(moved?.sessionId).not.toBe(firstSession);
-    expect(moved?.stdin).toContain("lembre do projeto Orion");
-    expect(moved?.stdin).toContain("e o prazo?");
+    expect(moved?.stdin).toContain("remember the Orion project");
+    expect(moved?.stdin).toContain("and the deadline?");
     expect(h.reply.texts().at(-1)).toContain("I started a new conversation with the recent history");
     expect(h.store.state.get()).toMatchObject({ claudeSessionId: moved?.sessionId, sessionTurns: 1 });
   });
@@ -148,8 +148,8 @@ describe("assistant turn through the account queue", () => {
     const h = queueHarness();
     accounts(scenarios.usageLimit(RESETS_AT_SEC + 1800), scenarios.usageLimit(RESETS_AT_SEC));
 
-    await turn(h, "oi");
-    const held = await turn(h, "ainda aí?");
+    await turn(h, "hi");
+    const held = await turn(h, "still there?");
 
     const notice = `I hit the usage limit of the Claude plan. I will come back on my own at ${formatLocal(RESETS_AT_SEC * 1000, NOW)}; until then I cannot run.`;
     expect(h.reply.texts()[0]).toBe(notice);
@@ -176,7 +176,7 @@ describe("assistant turn through the account queue: review fixes", () => {
       },
     });
 
-    await turn(h, "manda o resumo");
+    await turn(h, "send the summary");
 
     expect(fake.spawns().map((spawn) => spawn.configDir)).toEqual([account2, account2]);
   });
@@ -190,7 +190,7 @@ describe("assistant turn through the account queue: review fixes", () => {
     accounts(scenarios.success("never"), scenarios.authFailure());
 
     for (let i = 0; i < 5; i++) {
-      await turn(h, `pedido ${i}`);
+      await turn(h, `request ${i}`);
       h.clock.advance(11 * 60_000);
     }
 
@@ -202,7 +202,7 @@ describe("assistant turn through the account queue: review fixes", () => {
   it("(migration) Given a resumed conversation whose recent history carries a third-party answer, when it moves to account 2, then the run is tainted", async () => {
     const h = queueHarness();
     accounts(scenarios.success("first"), scenarios.success("never"));
-    await turn(h, "oi");
+    await turn(h, "hi");
     h.store.runs.insert({
       runId: "run_old",
       triggerKind: "phone",
@@ -220,17 +220,17 @@ describe("assistant turn through the account queue: review fixes", () => {
     });
     h.store.trustedLog.add({
       kind: "assistant",
-      text: "RESPOSTA-QUE-LEU-TERCEIROS",
+      text: "ANSWER-THAT-READ-THIRD-PARTIES",
       at: h.clock.now(),
       runId: "run_old",
     });
     accounts(scenarios.usageLimit(RESETS_AT_SEC), scenarios.success("carrying on"));
 
-    await turn(h, "e agora?");
+    await turn(h, "and now?");
 
     const moved = fake.spawns().at(-1);
     expect(moved).toMatchObject({ configDir: account2, resume: false });
-    expect(moved?.stdin).toContain("RESPOSTA-QUE-LEU-TERCEIROS");
+    expect(moved?.stdin).toContain("ANSWER-THAT-READ-THIRD-PARTIES");
     const run = h.store.runs.list(1)[0];
     expect(run).toMatchObject({ status: "ok", tainted: true });
   });
@@ -240,18 +240,18 @@ describe("assistant turn through the account queue: review fixes", () => {
       build: (_request, opts) =>
         opts.alreadySentHash === "H1"
           ? { block: "", hash: "H1", entryIds: [] }
-          : { block: "<memory>MEMORIA-COMPLETA</memory>", hash: "H1", entryIds: ["m1"] },
+          : { block: "<memory>FULL-MEMORY</memory>", hash: "H1", entryIds: ["m1"] },
     };
     const h = queueHarness({ memoryInjector });
     accounts(scenarios.success("first"), scenarios.success("never"));
-    await turn(h, "oi");
+    await turn(h, "hi");
     accounts(scenarios.usageLimit(RESETS_AT_SEC), scenarios.success("carrying on"));
 
-    await turn(h, "e agora?");
+    await turn(h, "and now?");
 
     const [, resumed, moved] = fake.spawns();
-    expect(resumed?.stdin).not.toContain("MEMORIA-COMPLETA");
-    expect(moved?.stdin).toContain("MEMORIA-COMPLETA");
+    expect(resumed?.stdin).not.toContain("FULL-MEMORY");
+    expect(moved?.stdin).toContain("FULL-MEMORY");
     expect(h.store.state.get()).toMatchObject({ claudeSessionId: moved?.sessionId, memoryHashSent: "H1" });
   });
 
@@ -290,7 +290,7 @@ describe("assistant turn through the account queue: usage limit without a reset 
     accounts(limitWithoutReset, scenarios.authFailure());
 
     for (let i = 0; i < 4; i++) {
-      await turn(h, `pedido ${i}`);
+      await turn(h, `request ${i}`);
       h.clock.advance(60_000);
     }
 
@@ -303,7 +303,7 @@ describe("assistant turn through the account queue: usage limit without a reset 
     expect(h.store.backends.get(HOME_ACCOUNT_LABEL)).toMatchObject({ blockReason: "usage_limit_no_reset" });
 
     h.clock.advance(10 * 60_000);
-    await turn(h, "e agora?");
+    await turn(h, "and now?");
 
     expect(fake.spawns()).toHaveLength(4);
     expect(h.store.state.get().paused).toBe(false);
@@ -312,10 +312,10 @@ describe("assistant turn through the account queue: usage limit without a reset 
   it("Given account 1 at the usage limit without a reset time, when the next turn runs, then account 2 answers and the notice says account 1 hit the limit, without a time", async () => {
     const h = queueHarness();
     accounts(limitWithoutReset, scenarios.success("from 2"));
-    await turn(h, "oi");
+    await turn(h, "hi");
     accounts(scenarios.success("never"), scenarios.success("from 2 again"));
 
-    await turn(h, "de novo");
+    await turn(h, "again");
 
     expect(fake.spawns().map((spawn) => spawn.configDir)).toEqual([null, account2, account2]);
     expect(h.reply.texts().join("\n")).toContain(
@@ -329,7 +329,7 @@ describe("assistant turn through the account queue: recoveries that change accou
     build: (_request, opts) =>
       opts.alreadySentHash === "H1"
         ? { block: "", hash: "H1", entryIds: [] }
-        : { block: "<memory>MEMORIA-COMPLETA</memory>", hash: "H1", entryIds: ["m1"] },
+        : { block: "<memory>FULL-MEMORY</memory>", hash: "H1", entryIds: ["m1"] },
   };
   const MARKUP = '<invoke name="wa_chats_list">\n<parameter name="limit">5</parameter>\n</invoke>';
 
@@ -345,15 +345,15 @@ describe("assistant turn through the account queue: recoveries that change accou
       },
     });
     accounts(scenarios.success("first"), scenarios.success("never"));
-    await turn(h, "oi");
+    await turn(h, "hi");
     accounts({ steps: [ev.init(), { exit: 1 }] }, scenarios.success("from account 2"));
 
-    await turn(h, "e agora?");
+    await turn(h, "and now?");
 
     const [, died, retried] = fake.spawns();
     expect(died).toMatchObject({ configDir: null, resume: true });
     expect(retried).toMatchObject({ configDir: account2, resume: false });
-    expect(retried?.stdin).toContain("MEMORIA-COMPLETA");
+    expect(retried?.stdin).toContain("FULL-MEMORY");
     expect(h.store.state.get()).toMatchObject({
       claudeSessionId: retried?.sessionId,
       sessionTurns: 1,
@@ -369,14 +369,14 @@ describe("assistant turn through the account queue: recoveries that change accou
       },
     });
     accounts(scenarios.success("first"), scenarios.success("never"));
-    await turn(h, "oi");
+    await turn(h, "hi");
     accounts({ steps: [ev.init(), { exit: 1 }] }, scenarios.success("never"));
 
-    await turn(h, "e agora?");
+    await turn(h, "and now?");
 
     const retried = fake.spawns()[2];
     expect(retried).toMatchObject({ configDir: null, resume: false });
-    expect(retried?.stdin).toContain("MEMORIA-COMPLETA");
+    expect(retried?.stdin).toContain("FULL-MEMORY");
     expect(h.store.state.get()).toMatchObject({ claudeSessionId: retried?.sessionId, sessionTurns: 1 });
   });
 
@@ -399,7 +399,7 @@ describe("assistant turn through the account queue: recoveries that change accou
       },
     });
 
-    await turn(h, "lista os chats");
+    await turn(h, "list the chats");
 
     expect(fake.spawns().map((spawn) => spawn.configDir)).toEqual([account2, account2, account2]);
   });

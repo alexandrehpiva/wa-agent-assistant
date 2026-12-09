@@ -47,7 +47,8 @@ describe("safeMimetype", () => {
 
 describe("reaction keys", () => {
   it("given emoji, when validating, then they are accepted", () => {
-    for (const e of ["👍", "❤️", "👍🏽", "🇧🇷", "👨‍👩‍👧", "1️⃣"]) expect(isSafeReactionKey(e)).toBe(true);
+    for (const e of ["👍", "❤\uFE0F", "👍🏽", "🇧🇷", "👨\u200D👩\u200D👧", "1\uFE0F\u20E3"])
+      expect(isSafeReactionKey(e)).toBe(true);
   });
 
   it("given words, long strings or empty, when validating, then they are rejected", () => {

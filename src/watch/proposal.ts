@@ -78,7 +78,11 @@ export interface ProposalPorts {
 }
 
 function norm(text: string): string {
-  return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036F]/g, "")
+    .trim();
 }
 
 function contactName(c: Contact): string {

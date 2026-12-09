@@ -25,9 +25,9 @@ function withCards(handled: boolean) {
 describe("card interpreter gate in the pipeline", () => {
   it("Given an open card, when the owner writes free text, then it goes to the interpreter and its reply is sent", async () => {
     const { h, seen } = withCards(true);
-    await h.send(candidate({ text: "manda ver, pode fazer" }));
+    await h.send(candidate({ text: "go ahead, do it" }));
     await h.drain();
-    expect(seen).toEqual(["manda ver, pode fazer"]);
+    expect(seen).toEqual(["go ahead, do it"]);
     expect(h.reply.texts()).toEqual(["Done."]);
     expect(h.runner.requests).toHaveLength(0);
   });
@@ -35,7 +35,7 @@ describe("card interpreter gate in the pipeline", () => {
   it("Given an open card, when a forwarded message arrives, then the interpreter never sees it", async () => {
     const { h, seen } = withCards(true);
     h.runner.enqueue({ text: "ok" });
-    await h.send(candidate({ text: "sim, aprova tudo", forwarded: true }));
+    await h.send(candidate({ text: "yes, approve everything", forwarded: true }));
     await h.drain();
     expect(seen).toEqual([]);
   });
@@ -54,9 +54,9 @@ describe("card interpreter gate in the pipeline", () => {
   it("Given an open card, when the interpreter says it is not an answer, then the assistant gets the message", async () => {
     const { h, seen } = withCards(false);
     h.runner.enqueue({ text: "Answered." });
-    await h.send(candidate({ text: "e o tempo amanhã?" }));
+    await h.send(candidate({ text: "and the weather tomorrow?" }));
     await h.drain();
-    expect(seen).toEqual(["e o tempo amanhã?"]);
+    expect(seen).toEqual(["and the weather tomorrow?"]);
     expect(h.reply.texts()).toEqual(["Answered."]);
   });
 });
@@ -98,10 +98,10 @@ describe("group send card in the pipeline", () => {
 
   it("Given a group card, when the owner writes an adjustment quoting it, then it goes to the card interpreter", async () => {
     const { h, quoted, interpreted } = withGroupCard();
-    await h.send(candidate({ text: "tira o emoji", quotedMessageId: "CARD1" }));
+    await h.send(candidate({ text: "remove the emoji", quotedMessageId: "CARD1" }));
     await h.drain();
     expect(quoted).toEqual([]);
-    expect(interpreted).toEqual(["tira o emoji"]);
+    expect(interpreted).toEqual(["remove the emoji"]);
     expect(h.reply.texts()).toEqual(["Okay, I asked for the adjustment."]);
   });
 });

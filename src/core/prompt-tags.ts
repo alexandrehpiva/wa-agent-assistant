@@ -16,5 +16,5 @@ export function neutralize(text: string): string {
       code <= 0x08 || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f) || code === 0x7f;
     if (!control) out += char;
   }
-  return out.replace(TAG_PATTERN, "<​$1$2");
+  return out.replace(TAG_PATTERN, "<\u200B$1$2");
 }

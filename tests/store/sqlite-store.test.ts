@@ -193,8 +193,8 @@ describe("reactions", () => {
   it("given reactions from several senders, when reading, then they are aggregated by emoji", () => {
     store.applyReaction(ANA, "A", ANA, "👍");
     store.applyReaction(ANA, "A", BRUNO, "👍");
-    store.applyReaction(ANA, "A", "5511999990003@s.whatsapp.net", "❤️");
-    expect(store.getMessage(ANA, "A")?.reactions).toEqual({ "👍": 2, "❤️": 1 });
+    store.applyReaction(ANA, "A", "5511999990003@s.whatsapp.net", "❤\uFE0F");
+    expect(store.getMessage(ANA, "A")?.reactions).toEqual({ "👍": 2, "❤\uFE0F": 1 });
   });
 
   it("given a sender reacting again, when reading, then the previous emoji is replaced", () => {
