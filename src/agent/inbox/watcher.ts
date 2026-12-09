@@ -8,6 +8,7 @@
  */
 import type { AssistantHost, AssistantRuntimeDeps, Clock, InboundEvent } from "../../core/agent-ports.js";
 import type { WaApi } from "../../core/api.js";
+import { t } from "../../i18n/index.js";
 import type { AgentPipeline } from "../pipeline.js";
 import type { AgentStoreEx } from "../store/agent-store.js";
 import { candidateFromMessage } from "./candidate.js";
@@ -149,7 +150,7 @@ export class InboxWatcher {
         "the startup sweep stopped at its limit; later messages were not read",
       );
       await this.deps.pipeline.announceOwner?.(
-        `I was offline for a long time and could only read the first ${CATCH_UP_MAX_MESSAGES} messages of the chat; anything newer was not read. If something important went unanswered, just let me know.`,
+        t("agentChat.watcher.catchUpLimit", { limit: CATCH_UP_MAX_MESSAGES }),
       );
     }
     if (this.deps.late) this.deps.late.settle();

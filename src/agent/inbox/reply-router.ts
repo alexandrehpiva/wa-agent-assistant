@@ -16,6 +16,7 @@
  * Logs and audit: metadata only (route, outcome), never the reply text, summary or tool input.
  */
 import type { InboundCandidate } from "../../core/agent-ports.js";
+import { t } from "../../i18n/index.js";
 import type {
   OwnerReactionInput,
   OwnerReplyInput,
@@ -164,7 +165,10 @@ export function replyForMatch(voice: OwnerVoice, requestKey: string, match: Owne
       const [first, second] = match.labels;
       return voice.render(PromptSituation.AmbiguousTargetQuestion, {
         requestId: requestKey,
-        params: { first: first ?? "the request", second: second ?? "the other" },
+        params: {
+          first: first ?? t("agentChat.replyRouter.theRequest"),
+          second: second ?? t("agentChat.replyRouter.theOther"),
+        },
       });
     }
     // `expired` and `wrong_run`: the `ApprovalService` already sent the late-reply notice through its own port.
