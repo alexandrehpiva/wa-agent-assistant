@@ -31,10 +31,10 @@ export {
   ESPEAK_DATA_PATH_LIMIT,
   PIPER_PYTHON_PROBE,
   TTS_PYTHON_PROBE,
-  TTS_SETUP_FIX,
   type TtsDoctorDeps,
   type TtsDoctorReport,
   ttsDoctorReport,
+  ttsSetupFix,
 } from "./doctor.js";
 export { isTtsError, TtsError, type TtsFailureReason } from "./errors.js";
 export {
