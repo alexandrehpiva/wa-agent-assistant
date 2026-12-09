@@ -75,6 +75,7 @@ import type {
 } from "../core/types.js";
 import { WaError } from "../core/types.js";
 import { isSafeMessageId } from "../core/untrusted.js";
+import { t, tn } from "../i18n/index.js";
 import { currentActor, currentCallSignal, currentRunId } from "./actor-context.js";
 import { ChatResolver, type ResolvedChat } from "./chat-resolver.js";
 import {
@@ -1304,7 +1305,7 @@ export class WaService implements RpcTarget, AssistantHost {
 
   async login(input: { phone?: string } = {}): Promise<LoginResult> {
     if (this.isConnected()) {
-      return this.loginResult("Already connected. Nothing to do.");
+      return this.loginResult(t("misc.waService.login.alreadyConnected"));
     }
     if (this.state === "logged_out") {
       // Revoked session: delete the rest of the local session so the driver generates a new QR.
@@ -1315,23 +1316,18 @@ export class WaService implements RpcTarget, AssistantHost {
       () => this.state === "connected" || this.qr !== null,
       this.loginWaitMs,
     );
-    if (this.isConnected()) return this.loginResult("Connected.");
+    if (this.isConnected()) return this.loginResult(t("misc.waService.login.connected"));
     if (!ready) {
-      return this.loginResult(
-        `No QR code available yet (state: ${this.state}). Call login again in a few seconds.`,
-      );
+      return this.loginResult(t("misc.waService.login.noQrYet", { state: this.state }));
     }
     if (input.phone) {
       const code = await this.callDriver(() =>
         this.driver.requestPairingCode(phoneDigits(input.phone ?? "")),
       );
       this.pairingCode = code;
-      return this.loginResult(
-        "On the phone: WhatsApp > Linked devices > Link a device > Link with phone number instead, then type the pairing code.",
-        true,
-      );
+      return this.loginResult(t("misc.waService.login.pairingOnPhone"), true);
     }
-    return this.loginResult("Scan the QR code: WhatsApp > Linked devices > Link a device.", true);
+    return this.loginResult(t("misc.waService.login.scanQr"), true);
   }
 
   /** Writes the QR PNG (0600) and a self-reloading page to display it. */
@@ -1339,7 +1335,7 @@ export class WaService implements RpcTarget, AssistantHost {
     const png = await QRCode.toBuffer(qr, { width: 480, margin: 2 });
     await writeFile(this.paths.qrPngPath, png, { mode: 0o600 });
     await chmod(this.paths.qrPngPath, 0o600);
-    const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>WhatsApp QR</title><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:sans-serif"><div style="text-align:center"><img src="qr.png?t=${Date.now()}" width="480" height="480"><p>WhatsApp &gt; Linked devices &gt; Link a device</p></div></body>`;
+    const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>WhatsApp QR</title><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:sans-serif"><div style="text-align:center"><img src="qr.png?t=${Date.now()}" width="480" height="480"><p>${t("misc.waService.qrPage.steps")}</p></div></body>`;
     const pagePath = this.paths.qrPngPath.replace(/\.png$/, ".html");
     await writeFile(pagePath, page, { mode: 0o600 });
   }
@@ -2099,7 +2095,10 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "text",
       detail: `textLength=${input.text.length} reply=${input.replyToMessageId !== undefined} mentions=${input.mentions?.length ?? 0}`,
-      preview: `Text to ${this.display(chat)}: "${truncate(input.text, PREVIEW_LENGTH)}"`,
+      preview: t("misc.waService.preview.text", {
+        chat: this.display(chat),
+        text: truncate(input.text, PREVIEW_LENGTH),
+      }),
       chatName: chat.name,
       cardBody: () =>
         textBody(input.text, {
@@ -2160,7 +2159,20 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "media",
       detail: `mediaKind=${input.kind} sizeBytes=${media.sizeBytes} caption=${input.caption !== undefined}`,
-      preview: `${input.kind} "${fileName}" (${media.sizeBytes} bytes) to ${this.display(chat)}${input.caption ? `, caption: "${truncate(input.caption, PREVIEW_LENGTH)}"` : ""}`,
+      preview: input.caption
+        ? t("misc.waService.preview.mediaCaption", {
+            kind: input.kind,
+            file: fileName,
+            size: media.sizeBytes,
+            chat: this.display(chat),
+            caption: truncate(input.caption, PREVIEW_LENGTH),
+          })
+        : t("misc.waService.preview.media", {
+            kind: input.kind,
+            file: fileName,
+            size: media.sizeBytes,
+            chat: this.display(chat),
+          }),
       chatName: chat.name,
       cardBody: () =>
         mediaBody({
@@ -2238,7 +2250,18 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "location",
       detail: `hasName=${input.name !== undefined} hasAddress=${input.address !== undefined}`,
-      preview: `Location ${input.latitude},${input.longitude}${input.name ? ` (${input.name})` : ""} to ${this.display(chat)}`,
+      preview: input.name
+        ? t("misc.waService.preview.locationNamed", {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            name: input.name,
+            chat: this.display(chat),
+          })
+        : t("misc.waService.preview.location", {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            chat: this.display(chat),
+          }),
       chatName: chat.name,
       cardBody: () => locationBody(input),
       execute: (messageId) =>
@@ -2283,7 +2306,10 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "contact",
       detail: `contacts=${contacts.length}`,
-      preview: `Contact card${contacts.length > 1 ? "s" : ""} (${contacts.map((c) => c.displayName).join(", ")}) to ${this.display(chat)}`,
+      preview: tn("misc.waService.preview.contact", contacts.length, {
+        names: contacts.map((c) => c.displayName).join(", "),
+        chat: this.display(chat),
+      }),
       chatName: chat.name,
       cardBody: () => contactBody(contacts),
       execute: (messageId) => this.driver.sendContacts(chat.jid, contacts, idOpts(messageId)),
@@ -2315,7 +2341,11 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "poll",
       detail: `options=${options.length} multipleAnswers=${multipleAnswers}`,
-      preview: `Poll "${truncate(input.question, PREVIEW_LENGTH)}" (${options.length} options) to ${this.display(chat)}`,
+      preview: t("misc.waService.preview.poll", {
+        question: truncate(input.question, PREVIEW_LENGTH),
+        options: options.length,
+        chat: this.display(chat),
+      }),
       chatName: chat.name,
       cardBody: () => pollBody(input.question, options, multipleAnswers),
       execute: (messageId) =>
@@ -2755,10 +2785,12 @@ export class WaService implements RpcTarget, AssistantHost {
   /** Source chat of a forward: the group with its differentiator, or the person by number. */
   private chatLabel(chat: ResolvedChat): string {
     if (jidKind(chat.jid) === "group") {
-      return `the group ${groupLabel(chat.name, chat.jid, this.store.getGroup(chat.jid)?.participants.length ?? null)}`;
+      return t("misc.waService.chatLabel.group", {
+        group: groupLabel(chat.name, chat.jid, this.store.getGroup(chat.jid)?.participants.length ?? null),
+      });
     }
-    if (this.isSelfChat(chat.jid)) return "your own chat";
-    return `the chat with ${this.personLabel(chat.jid)}`;
+    if (this.isSelfChat(chat.jid)) return t("misc.waService.chatLabel.ownChat");
+    return t("misc.waService.chatLabel.person", { person: this.personLabel(chat.jid) });
   }
 
   /** Message quoted by a reply to the group: author and excerpt. */
@@ -3001,8 +3033,9 @@ export class WaService implements RpcTarget, AssistantHost {
 }
 
 /** Text that explains to whoever listens to WhatsApp why the own chat does not show up in `wait`/`new`. */
-export const SELF_CHAT_ROUTED_NOTICE =
-  "The owner's messages in his own chat go to the WhatsApp assistant, which routes each request to the right session's inbox; they are left out of wait/new while the assistant runs. Do not watch that chat for instructions: requests for your session arrive in your session inbox.";
+export function selfChatRoutedNotice(): string {
+  return t("misc.waService.selfChatRoutedNotice");
+}
 
 function withSelfChatNotice(
   result: NewMessagesResult,
@@ -3010,5 +3043,5 @@ function withSelfChatNotice(
   requested: string | undefined,
 ): NewMessagesResult {
   if (hidden === null || (requested !== undefined && requested !== hidden)) return result;
-  return { ...result, notice: SELF_CHAT_ROUTED_NOTICE };
+  return { ...result, notice: selfChatRoutedNotice() };
 }
