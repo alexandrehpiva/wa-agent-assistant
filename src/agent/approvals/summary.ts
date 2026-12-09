@@ -4,6 +4,7 @@
  * string (one line, visible escapes) so malicious content cannot forge lines such as "yes XXXX".
  */
 import { maskJid } from "../../core/log-redaction.js";
+import { t } from "../../i18n/index.js";
 import { bareToolName } from "./tiers.js";
 
 export const SUMMARY_TEXT_LIMIT = 600;
@@ -41,7 +42,7 @@ function clean(value: string, max: number): string {
 /** Exact text in JSON quotes, truncated at 600 characters with a note of what was left out. */
 export function quoteExact(text: string, limit = SUMMARY_TEXT_LIMIT): string {
   if (text.length <= limit) return JSON.stringify(text);
-  return `${JSON.stringify(text.slice(0, limit))} [truncated: ${limit} of ${text.length} characters shown]`;
+  return `${JSON.stringify(text.slice(0, limit))} ${t("approvalsCards.summary.truncatedNote", { limit, total: text.length })}`;
 }
 
 export function describeChat(raw: unknown, resolved: ResolvedChat | null): string {
@@ -50,7 +51,7 @@ export function describeChat(raw: unknown, resolved: ResolvedChat | null): strin
     return resolved.name ? `${JSON.stringify(clean(resolved.name, 60))} (${masked})` : masked;
   }
   const label = typeof raw === "string" ? clean(raw, 60) : "?";
-  return `UNRESOLVED recipient ${JSON.stringify(label)}`;
+  return t("approvalsCards.summary.unresolvedRecipient", { label: JSON.stringify(label) });
 }
 
 function str(input: Record<string, unknown>, key: string): string | null {
@@ -70,7 +71,7 @@ function compactJson(value: unknown): string {
   try {
     json = JSON.stringify(value) ?? "null";
   } catch {
-    json = "[unserializable input]";
+    json = t("approvalsCards.summary.unserializableInput");
   }
   return quoteExact(json);
 }
@@ -79,8 +80,14 @@ function compactJson(value: unknown): string {
 function describeMentions(raw: unknown): string | null {
   if (!Array.isArray(raw) || raw.length === 0) return null;
   const shown = raw.slice(0, 10).map((m) => maskJid(clean(String(m), 60)));
-  const more = raw.length > shown.length ? ` +${raw.length - shown.length}` : "";
-  return `mentions ${raw.length}: ${shown.join(", ")}${more}`;
+  const shownText = shown.join(", ");
+  if (raw.length > shown.length)
+    return t("approvalsCards.summary.mentionsMore", {
+      count: raw.length,
+      shown: shownText,
+      more: raw.length - shown.length,
+    });
+  return t("approvalsCards.summary.mentionsOne", { count: raw.length, shown: shownText });
 }
 
 export interface SummaryInput {
@@ -94,25 +101,13 @@ export interface SummaryInput {
   launch?: LaunchInfo | null;
 }
 
-const CHAT_ACTION_PHRASES: Readonly<Record<string, string>> = {
-  wa_star_message: "star the message",
-  wa_pin_chat: "pin the chat",
-  wa_mute_chat: "mute the chat",
-  wa_archive_chat: "archive the chat",
-};
-
-const FILE_ACTION_PHRASES: Readonly<Record<string, string>> = {
-  Write: "write",
-  Edit: "edit",
-  MultiEdit: "edit",
-  NotebookEdit: "edit the notebook",
-};
-
-/** One-line summary in English, starting with a verb ("send the text to ..."). The caller redacts secrets afterwards (`redactor`). */
+/** One-line summary, starting with a verb ("send the text to ..."). The caller redacts secrets afterwards (`redactor`). */
 export function buildApprovalSummary(s: SummaryInput): string {
   const parts = buildApprovalParts(s);
-  const banner = s.tainted ? "[this run read content from other people] " : "";
-  const delegated = s.delegatedSessionId ? `[delegated session ${clean(s.delegatedSessionId, 40)}] ` : "";
+  const banner = s.tainted ? `${t("approvalsCards.summary.tainted")} ` : "";
+  const delegated = s.delegatedSessionId
+    ? `${t("approvalsCards.summary.delegatedSession", { session: clean(s.delegatedSessionId, 40) })} `
+    : "";
   return `${banner}${delegated}${parts}`;
 }
 
@@ -164,8 +159,14 @@ export function describeFrequency(cron: string): string | null {
   if (every >= 15) return null;
   const hours = activeHours(fields[1] as string);
   const perDay = hours === null ? null : perHour * hours;
-  const base = every === 1 ? "every minute" : `every ${every} minutes`;
-  return perDay === null ? `${base}, ${perHour} times per hour` : `${base}, ~${perDay} times per day`;
+  if (every === 1) {
+    return perDay === null
+      ? t("approvalsCards.summary.frequency.everyMinutePerHour", { perHour })
+      : t("approvalsCards.summary.frequency.everyMinutePerDay", { perDay });
+  }
+  return perDay === null
+    ? t("approvalsCards.summary.frequency.everyMinutesPerHour", { every, perHour })
+    : t("approvalsCards.summary.frequency.everyMinutesPerDay", { every, perDay });
 }
 
 /** What the session-deletion card shows: everything comes from the index and the daemon's records. */
@@ -183,11 +184,11 @@ function delegatedPhrase(
   launch: LaunchInfo | null | undefined,
   requested: string | null | undefined,
 ): string {
-  if (launch?.bypass) return "with bypass on";
+  if (launch?.bypass) return t("approvalsCards.summary.delegated.bypassOn");
   const mode = launch?.mode ?? requested;
-  if (mode === "readonly") return "read-only";
-  if (mode === "approve-each") return "asking for your approval on each action";
-  return "automatic";
+  if (mode === "readonly") return t("approvalsCards.summary.delegated.readOnly");
+  if (mode === "approve-each") return t("approvalsCards.summary.delegated.approveEach");
+  return t("approvalsCards.summary.delegated.automatic");
 }
 
 /** Request preview: up to 400 characters in full; above that, the start and end with the gap visible. */
@@ -201,7 +202,7 @@ function promptPreview(text: string | null | undefined): string {
   if (total <= PROMPT_HEAD_CHARS + PROMPT_TAIL_CHARS) return JSON.stringify(flat);
   const head = flat.slice(0, PROMPT_HEAD_CHARS).trimEnd();
   const tail = flat.slice(total - PROMPT_TAIL_CHARS).trimStart();
-  return `${JSON.stringify(`${head} ... ${tail}`)} (the request has ${total} characters; I showed the start and the end, the middle is the "...")`;
+  return `${JSON.stringify(`${head} ... ${tail}`)} ${t("approvalsCards.summary.promptPreviewNote", { total })}`;
 }
 
 /** Only the action, without labels: the owner's card puts the third-party warning in natural language. */
@@ -215,100 +216,175 @@ export function buildApprovalParts(s: SummaryInput): string {
       const text = str(input, "text");
       const extras = [
         str(input, "replyToMessageId")
-          ? `in reply to ${clean(str(input, "replyToMessageId") ?? "", 40)}`
+          ? t("approvalsCards.summary.replyTo", { message: clean(str(input, "replyToMessageId") ?? "", 40) })
           : null,
         describeMentions(input.mentions),
       ].filter(Boolean);
-      body = `send the text to ${to}: ${quoteExact(text ?? "")}${extras.length ? ` [${extras.join(", ")}]` : ""}`;
+      body = `${t("approvalsCards.summary.sendText", { chat: to, text: quoteExact(text ?? "") })}${extras.length ? ` [${extras.join(", ")}]` : ""}`;
       break;
     }
-    case "wa_send_media":
-      body = `send the file (${clean(str(input, "kind") ?? "media", 20)}) ${quoteExact(str(input, "path") ?? "", 200)} to ${to}${
-        str(input, "caption") ? ` with the caption ${quoteExact(str(input, "caption") ?? "")}` : ""
-      }`;
+    case "wa_send_media": {
+      const kind = clean(str(input, "kind") ?? t("approvalsCards.summary.mediaFallback"), 20);
+      const path = quoteExact(str(input, "path") ?? "", 200);
+      const caption = str(input, "caption");
+      body = caption
+        ? t("approvalsCards.summary.sendFileWithCaption", {
+            kind,
+            path,
+            chat: to,
+            caption: quoteExact(caption ?? ""),
+          })
+        : t("approvalsCards.summary.sendFile", { kind, path, chat: to });
       break;
-    case "wa_send_location":
-      body = `send the location (${String(input.latitude)}, ${String(input.longitude)})${
-        str(input, "name") ? ` ${quoteExact(str(input, "name") ?? "", 100)}` : ""
-      } to ${to}`;
+    }
+    case "wa_send_location": {
+      const place = str(input, "name");
+      const params = { latitude: String(input.latitude), longitude: String(input.longitude), chat: to };
+      body = place
+        ? t("approvalsCards.summary.sendLocationNamed", { ...params, name: quoteExact(place, 100) })
+        : t("approvalsCards.summary.sendLocation", params);
       break;
+    }
     case "wa_send_contact": {
       const contacts = Array.isArray(input.contacts) ? input.contacts.length : 0;
-      body = `send ${contacts} contact card(s) to ${to}: ${compactJson(input.contacts)}`;
+      body = t("approvalsCards.summary.sendContacts", {
+        count: contacts,
+        chat: to,
+        contacts: compactJson(input.contacts),
+      });
       break;
     }
     case "wa_send_poll":
-      body = `send the poll ${quoteExact(str(input, "question") ?? "")} with the options ${compactJson(input.options)} to ${to}`;
+      body = t("approvalsCards.summary.sendPoll", {
+        question: quoteExact(str(input, "question") ?? ""),
+        options: compactJson(input.options),
+        chat: to,
+      });
       break;
     case "wa_forward_message":
-      body = `forward the message ${clean(str(input, "messageId") ?? "?", 60)} from ${to} to ${describeChat(
-        input.toChat,
-        s.targets.toChat,
-      )}`;
+      body = t("approvalsCards.summary.forwardMessage", {
+        messageId: clean(str(input, "messageId") ?? "?", 60),
+        chat: to,
+        toChat: describeChat(input.toChat, s.targets.toChat),
+      });
       break;
     case "wa_edit_message":
-      body = `edit the message ${clean(str(input, "messageId") ?? "?", 60)} in ${to} to ${quoteExact(str(input, "text") ?? "")}`;
+      body = t("approvalsCards.summary.editMessage", {
+        messageId: clean(str(input, "messageId") ?? "?", 60),
+        chat: to,
+        text: quoteExact(str(input, "text") ?? ""),
+      });
       break;
     case "wa_create_draft": {
       const inner = asRecord(input.input);
-      body = `create a draft (${clean(str(input, "type") ?? "?", 20)}) for ${describeChat(inner.chat, s.targets.chat)}: ${compactJson(inner)}`;
+      body = t("approvalsCards.summary.createDraft", {
+        type: clean(str(input, "type") ?? "?", 20),
+        chat: describeChat(inner.chat, s.targets.chat),
+        input: compactJson(inner),
+      });
       break;
     }
     case "wa_react":
-      body = `react with ${quoteExact(str(input, "emoji") ?? "", 20)} to the message ${clean(str(input, "messageId") ?? "?", 60)} in ${to}`;
+      body = t("approvalsCards.summary.react", {
+        emoji: quoteExact(str(input, "emoji") ?? "", 20),
+        messageId: clean(str(input, "messageId") ?? "?", 60),
+        chat: to,
+      });
       break;
     case "wa_mark_read":
-      body = `mark the messages as read in ${to} (the sender sees it)`;
+      body = t("approvalsCards.summary.markRead", { chat: to });
       break;
     case "wa_set_typing":
-      body = `show "${clean(str(input, "state") ?? "?", 20)}" in ${to} (the other person sees it)`;
+      body = t("approvalsCards.summary.setTyping", {
+        state: clean(str(input, "state") ?? "?", 20),
+        chat: to,
+      });
       break;
     case "wa_star_message":
+      body = t("approvalsCards.summary.starMessage", { chat: to, input: compactJson(input) });
+      break;
     case "wa_pin_chat":
+      body = t("approvalsCards.summary.pinChat", { chat: to, input: compactJson(input) });
+      break;
     case "wa_mute_chat":
+      body = t("approvalsCards.summary.muteChat", { chat: to, input: compactJson(input) });
+      break;
     case "wa_archive_chat":
-      body = `${CHAT_ACTION_PHRASES[name] ?? name} in ${to}: ${compactJson(input)}`;
+      body = t("approvalsCards.summary.archiveChat", { chat: to, input: compactJson(input) });
       break;
-    case "wa_sessions_send_message":
-      body = `send a message to the Claude session ${clean(str(input, "sessionId") ?? "?", 60)} (${delegatedPhrase(s.launch, str(input, "delegated"))}): ${promptPreview(str(input, "text"))}`;
+    case "wa_sessions_send_message": {
+      const params = {
+        sessionId: clean(str(input, "sessionId") ?? "?", 60),
+        mode: delegatedPhrase(s.launch, str(input, "delegated")),
+        text: promptPreview(str(input, "text")),
+      };
       // The context written by the assistant also goes to the session; the owner sees what they approve.
-      if (str(input, "context"))
-        body += `, with the assistant's context ${promptPreview(str(input, "context"))}`;
+      body = str(input, "context")
+        ? t("approvalsCards.summary.sendSessionMessageWithContext", {
+            ...params,
+            context: promptPreview(str(input, "context")),
+          })
+        : t("approvalsCards.summary.sendSessionMessage", params);
       break;
-    case "wa_sessions_create":
+    }
+    case "wa_sessions_create": {
       // Without `projectDir` the session runs in the sessions' working folder.
-      body = `open a new Claude session ${str(input, "projectDir") ? `in ${quoteExact(str(input, "projectDir") ?? "", 200)}` : "in the sessions working folder"} (${delegatedPhrase(s.launch, str(input, "delegated"))}) with the request ${promptPreview(str(input, "prompt"))}`;
+      const mode = delegatedPhrase(s.launch, str(input, "delegated"));
+      const prompt = promptPreview(str(input, "prompt"));
+      body = str(input, "projectDir")
+        ? t("approvalsCards.summary.openSessionInFolder", {
+            projectDir: quoteExact(str(input, "projectDir") ?? "", 200),
+            mode,
+            prompt,
+          })
+        : t("approvalsCards.summary.openSessionInWorkingFolder", { mode, prompt });
       break;
+    }
     case "wa_sessions_delete": {
       const info = s.launch?.retire;
       const id = clean(str(input, "sessionId") ?? "?", 60);
       const label = info?.name ? `${quoteExact(info.name, 80)} (${id})` : id;
-      const activity = info?.lastActivity ? `last activity ${info.lastActivity}` : "last activity unknown";
-      const origin =
-        info && !info.createdByAssistant
-          ? " [WARNING: not created by the assistant; it will be refused]"
-          : "";
+      const activity = info?.lastActivity
+        ? t("approvalsCards.summary.activityKnown", { when: info.lastActivity })
+        : t("approvalsCards.summary.activityUnknown");
+      const origin = info && !info.createdByAssistant ? t("approvalsCards.summary.originWarning") : "";
       // The in-progress-work warning comes from the daemon; the model's `confirmBusy` only appears as a request.
       const busy = info?.busy
-        ? ` [WARNING: work is in progress in it${input.confirmBusy === true ? "; that work will be ended" : "; without confirmation, nothing will be done"}]`
+        ? input.confirmBusy === true
+          ? t("approvalsCards.summary.busyEndsWork")
+          : t("approvalsCards.summary.busyNoConfirm")
         : "";
-      body = `remove the Claude session ${label} from the list, ${activity} (the history stays on disk)${busy}${origin}`;
+      body = t("approvalsCards.summary.removeSession", { session: label, activity });
+      if (busy) body += ` ${busy}`;
+      if (origin) body += ` ${origin}`;
       break;
     }
     case "wa_routines_create": {
       // The owner sees what will run (exactly), when (cron in the agent-mesh time zone) and on which machine.
       const where = str(input, "node")
-        ? `on the machine ${quoteExact(str(input, "node") ?? "", 64)}`
-        : "on this machine";
+        ? t("approvalsCards.summary.machineNamed", { node: quoteExact(str(input, "node") ?? "", 64) })
+        : t("approvalsCards.summary.machineHere");
       const what =
         str(input, "kind") === "shell"
-          ? `run the command ${quoteExact(str(input, "text") ?? "", 300)}`
-          : `ask a Claude agent ${promptPreview(str(input, "text"))}`;
-      const folder = str(input, "cwd") ? ` in the folder ${quoteExact(str(input, "cwd") ?? "", 200)}` : "";
-      body = `create the scheduled routine ${quoteExact(`wa-${clean(str(input, "name") ?? "?", 80)}`, 90)} ${where}: ${what}${folder}, on the cron schedule ${quoteExact(str(input, "cron") ?? "?", 60)} (time zone America/Sao_Paulo)`;
+          ? t("approvalsCards.summary.routineRunCommand", {
+              command: quoteExact(str(input, "text") ?? "", 300),
+            })
+          : t("approvalsCards.summary.routineAskAgent", { prompt: promptPreview(str(input, "text")) });
+      const params = {
+        name: quoteExact(`wa-${clean(str(input, "name") ?? "?", 80)}`, 90),
+        where,
+        what,
+        cron: quoteExact(str(input, "cron") ?? "?", 60),
+      };
+      body = str(input, "cwd")
+        ? t("approvalsCards.summary.createRoutineInFolder", {
+            ...params,
+            folder: quoteExact(str(input, "cwd") ?? "", 200),
+          })
+        : t("approvalsCards.summary.createRoutine", params);
       {
         const freq = describeFrequency(str(input, "cron") ?? "");
-        if (freq) body += ` [WARNING: runs ${freq}]`;
+        if (freq) body += ` ${t("approvalsCards.summary.routineFrequencyWarning", { frequency: freq })}`;
       }
       break;
     }
@@ -317,44 +393,78 @@ export function buildApprovalParts(s: SummaryInput): string {
       const info = s.launch?.routine;
       const ref = info?.name ?? str(input, "name") ?? str(input, "id") ?? "?";
       const where = str(input, "node")
-        ? ` on the machine ${quoteExact(str(input, "node") ?? "", 64)}`
-        : " on this machine";
-      const runs = info
-        ? `, which ${info.kind === "shell" ? `runs the command ${quoteExact(info.text, 300)}` : `asks a Claude agent ${promptPreview(info.text)}`}${info.cwd ? ` in the folder ${quoteExact(info.cwd, 200)}` : ""}, cron ${quoteExact(info.cron, 60)} (time zone America/Sao_Paulo, ${info.enabled ? "enabled" : "paused"})`
-        : "";
+        ? t("approvalsCards.summary.machineNamed", { node: quoteExact(str(input, "node") ?? "", 64) })
+        : t("approvalsCards.summary.machineHere");
+      let runs = "";
+      if (info) {
+        const what =
+          info.kind === "shell"
+            ? t("approvalsCards.summary.routineExistingRunCommand", { command: quoteExact(info.text, 300) })
+            : t("approvalsCards.summary.routineExistingAskAgent", { prompt: promptPreview(info.text) });
+        const state = info.enabled
+          ? t("approvalsCards.summary.routineEnabled")
+          : t("approvalsCards.summary.routinePaused");
+        runs = info.cwd
+          ? t("approvalsCards.summary.routineDetailsInFolder", {
+              what,
+              folder: quoteExact(info.cwd, 200),
+              cron: quoteExact(info.cron, 60),
+              state,
+            })
+          : t("approvalsCards.summary.routineDetails", { what, cron: quoteExact(info.cron, 60), state });
+      }
       const foreign =
-        info && !info.createdByAssistant ? " [this routine was not created by the assistant]" : "";
-      const action =
-        name === "wa_routines_delete" ? "delete" : `${input.enabled === true ? "resume" : "pause"}`;
-      const tail =
-        name === "wa_routines_delete"
-          ? " (the run history is kept)"
-          : " (agent-mesh cannot pause a routine: it is recreated with the same content)";
-      body = `${action} the scheduled routine ${quoteExact(ref, 130)}${where}${runs}${tail}${foreign}`;
+        info && !info.createdByAssistant ? t("approvalsCards.summary.routineNotByAssistant") : "";
+      const isDelete = name === "wa_routines_delete";
+      const action = isDelete
+        ? t("approvalsCards.summary.routineDelete")
+        : input.enabled === true
+          ? t("approvalsCards.summary.routineResume")
+          : t("approvalsCards.summary.routinePause");
+      const tail = isDelete
+        ? t("approvalsCards.summary.routineHistoryKept")
+        : t("approvalsCards.summary.routinePauseNote");
+      body = `${t("approvalsCards.summary.routineHead", { action, ref: quoteExact(ref, 130), where })}${runs} ${tail}${foreign ? ` ${foreign}` : ""}`;
       break;
     }
     case "wa_wait_for_messages":
-      body = "wait for new WhatsApp messages (blocks the run)";
+      body = t("approvalsCards.summary.waitForMessages");
       break;
     case "Bash":
-      body = `run the shell command ${quoteExact(str(input, "command") ?? "")}`;
+      body = t("approvalsCards.summary.runShellCommand", {
+        command: quoteExact(str(input, "command") ?? ""),
+      });
       break;
     case "Write":
+      body = t("approvalsCards.summary.writeFile", {
+        path: quoteExact(str(input, "file_path") ?? str(input, "notebook_path") ?? "", 300),
+        input: compactJson(Object.fromEntries(Object.entries(input).filter(([k]) => k !== "file_path"))),
+      });
+      break;
     case "Edit":
     case "MultiEdit":
+      body = t("approvalsCards.summary.editFile", {
+        path: quoteExact(str(input, "file_path") ?? str(input, "notebook_path") ?? "", 300),
+        input: compactJson(Object.fromEntries(Object.entries(input).filter(([k]) => k !== "file_path"))),
+      });
+      break;
     case "NotebookEdit":
-      body = `${FILE_ACTION_PHRASES[name] ?? name} the file ${quoteExact(str(input, "file_path") ?? str(input, "notebook_path") ?? "", 300)}: ${compactJson(
-        Object.fromEntries(Object.entries(input).filter(([k]) => k !== "file_path")),
-      )}`;
+      body = t("approvalsCards.summary.editNotebookFile", {
+        path: quoteExact(str(input, "file_path") ?? str(input, "notebook_path") ?? "", 300),
+        input: compactJson(Object.fromEntries(Object.entries(input).filter(([k]) => k !== "file_path"))),
+      });
       break;
     case "WebFetch":
-      body = `fetch the URL ${quoteExact(str(input, "url") ?? "", 300)}`;
+      body = t("approvalsCards.summary.fetchUrl", { url: quoteExact(str(input, "url") ?? "", 300) });
       break;
     case "WebSearch":
-      body = `search the web for ${quoteExact(str(input, "query") ?? "")}`;
+      body = t("approvalsCards.summary.webSearch", { query: quoteExact(str(input, "query") ?? "") });
       break;
     default:
-      body = `call ${clean(s.toolName, 80)} with ${compactJson(s.input)}`;
+      body = t("approvalsCards.summary.callTool", {
+        tool: clean(s.toolName, 80),
+        input: compactJson(s.input),
+      });
   }
   return body;
 }
