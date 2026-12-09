@@ -1,6 +1,7 @@
 /** `wa doctor`: environment checks. All I/O goes through `DoctorEnv`, so it is testable without a real disk. */
 import type { ConnectionStatus } from "../core/types.js";
-import { t } from "../i18n/index.js";
+import { pickLocale, t } from "../i18n/index.js";
+import { LOCALE_LABELS, SUPPORTED_LOCALES } from "../i18n/locales.js";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -27,6 +28,8 @@ export interface DoctorEnv {
   daemonRunning: () => Promise<boolean>;
   /** Connection status; only called with the daemon running. */
   connectionStatus: () => Promise<ConnectionStatus>;
+  /** Raw language sources (`WA_AGENT_LANG` and `language` in config.json); absent = no language line. */
+  language?: () => Promise<{ env?: string | undefined; config?: string | undefined }>;
   /** Assistant checks (`runInstallDoctorChecks`); only present when the real CLI wires them. */
   assistantChecks?: () => Promise<DoctorCheck[]>;
   /** Database encryption; runs with or without the daemon. */
@@ -80,8 +83,38 @@ function octal(mode: number): string {
   return `0${(mode & 0o777).toString(8)}`;
 }
 
+/** Which language is active and where it comes from; a value that is not supported was ignored (warn). */
+export function languageCheck(sources: {
+  env?: string | undefined;
+  config?: string | undefined;
+}): DoctorCheck {
+  const picked = pickLocale(sources);
+  const source = {
+    env: t("lang.doctor.sourceEnv"),
+    config: t("lang.doctor.sourceConfig"),
+    default: t("lang.doctor.sourceDefault"),
+  }[picked.from];
+  const label = LOCALE_LABELS[picked.locale];
+  if (picked.invalid.length === 0) {
+    return { name: t("lang.doctor.name"), status: "ok", detail: t("lang.doctor.ok", { label, source }) };
+  }
+  return {
+    name: t("lang.doctor.name"),
+    status: "warn",
+    detail: t("lang.doctor.ignored", { values: picked.invalid.join(", "), label, source }),
+    fix: t("lang.doctor.fix", { list: SUPPORTED_LOCALES.join(", ") }),
+  };
+}
+
 export async function runDoctor(env: DoctorEnv): Promise<DoctorCheck[]> {
   const checks = await runCoreChecks(env);
+  if (env.language) {
+    try {
+      checks.push(languageCheck(await env.language()));
+    } catch {
+      // Informational only: an unreadable file is already reported by the config check.
+    }
+  }
   if (env.groupPolicy) {
     try {
       checks.push(groupSendCheck(await env.groupPolicy()));

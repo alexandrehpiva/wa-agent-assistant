@@ -5,6 +5,7 @@
  */
 import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
+import type { Locale } from "../i18n/locales.js";
 import { bootstrapConfig } from "./bootstrap.js";
 import { checkClaudeVersion, DEFAULT_MIN_CLAUDE_VERSION, nodeMajor } from "./doctor-checks.js";
 import { desiredMcpRegistration, registerMcp, sameRegistration, unregisterMcp } from "./mcp-register.js";
@@ -17,6 +18,8 @@ export interface InstallOptions {
   registerMcp: boolean;
   label: string;
   minClaudeVersion: string;
+  /** `--language`: written to the new `config.json`; absent = the file is left as it is. */
+  language?: Locale;
 }
 
 export function defaultInstallOptions(overrides: Partial<InstallOptions> = {}): InstallOptions {
@@ -124,7 +127,10 @@ export async function runInstall(env: InstallEnv, options: InstallOptions): Prom
   }
 
   // 2. state and configuration
-  const boot = await bootstrapConfig(env, { withAssistant: options.withAssistant });
+  const boot = await bootstrapConfig(env, {
+    withAssistant: options.withAssistant,
+    ...(options.language ? { language: options.language } : {}),
+  });
   actions.push(...boot.actions);
 
   // 3. plist + launchd

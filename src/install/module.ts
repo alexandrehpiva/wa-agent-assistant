@@ -4,9 +4,10 @@
  * the `InstallEnv` ports. `--dry-run` only prints the plan (it calls no side-effect port).
  */
 import type { Command } from "commander";
-import type { CliContext } from "../cli/context.js";
+import { type CliContext, UsageError } from "../cli/context.js";
 import type { AssistantModuleDescriptor } from "../core/agent-ports.js";
 import { t } from "../i18n/index.js";
+import { resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import { defaultInstallOptions, installStatus, planInstall, runInstall, runUninstall } from "./installer.js";
 import { DEFAULT_LABEL, type InstallEnv } from "./ports.js";
 import { createRealInstallEnv } from "./real.js";
@@ -27,12 +28,21 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
       .command("install")
       .description(t("installOps.installModule.installDescription"))
       .option("--with-assistant", t("installOps.installModule.withAssistantOption"))
+      .option("--language <locale>", t("lang.cli.installOption"))
       .option("--no-mcp", t("installOps.installModule.noMcpInstallOption"))
       .option("--label <label>", t("installOps.installModule.labelOption"), DEFAULT_LABEL)
       .option("--dry-run", t("installOps.installModule.dryRunOption"));
     ctx.action(install, async (call) => {
+      const wantedLanguage = call.opts.language === undefined ? null : String(call.opts.language);
+      const language = wantedLanguage === null ? null : resolveLocale(wantedLanguage);
+      if (wantedLanguage !== null && language === null) {
+        throw new UsageError(
+          t("lang.cli.unknown", { value: wantedLanguage, list: SUPPORTED_LOCALES.join(", ") }),
+        );
+      }
       const env = await resolveEnv(ctx);
       const options = defaultInstallOptions({
+        ...(language ? { language } : {}),
         withAssistant: Boolean(call.opts.withAssistant),
         registerMcp: call.opts.mcp !== false,
         label: String(call.opts.label ?? DEFAULT_LABEL),

@@ -23,6 +23,7 @@ import type {
   ClaudeRunner,
   HumanGate,
   InboundCandidate,
+  LanguageControl,
   ReplySender,
   RunRecord,
   RunTrace,
@@ -87,6 +88,8 @@ export interface AssistantParts {
   createRunner?(ctx: PartsContext): ClaudeRunner;
   /** `/usage`. Default: one reading per backend of the queue; tests pass a fake. */
   usageProbe?: () => Promise<string>;
+  /** `/lang`: reads and persists the communication language (absent = the command answers it is unavailable). */
+  language?: LanguageControl;
   /**
    * Read-only access to the Claude account registry (duplicate accounts and reserves) and to the identity of each
    * folder. When absent (tests), the queue is the usual one.
@@ -435,6 +438,7 @@ class AgentRuntime implements AssistantRuntime {
     const pipeline = new AgentPipeline({
       config: () => config,
       usageProbe,
+      ...(parts.language ? { language: parts.language } : {}),
       store,
       conversation,
       host: {

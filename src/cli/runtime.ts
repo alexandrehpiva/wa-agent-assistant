@@ -25,6 +25,7 @@ import {
   updatePolicyConfig,
 } from "../daemon/config.js";
 import { groupRunsDoctorChecks } from "../daemon/group-runs-doctor.js";
+import { readLanguage, saveLanguage } from "../daemon/language-config.js";
 import { DaemonAlreadyRunningError } from "../daemon/lock.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
 import { runWatchDoctor } from "../daemon/watch-doctor.js";
@@ -352,6 +353,7 @@ export function createRealDeps(home: string | undefined): CliDeps {
     daemonRunning: () => isDaemonRunning(home),
     connectionStatus: () => new DaemonClient({ homeDir: home, actor: "cli" }).status(),
     assistantChecks: () => assistantDoctorChecks(paths, home),
+    language: async () => ({ env: readEnv(EnvKey.AgentLang), config: await readLanguage(paths) }),
     encryptionChecks: async () => {
       // FileVault off, already accepted by the user, is not pending (unreadable config = normal warning).
       const accepted = await loadAssistantConfig(paths)
@@ -434,6 +436,21 @@ export function createRealDeps(home: string | undefined): CliDeps {
         }
         const policy = await updatePolicyConfig(paths, patch as PolicyPatch);
         return { policy, reloaded: false };
+      },
+    },
+    language: {
+      configPath: paths.configPath,
+      read: async () => ({ env: readEnv(EnvKey.AgentLang), config: await readLanguage(paths) }),
+      save: async (locale) => {
+        await saveLanguage(paths, locale);
+        // A running daemon reloads the file (the language is outside the approved configuration: no dialog for it).
+        if (!(await isDaemonRunning(home))) return { reloaded: false };
+        try {
+          await cliClient(home).reloadConfig();
+          return { reloaded: true };
+        } catch (error) {
+          return { reloaded: false, reloadError: error instanceof Error ? error.message : String(error) };
+        }
       },
     },
     doctorEnv,
