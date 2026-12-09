@@ -4,6 +4,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { processEnv } from "../core/env.js";
+import { assertCursorSessionId } from "./inbox.js";
 
 export interface AgentCliPorts {
   spawn: typeof spawn;
@@ -25,7 +26,7 @@ export function buildLaunchArgv(input: {
     "--workspace",
     input.workspace,
     "--resume",
-    input.sessionId,
+    assertCursorSessionId(input.sessionId),
   ];
   if (input.force) argv.push("--force");
   if (input.model) argv.push("--model", input.model);

@@ -486,5 +486,6 @@ describe("external source identity", () => {
 
     expect(prompt).toContain('session_name="cca"');
     expect(prompt).toContain('sender="local_command"');
+    expect(prompt).toContain("Sent with --source, it comes from a local tool identified only by the label");
   });
 });

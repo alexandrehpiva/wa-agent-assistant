@@ -281,20 +281,20 @@ More symptoms and assistant problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOO
 
 ## Documentation
 
-| Document                                                 | What is in it                                                                                 |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md)           | Every `policy` and `assistant` key with defaults.                                             |
-| [docs/MCP.md](docs/MCP.md)                               | Profiles, transports, auth, tool catalog, example agent flows.                                |
-| [docs/ASSISTANT.md](docs/ASSISTANT.md)                   | The optional assistant: setup, commands, approvals, memory, voice, sessions, watches, groups. |
-| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)       | Symptoms, causes and fixes.                                                                   |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)             | Layers, contracts, data flow, state layout.                                                   |
-| [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)         | Policy matrix, tiers, human gate, isolation, residual risks.                                  |
-| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)             | Local tools that notify you or use the daemon (`wa notify --source`).                         |
-| [docs/ENCRYPTION-RUNBOOK.md](docs/ENCRYPTION-RUNBOOK.md) | Backup, encrypting databases and the session, rollback.                                       |
-| [docs/OWNER-CHANNEL.md](docs/OWNER-CHANNEL.md)           | Asking the owner for an authenticator code over WhatsApp.                                     |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)               | Setup, scripts, layout, tests, adding tools and commands.                                     |
-| [docs/BRANCH-PROTECTION.md](docs/BRANCH-PROTECTION.md)   | Branch and review rules for the repository.                                                   |
-| [CHANGELOG.md](CHANGELOG.md)                             | Release notes.                                                                                |
+| Document                                                 | What is in it                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md)           | Every `policy` and `assistant` key with defaults.                                              |
+| [docs/MCP.md](docs/MCP.md)                               | Profiles, transports, auth, tool catalog, example agent flows.                                 |
+| [docs/ASSISTANT.md](docs/ASSISTANT.md)                   | The optional assistant: setup, commands, approvals, memory, voice, sessions, watches, groups.  |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)       | Symptoms, causes and fixes.                                                                    |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)             | Layers, contracts, data flow, state layout.                                                    |
+| [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)         | Policy matrix, tiers, human gate, isolation, residual risks.                                   |
+| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)             | Local tools that notify you or use the daemon (`wa notify --source`); optional external tools. |
+| [docs/ENCRYPTION-RUNBOOK.md](docs/ENCRYPTION-RUNBOOK.md) | Backup, encrypting databases and the session, rollback.                                        |
+| [docs/OWNER-CHANNEL.md](docs/OWNER-CHANNEL.md)           | Asking the owner for an authenticator code over WhatsApp.                                      |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)               | Setup, scripts, layout, tests, adding tools and commands.                                      |
+| [docs/BRANCH-PROTECTION.md](docs/BRANCH-PROTECTION.md)   | Branch and review rules for the repository.                                                    |
+| [CHANGELOG.md](CHANGELOG.md)                             | Release notes.                                                                                 |
 
 ## Contributing
 

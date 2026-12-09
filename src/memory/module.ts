@@ -29,8 +29,6 @@ export interface MemoryModuleDeps {
   isRunTainted?: (runId: string) => boolean;
   /** Marks the run as tainted (an assistant run read an unverified note). */
   markRunTainted?: (runId: string) => void;
-  /** `assistant.memory.mcpWrite`: writes from external MCP clients (default: off). */
-  mcpWrite?: boolean;
   /**
    * The owner's literal words in the given messages (structural facts known to the daemon: own chat, spoken by the
    * owner, not forwarded, not sent by the assistant; voice via its transcription). Without this function, the
@@ -175,11 +173,14 @@ function refuseSecret(deps: MemoryModuleDeps, ...texts: (string | null | undefin
 }
 
 export function createMemoryModule(resolve: () => MemoryModuleDeps): AssistantModuleDescriptor<CliRegistrar> {
-  /** Writes by a non-human actor: an external MCP client needs `mcpWrite`; an agent never writes as the owner. */
+  /** Writes by a non-human actor: an external MCP client never writes memory (no setting enables it); an agent never writes as the owner. */
   const writer = (ctx: ModuleRpcContext) => {
     const deps = resolve();
-    if (ctx.actor === "mcp" && !deps.mcpWrite) {
-      throw new WaError("POLICY_DENIED", "Memory writes over MCP are disabled (assistant.memory.mcpWrite).");
+    if (ctx.actor === "mcp") {
+      throw new WaError(
+        "POLICY_DENIED",
+        "Memory writes over MCP are not allowed; only you (CLI) or the assistant can write memory.",
+      );
     }
     const unverified =
       ctx.actor === "cli"

@@ -195,7 +195,7 @@ Every key is optional. Examples show only what is worth changing. See [ASSISTANT
 
 ### Routines
 
-Routines are not configured here: an external scheduler (the `amesh` CLI) stores and runs them. The cron expression of a routine is evaluated in the time zone that scheduler uses; this project does not set or convert one. See [ASSISTANT.md](ASSISTANT.md#13-routines).
+Routines are not configured here: an external scheduler (the `amesh` CLI; see [Optional external tools](INTEGRATIONS.md#optional-external-tools) for what it must implement) stores and runs them. The cron expression of a routine is evaluated in the time zone that scheduler uses; this project does not set or convert one. See [ASSISTANT.md](ASSISTANT.md#13-routines).
 
 ### Backends and groups
 

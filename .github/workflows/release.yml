@@ -22,7 +22,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: ./.github/actions/setup
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "Tag ${GITHUB_REF_NAME} points to a commit that is not on main." >&2
+            exit 1
+          fi
       - name: Tag matches package.json
         run: |
           version="$(node -p 'require("./package.json").version')"
@@ -40,12 +48,17 @@ jobs:
         run: |
           version="${TAG#v}"
           awk -v v="$version" '
+            # A heading counts only when its version is exactly v: "## [1.0.0] - date" or "## 1.0.0".
             /^## / {
               if (found) exit
               h = $0
-              gsub(/^## \[?/, "", h)
-              if (index(h, v) == 1 && substr(h, length(v) + 1, 1) !~ /[0-9.]/) { found = 1; next }
+              sub(/^## \[?/, "", h)
+              n = match(h, /[] ]/)
+              id = n ? substr(h, 1, n - 1) : h
+              if (id == v) { found = 1; next }
             }
+            # Link references at the end of the file are not part of the section.
+            found && /^\[[^]]+\]: / { exit }
             found { print }
           ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if [ ! -s "$RUNNER_TEMP/notes.md" ]; then

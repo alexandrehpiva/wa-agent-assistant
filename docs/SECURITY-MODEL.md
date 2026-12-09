@@ -135,7 +135,9 @@ Every call carries an **actor**:
 | `cli`       | You, through `wa`                                     | `x-wa-actor: cli`                                                                                                                              |
 | `mcp`       | An agent through `wa-mcp`                             | Default when the header is absent (least privileged)                                                                                           |
 | `assistant` | The assistant's child run                             | `x-wa-actor: assistant` **plus** a per-run secret in `x-wa-run-token`; a missing, wrong or revoked token is `POLICY_DENIED`, never a downgrade |
-| `session`   | A delegated session or a local tool using `wa notify` | A notify token (delegated) or the local CLI; reaches only the notify route                                                                     |
+| `session`   | A delegated session or a local tool using `wa notify` | A notify token (delegated); reaches only the notify route                                                                                      |
+
+`wa notify --source` and `wa notify --session` from the local CLI are not `session` calls: they go through the route `agentNotifyLocal` as actor `cli`. Only the delegated-token path is actor `session`.
 
 **The actor header is a label, not authentication.** The daemon cannot verify who set it. Any process that can reach the socket (0600, in a 0700 directory, so only your OS user) can claim `cli`. What then stands in the way, on the actions it covers, is the [human gate](#human-approval-gate). The run token of `assistant` is the one real secret in this scheme.
 
@@ -294,7 +296,7 @@ Each run launches `claude` with (`src/agent/runner/launch-profile.ts`): `--setti
 
 #### Memory and directives
 
-A memory entry of kind `directive` opens `<owner_memory>` in every turn and is the only stored text the persona treats as your instruction; it never grants a permission nor loosens a rule. Because it is a persistent prompt, only two writers exist: you (`wa memory add --directive`), and the assistant in a run that is not tainted, citing your own messages that the daemon checks structurally. The daemon stores your literal words read from its own records, never the model's paraphrase, and anything the redactor matches is refused. External MCP clients never write directives, and write memory at all only if `assistant.memory.mcpWrite` is on.
+A memory entry of kind `directive` opens `<owner_memory>` in every turn and is the only stored text the persona treats as your instruction; it never grants a permission nor loosens a rule. Because it is a persistent prompt, only two writers exist: you (`wa memory add --directive`), and the assistant in a run that is not tainted, citing your own messages that the daemon checks structurally. The daemon stores your literal words read from its own records, never the model's paraphrase, and anything the redactor matches is refused. External MCP clients can read memory but never write it, directives or notes: those calls are always denied, and no setting changes that.
 
 ### Optional assistants
 

@@ -22,6 +22,14 @@ describe("buildLaunchArgv", () => {
   });
 });
 
+describe("buildLaunchArgv id validation", () => {
+  it.each(["--force", "../x", "a/b", "a b"])("Given the id %j, When building argv, Then it throws", (id) => {
+    expect(() => buildLaunchArgv({ sessionId: id, workspace: "/tmp/ws", prompt: "p", force: false })).toThrow(
+      /invalid Cursor session id/,
+    );
+  });
+});
+
 describe("launchCursorSession", () => {
   function fakePorts(behavior: "spawn" | "enoent") {
     const calls: { argv: string[]; options: Record<string, unknown> }[] = [];

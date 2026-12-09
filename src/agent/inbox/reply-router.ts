@@ -30,7 +30,7 @@ import { classifyReply, parseApprovalReply, ReplyClass } from "../approvals/repl
 export enum ReplyRouteDecisionKind {
   /** Not a reply (or cannot be one): follows the pipeline's ordinary path. */
   Ordinary = "ordinary",
-  /** Typed code, `/sim`, `/sessao`: the existing command path, unchanged. */
+  /** An approval reply with its code (`yes CODE`, `/no CODE`) or any other slash command: the existing command path, unchanged. */
   Typed = "typed",
   /** Quoted a request message: the service decides by quote. */
   ApprovalQuote = "approval_quote",
@@ -215,7 +215,7 @@ export function createReplyRouter(deps: ReplyRouterDeps): ReplyRouter {
         case ReplyRouteDecisionKind.Ordinary:
           return { handled: false };
         case ReplyRouteDecisionKind.Typed:
-          // Typed code and `/sessao`: existing path. With a quote of another request the service warns.
+          // Approval reply with a code or a slash command: existing path. With a quote of another request the service warns.
           if (
             quote.kind === QuoteKind.ApprovalRequest &&
             c.text !== null &&

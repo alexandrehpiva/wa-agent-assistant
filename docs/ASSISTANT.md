@@ -117,7 +117,7 @@ Plain messages in your own chat are requests. A message that starts with `/` fol
 | `/yes CODE`, `/no CODE`                         | Answer an approval request.                                                                                                        |
 | `/watches`, `/watch pause\|resume\|delete NAME` | List, pause, resume or delete [watches](#14-watches).                                                                              |
 
-Unknown `/words` (a file path, for instance) are treated as normal requests. A message the assistant did not accept is recorded with a reason (`not_self_chat`, `forwarded`, `signature_prefix`, `own_reply`, `duplicate`, `stale`, `paused`, `disabled`, `unsupported_kind`, `too_large`, `empty`); see `wa agent runs`.
+Unknown `/words` (a file path, for instance) are treated as normal requests. A message the assistant did not accept is recorded with a reason (`not_from_me`, `not_self_chat`, `own_reply`, `daemon_sent`, `signature_prefix`, `forwarded`, `duplicate`, `stale`, `paused`, `disabled`, `unsupported_kind`, `too_large`, `empty`, `command_handled`, `lone_code`, `rate_limited`); see `wa agent runs`.
 
 How requests behave:
 
@@ -345,7 +345,7 @@ Three smaller capabilities for people who also use Cursor or VS Code:
 
 ## 13. Routines
 
-"List my routines" is free. Asking to create, pause, resume or delete one uses `wa_routines_list` (T0) and `wa_routines_create`, `wa_routines_set_enabled`, `wa_routines_delete` (T2, only in your own turn). Routines are stored by an external scheduler (the `amesh` CLI, searched in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `PATH`); this project stores none. The create card shows exactly what will run, when (cron) and on which machine. Routines created this way get the name prefix `wa-`; the assistant can pause or delete any routine, but only after a card that shows its exact name, what it runs and its cron, and says so when it did not create it. When a routine would fire more often than every 15 minutes the card says the frequency in words. The scheduler has no pause, so pausing recreates the routine with the same content (new id). **Time zone:** this project does not set one. The cron expression is evaluated in the time zone the external scheduler uses, so check the scheduler's own setting if a routine fires at an unexpected hour.
+"List my routines" is free. Asking to create, pause, resume or delete one uses `wa_routines_list` (T0) and `wa_routines_create`, `wa_routines_set_enabled`, `wa_routines_delete` (T2, only in your own turn). Routines are stored by an external scheduler (the `amesh` CLI, see [Optional external tools](INTEGRATIONS.md#optional-external-tools); searched in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `PATH`); this project stores none. The create card shows exactly what will run, when (cron) and on which machine. Routines created this way get the name prefix `wa-`; the assistant can pause or delete any routine, but only after a card that shows its exact name, what it runs and its cron, and says so when it did not create it. When a routine would fire more often than every 15 minutes the card says the frequency in words. The scheduler has no pause, so pausing recreates the routine with the same content (new id). **Time zone:** this project does not set one. The cron expression is evaluated in the time zone the external scheduler uses, so check the scheduler's own setting if a routine fires at an unexpected hour.
 
 ## 14. Watches
 

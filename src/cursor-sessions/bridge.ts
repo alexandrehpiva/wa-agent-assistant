@@ -1,5 +1,6 @@
 /**
- * Cursor Desktop Bridge client (from a spike).
+ * Cursor Desktop Bridge client. The endpoint discovery and message calls follow the bridge as observed on one
+ * Cursor desktop version; the bridge is not a documented API, so behavior on other versions is not confirmed.
  * Gate Statsig `desktop_bridge` + setting "Allow CLI to access desktop agents".
  */
 import { createHash } from "node:crypto";

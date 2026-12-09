@@ -229,8 +229,8 @@ describe("who can write a directive", () => {
     expect(fx.store.list()).toEqual([]);
   });
 
-  it("Given an external MCP client allowed to write notes, When it tries a directive, Then it is refused", async () => {
-    const { call } = build({ mcpWrite: true });
+  it("Given an external MCP client, When it tries a directive, Then it is refused", async () => {
+    const { call } = build();
 
     const error = await failure(call("memoryAdd", directive({ ownerMessageIds: ["OWNER1"] }), "mcp"));
 
