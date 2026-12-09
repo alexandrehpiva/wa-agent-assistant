@@ -210,7 +210,10 @@ const DEFAULT_TIMEOUT_SEC = 60;
 const MAX_DIFF_DETAILS = 12;
 
 function denyError(action: GateAction, reason: string): WaError {
-  return new WaError("POLICY_DENIED", `Human gate denied "${action}": ${reason}`, { action, reason });
+  return new WaError("POLICY_DENIED", t("approvalsFlow.humanGate.denyError", { action, reason }), {
+    action,
+    reason,
+  });
 }
 
 /** Fingerprint of the request (action and changes, with the new entries in full), without storing text. */
@@ -222,25 +225,32 @@ export function gateRequestFingerprint(action: GateAction, changes: readonly Con
   return createHash("sha256").update(`${action}\u0002${canonical}`).digest("hex");
 }
 
-/** What the command without a terminal hears when there was no way (or no reason) to ask the owner. */
-const NO_TERMINAL_MESSAGES = {
-  unavailable:
-    "I need the authenticator app code to {words}, and without the assistant running I cannot ask through WhatsApp. Run it in a terminal to type the code.",
-  busy: "Another code request is already waiting for the owner on WhatsApp. Nothing changed. Try again after they answer or the request expires (10 minutes).",
-  "rate-limited":
-    "Too many code requests through WhatsApp in a short time, so this one was not made. Nothing changed. Try again later or run it in a terminal.",
-  "recently-denied":
-    "The owner denied or let this same request expire in the last 24 hours, so I will not ask again. Nothing changed.",
-  "too-broad":
-    "This change is too large to describe in full in a message to the owner, so I did not ask through WhatsApp. Nothing changed. Make it in smaller parts or run it in a terminal.",
-  denied: "The owner did not confirm with the code on WhatsApp. Nothing changed.",
-  superseded:
-    "The code request was replaced by another before the owner answered. Nothing changed. If you still want it, just ask again.",
-  locked:
-    "The code gate locked for a while after wrong codes on WhatsApp. Nothing changed. Try again later or run it in a terminal.",
-  timeout: "The code request on WhatsApp expired without an answer (10 minutes). Nothing changed.",
-} as const;
-type NoTerminalRefusal = keyof typeof NO_TERMINAL_MESSAGES;
+type NoTerminalRefusal =
+  | "unavailable"
+  | "busy"
+  | "rate-limited"
+  | "recently-denied"
+  | "too-broad"
+  | "denied"
+  | "superseded"
+  | "locked"
+  | "timeout";
+
+/**
+ * What the command without a terminal hears when there was no way (or no reason) to ask the owner. Each text is
+ * read when it is needed, so it follows the language in effect at that moment; `words` fills `{words}`.
+ */
+const NO_TERMINAL_MESSAGES: Readonly<Record<NoTerminalRefusal, (words: string) => string>> = {
+  unavailable: (words) => t("approvalsFlow.humanGate.noTerminalUnavailable", { words }),
+  busy: () => t("approvalsFlow.humanGate.noTerminalBusy"),
+  "rate-limited": () => t("approvalsFlow.humanGate.noTerminalRateLimited"),
+  "recently-denied": () => t("approvalsFlow.humanGate.noTerminalRecentlyDenied"),
+  "too-broad": () => t("approvalsFlow.humanGate.noTerminalTooBroad"),
+  denied: () => t("approvalsFlow.humanGate.noTerminalDenied"),
+  superseded: () => t("approvalsFlow.humanGate.noTerminalSuperseded"),
+  locked: () => t("approvalsFlow.humanGate.noTerminalLocked"),
+  timeout: () => t("approvalsFlow.humanGate.noTerminalTimeout"),
+};
 
 export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
   const timeoutSec = options.dialogTimeoutSec ?? DEFAULT_TIMEOUT_SEC;
@@ -314,7 +324,9 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
     if (outcome === "approved") return;
     throw denyError(
       action,
-      outcome === "rate-limited" ? "too many dialogs in 10 minutes" : `dialog result: ${outcome}`,
+      outcome === "rate-limited"
+        ? t("approvalsFlow.humanGate.tooManyDialogs")
+        : t("approvalsFlow.humanGate.dialogResult", { outcome }),
     );
   };
 
@@ -346,15 +358,11 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
     const counted = describeGateRequest(action, changes, { ...wordsOptions, hideAccountPaths: true });
     const refuse = (outcome: GateOutcome, refusal: NoTerminalRefusal): never => {
       record(action, outcome, claimedActor);
-      throw new WaError(
-        "POLICY_DENIED",
-        NO_TERMINAL_MESSAGES[refusal].replace("{words}", () => counted),
-        {
-          action,
-          reason: `gate_whatsapp_${refusal.replace("-", "_")}`,
-          words: counted,
-        },
-      );
+      throw new WaError("POLICY_DENIED", NO_TERMINAL_MESSAGES[refusal](counted), {
+        action,
+        reason: `gate_whatsapp_${refusal.replace("-", "_")}`,
+        words: counted,
+      });
     };
     if (!exact.complete) refuse("too-broad", "too-broad");
     const fingerprint = gateRequestFingerprint(action, changes);
@@ -395,7 +403,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
     if (answer === "busy" || answer === "unavailable") releaseNoTerminalAsk();
     if (answer === "busy") {
       record(action, "unavailable", claimedActor);
-      throw new WaError("POLICY_DENIED", NO_TERMINAL_MESSAGES.busy, {
+      throw new WaError("POLICY_DENIED", NO_TERMINAL_MESSAGES.busy(counted), {
         action,
         reason: "gate_whatsapp_busy",
         words: counted,
@@ -417,11 +425,11 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
     const counted = describeGateRequest(action, changes, { ...wordsOptions, hideAccountPaths: true });
     if (!authenticator) {
       record(action, "unavailable", claimedActor);
-      throw new WaError(
-        "POLICY_DENIED",
-        "This action needs the authenticator app code, which is not configured (wa totp setup) or not available right now. The action was denied.",
-        { action, reason: "gate_no_channel", words: counted },
-      );
+      throw new WaError("POLICY_DENIED", t("approvalsFlow.humanGate.noChannel"), {
+        action,
+        reason: "gate_no_channel",
+        words: counted,
+      });
     }
     if (claimedActor === "cli") {
       const code = currentGateCode();
@@ -431,11 +439,11 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       }
       if (code === null) {
         record(action, "code-required", claimedActor);
-        throw new WaError(
-          "POLICY_DENIED",
-          `I need the authenticator app code to ${counted}. Run it in a terminal to type the code.`,
-          { action, reason: GATE_CODE_REQUIRED, words: counted },
-        );
+        throw new WaError("POLICY_DENIED", t("approvalsFlow.humanGate.codeRequired", { words: counted }), {
+          action,
+          reason: GATE_CODE_REQUIRED,
+          words: counted,
+        });
       }
       const verdict = await authenticator.verifyTerminalCode(code);
       if (verdict === "approved") {
@@ -448,12 +456,12 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       throw new WaError(
         "POLICY_DENIED",
         locked
-          ? "Too many wrong codes in a row: the gate is locked for a while. The action was denied."
+          ? t("approvalsFlow.humanGate.lockedWrongCodes")
           : verdict === "not_enrolled" || verdict === "unavailable"
-            ? "The authenticator app is not enrolled or the Keychain did not respond. The action was denied."
+            ? t("approvalsFlow.humanGate.notEnrolled")
             : verdict === "replayed"
-              ? "That code was already used. Wait for the app to show the next one and try again."
-              : "The code did not match. Check the app and try again.",
+              ? t("approvalsFlow.humanGate.codeReplayed")
+              : t("approvalsFlow.humanGate.codeMismatch"),
         { action, reason: GATE_CODE_WRONG, verdict },
       );
     }
@@ -470,7 +478,9 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
     if (outcome === "approved") return;
     throw denyError(
       action,
-      outcome === "rate-limited" ? "too many requests in 10 minutes" : `code result: ${outcome}`,
+      outcome === "rate-limited"
+        ? t("approvalsFlow.humanGate.tooManyRequests")
+        : t("approvalsFlow.humanGate.codeResult", { outcome }),
     );
   };
 
@@ -482,7 +492,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
   ): Promise<void> => {
     if (claimedActor === "assistant") {
       record(action, "assistant-denied", claimedActor);
-      throw denyError(action, "the assistant cannot satisfy the human gate");
+      throw denyError(action, t("approvalsFlow.humanGate.assistantCannotSatisfy"));
     }
     // A new account in the queue only with the authenticator code; `off` mode, the actions table and the popup do not apply.
     if (needsAuthenticatorCode(changes)) {
