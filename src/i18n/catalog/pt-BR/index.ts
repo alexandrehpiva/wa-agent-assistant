@@ -15,6 +15,8 @@ import memory from "./memory.js";
 import misc from "./misc.js";
 import personas from "./personas.js";
 import sessions from "./sessions.js";
+import sessionsNotify from "./sessions-notify.js";
+import unlockSecrets from "./unlock-secrets.js";
 import voice from "./voice.js";
 import watch from "./watch.js";
 import watchTeams from "./watch-teams.js";
@@ -35,7 +37,9 @@ export const ptBR = {
   watch,
   watchTeams,
   sessions,
+  sessionsNotify,
   inboxUnlock,
+  unlockSecrets,
   groupAssistant,
   voice,
   memory,
