@@ -134,7 +134,7 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
             callModule?: <T>(m: string, i: unknown) => Promise<T>;
           };
           if (typeof api.callModule !== "function") {
-            throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+            throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
           }
           reply = await api.callModule<NotifyReply>("agentNotifyLocal", {
             kind: NOTIFY_SOURCE_KIND,
@@ -165,7 +165,7 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
         if (text === "") throw new UsageError(t("sessionsNotify.module.emptyText"));
         const api = (await ctx.api()) as unknown as { callModule?: <T>(m: string, i: unknown) => Promise<T> };
         if (typeof api.callModule !== "function") {
-          throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+          throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
         }
         const reply = await api.callModule<NotifyReply>("agentNotifyLocal", {
           kind,
