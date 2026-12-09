@@ -60,6 +60,37 @@ const ptBR: Shape<typeof en> = {
     requestExpired:
       "O pedido para {counted} venceu sem o código, então nada mudou. Se ainda quiser, é só pedir de novo.",
     moreChanges: "mais mudanças",
+    denyError: 'Portão de confirmação negou "{action}": {reason}',
+    assistantCannotSatisfy: "o assistente não pode cumprir o portão de confirmação",
+    tooManyDialogs: "muitos diálogos em 10 minutos",
+    tooManyRequests: "muitos pedidos em 10 minutos",
+    dialogResult: "resultado do diálogo: {outcome}",
+    codeResult: "resultado do código: {outcome}",
+    noTerminalUnavailable:
+      "Preciso do código do app autenticador para {words}, e sem o assistente rodando não tenho como pedir pelo WhatsApp. Rode no terminal para digitar o código.",
+    noTerminalBusy:
+      "Já tem outro pedido de código esperando o dono no WhatsApp. Nada mudou. Tente de novo depois que ele responder ou o pedido vencer (10 minutos).",
+    noTerminalRateLimited:
+      "Muitos pedidos de código pelo WhatsApp em pouco tempo, então este não foi feito. Nada mudou. Tente de novo mais tarde ou rode no terminal.",
+    noTerminalRecentlyDenied:
+      "O dono negou ou deixou vencer este mesmo pedido nas últimas 24 horas, então não vou perguntar de novo. Nada mudou.",
+    noTerminalTooBroad:
+      "Esta mudança é grande demais para descrever inteira numa mensagem ao dono, então não pedi pelo WhatsApp. Nada mudou. Faça em partes menores ou rode no terminal.",
+    noTerminalDenied: "O dono não confirmou com o código no WhatsApp. Nada mudou.",
+    noTerminalSuperseded:
+      "O pedido de código foi trocado por outro antes de o dono responder. Nada mudou. Se ainda quiser, é só pedir de novo.",
+    noTerminalLocked:
+      "O portão do código travou por um tempo depois de códigos errados no WhatsApp. Nada mudou. Tente de novo mais tarde ou rode no terminal.",
+    noTerminalTimeout: "O pedido de código no WhatsApp venceu sem resposta (10 minutos). Nada mudou.",
+    noChannel:
+      "Esta ação precisa do código do app autenticador, que não está configurado (wa totp setup) ou não está disponível agora. A ação foi negada.",
+    codeRequired:
+      "Preciso do código do app autenticador para {words}. Rode no terminal para digitar o código.",
+    lockedWrongCodes:
+      "Muitos códigos errados seguidos: o portão está travado por um tempo. A ação foi negada.",
+    notEnrolled: "O app autenticador não está cadastrado ou o Keychain não respondeu. A ação foi negada.",
+    codeReplayed: "Esse código já foi usado. Espere o app mostrar o próximo e tente de novo.",
+    codeMismatch: "O código não bateu. Confira no app e tente de novo.",
   },
   gateWords: {
     actions: {

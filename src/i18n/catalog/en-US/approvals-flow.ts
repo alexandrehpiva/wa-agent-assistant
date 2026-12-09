@@ -60,6 +60,37 @@ export default {
     requestExpired:
       "The request to {counted} expired without the code, so nothing changed. If you still want it, just ask again.",
     moreChanges: "more changes",
+    denyError: 'Human gate denied "{action}": {reason}',
+    assistantCannotSatisfy: "the assistant cannot satisfy the human gate",
+    tooManyDialogs: "too many dialogs in 10 minutes",
+    tooManyRequests: "too many requests in 10 minutes",
+    dialogResult: "dialog result: {outcome}",
+    codeResult: "code result: {outcome}",
+    noTerminalUnavailable:
+      "I need the authenticator app code to {words}, and without the assistant running I cannot ask through WhatsApp. Run it in a terminal to type the code.",
+    noTerminalBusy:
+      "Another code request is already waiting for the owner on WhatsApp. Nothing changed. Try again after they answer or the request expires (10 minutes).",
+    noTerminalRateLimited:
+      "Too many code requests through WhatsApp in a short time, so this one was not made. Nothing changed. Try again later or run it in a terminal.",
+    noTerminalRecentlyDenied:
+      "The owner denied or let this same request expire in the last 24 hours, so I will not ask again. Nothing changed.",
+    noTerminalTooBroad:
+      "This change is too large to describe in full in a message to the owner, so I did not ask through WhatsApp. Nothing changed. Make it in smaller parts or run it in a terminal.",
+    noTerminalDenied: "The owner did not confirm with the code on WhatsApp. Nothing changed.",
+    noTerminalSuperseded:
+      "The code request was replaced by another before the owner answered. Nothing changed. If you still want it, just ask again.",
+    noTerminalLocked:
+      "The code gate locked for a while after wrong codes on WhatsApp. Nothing changed. Try again later or run it in a terminal.",
+    noTerminalTimeout:
+      "The code request on WhatsApp expired without an answer (10 minutes). Nothing changed.",
+    noChannel:
+      "This action needs the authenticator app code, which is not configured (wa totp setup) or not available right now. The action was denied.",
+    codeRequired: "I need the authenticator app code to {words}. Run it in a terminal to type the code.",
+    lockedWrongCodes: "Too many wrong codes in a row: the gate is locked for a while. The action was denied.",
+    notEnrolled:
+      "The authenticator app is not enrolled or the Keychain did not respond. The action was denied.",
+    codeReplayed: "That code was already used. Wait for the app to show the next one and try again.",
+    codeMismatch: "The code did not match. Check the app and try again.",
   },
   gateWords: {
     actions: {
