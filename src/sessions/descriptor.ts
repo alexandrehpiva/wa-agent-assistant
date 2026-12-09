@@ -12,6 +12,7 @@ import type {
   SessionsModule,
 } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { registerSessionsCli } from "./cli.js";
 import { delegationStatePhrase, type SessionDelegationManager } from "./delegation-manager.js";
 import { wrapUntrusted } from "./output.js";
@@ -115,8 +116,9 @@ export const sessionsSchemas = {
 const assistantSendSchema = sessionsSchemas.send.omit({ delegated: true });
 const assistantCreateSchema = sessionsSchemas.create.omit({ delegated: true });
 
-const DELEGATED_IGNORED_NOTE =
-  "The delegated mode is not chosen by the assistant; this session runs in the mode set in the configuration (assistant.sessions.delegatedMode).";
+function delegatedIgnoredNote(): string {
+  return t("sessions.descriptor.delegatedIgnored");
+}
 
 /**
  * Mode actually requested: only the owner's CLI chooses. From the assistant the field is dropped (accepted
@@ -131,7 +133,7 @@ function requestedMode<T extends { delegated?: z.infer<typeof delegatedMode> | u
 }
 
 const withIgnoredNote = (out: Record<string, unknown>, ignored: boolean): Record<string, unknown> =>
-  ignored ? { ...out, delegatedIgnored: DELEGATED_IGNORED_NOTE } : out;
+  ignored ? { ...out, delegatedIgnored: delegatedIgnoredNote() } : out;
 
 /** The sessions module bound to the descriptor; `delegations` enables asynchronous delegation. */
 export type SessionsBinding = SessionsModule & {
@@ -200,22 +202,19 @@ function acceptedResult(
 }
 
 /** Fixed text for the model per removal outcome; says what may be claimed to the owner. */
-export const RETIRE_NOTES: Readonly<Record<string, string>> = {
-  retired:
-    "The session was removed from the list (and its running work ended). Its transcript stays on disk, so it can be brought back. Say exactly this to the owner; do not say the transcript was deleted.",
-  already_retired: "This session was already removed from the list. Nothing else was done.",
-  busy_needs_confirmation:
-    "The session has work in progress. Nothing was done. Tell the owner, with the name and last activity, that removing it ends that work, and call again with confirmBusy: true only after he says yes in his own words.",
-  not_created_by_assistant:
-    "Refused: this session was not created by the assistant (it may be one the owner opened). Never remove it; tell the owner he can close it himself.",
-  not_found: "Refused: no session with this id is known. Nothing was done.",
-  open_elsewhere:
-    "Refused: the session is open on the owner's computer, and the assistant does not close programs it did not start. Ask him to close it, then try again.",
+export const RETIRE_NOTES: Readonly<Record<string, () => string>> = {
+  retired: () => t("sessions.descriptor.retire.retired"),
+  already_retired: () => t("sessions.descriptor.retire.alreadyRetired"),
+  busy_needs_confirmation: () => t("sessions.descriptor.retire.busyNeedsConfirmation"),
+  not_created_by_assistant: () => t("sessions.descriptor.retire.notCreatedByAssistant"),
+  not_found: () => t("sessions.descriptor.retire.notFound"),
+  open_elsewhere: () => t("sessions.descriptor.retire.openElsewhere"),
 };
 
 /** Fixed text for the model when a visible session with the requested name already exists (nothing was created). */
-export const EXISTING_SESSION_NOTE =
-  "Nothing was created: a visible session already has this name. Use that session for this job (the box, wa_sessions_inbox_send, with its name or id). Only if the owner asked for a new, separate session with the same name, call wa_sessions_create again with allowSameName: true.";
+export function existingSessionNote(): string {
+  return t("sessions.descriptor.existingSessionNote");
+}
 
 /** Turns the service's `SESSION_NAME_EXISTS` refusal into the `existing_session` response; any other error = `null`. */
 function existingSessionResult(err: unknown): Record<string, unknown> | null {
@@ -229,7 +228,7 @@ function existingSessionResult(err: unknown): Record<string, unknown> | null {
     sessionId,
     // The name comes from the transcript: untrusted data, always wrapped.
     sessionName: wrapUntrusted(sessionName, { sessionId }),
-    note: EXISTING_SESSION_NOTE,
+    note: existingSessionNote(),
   };
 }
 
@@ -452,7 +451,7 @@ export function createSessionsDescriptor(opts: SessionsDescriptorOptions): Assis
           sessionId: out.sessionId,
           sessionName: name,
           ...(out.status === "retired" ? { endedRuns: out.endedRuns } : {}),
-          note: RETIRE_NOTES[out.status],
+          note: RETIRE_NOTES[out.status]?.(),
         };
       },
     },

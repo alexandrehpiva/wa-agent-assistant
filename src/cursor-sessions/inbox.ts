@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 export interface CursorInboxNote {
   id: string;
@@ -83,10 +84,7 @@ export async function cursorInboxPreview(
   const notes = await cursorInboxListPending(root, sessionId);
   if (notes.length === 0) return { notes: [], promptBlock: null };
   const body = notes.map((n, i) => `(${i + 1}) ${n.text}`).join("\n\n");
-  const promptBlock = [
-    "[cursor-inbox] Messages from the WhatsApp assistant delivered to this inbox (read them and act on them):",
-    body,
-  ].join("\n\n");
+  const promptBlock = [t("sessions.cursorSessions.inbox.promptHeader"), body].join("\n\n");
   return { notes, promptBlock };
 }
 

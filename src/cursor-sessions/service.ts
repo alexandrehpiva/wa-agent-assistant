@@ -6,6 +6,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { processEnv } from "../core/env.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { desktopBridgeListThreads, desktopBridgeSendMessage, desktopBridgeStatus } from "./bridge.js";
 import { type CursorSessionSummary, filterCursorSessions, scanCursorSessions } from "./catalog.js";
 import {
@@ -156,7 +157,9 @@ export class CursorSessionsService {
     // A chat we just created is not open in any tab: headless is safe.
     const launched = await this.runHeadless({
       sessionId,
-      prompt: input.name ? `[session name: ${input.name}]\n\n${input.prompt}` : input.prompt,
+      prompt: input.name
+        ? `${t("sessions.cursorSessions.service.sessionNameHeader", { name: input.name })}\n\n${input.prompt}`
+        : input.prompt,
       workspace: input.workspace,
       force: this.deps.config().defaultForce,
     });
@@ -196,8 +199,7 @@ export class CursorSessionsService {
     if (!input.wake) return { note, woken: false as const, mode: "note_only" as const };
     const wake = await this.wake({
       id,
-      prompt:
-        "There are new messages in the WhatsApp assistant inbox (already included above). Read and handle them; answer in the chat.",
+      prompt: t("sessions.cursorSessions.service.newMessagesPrompt"),
       workspace: summary?.workspace ?? null,
       explicitHeadless: false,
       storePromptAsNote: false,
@@ -230,18 +232,14 @@ export class CursorSessionsService {
         // falls through to the note below
       }
       if (!BRIDGE_ACCEPTED.has(outcome)) {
-        return noteOnly(
-          `The chat is open on screen but the Desktop Bridge did not accept the message (${outcome}); the note stays in the box and no parallel headless session was started.`,
-        );
+        return noteOnly(t("sessions.cursorSessions.service.bridgeNotAccepted", { outcome }));
       }
       await cursorInboxMarkDelivered(root, input.id, notes);
       return { mode: "bridge", sessionId: input.id, bridgeStatus: outcome, inboxDelivered: notes.length };
     }
 
     if (state === "unknown" && !input.explicitHeadless) {
-      return noteOnly(
-        "Could not tell whether this chat is open on screen (Desktop Bridge off or unreadable), so no headless session was started to avoid a parallel run on an open chat; the note is in the box. To run it without a window anyway, repeat with headless=true.",
-      );
+      return noteOnly(t("sessions.cursorSessions.service.tabStateUnknown"));
     }
 
     if (!input.workspace) {

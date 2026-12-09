@@ -32,6 +32,8 @@ import type {
   DelegationRecord,
   DelegationState,
 } from "../core/agent-ports.js";
+/** Default idempotency window. */
+import { t } from "../i18n/index.js";
 import { SessionsError } from "./errors.js";
 import type { DelegationEntry, DelegationStore, SessionFlagsStore } from "./index-store.js";
 import type { LivenessDetector, LivenessState } from "./liveness.js";
@@ -45,8 +47,6 @@ import {
   nextDelegationDepth,
   prependNotifyPreamble,
 } from "./notify/index.js";
-
-/** Default idempotency window. */
 export const IDEMPOTENCY_WINDOW_MS = 10 * 60_000;
 /** Largest safe `setTimeout` delay (above it Node fires after 1 ms): "no limit" in the executor. */
 export const MAX_TIMER_MS = 2_147_483_647;
@@ -204,62 +204,53 @@ export class ProcessLiveLocks {
  * "arrived" or that the owner "will see it": only `completed`, `completed_not_relayed` and `relayed` say the
  * run finished and wrote to the session file; seeing the turn on screen is never claimed.
  */
-export const DELEGATION_STATE_PHRASES: Readonly<Record<DelegationState, string>> = {
-  queued: "Accepted and queued; nothing has run yet. Say only that it was accepted and is not done.",
-  awaiting_handoff:
-    "Not started: the target looks open on the owner's computer. The owner was asked to close it and say so, or to say to continue anyway. Say only that it is waiting for that answer.",
-  started: "Running now; no result yet. Say only that it was accepted and is running.",
-  completed:
-    "The run finished and its answer is stored; the owner has not been told yet. The turn was written to the session file; do not claim the owner has seen it.",
-  completed_not_relayed:
-    "The run finished and the turn was written to the session file, but the result message to the owner is still pending and is being retried. Do not claim the owner has seen it.",
-  relayed:
-    "The run finished, the turn was written to the session file and the result was delivered to the owner's chat. Do not claim the owner has seen it on the computer.",
-  failed:
-    "The run did not complete (see the failure class). The owner was told. Do not say it was delivered.",
-  timed_out_unknown:
-    "The daemon lost this run (restart or vanished process). Whether the turn was written is unknown; say exactly that.",
+export const DELEGATION_STATE_PHRASES: Readonly<Record<DelegationState, () => string>> = {
+  queued: () => t("sessions.delegationManager.phrase.queued"),
+  awaiting_handoff: () => t("sessions.delegationManager.phrase.awaitingHandoff"),
+  started: () => t("sessions.delegationManager.phrase.started"),
+  completed: () => t("sessions.delegationManager.phrase.completed"),
+  completed_not_relayed: () => t("sessions.delegationManager.phrase.completedNotRelayed"),
+  relayed: () => t("sessions.delegationManager.phrase.relayed"),
+  failed: () => t("sessions.delegationManager.phrase.failed"),
+  timed_out_unknown: () => t("sessions.delegationManager.phrase.timedOutUnknown"),
 };
 
 export function delegationStatePhrase(state: DelegationState): string {
-  return DELEGATION_STATE_PHRASES[state];
+  return DELEGATION_STATE_PHRASES[state]();
 }
 
-const money = (usd: number | null): string => (usd === null ? "unknown amount" : `US$ ${usd.toFixed(2)}`);
+const money = (usd: number | null): string =>
+  usd === null ? t("sessions.delegationManager.unknownAmount") : `US$ ${usd.toFixed(2)}`;
 
 /** Texts for the owner, built by the daemon (never model output). */
 export const OWNER_TEXTS = {
-  awaitingHandoff: (name: string): string =>
-    `The session "${name}" seems to be open in one of your editors or terminals. That is fine: the tab does not show the turn live, but when you close it and reopen it the history reloads and the turn appears. Just avoid typing in it while I work. Tell me "ready" when you want me to go ahead, or "continue anyway".`,
-  liveOverrideRisk: (): string =>
-    "If it is open on your Mac, the tab does not show my turn live, but when you close and reopen it the history reloads and the turn appears. Just avoid typing in it while I work.",
-  headsUp: (name: string): string =>
-    `I cannot tell whether the session "${name}" is open on your Mac. If it is, the tab does not show my turn live, but when you close and reopen it the history reloads and the turn appears. Just avoid typing in it while I work.`,
-  handBack: (sessionId: string): string =>
-    `I am done and the session is free. On your Mac, reopen it with \`claude --resume ${sessionId}\` (or pick it from the extension's session list).`,
+  awaitingHandoff: (name: string): string => t("sessions.delegationManager.owner.awaitingHandoff", { name }),
+  liveOverrideRisk: (): string => t("sessions.delegationManager.owner.liveOverrideRisk"),
+  headsUp: (name: string): string => t("sessions.delegationManager.owner.headsUp", { name }),
+  handBack: (sessionId: string): string => t("sessions.delegationManager.owner.handBack", { sessionId }),
   runOutput: (name: string, costUsd: number | null, sessionId: string): string =>
-    `The session "${name}" replied (cost ${money(costUsd)}). ${OWNER_TEXTS.handBack(sessionId)}`,
+    t("sessions.delegationManager.owner.runOutput", { name, cost: money(costUsd), sessionId }),
   failedBudget: (name: string, maxUsd: number | null, costUsd: number | null): string =>
-    `The session "${name}" stopped because it reached the per-run cost ceiling (${maxUsd === null ? "no ceiling configured" : `US$ ${maxUsd.toFixed(2)}`}; spent ${money(costUsd)}). What it already did is saved in the session. Do you want me to continue?`,
+    t("sessions.delegationManager.owner.failedBudget", {
+      name,
+      ceiling: maxUsd === null ? t("sessions.delegationManager.noCeiling") : `US$ ${maxUsd.toFixed(2)}`,
+      spent: money(costUsd),
+    }),
   failedTurns: (name: string, maxTurns: number): string =>
-    `The session "${name}" stopped because it reached the ceiling of ${maxTurns} turns per run. What it already did is saved in the session. Do you want me to continue?`,
-  failedCancelled: (name: string): string => `I cancelled the run in the session "${name}".`,
-  failedRefused: (name: string): string =>
-    `I could not send to the session "${name}" because another run was using it. Ask me again in a moment.`,
+    t("sessions.delegationManager.owner.failedTurns", { name, maxTurns }),
+  failedCancelled: (name: string): string => t("sessions.delegationManager.owner.failedCancelled", { name }),
+  failedRefused: (name: string): string => t("sessions.delegationManager.owner.failedRefused", { name }),
   failedGeneric: (name: string, detail: string): string =>
-    `The run in the session "${name}" failed (${detail}). Whatever got done may have been saved in the session.`,
+    t("sessions.delegationManager.owner.failedGeneric", { name, detail }),
   timedOut: (name: string, finalAnswer: boolean | null): string =>
-    `I lost track of the run in the session "${name}" (restart or the process vanished). ${
-      finalAnswer === true
-        ? "The transcript has a final answer saved."
-        : finalAnswer === false
-          ? "The transcript has no final answer saved."
-          : "I could not check whether a final answer is saved."
-    }`,
-  lostHandoff: (name: string): string =>
-    `I restarted before sending the request to the session "${name}", which was waiting for you to close the tab. Nothing was sent; ask me again.`,
+    finalAnswer === true
+      ? t("sessions.delegationManager.owner.timedOutFinalSaved", { name })
+      : finalAnswer === false
+        ? t("sessions.delegationManager.owner.timedOutFinalNone", { name })
+        : t("sessions.delegationManager.owner.timedOutFinalUnknown", { name }),
+  lostHandoff: (name: string): string => t("sessions.delegationManager.owner.lostHandoff", { name }),
   stuck: (name: string, minutes: number): string =>
-    `The session "${name}" has shown no sign of life for ${minutes} min; do you want me to cancel?`,
+    t("sessions.delegationManager.owner.stuck", { name, minutes }),
 } as const;
 
 // ---- ports --------------------------------------------------------------------------
@@ -660,7 +651,10 @@ export function createDelegationManager(deps: DelegationManagerDeps): SessionDel
           ? OWNER_TEXTS.failedTurns(name, deps.limits.maxTurns)
           : failureClass === "cancelled"
             ? OWNER_TEXTS.failedCancelled(name)
-            : OWNER_TEXTS.failedGeneric(name, result?.failure ?? "internal error");
+            : OWNER_TEXTS.failedGeneric(
+                name,
+                result?.failure ?? t("sessions.delegationManager.internalError"),
+              );
     const event = baseEvent(entry, prepared.sessionId, name, "run_failed", text);
     event.failureClass = failureClass;
     event.costUsd = entry.costUsd;
@@ -921,7 +915,7 @@ export function createDelegationManager(deps: DelegationManagerDeps): SessionDel
       if (existing && existing.state !== "failed" && existing.state !== "timed_out_unknown") {
         const info = await deps
           .describeSession(existing.targetSessionId ?? "")
-          .catch(() => ({ name: "unnamed", path: null }));
+          .catch(() => ({ name: t("sessions.delegationManager.unnamed"), path: null }));
         return acceptance(
           existing,
           { sessionId: existing.targetSessionId ?? "", sessionName: info.name },
@@ -1010,7 +1004,9 @@ export function createDelegationManager(deps: DelegationManagerDeps): SessionDel
     for (const row of rows) {
       if (controllers.has(row.id) || awaiting.has(row.id)) continue; // alive in this daemon
       const sessionId = row.targetSessionId ?? "";
-      const info = await deps.describeSession(sessionId).catch(() => ({ name: "unnamed", path: null }));
+      const info = await deps
+        .describeSession(sessionId)
+        .catch(() => ({ name: t("sessions.delegationManager.unnamed"), path: null }));
       if (row.state === "awaiting_handoff") {
         const next = transition(row.id, { state: "failed", failureClass: "cancelled", endedAt: clock.now() });
         await emit(
@@ -1040,7 +1036,9 @@ export function createDelegationManager(deps: DelegationManagerDeps): SessionDel
     let relayed = 0;
     for (const row of store.listByStates(["completed_not_relayed"])) {
       const sessionId = row.targetSessionId ?? "";
-      const info = await deps.describeSession(sessionId).catch(() => ({ name: "unnamed", path: null }));
+      const info = await deps
+        .describeSession(sessionId)
+        .catch(() => ({ name: t("sessions.delegationManager.unnamed"), path: null }));
       await relay(row.id, { sessionId, sessionName: info.name });
       if (store.get(row.id)?.state === "relayed") relayed++;
     }
