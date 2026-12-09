@@ -45,7 +45,7 @@ import { DefaultTriggerPolicy, InboxWatcher, LateMessages, LoopGuard } from "./i
 import { RunLimiter, SelfSendRateLimiter } from "./limits.js";
 import { type AgentRuntimeApi, agentModule, bindAgent, type SimulateInput, unbindAgent } from "./module.js";
 import { AgentPipeline, type PipelineDeps } from "./pipeline.js";
-import { ASSISTANT_PERSONA, groupAssistantPersona } from "./prompt.js";
+import { assistantPersona, groupAssistantPersona } from "./prompt.js";
 import { defaultRedactor } from "./reply/redactor.js";
 import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
@@ -482,7 +482,7 @@ class AgentRuntime implements AssistantRuntime {
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
                 allowedTools: parts.allowedTools ?? [],
-                appendSystemPrompt: ASSISTANT_PERSONA,
+                appendSystemPrompt: assistantPersona(),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
