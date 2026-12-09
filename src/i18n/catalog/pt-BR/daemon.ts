@@ -53,7 +53,7 @@ const ptBR: Shape<typeof en> = {
       answersMeanwhileOne: "{accounts} responde enquanto isso",
       answersMeanwhileMany: "{accounts} respondem enquanto isso",
       devWaitUntil: "; as sessões de dev esperam até lá",
-      blockedUntil: "bloqueada até {at} (limite de uso)",
+      blockedUntil: "bloqueado até {at} (limite de uso do plano)",
       limitNoReset: "no limite de uso, sem horário de liberação informado; tenta de novo depois de {at}",
       loginNotChecked: "; login não conferido",
       ok: "ok ({details})",
@@ -209,7 +209,7 @@ const ptBR: Shape<typeof en> = {
     codeRequestReplaced:
       "O pedido de código que eu tinha feito antes foi trocado por este novo. Vale só o código do pedido mais recente.",
     watchRead:
-      "Se não ler o recado em {minutes} min, eu tento acordá-la de novo e, se ainda não ler, aviso você.",
+      "Se ela não ler em {minutes} min, eu tento acordá-la de novo e, se ainda assim não ler, te aviso.",
     openList: {
       cannotChange: "Não consigo mexer na lista daqui agora. Peça pela sessão de manutenção.",
       askCode:
