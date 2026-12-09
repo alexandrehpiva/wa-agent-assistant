@@ -28,6 +28,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Clock } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import {
   buildGrantRequestText,
   buildRevokedText,
@@ -140,35 +141,46 @@ export interface ScrubOutcomePort {
 export const OWN_TEXT_SITUATIONS = ["request_gone", "not_enrolled", "unavailable", "grant_failed"] as const;
 export type OwnTextSituation = (typeof OWN_TEXT_SITUATIONS)[number];
 
+/**
+ * Own texts by situation. Getters, so each read is translated in the current locale. Values are a new array each time.
+ */
 export const OWN_TEXTS: Readonly<Record<OwnTextSituation, readonly string[]>> = {
-  request_gone: [
-    "That unlock request is no longer waiting for a code. If you still want it, ask me again.",
-    "Time ran out and I have nothing waiting for the code anymore. Ask me again if you still want it.",
-    "There is no unlock request waiting here anymore. If you want, ask me again.",
-    "That request got left behind and no longer expects a code. Let me know if you want to redo it.",
-    "Oops, that request ran out of time. If you still need it, just ask me again.",
-  ],
-  not_enrolled: [
-    "I don't have your authenticator app set up yet. On the Mac, run the code setup command and scan the QR.",
-    "Your authenticator app hasn't been set up with me yet. Do the setup on the Mac, scanning the QR, and ask me again.",
-    "I couldn't find any authenticator app set up. Just set it up on the Mac (takes about 2 minutes) and ask me again.",
-    "The confirmation code still needs to be set up on the Mac. After that I'll accept the 6 digits here.",
-    "Without an authenticator app set up I can't check the code. Set it up on the Mac and call me again.",
-  ],
-  unavailable: [
-    "I couldn't check the code right now, the Mac's password vault didn't respond. Try again in a moment.",
-    "There was a problem reading what I need to check on the Mac. Send the code again in a moment.",
-    "I couldn't verify right now because the Mac's password vault didn't open. Send me the code again shortly.",
-    "Something failed while checking the code on the Mac. Wait a bit and try again.",
-    "I couldn't check the code this time, the Mac didn't allow access. Try again in a moment.",
-  ],
-  grant_failed: [
-    "The code was right, but I couldn't unlock. Ask me again and I'll retry.",
-    "I checked the code, but something prevented the unlock. Please ask me again.",
-    "Right code, but the unlock didn't go through. Can you ask me again?",
-    "The code worked, but I couldn't finish unlocking. Ask me once more.",
-    "The code check passed, but the unlock failed. Ask me again and I'll redo it.",
-  ],
+  get request_gone() {
+    return [
+      t("unlockSecrets.chatGrant.ownTexts.requestGone.variant1"),
+      t("unlockSecrets.chatGrant.ownTexts.requestGone.variant2"),
+      t("unlockSecrets.chatGrant.ownTexts.requestGone.variant3"),
+      t("unlockSecrets.chatGrant.ownTexts.requestGone.variant4"),
+      t("unlockSecrets.chatGrant.ownTexts.requestGone.variant5"),
+    ];
+  },
+  get not_enrolled() {
+    return [
+      t("unlockSecrets.chatGrant.ownTexts.notEnrolled.variant1"),
+      t("unlockSecrets.chatGrant.ownTexts.notEnrolled.variant2"),
+      t("unlockSecrets.chatGrant.ownTexts.notEnrolled.variant3"),
+      t("unlockSecrets.chatGrant.ownTexts.notEnrolled.variant4"),
+      t("unlockSecrets.chatGrant.ownTexts.notEnrolled.variant5"),
+    ];
+  },
+  get unavailable() {
+    return [
+      t("unlockSecrets.chatGrant.ownTexts.unavailable.variant1"),
+      t("unlockSecrets.chatGrant.ownTexts.unavailable.variant2"),
+      t("unlockSecrets.chatGrant.ownTexts.unavailable.variant3"),
+      t("unlockSecrets.chatGrant.ownTexts.unavailable.variant4"),
+      t("unlockSecrets.chatGrant.ownTexts.unavailable.variant5"),
+    ];
+  },
+  get grant_failed() {
+    return [
+      t("unlockSecrets.chatGrant.ownTexts.grantFailed.variant1"),
+      t("unlockSecrets.chatGrant.ownTexts.grantFailed.variant2"),
+      t("unlockSecrets.chatGrant.ownTexts.grantFailed.variant3"),
+      t("unlockSecrets.chatGrant.ownTexts.grantFailed.variant4"),
+      t("unlockSecrets.chatGrant.ownTexts.grantFailed.variant5"),
+    ];
+  },
 };
 
 function hashIndex(requestId: string, situation: string, count: number): number {
@@ -190,21 +202,27 @@ class OwnVoice {
   }
 }
 
-export const EMPTY_LIST_TEXTS: readonly string[] = [
-  "Nothing is unlocked right now. All sessions ask for permission as usual.",
-  "Nothing is unlocked at the moment: everything keeps asking for permission as usual.",
-  "There is no bypass anywhere at the moment, everything keeps asking for permission.",
-  "Nothing is unlocked for now, sessions keep asking before acting.",
-  "No active unlock right now. Everything keeps asking for permission.",
-];
+/** Texts of an empty list, in the owner's language. */
+export function emptyListTexts(): readonly string[] {
+  return [
+    t("unlockSecrets.chatGrant.emptyList.variant1"),
+    t("unlockSecrets.chatGrant.emptyList.variant2"),
+    t("unlockSecrets.chatGrant.emptyList.variant3"),
+    t("unlockSecrets.chatGrant.emptyList.variant4"),
+    t("unlockSecrets.chatGrant.emptyList.variant5"),
+  ];
+}
 
-export const NOTHING_TO_REVOKE_TEXTS: readonly string[] = [
-  "That one already had no bypass, so I changed nothing.",
-  "There was no bypass on that one, I left it as it was.",
-  "There was no active unlock here, nothing to remove.",
-  "It already had no bypass, I didn't need to change anything.",
-  "Nothing to remove: it already asked for permission as usual.",
-];
+/** Texts of a revocation that changed nothing, in the owner's language. */
+export function nothingToRevokeTexts(): readonly string[] {
+  return [
+    t("unlockSecrets.chatGrant.nothingToRevoke.variant1"),
+    t("unlockSecrets.chatGrant.nothingToRevoke.variant2"),
+    t("unlockSecrets.chatGrant.nothingToRevoke.variant3"),
+    t("unlockSecrets.chatGrant.nothingToRevoke.variant4"),
+    t("unlockSecrets.chatGrant.nothingToRevoke.variant5"),
+  ];
+}
 
 // ---- service types ---------------------------------------------------------------------------------------
 
@@ -352,11 +370,13 @@ export interface ChatGrantDeps {
   newId?: () => string;
 }
 
-/** Default target of the standing unlock (marker "all sessions"). */
-const STANDING_NAME = "all sessions";
+/** Default target of the standing unlock (marker "all sessions"), in the owner's language. */
+const standingName = (): string => t("unlockSecrets.chatGrant.allSessionsName");
 
-const sayNothingToRevoke = (seed: string): string =>
-  NOTHING_TO_REVOKE_TEXTS[hashIndex(seed, "nothing_to_revoke", NOTHING_TO_REVOKE_TEXTS.length)] as string;
+const sayNothingToRevoke = (seed: string): string => {
+  const pool = nothingToRevokeTexts();
+  return pool[hashIndex(seed, "nothing_to_revoke", pool.length)] as string;
+};
 
 export class ChatGrantService {
   private readonly own = new OwnVoice();
@@ -415,15 +435,15 @@ export class ChatGrantService {
     };
     const what =
       input.scope === "all_sessions"
-        ? "on all sessions"
-        : `on session "${sanitizeDisplayName(input.session ?? "")}"`;
+        ? t("unlockSecrets.chatGrant.cardOnAllSessions")
+        : t("unlockSecrets.chatGrant.cardOnSession", { name: sanitizeDisplayName(input.session ?? "") });
     const expiry =
       input.noExpiry === true
-        ? ", with no expiry"
+        ? t("unlockSecrets.chatGrant.cardNoExpiry")
         : input.expiresInMinutes !== undefined
-          ? `, ${describeExpiry(input.expiresInMinutes * 60)}`
+          ? t("unlockSecrets.chatGrant.cardExpiry", { expiry: describeExpiry(input.expiresInMinutes * 60) })
           : "";
-    const text = `Request to unlock bypass ${what}${expiry}, made in a turn that read third-party content. If you asked for it, reply 1 and I'll ask for the authenticator code. If you didn't, ignore this.`;
+    const text = t("unlockSecrets.chatGrant.cardText", { what, expiry });
     const sent = await this.tell(text);
     if (!sent)
       throw new GrantRefusedError("send_failed", "Could not send the confirmation card; nothing was asked.");
@@ -455,16 +475,16 @@ export class ChatGrantService {
     const card = this.confirmCard;
     if (!card || card.id !== id || this.deps.clock.now() >= card.expiresAt) {
       if (card && this.deps.clock.now() >= card.expiresAt) this.confirmCard = null;
-      return "That unlock card is no longer open.";
+      return t("unlockSecrets.chatGrant.cardNotOpen");
     }
     this.confirmCard = null;
-    if (!yes) return "Alright, I did not request any unlock.";
+    if (!yes) return t("unlockSecrets.chatGrant.cardDeclined");
     try {
       await this.openRequest(card.input, null, card.input.noExpiry === true);
       return null;
     } catch (error) {
       if (error instanceof GrantRefusedError && error.details?.ownerNotified === true) return null;
-      return "I could not ask for the code right now.";
+      return t("unlockSecrets.chatGrant.couldNotAsk");
     }
   }
 
@@ -587,7 +607,7 @@ export class ChatGrantService {
         validUntil,
         target: { scope: input.scope, sessionId: resolved.sessionId, name: resolved.name },
         expiresInSec,
-        note: "The daemon already asked the owner for the authenticator code, naming the session and the expiry. End your turn with an EMPTY final answer (no text at all) unless the owner asked something else in this message; then answer only that. Never mention the code, never ask whether he wants it, never repeat the ask and never request it again until this one ends.",
+        note: t("unlockSecrets.chatGrant.requestNote"),
       };
     } finally {
       this.reserving = false;
@@ -700,7 +720,10 @@ export class ChatGrantService {
     this.finish(request.id, "granted", now);
     const base = this.markerOf(request.targetKind, request.targetId);
     const target: MarkerTarget = { ...base, name: this.names.get(request.id) ?? base.name ?? null };
-    const unlocks = `the bypass ${describeUnlockedThing(target).on}, ${describeExpiry(request.requestedExpiresSec)}`;
+    const unlocks = t("unlockSecrets.chatGrant.unlocks", {
+      on: describeUnlockedThing(target).on,
+      expiry: describeExpiry(request.requestedExpiresSec),
+    });
     let deletion: MessageDeletion = "failed";
     try {
       deletion = await this.deps.scrub.outcomeOf(event.chatJid, event.messageId);
@@ -727,7 +750,7 @@ export class ChatGrantService {
     let target: MarkerTarget;
     if (input.scope === "all_sessions") {
       selector = { targetKind: "run_kind", targetId: STANDING_SESSIONS_ID };
-      target = { kind: "run_kind", id: STANDING_SESSIONS_ID, name: STANDING_NAME };
+      target = { kind: "run_kind", id: STANDING_SESSIONS_ID, name: standingName() };
     } else if (input.scope === "session") {
       const resolved = await this.resolveSession(input.session);
       selector = { targetKind: "session", targetId: resolved.id };
@@ -742,8 +765,8 @@ export class ChatGrantService {
       revoked,
       ownerNotified,
       note: ownerNotified
-        ? "The daemon already confirmed this to the owner; do not repeat the confirmation."
-        : "The confirmation could not be sent to the owner; tell him in your own words.",
+        ? t("unlockSecrets.chatGrant.revokeConfirmed")
+        : t("unlockSecrets.chatGrant.revokeNotSent"),
     };
   }
 
@@ -762,17 +785,20 @@ export class ChatGrantService {
       expiresAt: row.record.expiresAt,
     }));
     if (described.length === 0) {
-      const text = EMPTY_LIST_TEXTS[hashIndex(`${now}`, "empty_list", EMPTY_LIST_TEXTS.length)] as string;
+      const pool = emptyListTexts();
+      const text = pool[hashIndex(`${now}`, "empty_list", pool.length)] as string;
       return { items, text };
     }
     const lines = described.map((row) => {
       const remaining =
         row.record.expiresAt === null
-          ? "with no expiry"
-          : `still valid ${describeExpiry(Math.max(60, Math.round((row.record.expiresAt - now) / 1000)))}`;
+          ? t("unlockSecrets.chatGrant.listNoExpiry")
+          : t("unlockSecrets.chatGrant.listStillValid", {
+              expiry: describeExpiry(Math.max(60, Math.round((row.record.expiresAt - now) / 1000))),
+            });
       return row.role === "exclusion" ? row.marker : `${row.marker}, ${remaining}`;
     });
-    return { items, text: `This is unlocked right now:\n${lines.join("\n")}` };
+    return { items, text: t("unlockSecrets.chatGrant.listHeader", { lines: lines.join("\n") }) };
   }
 
   // ---- internals -------------------------------------------------------------------------------------
@@ -877,9 +903,9 @@ export class ChatGrantService {
     if (input.scope === "all_sessions") {
       return {
         target: { kind: "run_kind", id: STANDING_SESSIONS_ID },
-        marker: { kind: "run_kind", id: STANDING_SESSIONS_ID, name: STANDING_NAME },
+        marker: { kind: "run_kind", id: STANDING_SESSIONS_ID, name: standingName() },
         sessionId: null,
-        name: STANDING_NAME,
+        name: standingName(),
       };
     }
     const session = await this.resolveSession(input.session);
@@ -892,7 +918,7 @@ export class ChatGrantService {
   }
 
   private markerOf(kind: "session" | "routine" | "run_kind", id: string): MarkerTarget {
-    if (kind === "run_kind" && id === STANDING_SESSIONS_ID) return { kind, id, name: STANDING_NAME };
+    if (kind === "run_kind" && id === STANDING_SESSIONS_ID) return { kind, id, name: standingName() };
     return this.deps.unlocks.markerTarget({ kind, id });
   }
 

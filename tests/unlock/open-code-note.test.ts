@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSessionsDescriptor } from "../../src/sessions/descriptor.js";
-import { OPEN_CODE_REQUEST_NOTE, withOpenCodeNote } from "../../src/unlock/open-code-note.js";
+import { openCodeRequestNote, withOpenCodeNote } from "../../src/unlock/open-code-note.js";
 import { createUnlockDescriptor } from "../../src/unlock/unlock-tools.js";
 
 const CTX = { actor: "assistant" as const, runId: "run-1" } as never;
@@ -8,9 +8,9 @@ const CTX = { actor: "assistant" as const, runId: "run-1" } as never;
 describe("open code request note for the model", () => {
   it("Given a pending code request, when wrapping a tool result, then the note tells the model not to say it failed", () => {
     const out = withOpenCodeNote({ requestId: "r1" }, true);
-    expect(out).toEqual({ requestId: "r1", ownerNote: OPEN_CODE_REQUEST_NOTE });
-    expect(OPEN_CODE_REQUEST_NOTE).toMatch(/already asked/);
-    expect(OPEN_CODE_REQUEST_NOTE).toMatch(/Do not tell him it failed/);
+    expect(out).toEqual({ requestId: "r1", ownerNote: openCodeRequestNote() });
+    expect(openCodeRequestNote()).toMatch(/already asked/);
+    expect(openCodeRequestNote()).toMatch(/Do not tell him it failed/);
   });
 
   it("Given no pending request, when wrapping, then the result is untouched", () => {
@@ -29,7 +29,7 @@ describe("open code request note for the model", () => {
       sessionCode: "ABCD1234",
       sessionName: "teste",
       phrase: "p",
-      ownerNote: OPEN_CODE_REQUEST_NOTE,
+      ownerNote: openCodeRequestNote(),
     };
     const descriptor = createSessionsDescriptor({
       service: () => ({ delegations: { accept: async () => accepted } }) as never,
@@ -38,7 +38,7 @@ describe("open code request note for the model", () => {
       { projectDir: "/tmp/x", prompt: "oi", delegated: "readonly" },
       CTX,
     );
-    expect(out).toMatchObject({ accepted: true, ownerNote: OPEN_CODE_REQUEST_NOTE });
+    expect(out).toMatchObject({ accepted: true, ownerNote: openCodeRequestNote() });
   });
 
   it("Given an accepted create without the note, when the create route answers, then no note appears", async () => {
@@ -77,6 +77,6 @@ describe("open code request note for the model", () => {
         }) as never,
     });
     const out = await descriptor.rpcRoutes.unlockRequest?.call({ scope: "all_sessions" }, CTX);
-    expect(out).toMatchObject({ ownerNote: OPEN_CODE_REQUEST_NOTE });
+    expect(out).toMatchObject({ ownerNote: openCodeRequestNote() });
   });
 });
