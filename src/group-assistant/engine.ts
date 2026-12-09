@@ -17,6 +17,7 @@ import type { ListMessagesInput } from "../core/api.js";
 import { sanitizeOutboundText } from "../core/sanitize-outbound.js";
 import { isoLocal } from "../core/text.js";
 import { type Message, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { type GroupAssistantConfig, groupPurpose } from "../policy/group-assistant-config.js";
 import {
   BROWSER_SESSION_LIMITS,
@@ -46,9 +47,9 @@ import { renderList, type ShoppingListStore } from "./shopping-list.js";
 import type { SkillsPort } from "./skills.js";
 import type { GroupStore } from "./store.js";
 import {
-  GROUP_FAILURE_REPLY,
-  GROUP_VOICE_FAILURE_REPLY,
-  GROUP_VOICE_TOO_LONG_REPLY,
+  groupFailureReply,
+  groupVoiceFailureReply,
+  groupVoiceTooLongReply,
   limitOwnerNotice,
   type ScheduleOrigin,
   scheduleOutcomeLine,
@@ -211,7 +212,9 @@ interface GroupState {
   sessionAsks: number[];
 }
 
-const PHOTO_DEFAULT_CAPTION = "Listing photo";
+function photoDefaultCaption(): string {
+  return t("groupAssistant.engine.photoDefaultCaption");
+}
 
 const key = (jid: string): string => jid.toLowerCase();
 
@@ -231,7 +234,7 @@ function describeTarget(raw: string): string {
 
 /** Photo caption: signature, clean text (no secrets or control characters) and a size cap. */
 function photoCaption(prefix: string, caption: string | undefined): string {
-  const text = (caption ?? "").trim() === "" ? PHOTO_DEFAULT_CAPTION : (caption ?? "").trim();
+  const text = (caption ?? "").trim() === "" ? photoDefaultCaption() : (caption ?? "").trim();
   const clean = sanitizeOutboundText(redactSecrets(text, { keepUrls: true }).text)
     .replace(/\s+/g, " ")
     .trim();
@@ -239,7 +242,7 @@ function photoCaption(prefix: string, caption: string | undefined): string {
     clean.length > GROUP_LIMITS.photoCaptionMaxChars
       ? `${clean.slice(0, GROUP_LIMITS.photoCaptionMaxChars - 3)}...`
       : clean;
-  return `${prefix}${cut === "" ? PHOTO_DEFAULT_CAPTION : cut}`;
+  return `${prefix}${cut === "" ? photoDefaultCaption() : cut}`;
 }
 
 /** One fixed notice per reason (two notes that are too long become a single sentence). */
@@ -247,7 +250,7 @@ function voiceNoticesOf(unheard: readonly { reason: string }[]): string[] {
   if (unheard.length === 0) return [];
   const notices = new Set(
     unheard.map((u) =>
-      TOO_LONG_REASONS.includes(u.reason) ? GROUP_VOICE_TOO_LONG_REPLY : GROUP_VOICE_FAILURE_REPLY,
+      TOO_LONG_REASONS.includes(u.reason) ? groupVoiceTooLongReply() : groupVoiceFailureReply(),
     ),
   );
   return [...notices];
@@ -500,7 +503,7 @@ export class GroupAssistantEngine {
       // A stop or reload with the run in flight is not a group failure: no notice, not counted toward suspension.
       if (this.isStopping()) return "interrupted";
       this.deps.audit({ action: "group_reply", chatJid: group.jid, outcome: "error", detail: "run_failed" });
-      await this.sendParts(group, messages, GROUP_FAILURE_REPLY).catch(() => undefined);
+      await this.sendParts(group, messages, groupFailureReply()).catch(() => undefined);
       return "failed";
     }
     let parsed = parseGroupOutput(run.text);
@@ -528,7 +531,7 @@ export class GroupAssistantEngine {
             outcome: "error",
             detail: "run_failed",
           });
-          await this.sendParts(group, messages, GROUP_FAILURE_REPLY).catch(() => undefined);
+          await this.sendParts(group, messages, groupFailureReply()).catch(() => undefined);
           return "failed";
         } else {
           run = again;
@@ -1036,9 +1039,9 @@ export class GroupAssistantEngine {
   async undoSchedule(cardId: string): Promise<string> {
     const cards = this.deps.undoCards;
     const entry = cards?.take(cardId) ?? null;
-    if (!cards || !entry || !this.deps.schedule) return "That card is no longer open.";
+    if (!cards || !entry || !this.deps.schedule) return t("groupAssistant.engine.cardNoLongerOpen");
     const group = this.deps.groups().find((g) => key(g.jid) === key(entry.groupJid));
-    if (!group) return "That group is no longer configured, so I did not touch the schedule.";
+    if (!group) return t("groupAssistant.engine.groupNotConfigured");
     const result = await this.deps.schedule.restore(group.schedules, entry.routine, entry.previous);
     this.deps.audit({
       action: "group_schedule_undo",

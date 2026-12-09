@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCardPrompt, type CardBrief, parseCardVerdict } from "../../src/agent/cards/interpreter.js";
-import { memberLabel, UNNAMED_MEMBER_LABEL } from "../../src/group-assistant/context.js";
+import { memberLabel, unnamedMemberLabel } from "../../src/group-assistant/context.js";
 import { SCHEDULE_UNDO_TTL_MS, ScheduleUndoCards } from "../../src/group-assistant/undo-cards.js";
 import { engineRig, GROUP, groupConfig, MEMBER, ROUTINE, STRANGER } from "./helpers.js";
 
@@ -35,8 +35,8 @@ describe("owner notice of a schedule change made by the group", () => {
   });
 
   it("given a member whose display name is a phone number, when the notice is built, then it says 'unnamed member'", () => {
-    expect(memberLabel("+55 11 95555-0000")).toBe(UNNAMED_MEMBER_LABEL);
-    expect(memberLabel(null)).toBe(UNNAMED_MEMBER_LABEL);
+    expect(memberLabel("+55 11 95555-0000")).toBe(unnamedMemberLabel());
+    expect(memberLabel(null)).toBe(unnamedMemberLabel());
     expect(memberLabel("Visitor")).toBe("Visitor");
   });
 

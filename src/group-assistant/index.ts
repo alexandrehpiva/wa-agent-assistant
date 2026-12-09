@@ -19,7 +19,7 @@ export {
 export { fetchPhoto, isPublicAddress, sniffImage } from "./photo-fetch.js";
 export { inputFileName, resizePhoto } from "./photo-resize.js";
 export { buildGroupPrompt, GROUP_RULES, parseGroupOutput } from "./prompt.js";
-export { checkReply, findUngrounded, UNGROUNDED_REPLY } from "./reply-check.js";
+export { checkReply, findUngrounded, ungroundedReply } from "./reply-check.js";
 export {
   type AmeshPort,
   type AmeshRoutine,
