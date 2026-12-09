@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import type { NewMessagesInput } from "../../core/api.js";
 import type { Message, MessageKind } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import { type Call, type CliContext, UsageError } from "../context.js";
 import { parsePositiveInt, parseTime } from "../parse.js";
 import { formatBytes, renderChatTable, renderMessages, renderTable } from "../render.js";
@@ -29,7 +30,7 @@ function optionalInt(call: Call, key: string, flag: string): number | undefined 
 function newMessagesInput(call: Call): NewMessagesInput {
   const sinceSeq = call.opts.sinceSeq === undefined ? undefined : Number(call.opts.sinceSeq);
   if (sinceSeq !== undefined && (!Number.isInteger(sinceSeq) || sinceSeq < 0)) {
-    throw new UsageError("--since-seq must be a non-negative integer");
+    throw new UsageError(t("cliData.read.sinceSeqInvalid"));
   }
   return {
     ...(sinceSeq !== undefined ? { sinceSeq } : {}),
@@ -40,25 +41,27 @@ function newMessagesInput(call: Call): NewMessagesInput {
 }
 
 function renderNew(items: Message[], cursor: number, timeZone: string | null, notice?: string): string {
-  const note = notice ? `\n\nnote: ${notice}` : "";
-  return `${renderMessages(items, timeZone)}\n\ncursor: ${cursor}  (pass it as --since-seq next time)${note}`;
+  const messages = renderMessages(items, timeZone);
+  return notice
+    ? t("cliData.read.cursorLineWithNote", { messages, cursor: String(cursor), notice })
+    : t("cliData.read.cursorLine", { messages, cursor: String(cursor) });
 }
 
 export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("chats")
-      .description("List chats, most recent first")
-      .option("-n, --limit <count>", "how many chats (max 200)")
-      .option("--unread", "only chats with unread messages")
-      .option("--kind <kind>", "user | group | all")
-      .option("-q, --query <text>", "filter by name")
-      .option("--cursor <cursor>", "continue from a previous page")
-      .addHelpText("after", "\nExamples:\n  $ wa chats --unread\n  $ wa chats -q family -n 5 --json"),
+      .description(t("cliData.read.chatsDescription"))
+      .option("-n, --limit <count>", t("cliData.read.limitChats"))
+      .option("--unread", t("cliData.read.unreadOption"))
+      .option("--kind <kind>", t("cliData.read.kindChatsOption"))
+      .option("-q, --query <text>", t("cliData.read.queryOption"))
+      .option("--cursor <cursor>", t("cliData.read.cursorOption"))
+      .addHelpText("after", t("cliData.read.chatsHelp")),
     async (call) => {
       const kind = call.opts.kind as string | undefined;
       if (kind && !["user", "group", "all"].includes(kind))
-        throw new UsageError("--kind must be user, group or all");
+        throw new UsageError(t("cliData.read.chatsKindInvalid"));
       const api = await ctx.api();
       const page = await api.listChats({
         ...(call.opts.limit !== undefined ? { limit: optionalInt(call, "limit", "--limit") } : {}),
@@ -68,17 +71,18 @@ export function registerRead(program: Command, ctx: CliContext): void {
         ...(call.opts.cursor ? { cursor: String(call.opts.cursor) } : {}),
       });
       const timeZone = await ctx.timeZone();
-      await ctx.emit(
-        call,
-        page,
-        () =>
-          `${renderChatTable(page.items, ctx.now(), timeZone)}${page.nextCursor ? `\n\nMore: wa chats --cursor ${page.nextCursor}` : ""}`,
-      );
+      await ctx.emit(call, page, () => {
+        const table = renderChatTable(page.items, ctx.now(), timeZone);
+        return page.nextCursor ? t("cliData.read.chatsMore", { table, cursor: page.nextCursor }) : table;
+      });
     },
   );
 
   ctx.action(
-    program.command("chat").description("Show one chat").argument("<chat>", "JID, phone number or name"),
+    program
+      .command("chat")
+      .description(t("cliData.read.chatDescription"))
+      .argument("<chat>", t("cliData.read.chatArg")),
     async (call) => {
       const chat = await (await ctx.api()).getChat(call.args[0] ?? "");
       const timeZone = await ctx.timeZone();
@@ -89,25 +93,21 @@ export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("messages")
-      .description("Read the messages of a chat (shown oldest to newest)")
-      .argument("<chat>", "JID, phone number or name")
-      .option("-n, --limit <count>", "how many messages (max 200)", "30")
-      .option("--before <time>", 'only older than: ISO date, epoch ms, or relative ("2h", "3d")')
-      .option("--cursor <cursor>", "continue from a previous page (never skips messages sharing a timestamp)")
-      .option("--after <time>", "only newer than")
-      .option("--from-me", "only messages you sent")
-      .option("--from-others", "only messages you received")
-      .option("--kind <kind>", `only this kind (${MESSAGE_KINDS.join("|")})`)
-      .addHelpText(
-        "after",
-        "\nExamples:\n  $ wa messages Maria -n 20\n  $ wa messages 5511999999999 --after 2h\n  $ wa messages 120363000000000000@g.us --from-others --json",
-      ),
+      .description(t("cliData.read.messagesDescription"))
+      .argument("<chat>", t("cliData.read.chatArg"))
+      .option("-n, --limit <count>", t("cliData.read.limitMessages"), "30")
+      .option("--before <time>", t("cliData.read.beforeOption"))
+      .option("--cursor <cursor>", t("cliData.read.cursorMessagesOption"))
+      .option("--after <time>", t("cliData.read.afterOption"))
+      .option("--from-me", t("cliData.read.fromMeOption"))
+      .option("--from-others", t("cliData.read.fromOthersOption"))
+      .option("--kind <kind>", t("cliData.read.kindOption", { kinds: MESSAGE_KINDS.join("|") }))
+      .addHelpText("after", t("cliData.read.messagesHelp")),
     async (call) => {
-      if (call.opts.fromMe && call.opts.fromOthers)
-        throw new UsageError("Use only one of --from-me and --from-others");
+      if (call.opts.fromMe && call.opts.fromOthers) throw new UsageError(t("cliData.read.fromFlagsConflict"));
       const kind = call.opts.kind as string | undefined;
       if (kind && !MESSAGE_KINDS.includes(kind as MessageKind))
-        throw new UsageError(`--kind must be one of ${MESSAGE_KINDS.join(", ")}`);
+        throw new UsageError(t("cliData.read.kindMustBeOneOf", { kinds: MESSAGE_KINDS.join(", ") }));
       const now = ctx.now();
       const page = await (await ctx.api()).listMessages({
         chat: call.args[0] ?? "",
@@ -120,22 +120,26 @@ export function registerRead(program: Command, ctx: CliContext): void {
         ...(kind ? { kind } : {}),
       });
       const timeZone = await ctx.timeZone();
-      await ctx.emit(
-        call,
-        page,
-        () =>
-          `${renderMessages(page.items, timeZone)}${page.nextCursor ? `\n\nOlder: wa messages ${call.args[0] ?? ""} --cursor ${page.nextCursor}` : ""}`,
-      );
+      await ctx.emit(call, page, () => {
+        const messages = renderMessages(page.items, timeZone);
+        return page.nextCursor
+          ? t("cliData.read.messagesOlder", {
+              messages,
+              chat: call.args[0] ?? "",
+              cursor: page.nextCursor,
+            })
+          : messages;
+      });
     },
   );
 
   ctx.action(
     program
       .command("search")
-      .description("Full-text search over stored messages")
-      .argument("<query>", "words to look for")
-      .option("--chat <chat>", "limit to one chat")
-      .option("-n, --limit <count>", "max results"),
+      .description(t("cliData.read.searchDescription"))
+      .argument("<query>", t("cliData.read.queryWords"))
+      .option("--chat <chat>", t("cliData.read.chatLimitOption"))
+      .option("-n, --limit <count>", t("cliData.read.maxResults")),
     async (call) => {
       const items = await (await ctx.api()).searchMessages({
         query: call.args[0] ?? "",
@@ -150,9 +154,9 @@ export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("contacts")
-      .description("Search contacts by name or phone")
-      .argument("<query>", "name or phone fragment")
-      .option("-n, --limit <count>", "max results"),
+      .description(t("cliData.read.contactsDescription"))
+      .argument("<query>", t("cliData.read.contactQuery"))
+      .option("-n, --limit <count>", t("cliData.read.maxResults")),
     async (call) => {
       const items = await (await ctx.api()).searchContacts({
         query: call.args[0] ?? "",
@@ -160,11 +164,17 @@ export function registerRead(program: Command, ctx: CliContext): void {
       });
       await ctx.emit(call, items, () =>
         renderTable(items, [
-          { header: "name", value: (c) => c.name ?? c.verifiedName ?? c.pushName ?? "" },
-          { header: "profile", value: (c) => c.pushName ?? "" },
-          { header: "phone", value: (c) => c.phone ?? "" },
-          { header: "jid", value: (c) => c.jid, max: 40 },
-          { header: "business", value: (c) => (c.isBusiness ? "yes" : "") },
+          {
+            header: t("cliData.read.headerName"),
+            value: (c) => c.name ?? c.verifiedName ?? c.pushName ?? "",
+          },
+          { header: t("cliData.read.headerProfile"), value: (c) => c.pushName ?? "" },
+          { header: t("cliData.read.headerPhone"), value: (c) => c.phone ?? "" },
+          { header: t("cliData.read.headerJid"), value: (c) => c.jid, max: 40 },
+          {
+            header: t("cliData.read.headerBusiness"),
+            value: (c) => (c.isBusiness ? t("cliData.read.yes") : ""),
+          },
         ]),
       );
     },
@@ -173,9 +183,9 @@ export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("groups")
-      .description("List the groups you belong to")
-      .argument("[query]", "filter by group name")
-      .option("-n, --limit <count>", "max results"),
+      .description(t("cliData.read.groupsDescription"))
+      .argument("[query]", t("cliData.read.groupQuery"))
+      .option("-n, --limit <count>", t("cliData.read.maxResults")),
     async (call) => {
       const items = await (await ctx.api()).listGroups({
         ...(call.args[0] ? { query: call.args[0] } : {}),
@@ -183,9 +193,13 @@ export function registerRead(program: Command, ctx: CliContext): void {
       });
       await ctx.emit(call, items, () =>
         renderTable(items, [
-          { header: "group", value: (g) => g.subject, max: 36 },
-          { header: "jid", value: (g) => g.jid, max: 36 },
-          { header: "members", value: (g) => String(g.participants.length), align: "right" },
+          { header: t("cliData.read.headerGroup"), value: (g) => g.subject, max: 36 },
+          { header: t("cliData.read.headerJid"), value: (g) => g.jid, max: 36 },
+          {
+            header: t("cliData.read.headerMembers"),
+            value: (g) => String(g.participants.length),
+            align: "right",
+          },
         ]),
       );
     },
@@ -194,15 +208,12 @@ export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("new")
-      .description("List messages received since a cursor (without waiting)")
-      .option("--since-seq <seq>", "cursor from the previous call; omit to just get the current cursor")
-      .option("--chat <chat>", "only this chat")
-      .option("--include-mine", "include messages you sent")
-      .option("-n, --limit <count>", "max messages")
-      .addHelpText(
-        "after",
-        "\nExample:\n  $ wa new                   # prints the current cursor\n  $ wa new --since-seq 120   # messages after seq 120",
-      ),
+      .description(t("cliData.read.newDescription"))
+      .option("--since-seq <seq>", t("cliData.read.sinceSeqOption"))
+      .option("--chat <chat>", t("cliData.read.onlyThisChat"))
+      .option("--include-mine", t("cliData.read.includeMine"))
+      .option("-n, --limit <count>", t("cliData.read.maxMessages"))
+      .addHelpText("after", t("cliData.read.newHelp")),
     async (call) => {
       const result = await (await ctx.api()).getNewMessages(newMessagesInput(call));
       const timeZone = await ctx.timeZone();
@@ -213,16 +224,16 @@ export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("wait")
-      .description("Wait until a new message arrives (or the timeout passes)")
-      .option("--since-seq <seq>", "cursor from the previous call")
-      .option("--chat <chat>", "only this chat")
-      .option("--include-mine", "include messages you sent")
-      .option("-n, --limit <count>", "max messages")
-      .option("--timeout <seconds>", "how long to wait (max 55)", "30")
-      .addHelpText("after", "\nExample:\n  $ wa wait --chat Maria --timeout 45"),
+      .description(t("cliData.read.waitDescription"))
+      .option("--since-seq <seq>", t("cliData.read.waitSinceSeqOption"))
+      .option("--chat <chat>", t("cliData.read.onlyThisChat"))
+      .option("--include-mine", t("cliData.read.includeMine"))
+      .option("-n, --limit <count>", t("cliData.read.maxMessages"))
+      .option("--timeout <seconds>", t("cliData.read.timeoutOption"), "30")
+      .addHelpText("after", t("cliData.read.waitHelp")),
     async (call) => {
       const seconds = parsePositiveInt(String(call.opts.timeout), "--timeout");
-      if (seconds > 55) throw new UsageError("--timeout cannot exceed 55 seconds");
+      if (seconds > 55) throw new UsageError(t("cliData.read.timeoutTooLong"));
       const result = await (await ctx.api()).waitForMessages({
         ...newMessagesInput(call),
         timeoutMs: seconds * 1000,
@@ -232,24 +243,25 @@ export function registerRead(program: Command, ctx: CliContext): void {
     },
   );
 
-  const media = program.command("media").description("Work with message media");
+  const media = program.command("media").description(t("cliData.read.mediaDescription"));
   ctx.action(
     media
       .command("download")
-      .description("Download the media of a message to the local media folder")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("<messageId>", "message id (shown as #id by `wa messages`)")
-      .addHelpText("after", "\nExample:\n  $ wa media download Maria 3EB0A1B2C3"),
+      .description(t("cliData.read.mediaDownloadDescription"))
+      .argument("<chat>", t("cliData.read.chatArg"))
+      .argument("<messageId>", t("cliData.read.messageIdArg"))
+      .addHelpText("after", t("cliData.read.mediaDownloadHelp")),
     async (call) => {
       const result = await (await ctx.api()).downloadMedia({
         chat: call.args[0] ?? "",
         messageId: call.args[1] ?? "",
       });
-      await ctx.emit(
-        call,
-        result,
-        () =>
-          `Saved ${formatBytes(result.sizeBytes)} (${result.mimetype ?? "unknown type"}) to ${result.path}`,
+      await ctx.emit(call, result, () =>
+        t("cliData.read.mediaSaved", {
+          size: formatBytes(result.sizeBytes),
+          type: result.mimetype ?? t("cliData.read.unknownType"),
+          path: result.path,
+        }),
       );
     },
   );
@@ -257,16 +269,19 @@ export function registerRead(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("check")
-      .description("Check which phone numbers have a WhatsApp account")
-      .argument("<phones...>", "phone numbers with country code")
-      .addHelpText("after", "\nExample:\n  $ wa check +55\\ 11\\ 99999-9999 5511988887777"),
+      .description(t("cliData.read.checkDescription"))
+      .argument("<phones...>", t("cliData.read.phoneArgs"))
+      .addHelpText("after", t("cliData.read.checkHelp")),
     async (call) => {
       const items = await (await ctx.api()).checkNumbers(call.args);
       await ctx.emit(call, items, () =>
         renderTable(items, [
-          { header: "phone", value: (i) => i.phone },
-          { header: "whatsapp", value: (i) => (i.exists ? "yes" : "no") },
-          { header: "jid", value: (i) => i.jid ?? "", max: 40 },
+          { header: t("cliData.read.headerPhone"), value: (i) => i.phone },
+          {
+            header: t("cliData.read.headerWhatsapp"),
+            value: (i) => (i.exists ? t("cliData.read.yes") : t("cliData.read.no")),
+          },
+          { header: t("cliData.read.headerJid"), value: (i) => i.jid ?? "", max: 40 },
         ]),
       );
     },
