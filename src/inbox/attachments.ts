@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { t } from "../i18n/index.js";
 import { MAX_CONTEXT_CHARS } from "./envelope.js";
 
 /** Directory of the copies, per session: `~/.wa-attachments/<session>` (0700), files 0600. */
@@ -59,11 +60,15 @@ export function saveOwnerImage(input: {
 
 /** Text of the daemon block: the attachments first (whole) and, if it fits, the notice that was already going along. */
 export function attachmentsContextText(saved: readonly SavedAttachment[], previous: string | null): string {
-  const lines = saved.map(
-    (a, i) =>
-      `${saved.length > 1 ? `Image ${i + 1}: ` : ""}${a.path} (sha256 ${a.sha256.slice(0, 12)}, ${Math.ceil(a.bytes / 1024)} KB)`,
-  );
-  const head = `The owner sent ${saved.length > 1 ? `${saved.length} images` : "an image"} along with this message. Open with the Read tool to see: ${lines.join("; ")}.`;
+  const lines = saved.map((a, i) => {
+    const ref = `${a.path} (sha256 ${a.sha256.slice(0, 12)}, ${Math.ceil(a.bytes / 1024)} KB)`;
+    return saved.length > 1 ? t("inboxUnlock.attachments.lineOfMany", { number: i + 1, ref }) : ref;
+  });
+  const linesText = lines.join("; ");
+  const head =
+    saved.length > 1
+      ? t("inboxUnlock.attachments.headMany", { count: saved.length, lines: linesText })
+      : t("inboxUnlock.attachments.headOne", { lines: linesText });
   if (!previous) return [...head].slice(0, MAX_CONTEXT_CHARS).join("");
   const room = MAX_CONTEXT_CHARS - [...head].length - 1;
   if (room < 80) return [...head].slice(0, MAX_CONTEXT_CHARS).join("");
