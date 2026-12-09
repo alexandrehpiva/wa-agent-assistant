@@ -127,6 +127,8 @@ async function boot(
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
+      // Pinned: the product default is "dialog" on macOS and "off" elsewhere, and these tests exercise the gate.
+      policy: { humanGate: "dialog" },
       assistant: {
         enabled: true,
         runner: { command: "/bin/true" },
@@ -1204,7 +1206,9 @@ describe("problem diary (in process, fakes only)", () => {
   });
 });
 
-describe("restart by chat (in process, fakes only)", () => {
+// macOS only: the daemon restarts itself through `launchctl kickstart`, and the planner refuses any other platform
+// (`unsupported_platform`, see src/ops/daemon-restart.ts). The Linux refusal itself is covered by the unit tests.
+describe.skipIf(process.platform !== "darwin")("restart by chat (in process, fakes only)", () => {
   const restartConfig = { restart: { enabled: true, launchdLabel: "com.example.test-daemon" } };
 
   async function bootRestart(spawned: (readonly string[])[], marker: boolean): Promise<Env> {

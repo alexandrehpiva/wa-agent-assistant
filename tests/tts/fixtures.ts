@@ -121,7 +121,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -n "$FAKE_TEXT_COPY" ]; then cat "$TEXT" >> "$FAKE_TEXT_COPY"; fi
-if [ -n "$FAKE_TEXT_MODE" ]; then stat -f '%Lp' "$TEXT" > "$FAKE_TEXT_MODE"; fi
+if [ -n "$FAKE_TEXT_MODE" ]; then
+  # GNU stat (Linux) takes -c; BSD stat (macOS) takes -f and would print filesystem info on GNU.
+  if stat --version >/dev/null 2>&1; then stat -c '%a' "$TEXT" > "$FAKE_TEXT_MODE"; else stat -f '%Lp' "$TEXT" > "$FAKE_TEXT_MODE"; fi
+fi
 case "$FAKE_SAY_MODE" in
   fail) echo "Voice not found /System/x" >&2; exit 1 ;;
   hang) sleep 30 ;;

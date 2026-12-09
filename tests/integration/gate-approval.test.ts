@@ -63,10 +63,15 @@ const BASE_ASSISTANT = {
   trigger: { coalesceWindowMs: 0 },
 };
 
+// The product default for `policy.humanGate` is "dialog" on macOS and "off" elsewhere; these tests exercise the
+// gate, so they pin it instead of depending on the platform that runs them.
 function writeDisk(home: string, assistant: Record<string, unknown>, policy: Record<string, unknown>): void {
   writeFileSync(
     join(home, "config.json"),
-    JSON.stringify({ policy, assistant: { ...BASE_ASSISTANT, ...assistant } }),
+    JSON.stringify({
+      policy: { humanGate: "dialog", ...policy },
+      assistant: { ...BASE_ASSISTANT, ...assistant },
+    }),
   );
 }
 

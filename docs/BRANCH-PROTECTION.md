@@ -26,19 +26,18 @@ Run order: the `develop` branch is created first (from the tip of `main`) becaus
 
 The checks come from the CI workflows and are matched by **job name**. Keep `REQUIRED_CHECKS` in the script in sync with them.
 
-| Check                             | Workflow     | What it proves                                                            |
-| --------------------------------- | ------------ | ------------------------------------------------------------------------- |
-| `Lint`                            | `ci.yml`     | Biome lint, format and import order                                       |
-| `Typecheck`                       | `ci.yml`     | `tsc --noEmit` is clean                                                   |
-| `Cycles`                          | `ci.yml`     | No circular imports (madge)                                               |
-| `Test (Node 24)`                  | `ci.yml`     | The suite passes with coverage above the thresholds                       |
-| `Build and pack`                  | `ci.yml`     | The build works and the npm tarball has its entrypoints                   |
-| `Secret scan (gitleaks)`          | `ci.yml`     | No secrets in the full history or the tree                                |
-| `Dependency audit`                | `ci.yml`     | `pnpm audit --prod` finds no known vulnerable dependency                  |
-| `Commit messages`                 | `ci.yml`     | PR title and commits follow Conventional Commits (skipped for Dependabot) |
-| `Analyze (javascript-typescript)` | `codeql.yml` | CodeQL static analysis                                                    |
+| Check                    | Workflow | What it proves                                                            |
+| ------------------------ | -------- | ------------------------------------------------------------------------- |
+| `Lint`                   | `ci.yml` | Biome lint, format and import order                                       |
+| `Typecheck`              | `ci.yml` | `tsc --noEmit` is clean                                                   |
+| `Cycles`                 | `ci.yml` | No circular imports (madge)                                               |
+| `Test (Node 24)`         | `ci.yml` | The suite passes with coverage above the thresholds                       |
+| `Build and pack`         | `ci.yml` | The build works and the npm tarball has its entrypoints                   |
+| `Secret scan (gitleaks)` | `ci.yml` | No secrets in the full history or the tree                                |
+| `Dependency audit`       | `ci.yml` | `pnpm audit --prod` finds no known vulnerable dependency                  |
+| `Commit messages`        | `ci.yml` | PR title and commits follow Conventional Commits (skipped for Dependabot) |
 
-`Test (Node 25)` runs too but is **not** required: it is an early signal for the next Node release and must not block a merge.
+`Test (Node 25)` and `Test (macOS)` run too but are **not** required: Node 25 is an early signal for the next release, and the macOS job runs the whole suite, including the tests that need launchd, osascript and `say`, on a runner whose availability must not block a merge. All required jobs run on `ubuntu-latest`. CodeQL (`codeql.yml`) also reports, but is not required either.
 
 A required check that has never run on the repository cannot be selected in the web UI; the API accepts the names regardless, so run the script after the workflows exist or push once to let them report.
 

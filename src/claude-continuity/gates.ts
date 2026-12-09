@@ -13,13 +13,16 @@ export interface LiveClaudeHolder {
   sessionFile: string;
 }
 
+/**
+ * `lsof` lives in /usr/sbin on macOS and /usr/bin on Linux; both are normally on PATH, so it is resolved there.
+ * The fixed macOS path is only a fallback for a daemon started with a stripped PATH.
+ */
+const LSOF_COMMANDS = ["lsof", "/usr/sbin/lsof"] as const;
+
 /** PIDs that have the file open (`lsof`). Empty = nobody holding it. */
 export async function lsofPids(filePath: string): Promise<number[]> {
   try {
-    const { stdout } = await execFileAsync("/usr/sbin/lsof", ["-t", "--", filePath], {
-      timeout: 5000,
-      encoding: "utf8",
-    });
+    const { stdout } = await runLsof(filePath);
     return stdout
       .split(/\s+/)
       .map((s) => s.trim())
@@ -32,6 +35,19 @@ export async function lsofPids(filePath: string): Promise<number[]> {
     if (code === 1 || code === "1") return [];
     throw err;
   }
+}
+
+async function runLsof(filePath: string): Promise<{ stdout: string }> {
+  let lastError: unknown;
+  for (const command of LSOF_COMMANDS) {
+    try {
+      return await execFileAsync(command, ["-t", "--", filePath], { timeout: 5000, encoding: "utf8" });
+    } catch (err) {
+      if ((err as { code?: number | string }).code !== "ENOENT") throw err;
+      lastError = err;
+    }
+  }
+  throw lastError;
 }
 
 function pidAlive(pid: number): boolean {

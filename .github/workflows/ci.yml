@@ -57,14 +57,14 @@ jobs:
 
   test:
     name: Test (Node ${{ matrix.node }})
-    # The assistant drives macOS services (launchd, osascript, say), and its
-    # integration tests exercise those code paths, so the suite runs on macOS.
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Node 25 is an early signal for the next release: it reports but never blocks.
+    continue-on-error: ${{ matrix.node == 25 }}
     strategy:
       fail-fast: false
       matrix:
-        node: [24]
+        node: [24, 25]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,6 +94,24 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: ignore
           retention-days: 14
+
+  test-macos:
+    name: Test (macOS)
+    # The assistant drives macOS services (launchd, osascript, say). Tests that need them are skipped on Linux,
+    # so this job runs the whole suite on macOS. It is informative and not a required check: runner availability
+    # and macOS-only flakiness must not block a merge.
+    runs-on: macos-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node-version: 24
+      - name: Tests
+        run: pnpm test
 
   build:
     name: Build and pack

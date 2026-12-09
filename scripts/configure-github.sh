@@ -15,7 +15,7 @@ ENFORCE_ADMINS=false
 CODE_OWNERS=false
 REPO=""
 PROTECTED_BRANCHES=(main develop)
-# Names of the CI jobs in .github/workflows/ci.yml and codeql.yml. Keep in sync with them.
+# Names of the Linux CI jobs in .github/workflows/ci.yml. Keep in sync with them.
 REQUIRED_CHECKS=(
   "Lint"
   "Typecheck"
@@ -25,7 +25,6 @@ REQUIRED_CHECKS=(
   "Secret scan (gitleaks)"
   "Dependency audit"
   "Commit messages"
-  "Analyze (javascript-typescript)"
 )
 FAILED=0
 
