@@ -25,6 +25,7 @@ import {
 import { DbPurpose } from "../core/db-key.js";
 import type { SqlDatabase } from "../core/sql.js";
 import { TOTP_STATE_SQL } from "../core/totp-state.js";
+import { t } from "../i18n/index.js";
 import type { SeedKeychain } from "../secrets/keychain.js";
 import type { CodeIntakeEvent } from "../secrets/secret-screen.js";
 import { SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
@@ -46,34 +47,39 @@ export interface GateCodePorts {
   sendToOwner(text: string): Promise<unknown>;
 }
 
-const ASK_TEXTS: readonly string[] = [
-  "Do you really want to {words}? If so, send me the confirmation code from your authenticator app, the 6-digit one. It is valid for 10 minutes.",
-  "To {words} I need your confirmation: send me the 6-digit code from your authenticator app. It is valid for 10 minutes.",
-  "There is a change waiting for you: {words}. Send me the confirmation code from the authenticator app, the 6 digits, so I can go ahead. If it was not you, just ignore this.",
-];
+/** Wording of an ask, one picked per request (the same request id always gets the same variant). */
+function askTexts(words: string): readonly string[] {
+  return [
+    t("daemon.gateCode.ask.wantReally", { words }),
+    t("daemon.gateCode.ask.needConfirmation", { words }),
+    t("daemon.gateCode.ask.changeWaiting", { words }),
+  ];
+}
+
+/** Accepted-code wordings, one picked per request id. */
+function acceptedTexts(words: string): readonly string[] {
+  return [
+    t("daemon.gateCode.accepted.thanksDeleted", { words }),
+    t("daemon.gateCode.accepted.codeRightDoingNow", { words }),
+    t("daemon.gateCode.accepted.done", { words }),
+  ];
+}
+
 /**
  * Request from a command without a terminal: fixed text, no variation, with who asked, the whole change and what
  * to do if the owner does not recognize it. A prompt injection in a session may ask to unlock an attacker's
  * number; the text exists so the owner reads the number before typing the code.
  */
-const NO_TERMINAL_ASK_TEXT =
-  "Unlock request made by {requester}.\n\nWhat changes: {words}.\n\nOnly send the 6-digit code from your authenticator app if you made this request and this is exactly it. It is valid for 10 minutes. If you do not recognize the request, do not reply: it expires on its own and nothing changes.";
+function noTerminalAskText(requester: string, words: string): string {
+  return t("daemon.gateCode.noTerminalAsk", { requester, words });
+}
+
 /** Cap on the phrase in the chat: fits the whole list of changes the gate accepts describing. */
 const MAX_WORDS_CHARS = 700;
-const ACCEPTED_TEXTS: readonly string[] = [
-  "Thanks, I deleted your message. I will take care of this: {words}.",
-  "Correct code, I deleted your message and will do this now: {words}.",
-  "Done, I deleted your message. Confirmed: {words}.",
-];
-const NOT_ENROLLED_TEXT =
-  "I do not have the authenticator app enrolled yet, so I could not check the code. Run wa totp setup in the Mac terminal and ask again.";
-const UNAVAILABLE_TEXT =
-  "I could not check the code right now, the Keychain did not answer. I left things as they were.";
 
-function pickText(texts: readonly string[], seed: string, words: string): string {
+function pickText(texts: readonly string[], seed: string): string {
   const digest = createHash("sha256").update(seed).digest();
-  const text = texts[(digest[0] ?? 0) % texts.length] ?? texts[0] ?? "";
-  return text.replace("{words}", words);
+  return texts[(digest[0] ?? 0) % texts.length] ?? texts[0] ?? "";
 }
 
 interface PendingAsk {
@@ -161,11 +167,8 @@ export class GateCodeBridge {
     try {
       await ports.sendToOwner(
         request.requester
-          ? NO_TERMINAL_ASK_TEXT.replace("{requester}", () => plainWords(request.requester ?? "")).replace(
-              "{words}",
-              () => words,
-            )
-          : pickText(ASK_TEXTS, id, words),
+          ? noTerminalAskText(plainWords(request.requester), words)
+          : pickText(askTexts(words), id),
       );
     } catch {
       if (this.finish(request.action, entry, "unavailable")) ports.gate.cancelRequest(id);
@@ -185,7 +188,7 @@ export class GateCodeBridge {
     switch (event.outcome) {
       case "accepted":
         this.finish(action, entry, "approved");
-        await say(pickText(ACCEPTED_TEXTS, requestId, entry.words));
+        await say(pickText(acceptedTexts(entry.words), requestId));
         return true;
       case "wrong":
       case "locked":
@@ -204,11 +207,11 @@ export class GateCodeBridge {
         return true;
       case "not_enrolled":
         if (this.finish(action, entry, "unavailable")) ports?.gate.cancelRequest(requestId);
-        await say(NOT_ENROLLED_TEXT);
+        await say(t("daemon.gateCode.notEnrolled"));
         return true;
       case "unavailable":
         if (this.finish(action, entry, "unavailable")) ports?.gate.cancelRequest(requestId);
-        await say(UNAVAILABLE_TEXT);
+        await say(t("daemon.gateCode.unavailable"));
         return true;
       case "expired":
       case "no_request":

@@ -19,6 +19,7 @@
  */
 
 import { safeLine } from "../core/owner-text.js";
+import { t } from "../i18n/index.js";
 import type { VaultIntakeNote, VaultIntakePort } from "../secrets/vault-code-screen.js";
 import type { Logger } from "../service/ports.js";
 import { type VaultConnector, type VaultLink, VaultLinkError, type VaultNoticeLine } from "./vault-link.js";
@@ -116,15 +117,19 @@ export function requestMessage(request: OpenRequestView, openCount: number, now:
   const left = Math.max(1, Math.ceil((request.expiresAt - now) / 60_000));
   const how =
     openCount > 1
-      ? `There are ${openCount} open requests: reply with the request code in front. To approve: ${request.shortCode} and the 6 digits from the Vault. To deny: deny ${request.shortCode}.`
-      : "To approve, reply with just the 6-digit Vault code (your authenticator). To deny, reply deny.";
+      ? t("daemon.vaultBridge.request.howSeveral", { count: openCount, code: request.shortCode })
+      : t("daemon.vaultBridge.request.howOne");
   return [
-    `Vault: request ${request.shortCode}`,
-    `Item: ${items.length > 0 ? items.join("; ") : "(no name)"}`,
-    `The agent said: '${safeLine(request.reason, MAX_REASON_CHARS)}'`,
-    `Valid for ${request.minutes} min once approved. The request expires in ${left} min.${request.hasRecipe ? " Includes a login recipe proposed by the agent." : ""}`,
+    t("daemon.vaultBridge.request.header", { code: request.shortCode }),
+    t("daemon.vaultBridge.request.item", {
+      items: items.length > 0 ? items.join("; ") : t("daemon.vaultBridge.request.noName"),
+    }),
+    t("daemon.vaultBridge.request.reason", { reason: safeLine(request.reason, MAX_REASON_CHARS) }),
+    request.hasRecipe
+      ? t("daemon.vaultBridge.request.validWithRecipe", { minutes: request.minutes, left })
+      : t("daemon.vaultBridge.request.valid", { minutes: request.minutes, left }),
     how,
-    "If it was not you, ignore it: it expires on its own.",
+    t("daemon.vaultBridge.request.ignoreIfNotYou"),
   ].join("\n");
 }
 
@@ -135,44 +140,46 @@ export type OpenRequestView = Pick<
 
 const TEXT = {
   accepted: (code: string, until: number | undefined) =>
-    `Vault: request ${code} approved${until === undefined ? "" : ` until ${clock(until)}`}. The agent can log in now.`,
+    until === undefined
+      ? t("daemon.vaultBridge.accepted", { code })
+      : t("daemon.vaultBridge.acceptedUntil", { code, time: clock(until) }),
   grantedElsewhere: (code: string, until: number | undefined) =>
-    `Vault: request ${code} approved from the terminal${until === undefined ? "" : ` until ${clock(until)}`}.`,
-  wrong: (code: string) =>
-    `Vault: the code did not match request ${code}. Check that it is the Vault item in the authenticator (not the WhatsApp one) and send it again.`,
-  replayed: (code: string) =>
-    `Vault: that code was already used on request ${code}. Wait for the next one and send it again.`,
-  locked: () => "Vault: locked after repeated wrong codes. Unlock it from the Mac terminal.",
-  closed: (code: string) =>
-    `Vault: request ${code} already expired or no longer exists (maybe you already approved it from the terminal). Nothing was approved just now.`,
+    until === undefined
+      ? t("daemon.vaultBridge.grantedElsewhere", { code })
+      : t("daemon.vaultBridge.grantedElsewhereUntil", { code, time: clock(until) }),
+  wrong: (code: string) => t("daemon.vaultBridge.wrong", { code }),
+  replayed: (code: string) => t("daemon.vaultBridge.replayed", { code }),
+  locked: () => t("daemon.vaultBridge.locked"),
+  closed: (code: string) => t("daemon.vaultBridge.closed", { code }),
   siteAsk: (code: string, label: string, kind: unknown, until: number) =>
-    `Vault: the login at ${label || "a site"} asked for the code ${kind === CODE_KIND_APP ? "from the app" : "sent by SMS or e-mail"}. Reply with ${code} and the digits (e.g. ${code} 123456). Valid until ${clock(until)}.`,
-  siteHow: (code: string) => `To reply, send ${code} and the digits of the code (e.g. ${code} 123456).`,
-  siteAccepted: (code: string) =>
-    `Vault: I received the code for request ${code} and already sent it to the site. Just wait.`,
-  siteNoRequest: (code: string) =>
-    `Vault: code request ${code} had already expired or was answered. The code was not used; the agent must try the login again.`,
-  siteBadFormat: () =>
-    "Vault: that code does not have the right format (4 to 10 digits). Send it again, digits only.",
-  siteUnreachable: (code: string) =>
-    `Vault: I could not deliver the code for request ${code}. The agent must try the login again.`,
+    kind === CODE_KIND_APP
+      ? t("daemon.vaultBridge.siteAskApp", {
+          label: label || t("daemon.vaultBridge.aSite"),
+          code,
+          time: clock(until),
+        })
+      : t("daemon.vaultBridge.siteAskSms", {
+          label: label || t("daemon.vaultBridge.aSite"),
+          code,
+          time: clock(until),
+        }),
+  siteHow: (code: string) => t("daemon.vaultBridge.siteHow", { code }),
+  siteAccepted: (code: string) => t("daemon.vaultBridge.siteAccepted", { code }),
+  siteNoRequest: (code: string) => t("daemon.vaultBridge.siteNoRequest", { code }),
+  siteBadFormat: () => t("daemon.vaultBridge.siteBadFormat"),
+  siteUnreachable: (code: string) => t("daemon.vaultBridge.siteUnreachable", { code }),
   siteAmbiguous: (codes: readonly string[]) =>
-    `Vault: more than one request is waiting for a code (${codes.join(", ")}). I deleted your reply without using it. Send it again with the request code in front, for example: ${codes[0] ?? "KQE"} and the digits.`,
-  siteLostLink: () =>
-    "Vault: I lost the connection to the vault; the site code request can no longer be answered here. The agent must try the login again.",
-  denied: (code: string) => `Vault: request ${code} denied. Nothing was approved.`,
-  expired: (code: string) => `Vault: request ${code} expired without approval. Nothing was approved.`,
-  deniedElsewhere: (code: string) =>
-    `Vault: request ${code} was denied (from the terminal). Nothing was approved.`,
+    t("daemon.vaultBridge.siteAmbiguous", { codes: codes.join(", "), first: codes[0] ?? "KQE" }),
+  siteLostLink: () => t("daemon.vaultBridge.siteLostLink"),
+  denied: (code: string) => t("daemon.vaultBridge.denied", { code }),
+  expired: (code: string) => t("daemon.vaultBridge.expired", { code }),
+  deniedElsewhere: (code: string) => t("daemon.vaultBridge.deniedElsewhere", { code }),
   ambiguous: (codes: readonly string[]) =>
-    `Vault: more than one request is open (${codes.join(", ")}). I discarded your reply without using it. Reply again with the request code in front, for example: ${codes[0] ?? "KQE"} and the 6 digits, or deny ${codes[0] ?? "KQE"}.`,
-  unreachable: (code: string) =>
-    `Vault: I could not reach the vault just now. If you still want to approve request ${code}, use the terminal: agent-vault approve ${code}`,
-  lostLink: () =>
-    "Vault: I lost the connection to the vault; open requests can no longer be approved here. If you still need to, use the terminal: agent-vault pending and agent-vault approve.",
-  panic: () =>
-    "Vault: panic activated. Everything revoked; new requests are refused until you re-enable it from the terminal.",
-  panicBlocked: () => "Vault: the vault is in panic mode. Re-enable it from the terminal with a code.",
+    t("daemon.vaultBridge.ambiguous", { codes: codes.join(", "), first: codes[0] ?? "KQE" }),
+  unreachable: (code: string) => t("daemon.vaultBridge.unreachable", { code }),
+  lostLink: () => t("daemon.vaultBridge.lostLink"),
+  panic: () => t("daemon.vaultBridge.panic"),
+  panicBlocked: () => t("daemon.vaultBridge.panicBlocked"),
 };
 
 export class VaultBridge implements VaultIntakePort {

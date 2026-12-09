@@ -26,6 +26,7 @@ import { DbPurpose } from "../core/db-key.js";
 import { processEnv } from "../core/env.js";
 import { GATEWAY_DEFAULT_CAPABILITIES } from "../core/model-provider.js";
 import type { SqlDatabase } from "../core/sql.js";
+import { t } from "../i18n/index.js";
 import {
   accountOf,
   type BackendSpec,
@@ -78,14 +79,24 @@ function gatewayWords(spec: BackendSpec): string {
   if (!isGatewayBackend(spec)) return "";
   const capabilities = describeBackend(spec).capabilities ?? GATEWAY_DEFAULT_CAPABILITIES;
   const words = [
-    `model ${spec.model}`,
-    capabilities.systemPrompt === "native" ? "native persona" : "persona folded into the text",
-    capabilities.parallelToolCalls ? "parallel tools" : "one tool at a time",
-    capabilities.images ? "sees images" : "no images",
-    capabilities.anthropicServerTools ? "serves groups" : "no groups",
-    capabilities.usageProbe === "none" ? "no quota probe" : "quota probe",
+    t("daemon.backendDoctor.gateway.model", { model: spec.model }),
+    capabilities.systemPrompt === "native"
+      ? t("daemon.backendDoctor.gateway.nativePersona")
+      : t("daemon.backendDoctor.gateway.personaFolded"),
+    capabilities.parallelToolCalls
+      ? t("daemon.backendDoctor.gateway.parallelTools")
+      : t("daemon.backendDoctor.gateway.oneTool"),
+    capabilities.images
+      ? t("daemon.backendDoctor.gateway.seesImages")
+      : t("daemon.backendDoctor.gateway.noImages"),
+    capabilities.anthropicServerTools
+      ? t("daemon.backendDoctor.gateway.servesGroups")
+      : t("daemon.backendDoctor.gateway.noGroups"),
+    capabilities.usageProbe === "none"
+      ? t("daemon.backendDoctor.gateway.noQuotaProbe")
+      : t("daemon.backendDoctor.gateway.quotaProbe"),
   ];
-  return `; ${words.join(", ")}`;
+  return t("daemon.backendDoctor.gateway.list", { words: words.join(", ") });
 }
 
 /** A queue without an Anthropic account is accepted, but dev sessions are left without an account. */
@@ -93,11 +104,10 @@ function homeCheck(backends: readonly BackendSpec[]): DoctorCheck[] {
   if (backends.some((spec) => isClaudeCliBackend(spec) && spec.configDir === null)) return [];
   return [
     {
-      name: "Assistant backends (Anthropic account)",
+      name: t("daemon.backendDoctor.home.name"),
       status: "warn",
-      detail:
-        "the queue has no Claude account in ~/.claude: the assistant answers through the other providers, but dev sessions have no account to run on",
-      fix: "Add a claude-cli entry with configDir null when you want dev sessions again.",
+      detail: t("daemon.backendDoctor.home.detail"),
+      fix: t("daemon.backendDoctor.home.fix"),
     },
   ];
 }
@@ -105,41 +115,43 @@ function homeCheck(backends: readonly BackendSpec[]): DoctorCheck[] {
 function servesWords(spec: BackendSpec): string {
   const serves = [
     ...spec.classes,
-    ...(isClaudeCliBackend(spec) && spec.configDir === null ? ["dev sessions"] : []),
+    ...(isClaudeCliBackend(spec) && spec.configDir === null ? [t("daemon.backendDoctor.devSessions")] : []),
   ];
-  return serves.length > 0 ? `serves ${serves.join(", ")}` : "serves nothing";
+  return serves.length > 0
+    ? t("daemon.backendDoctor.serves", { classes: serves.join(", ") })
+    : t("daemon.backendDoctor.servesNothing");
 }
 
 function stateChecks(input: BackendDoctorInput): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
   if (input.running === "not_running") {
     checks.push({
-      name: "Assistant backends (running)",
+      name: t("daemon.backendDoctor.running.name"),
       status: "ok",
-      detail: "the assistant is not running; the lines above are the approved queue it starts with",
+      detail: t("daemon.backendDoctor.running.notRunning"),
     });
   } else if (input.running === "unknown") {
     checks.push({
-      name: "Assistant backends (running)",
+      name: t("daemon.backendDoctor.running.name"),
       status: "warn",
-      detail: "the daemon did not say which queue the assistant runs; the lines above are the approved queue",
+      detail: t("daemon.backendDoctor.running.unknown"),
     });
   }
   if (input.approvedWaitsRestart) {
     checks.push({
-      name: "Assistant backends (approved, waiting for restart)",
+      name: t("daemon.backendDoctor.waitsRestart.name"),
       status: "warn",
-      detail: "an approved queue differs from the running one: it takes effect when the daemon restarts",
-      fix: "Restart the daemon when it is convenient.",
+      detail: t("daemon.backendDoctor.waitsRestart.detail"),
+      fix: t("daemon.backendDoctor.waitsRestart.fix"),
     });
   }
   if (input.pending) {
     checks.push({
-      name: "Assistant backends (proposed)",
+      name: t("daemon.backendDoctor.proposed.name"),
       status: "warn",
       detail: input.pending.needsCode
-        ? "config.json proposes a different queue: it adds an account or changes a folder, which needs the authenticator code; until then the approved queue stays"
-        : "config.json proposes a different queue that needs no code: the daemon approves it when it reloads config.json and runs it after a restart",
+        ? t("daemon.backendDoctor.proposed.needsCode")
+        : t("daemon.backendDoctor.proposed.noCode"),
     });
   }
   return checks;
@@ -167,13 +179,13 @@ export function backendDoctorChecks(input: BackendDoctorInput): DoctorCheck[] {
         !needsLogin(other),
     );
   const lines = input.backends.map((spec): DoctorCheck => {
-    const name = `Assistant backend ${spec.id}`;
+    const name = t("daemon.backendDoctor.line.name", { id: spec.id });
     if (needsLogin(spec)) {
       return {
         name,
         status: "warn",
-        detail: "needs login; skipped until it is logged in",
-        fix: `Run \`${loginCommand(spec)}\`.`,
+        detail: t("daemon.backendDoctor.line.needsLogin"),
+        fix: t("daemon.backendDoctor.line.loginFix", { command: loginCommand(spec) }),
       };
     }
     const block = blockOf(spec);
@@ -184,18 +196,33 @@ export function backendDoctorChecks(input: BackendDoctorInput): DoctorCheck[] {
       const free = freeFor(spec).map((other) => other.id);
       const meanwhile =
         free.length === 0
-          ? "no other account in the queue answers meanwhile"
-          : `${free.join(", ")} ${free.length === 1 ? "answers" : "answer"} meanwhile`;
-      const dev = isClaudeCliBackend(spec) && spec.configDir === null ? "; dev sessions wait until then" : "";
+          ? t("daemon.backendDoctor.line.noOtherAccount")
+          : t(
+              free.length === 1
+                ? "daemon.backendDoctor.line.answersMeanwhileOne"
+                : "daemon.backendDoctor.line.answersMeanwhileMany",
+              { accounts: free.join(", ") },
+            );
+      const dev =
+        isClaudeCliBackend(spec) && spec.configDir === null
+          ? t("daemon.backendDoctor.line.devWaitUntil")
+          : "";
       const at = formatLocal(block.blockedUntil, input.now);
       const what =
         block.blockReason === "usage_limit"
-          ? `blocked until ${at} (usage limit)`
-          : `at the usage limit with no reset time given; tried again after ${at}`;
+          ? t("daemon.backendDoctor.line.blockedUntil", { at })
+          : t("daemon.backendDoctor.line.limitNoReset", { at });
       return { name, status: "warn", detail: `${what}; ${meanwhile}${dev}` };
     }
-    const checked = (input.login.get(spec.id) ?? null) === null ? "; login not checked" : "";
-    return { name, status: "ok", detail: `ok (${servesWords(spec)}${checked}${gatewayWords(spec)})` };
+    const checked =
+      (input.login.get(spec.id) ?? null) === null ? t("daemon.backendDoctor.line.loginNotChecked") : "";
+    return {
+      name,
+      status: "ok",
+      detail: t("daemon.backendDoctor.line.ok", {
+        details: `${servesWords(spec)}${checked}${gatewayWords(spec)}`,
+      }),
+    };
   });
   return [...lines, ...homeCheck(input.backends), ...stateChecks(input)];
 }
@@ -291,9 +318,11 @@ export async function runBackendDoctor(input: {
   } catch (error) {
     return [
       {
-        name: "Assistant backends",
+        name: t("daemon.backendDoctor.tableName"),
         status: "warn",
-        detail: `could not read the backend table: ${error instanceof Error ? error.message : String(error)}`,
+        detail: t("daemon.backendDoctor.couldNotRead", {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
       },
     ];
   }
