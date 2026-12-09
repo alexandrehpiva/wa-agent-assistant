@@ -33,6 +33,7 @@ import type {
   IgnoreReason,
   InboundCandidate,
   InboxRow,
+  LanguageControl,
   LedgerPurpose,
   MemoryInjector,
   ModelImage,
@@ -95,6 +96,7 @@ import {
 } from "./inbox/late-types.js";
 import type { ReplyRouter } from "./inbox/reply-router.js";
 import type { DefaultTriggerPolicy } from "./inbox/trigger-policy.js";
+import { runLangCommand } from "./lang-command.js";
 import { backendSwitchNotice, type RunLimiter, usageLimitNotice } from "./limits.js";
 import { buildTurnPrompt, type ForwardedContext, PERSONA_VERSION, type TurnRequest } from "./prompt.js";
 import { describeBackend } from "./providers/provider-description.js";
@@ -212,6 +214,8 @@ export interface PipelineDeps {
   lateCards?: Pick<LateCards, "open">;
   /** `/usage`: reads the Claude Code account usage without running the assistant. */
   usageProbe?: () => Promise<string>;
+  /** `/lang`: reads and persists the communication language. */
+  language?: LanguageControl;
   audio?: Pick<AudioPipeline, "transcribeMessage" | "transcribeFile">;
   /**
    * Voice transcript correction before the echo (a tool-less run with only the owner's data). Never throws; at worst
@@ -2278,6 +2282,7 @@ export class AgentPipeline {
   }
 
   private commandActions(c: InboundCandidate): CommandActions {
+    const language = this.deps.language;
     return {
       pause: (reason) => this.pause(reason),
       resume: () => this.resume(c.source === "simulated" ? "cli" : "chat"),
@@ -2293,6 +2298,7 @@ export class AgentPipeline {
       retry: () => this.retry(),
       newSession: () => this.newSession(),
       ...(this.deps.usageProbe ? { usage: this.deps.usageProbe } : {}),
+      ...(language ? { lang: (args: string) => runLangCommand(language, args) } : {}),
     };
   }
 

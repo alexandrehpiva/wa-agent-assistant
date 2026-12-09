@@ -250,6 +250,7 @@ import {
   createGroupAssistantParts,
   type GroupAssistantParts,
 } from "./group-assistant-parts.js";
+import { currentLanguage, readLanguage, saveLanguage } from "./language-config.js";
 import type { VaultBridge } from "./vault-bridge.js";
 import { createWatchForwardDelivery, type WatchForwardDelivery } from "./watch-forward.js";
 import { createWatchParts, type WatchParts } from "./watch-parts.js";
@@ -667,6 +668,18 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       if (self) await driver.setTyping(self, state);
     },
     nineRouterKeychain: new MacNineRouterKeychain(),
+    language: {
+      current: async () => {
+        const picked = currentLanguage(await readLanguage({ configPath: join(stateDir, "config.json") }));
+        return { locale: picked.locale, from: picked.from };
+      },
+      save: async (locale) => {
+        const configPath = join(stateDir, "config.json");
+        await saveLanguage({ configPath }, locale);
+        const picked = currentLanguage(await readLanguage({ configPath }));
+        return { locale: picked.locale, from: picked.from };
+      },
+    },
     accountRegistry,
     accountIdentity,
     lateCards,
