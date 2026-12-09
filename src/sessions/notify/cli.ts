@@ -5,6 +5,7 @@
  * only the logic lives here.
  */
 import { NOTIFY_KINDS } from "../../core/agent-ports.js";
+import { t } from "../../i18n/index.js";
 import { MAX_NOTIFY_ATTACHMENTS } from "./attachments.js";
 import { NOTIFY_TOKEN_ENV } from "./mcp-server.js";
 
@@ -53,35 +54,33 @@ export function attachFlags(argv: readonly string[]): string[] {
 export async function runNotifyCli(deps: NotifyCliDeps): Promise<number> {
   const kind = kindFlag(deps.argv);
   if (kind === "bad") {
-    deps.err(`The token is read only from ${NOTIFY_TOKEN_ENV}; it is never accepted as an argument.`);
+    deps.err(t("sessionsNotify.cli.tokenArgument", { env: NOTIFY_TOKEN_ENV }));
     return NOTIFY_CLI_EXIT.usage;
   }
   const allowed = NOTIFY_KINDS.filter((k) => k !== "progress");
   if (kind === null || !(allowed as readonly string[]).includes(kind)) {
-    deps.err(`Usage: wa notify --kind <${allowed.join("|")}> [--attach <file>]... (text on stdin)`);
+    deps.err(t("sessionsNotify.cli.usage", { kinds: allowed.join("|") }));
     return NOTIFY_CLI_EXIT.usage;
   }
   const attachments = attachFlags(deps.argv);
   if (attachments.some((path) => path === "")) {
-    deps.err("Empty --attach value; nothing was sent.");
+    deps.err(t("sessionsNotify.cli.emptyAttach"));
     return NOTIFY_CLI_EXIT.usage;
   }
   if (attachments.length > MAX_NOTIFY_ATTACHMENTS) {
-    deps.err(`At most ${MAX_NOTIFY_ATTACHMENTS} --attach files per notification; nothing was sent.`);
+    deps.err(t("sessionsNotify.cli.tooManyAttach", { max: MAX_NOTIFY_ATTACHMENTS }));
     return NOTIFY_CLI_EXIT.usage;
   }
   const token = deps.env[NOTIFY_TOKEN_ENV];
   if (!token) {
     // Without a token this is not a delegated run; an ordinary session uses `--session` (the inbox note carries the
     // exact command). The message says so instead of sounding like a missing Claude Code permission.
-    deps.err(
-      "Nothing was sent: this is not a delegated run (no WA_NOTIFY_TOKEN). From an ordinary session run `wa notify --kind <question|final_report> --session <this session id> --text -` with the text on stdin.",
-    );
+    deps.err(t("sessionsNotify.cli.notDelegated"));
     return NOTIFY_CLI_EXIT.denied;
   }
   const text = (await deps.readStdin()).trim();
   if (text === "") {
-    deps.err("Empty text; nothing was sent.");
+    deps.err(t("sessionsNotify.cli.emptyText"));
     return NOTIFY_CLI_EXIT.usage;
   }
   try {
@@ -94,10 +93,15 @@ export async function runNotifyCli(deps: NotifyCliDeps): Promise<number> {
       deps.out("ok");
       return NOTIFY_CLI_EXIT.ok;
     }
-    deps.err(`denied: ${reply.reason ?? "unknown"}${reply.detail ? ` (${reply.detail})` : ""}`);
+    const reason = reply.reason ?? t("sessionsNotify.cli.unknownReason");
+    deps.err(
+      reply.detail
+        ? t("sessionsNotify.cli.deniedWithDetail", { reason, detail: reply.detail })
+        : t("sessionsNotify.cli.denied", { reason }),
+    );
     return NOTIFY_CLI_EXIT.denied;
   } catch {
-    deps.err("The assistant daemon could not be reached; nothing was sent.");
+    deps.err(t("sessionsNotify.cli.daemonUnreachable"));
     return NOTIFY_CLI_EXIT.denied;
   }
 }

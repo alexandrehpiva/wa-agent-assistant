@@ -6,6 +6,7 @@
  * A failure on one attachment does not stop the others.
  */
 import type { SelfMediaInput } from "../../core/agent-ports.js";
+import { t } from "../../i18n/index.js";
 import { unconfirmedSenderLine } from "../ingest.js";
 import type { StagedAttachment } from "./attachments.js";
 import type { StoredNotification } from "./ports.js";
@@ -25,8 +26,17 @@ export function attachmentCaption(
   attachment: Pick<StagedAttachment, "displayName">,
 ): string {
   const code = stripUnsafeChars(n.sessionCode).replace(/\s+/g, "").slice(0, 8);
-  const position = total > 1 ? ` ${index + 1}/${total}` : "";
-  const head = `[Session "${safeSessionName(n.sessionName)}" · ${code}] attachment${position}: ${attachment.displayName}`;
+  const session = safeSessionName(n.sessionName);
+  const head =
+    total > 1
+      ? t("sessionsNotify.attachmentDelivery.captionOf", {
+          session,
+          code,
+          index: index + 1,
+          total,
+          name: attachment.displayName,
+        })
+      : t("sessionsNotify.attachmentDelivery.caption", { session, code, name: attachment.displayName });
   return n.delegationId.startsWith("local:") ? `${head}\n${unconfirmedSenderLine()}` : head;
 }
 
