@@ -22,9 +22,15 @@ export default defineConfig({
         "src/core/sql.ts",
         "src/core/store.ts",
       ],
-      // Floors measured on the current suite (lines 89.48, statements 86.91, functions 85.78, branches 77.62), rounded down.
-      // They only ratchet upward: raise them when tests are added, never lower them to make a build pass.
-      thresholds: { lines: 89, statements: 86, functions: 85, branches: 77 },
+      // Floors measured on the current suite, rounded down. On macOS: lines 89.48, statements 86.91,
+      // functions 85.78, branches 77.62. On Linux the macOS-only tests are skipped, so their code paths
+      // are not exercised and the measured numbers are lower: lines 88.41, statements 85.9, functions 84.74,
+      // branches 76.96. Each platform has its own floor. They only ratchet upward: raise them when tests
+      // are added, never lower them to make a build pass.
+      thresholds:
+        process.platform === "darwin"
+          ? { lines: 89, statements: 86, functions: 85, branches: 77 }
+          : { lines: 88, statements: 85, functions: 84, branches: 76 },
     },
   },
 });
