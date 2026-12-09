@@ -37,6 +37,7 @@ describe("parseCommand", () => {
   it("given slash texts, when parsed, then name is lowercased and args trimmed; plain text is not a command", () => {
     expect(parseCommand("/Pause  going out ")).toEqual({ name: "pause", args: "going out" });
     expect(parseCommand("/status@bot")).toEqual({ name: "status", args: "" });
+    expect(parseCommand("/não A7K2")).toEqual({ name: "não", args: "A7K2" });
     expect(parseCommand("hello /pause")).toBeNull();
     expect(parseCommand("/home/user/file")).toBeNull();
   });

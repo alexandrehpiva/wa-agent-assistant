@@ -44,7 +44,7 @@ export function helpText(): string {
 const KNOWN_COMMANDS: ReadonlySet<string> = new Set(
   COMMAND_IDS.flatMap((id) => [id, ...wordsOf((v) => v.commands[id])]),
 );
-const COMMAND_PATTERN = /^\s*\/([a-z]+)(?:@\S+)?(?:\s+([\s\S]*))?$/i;
+const COMMAND_PATTERN = /^\s*\/([\p{L}]+)(?:@\S+)?(?:\s+([\s\S]*))?$/iu;
 /** Approval replies without a slash (`yes A7K2`): only these verbs go to the `ApprovalService` (single grammar). */
 const APPROVAL_VERB = APPROVAL_VERB_PREFIX;
 
