@@ -10,6 +10,7 @@ import { type CliContext, UsageError } from "../cli/context.js";
 import { formatClock, relativeTime, renderTable, stripControl } from "../cli/render.js";
 import { type MemoryEntry, MemoryKind } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 /** What the real CLI API (`DaemonClient`) offers beyond `WaApi`. */
 interface ModuleCaller {
@@ -29,52 +30,51 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
 async function readBody(ctx: CliContext, raw: string): Promise<string> {
   if (raw !== "-") return raw;
   const body = (await ctx.deps.io.readStdin()).replace(/\n$/, "");
-  if (!body) throw new UsageError("No text received on stdin.");
+  if (!body) throw new UsageError(t("memory.cli.noStdin"));
   return body;
 }
 
 function describe(entry: MemoryEntry, timeZone: string | null): string {
   const flags = [
-    entry.kind === MemoryKind.Directive ? "DIRECTIVE" : "",
-    entry.pinned ? "pinned" : "",
-    entry.unverified ? "UNVERIFIED" : "",
-    entry.status === "archived" ? "archived" : "",
+    entry.kind === MemoryKind.Directive ? t("memory.cli.flags.directive") : "",
+    entry.pinned ? t("memory.cli.flags.pinned") : "",
+    entry.unverified ? t("memory.cli.flags.unverified") : "",
+    entry.status === "archived" ? t("memory.cli.flags.archived") : "",
   ]
     .filter(Boolean)
     .join(", ");
   return [
     `${stripControl(entry.title)}  (${entry.id}, v${entry.version}${flags ? `, ${flags}` : ""})`,
-    `source: ${entry.source}   tags: ${entry.tags.length ? entry.tags.map(stripControl).join(", ") : "-"}   updated: ${formatClock(entry.updatedAt, timeZone)}`,
+    t("memory.cli.metaLine", {
+      source: entry.source,
+      tags: entry.tags.length ? entry.tags.map(stripControl).join(", ") : "-",
+      updated: formatClock(entry.updatedAt, timeZone),
+    }),
     "",
     stripControl(entry.body),
-    ...(entry.ownerWords ? ["", `owner's words: ${stripControl(entry.ownerWords)}`] : []),
+    ...(entry.ownerWords ? ["", t("memory.cli.ownerWords", { words: stripControl(entry.ownerWords) })] : []),
   ].join("\n");
 }
 
 function table(entries: MemoryEntry[], now: number, timeZone: string | null): string {
   return renderTable(entries, [
-    { header: "id", value: (e) => e.id },
-    { header: "pin", value: (e) => (e.pinned ? "*" : "") },
-    { header: "unverified", value: (e) => (e.unverified ? "yes" : "") },
-    { header: "title", value: (e) => e.title, max: 50 },
-    { header: "tags", value: (e) => e.tags.join(","), max: 30 },
-    { header: "updated", value: (e) => relativeTime(e.updatedAt, now, timeZone) },
+    { header: t("memory.cli.columns.id"), value: (e) => e.id },
+    { header: t("memory.cli.columns.pin"), value: (e) => (e.pinned ? "*" : "") },
+    { header: t("memory.cli.columns.unverified"), value: (e) => (e.unverified ? "yes" : "") },
+    { header: t("memory.cli.columns.title"), value: (e) => e.title, max: 50 },
+    { header: t("memory.cli.columns.tags"), value: (e) => e.tags.join(","), max: 30 },
+    { header: t("memory.cli.columns.updated"), value: (e) => relativeTime(e.updatedAt, now, timeZone) },
   ]);
 }
 
 export function registerMemoryCli(program: Command, ctx: CliContext): void {
-  const memory = program
-    .command("memory")
-    .description("Review and edit the assistant's saved notes (agent memory)");
+  const memory = program.command("memory").description(t("memory.cli.memoryDescription"));
   memory.addHelpText(
     "after",
     `
-Notes saved by the assistant after it read other people's content are marked UNVERIFIED.
-Directives (--directive) are standing rules about how the assistant works; they go into every turn. The assistant
-saves one only from your own messages, in a turn that read nothing from other people.
-Reverting an entry is human-only and asks for confirmation on the desktop.
+${t("memory.cli.helpText")}
 
-Examples:
+${t("memory.cli.examples")}
   $ wa memory list
   $ wa memory add "Coffee order" "Oat latte, no sugar" --tag food --pin
   $ wa memory add "Audio when driving" "Answer by voice when I say I am driving" --directive
@@ -87,11 +87,11 @@ Examples:
   ctx.action(
     memory
       .command("list")
-      .description("List saved notes (pinned first)")
-      .option("--tag <tag>", "only entries with this tag")
-      .option("--archived", "list archived entries instead of active ones")
-      .option("--directives", "only the standing rules (directives)")
-      .option("--limit <n>", "maximum number of entries", (v) => Number.parseInt(v, 10)),
+      .description(t("memory.cli.list.description"))
+      .option("--tag <tag>", t("memory.cli.list.tag"))
+      .option("--archived", t("memory.cli.list.archived"))
+      .option("--directives", t("memory.cli.list.directives"))
+      .option("--limit <n>", t("memory.cli.list.limit"), (v) => Number.parseInt(v, 10)),
     async (call) => {
       const entries = await callRoute<MemoryEntry[]>(ctx, "memoryList", {
         ...(call.opts.tag ? { tag: String(call.opts.tag) } : {}),
@@ -105,7 +105,10 @@ Examples:
   );
 
   ctx.action(
-    memory.command("show").description("Show one note").argument("<id>", "entry id"),
+    memory
+      .command("show")
+      .description(t("memory.cli.show.description"))
+      .argument("<id>", t("memory.cli.entryId")),
     async (call) => {
       const entry = await callRoute<MemoryEntry>(ctx, "memoryGet", { id: call.args[0] ?? "" });
       const timeZone = await ctx.timeZone();
@@ -116,9 +119,9 @@ Examples:
   ctx.action(
     memory
       .command("search")
-      .description("Full-text search (accent-insensitive)")
-      .argument("<query>", "words to look for")
-      .option("--limit <n>", "maximum number of results", (v) => Number.parseInt(v, 10)),
+      .description(t("memory.cli.search.description"))
+      .argument("<query>", t("memory.cli.search.words"))
+      .option("--limit <n>", t("memory.cli.search.limit"), (v) => Number.parseInt(v, 10)),
     async (call) => {
       const entries = await callRoute<MemoryEntry[]>(ctx, "memorySearch", {
         query: call.args[0] ?? "",
@@ -132,12 +135,12 @@ Examples:
   ctx.action(
     memory
       .command("add")
-      .description("Save a note (use - as <body> to read it from stdin)")
-      .argument("<title>", "short title")
-      .argument("<body>", "the note text")
-      .option("--tag <tag>", "tag (repeatable)", collect)
-      .option("--pin", "always include this note in the assistant's context")
-      .option("--directive", "a standing rule about how the assistant works (goes into every turn)"),
+      .description(t("memory.cli.add.description"))
+      .argument("<title>", t("memory.cli.add.title"))
+      .argument("<body>", t("memory.cli.add.body"))
+      .option("--tag <tag>", t("memory.cli.add.tag"), collect)
+      .option("--pin", t("memory.cli.add.pin"))
+      .option("--directive", t("memory.cli.add.directive")),
     async (call) => {
       const entry = await callRoute<MemoryEntry>(ctx, "memoryAdd", {
         title: call.args[0] ?? "",
@@ -146,23 +149,25 @@ Examples:
         ...(call.opts.pin ? { pinned: true } : {}),
         ...(call.opts.directive ? { kind: MemoryKind.Directive } : {}),
       });
-      await ctx.emit(call, entry, () => `Saved ${entry.id}: ${stripControl(entry.title)}`);
+      await ctx.emit(call, entry, () =>
+        t("memory.cli.add.saved", { id: entry.id, title: stripControl(entry.title) }),
+      );
     },
   );
 
   ctx.action(
     memory
       .command("edit")
-      .description("Change a note (earlier versions stay in the history)")
-      .argument("<id>", "entry id")
-      .option("--title <title>", "new title")
-      .option("--body <body>", "new body (- reads stdin)")
-      .option("--tag <tag>", "replace the tags (repeatable)", collect)
-      .option("--pin", "pin the note")
-      .option("--unpin", "unpin the note")
-      .option("--verify", "mark the note as reviewed (clears UNVERIFIED)"),
+      .description(t("memory.cli.edit.description"))
+      .argument("<id>", t("memory.cli.entryId"))
+      .option("--title <title>", t("memory.cli.edit.title"))
+      .option("--body <body>", t("memory.cli.edit.body"))
+      .option("--tag <tag>", t("memory.cli.edit.tag"), collect)
+      .option("--pin", t("memory.cli.edit.pin"))
+      .option("--unpin", t("memory.cli.edit.unpin"))
+      .option("--verify", t("memory.cli.edit.verify")),
     async (call) => {
-      if (call.opts.pin && call.opts.unpin) throw new UsageError("Use either --pin or --unpin, not both.");
+      if (call.opts.pin && call.opts.unpin) throw new UsageError(t("memory.cli.edit.pinAndUnpin"));
       const input = {
         id: call.args[0] ?? "",
         ...(call.opts.title !== undefined ? { title: String(call.opts.title) } : {}),
@@ -172,29 +177,33 @@ Examples:
         ...(call.opts.unpin ? { pinned: false } : {}),
         ...(call.opts.verify ? { verify: true } : {}),
       };
-      if (Object.keys(input).length === 1)
-        throw new UsageError("Nothing to change: pass --title, --body, --tag, --pin, --unpin or --verify.");
+      if (Object.keys(input).length === 1) throw new UsageError(t("memory.cli.edit.nothingToChange"));
       const entry = await callRoute<MemoryEntry>(ctx, "memoryUpdate", input);
-      await ctx.emit(call, entry, () => `Updated ${entry.id} (now v${entry.version}).`);
+      await ctx.emit(call, entry, () =>
+        t("memory.cli.edit.updated", { id: entry.id, version: entry.version }),
+      );
     },
   );
 
   ctx.action(
     memory
       .command("rm")
-      .description("Archive a note (kept 30 days, then purged)")
-      .argument("<id>", "entry id")
-      .option("-y, --yes", "do not ask for confirmation"),
+      .description(t("memory.cli.remove.description"))
+      .argument("<id>", t("memory.cli.entryId"))
+      .option("-y, --yes", t("memory.cli.remove.yes")),
     async (call) => {
       const id = call.args[0] ?? "";
-      await ctx.confirmDestructive(call, `Archive memory entry ${id}?`);
+      await ctx.confirmDestructive(call, t("memory.cli.remove.confirm", { id }));
       const result = await callRoute<{ id: string; archived: true }>(ctx, "memoryRemove", { id });
-      await ctx.emit(call, result, () => `Archived ${id}.`);
+      await ctx.emit(call, result, () => t("memory.cli.remove.archived", { id }));
     },
   );
 
   ctx.action(
-    memory.command("history").description("Show the versions of a note").argument("<id>", "entry id"),
+    memory
+      .command("history")
+      .description(t("memory.cli.history.description"))
+      .argument("<id>", t("memory.cli.entryId")),
     async (call) => {
       const rows = await callRoute<{ version: number; body: string; at: number; by: string }[]>(
         ctx,
@@ -204,10 +213,10 @@ Examples:
       const timeZone = await ctx.timeZone();
       await ctx.emit(call, rows, () =>
         renderTable(rows, [
-          { header: "version", value: (r) => String(r.version), align: "right" },
-          { header: "when", value: (r) => formatClock(r.at, timeZone) },
-          { header: "by", value: (r) => r.by },
-          { header: "body", value: (r) => r.body, max: 60 },
+          { header: t("memory.cli.columns.version"), value: (r) => String(r.version), align: "right" },
+          { header: t("memory.cli.columns.when"), value: (r) => formatClock(r.at, timeZone) },
+          { header: t("memory.cli.columns.by"), value: (r) => r.by },
+          { header: t("memory.cli.columns.body"), value: (r) => r.body, max: 60 },
         ]),
       );
     },
@@ -216,18 +225,16 @@ Examples:
   ctx.action(
     memory
       .command("revert")
-      .description("Restore an earlier version as a new version (human only)")
-      .argument("<id>", "entry id")
-      .argument("<version>", "version number to restore"),
+      .description(t("memory.cli.revert.description"))
+      .argument("<id>", t("memory.cli.entryId"))
+      .argument("<version>", t("memory.cli.revert.version")),
     async (call) => {
       const version = Number.parseInt(call.args[1] ?? "", 10);
       if (!Number.isInteger(version) || version < 1)
-        throw new UsageError("<version> must be a positive integer.");
+        throw new UsageError(t("memory.cli.revert.invalidVersion"));
       const entry = await callRoute<MemoryEntry>(ctx, "memoryRevert", { id: call.args[0] ?? "", version });
-      await ctx.emit(
-        call,
-        entry,
-        () => `Reverted ${entry.id} to the text of v${version} (now v${entry.version}).`,
+      await ctx.emit(call, entry, () =>
+        t("memory.cli.revert.reverted", { id: entry.id, restored: version, version: entry.version }),
       );
     },
   );
@@ -235,15 +242,15 @@ Examples:
   ctx.action(
     memory
       .command("export")
-      .description("Export every note with its history as JSON")
-      .option("--out <file>", "write to a file (mode 0600) instead of stdout"),
+      .description(t("memory.cli.exportAll.description"))
+      .option("--out <file>", t("memory.cli.exportAll.out")),
     async (call) => {
       const data = await callRoute<{ entries: unknown[] }>(ctx, "memoryExport", {});
       const json = JSON.stringify(data, null, 2);
       if (call.opts.out) {
         const path = resolve(String(call.opts.out));
         await writeFile(path, `${json}\n`, { mode: 0o600 });
-        ctx.print(`Exported ${data.entries.length} entries to ${path}.`);
+        ctx.print(t("memory.cli.exportAll.exported", { count: data.entries.length, path }));
       } else ctx.print(json);
     },
   );
@@ -251,16 +258,16 @@ Examples:
   ctx.action(
     memory
       .command("import")
-      .description("Import notes from a JSON file (an export, or an array of {title, body, tags?, pinned?})")
-      .argument("<file>", "JSON file")
-      .option("--unverified", "mark the imported notes as unverified"),
+      .description(t("memory.cli.importFile.description"))
+      .argument("<file>", t("memory.cli.importFile.file"))
+      .option("--unverified", t("memory.cli.importFile.unverified")),
     async (call) => {
       const entries = await parseImportFile(String(call.args[0] ?? ""));
       const result = await callRoute<{ imported: number; ids: string[] }>(ctx, "memoryImport", {
         entries,
         ...(call.opts.unverified ? { unverified: true } : {}),
       });
-      await ctx.emit(call, result, () => `Imported ${result.imported} entries.`);
+      await ctx.emit(call, result, () => t("memory.cli.importFile.imported", { count: result.imported }));
     },
   );
 }
@@ -273,16 +280,18 @@ async function parseImportFile(
     parsed = JSON.parse(await readFile(resolve(path), "utf8"));
   } catch (error) {
     throw new UsageError(
-      `Cannot read ${path} as JSON: ${error instanceof Error ? error.message : String(error)}`,
+      t("memory.cli.importFile.cannotRead", {
+        path,
+        reason: error instanceof Error ? error.message : String(error),
+      }),
     );
   }
   const list = Array.isArray(parsed) ? parsed : (parsed as { entries?: unknown })?.entries;
-  if (!Array.isArray(list))
-    throw new UsageError("Expected a JSON array or an object with an `entries` array.");
+  if (!Array.isArray(list)) throw new UsageError(t("memory.cli.importFile.expectedArray"));
   return list.map((raw, index) => {
     const item = raw as Record<string, unknown>;
     if (typeof item?.title !== "string" || typeof item.body !== "string") {
-      throw new UsageError(`Entry ${index} needs string "title" and "body".`);
+      throw new UsageError(t("memory.cli.importFile.entryNeeds", { index }));
     }
     const tags = Array.isArray(item.tags)
       ? item.tags.filter((t): t is string => typeof t === "string")
