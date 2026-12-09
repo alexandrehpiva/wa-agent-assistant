@@ -9,6 +9,7 @@ import { registerAdmin } from "./commands/admin.js";
 import { registerAlias } from "./commands/alias.js";
 import { registerDaemon } from "./commands/daemon.js";
 import { registerGroup } from "./commands/group.js";
+import { registerLang } from "./commands/lang.js";
 import { registerRead } from "./commands/read.js";
 import { registerSend } from "./commands/send.js";
 import { registerSession } from "./commands/session.js";
@@ -57,6 +58,7 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 denied by policy, 4 not connected / daemon
   registerAlias(program, ctx);
   registerAdmin(program, ctx);
   registerDaemon(program, ctx);
+  registerLang(program, ctx);
   // Assistant modules: only their descriptors are iterated; no new command is defined here.
   for (const module of modules) for (const register of module.cliCommands) register(program, ctx);
   return program;

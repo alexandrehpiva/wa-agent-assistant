@@ -2,6 +2,7 @@
 import type { Command } from "commander";
 import type { WaApi } from "../core/api.js";
 import { type ErrorCode, type PolicyConfig, WaError } from "../core/types.js";
+import type { Locale } from "../i18n/locales.js";
 import type { DoctorEnv } from "./doctor.js";
 import type { McpConfigOptions } from "./mcp-config.js";
 
@@ -66,12 +67,24 @@ export interface PolicyAccess {
   update: (patch: Record<string, unknown>) => Promise<{ policy: PolicyConfig; reloaded: boolean }>;
 }
 
+/** The language setting: the two sources the CLI reads, and the write that also asks a running daemon to reload. */
+export interface LanguageAccess {
+  /** Path of config.json, for messages. */
+  configPath: string;
+  /** Raw values, not validated: `pickLocale` reports the unsupported ones. */
+  read: () => Promise<{ env: string | undefined; config: string | undefined }>;
+  /** Saves `language` and, with the daemon running, asks it to reload the configuration (never restarts it). */
+  save: (locale: Locale) => Promise<{ reloaded: boolean; reloadError?: string }>;
+}
+
 export interface CliDeps {
   /** The ready API, or a function that obtains it (daemon auto-start) only when a command needs it. */
   api: WaApi | (() => Promise<WaApi>);
   io: CliIo;
   daemon: DaemonControl;
   policy: PolicyAccess;
+  /** `wa lang`; absent in tests that do not exercise it. */
+  language?: LanguageAccess;
   doctorEnv: DoctorEnv;
   mcp: McpConfigOptions;
   now: () => number;
