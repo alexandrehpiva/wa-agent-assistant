@@ -8,7 +8,7 @@
 const MARKUP_TAG = /<\/?[a-z][a-z0-9:-]*(?:\s[^<>]*)?\/?>/gi;
 
 /** Whitespace, line breaks and invisibles (zero width, word joiner, BOM, soft hyphen). */
-const BLANK = /[\s​-‍⁠﻿­]/g;
+const BLANK = /[\s\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 
 /** `true` when, with tags and whitespace removed, no character is left. */
 export function isBlankReply(text: string): boolean {

@@ -98,7 +98,7 @@ const OWN_BLOCKS = /<(\/?)(group_task|group_schedules|group_session|owner_skill|
 
 /** Neutralizes control characters and breaks the prompt's own block markers inside third-party text. */
 export function safe(text: string): string {
-  return neutralize(text).replace(OWN_BLOCKS, "<​$1$2");
+  return neutralize(text).replace(OWN_BLOCKS, "<\u200B$1$2");
 }
 
 export interface GroupPromptInput {

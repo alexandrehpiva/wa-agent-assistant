@@ -84,7 +84,7 @@ export function totpAt(seed: Uint8Array, ms: number): string {
 
 /** Normalizes what the owner typed: strips whitespace; accepts exactly 6 ASCII digits only. Runs before any HMAC. */
 export function normalizeCode(input: string): string | null {
-  const compact = input.replace(/[\s ]/g, "");
+  const compact = input.replace(/[\s\u00A0]/g, "");
   return /^[0-9]{6}$/.test(compact) ? compact : null;
 }
 

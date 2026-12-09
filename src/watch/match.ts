@@ -18,7 +18,11 @@ export interface OwnerIdentity {
 }
 
 export function fold(text: string): string {
-  return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036F]/g, "")
+    .replace(/\s+/g, " ");
 }
 
 function escapeRe(text: string): string {

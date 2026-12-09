@@ -99,7 +99,10 @@ export function clean(token: string): string {
 }
 
 export function plainWord(token: string): string {
-  return clean(token).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return clean(token)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036F]/g, "")
+    .toLowerCase();
 }
 
 export interface VaultReplyState {

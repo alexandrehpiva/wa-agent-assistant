@@ -734,7 +734,11 @@ function tidyPunctuation(text: string): string {
  * separate paragraphs; single line breaks become a space.
  */
 export function normalizePtBr(input: string): string {
-  let text = input.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[​‌⁠]/g, "");
+  let text = input
+    .normalize("NFC")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\t/g, " ")
+    .replace(/[\u200B\u200C\u2060]/g, "");
   text = stripMarkdown(text);
   text = inlineEnumerators(text);
   text = replaceLinksAndCodes(text);
