@@ -5,7 +5,12 @@
 
 import { resolve } from "node:path";
 import type { BackendSkip, Clock, QueueTaskClass, TaskClass } from "../../core/agent-ports.js";
-import { accountOf, type BackendSpec, isClaudeCliBackend } from "../../policy/assistant-config-schema.js";
+import {
+  accountOf,
+  type BackendSpec,
+  isClaudeCliBackend,
+  isLastResortBackend,
+} from "../../policy/assistant-config-schema.js";
 import type { BackendAccountRef, BackendBlockReason, BackendStateStore } from "../store/agent-store.js";
 import {
   type AccountIdentityProbe,
@@ -181,6 +186,36 @@ export class BackendQueue {
   }
 
   /**
+   * May a last-resort entry answer now? Only when every other entry serving the class is out: blocked by a usage limit
+   * that returns at least `lastResortWaitMinutes` from now (or with no reset time given), or without a login, or
+   * already failed in this turn (`failedNow`, by id). A Claude account that is free, or that comes back sooner than
+   * the wait, keeps the entry idle. No other entry in the class means closed: the role never stands alone.
+   */
+  lastResortOpen(
+    spec: BackendSpec,
+    taskClass: QueueTaskClass,
+    failedNow: ReadonlySet<string> = new Set(),
+    now: number = this.deps.clock.now(),
+  ): boolean {
+    if (!isLastResortBackend(spec)) return true;
+    const waitMs = spec.lastResortWaitMinutes * 60 * 1000;
+    const others = this.eligible(taskClass).filter((other) => !isLastResortBackend(other));
+    if (others.length === 0) return false;
+    for (const other of others) {
+      if (failedNow.has(other.id)) continue;
+      const usage = this.usageBlockedUntil(other, now);
+      if (usage !== null) {
+        if (usage - now < waitMs) return false;
+        continue;
+      }
+      // A limit with no reset time or a missing login: nothing says it comes back soon.
+      if (this.usageRecheckUntil(other, now) !== null || this.needsLoginUntil(other, now) !== null) continue;
+      return false;
+    }
+    return true;
+  }
+
+  /**
    * When the class has an account to try again. `null` = some account is free now, or all the non-free ones are only
    * missing a login (so the run proceeds, fails on login and the user gets that notice). With some account at its
    * usage limit and the others at the limit or recently without login, none is tried until `retryAt`. A limit without a
@@ -189,7 +224,10 @@ export class BackendQueue {
    */
   classBlock(taskClass: QueueTaskClass): ClassBlock | null {
     const now = this.deps.clock.now();
-    const eligible = this.eligible(taskClass);
+    // A last-resort entry counts as free only while it is open; a closed one is not part of the class for the limiter.
+    const eligible = this.eligible(taskClass).filter(
+      (spec) => !isLastResortBackend(spec) || this.lastResortOpen(spec, taskClass, new Set(), now),
+    );
     const shared = this.distinctAccounts(eligible) > 1;
     let limited = false;
     let usageResetAt: number | null = null;

@@ -15,6 +15,10 @@
  * - No account answered and some are at the usage limit: the failure is the usage limit (with the earliest reset, if
  *   any gave a time), never another account's last failure. With more than one account in the class it comes out as
  *   `usageLimitQueued`.
+ * - A last-resort entry (`lastResort`) goes after every other entry, pending ones included, and only runs while the
+ *   others are out for at least its wait (`BackendQueue.lastResortOpen`). It never keeps a resumed conversation: once an
+ *   account is back, the next turn of the main conversation goes back to it with the restart prompt. Its launch profile
+ *   is the request's, the same one the Claude accounts get.
  * - The returned cost sums all attempts of the request; the accumulated total is the one of the session that answered.
  */
 import { randomUUID } from "node:crypto";
@@ -27,7 +31,12 @@ import type {
   Clock,
   TaskClass,
 } from "../../core/agent-ports.js";
-import { accountOf, type BackendSpec, isClaudeCliBackend } from "../../policy/assistant-config-schema.js";
+import {
+  accountOf,
+  type BackendSpec,
+  isClaudeCliBackend,
+  isLastResortBackend,
+} from "../../policy/assistant-config-schema.js";
 import { describeBackend } from "../providers/provider-description.js";
 import type { RunnerRequest } from "../runner/claude-runner.js";
 import type { BackendStateStore } from "../store/agent-store.js";
@@ -99,6 +108,16 @@ function refusesImages(spec: BackendSpec, req: RunnerRequest): boolean {
   return describeBackend(spec).capabilities?.images === false;
 }
 
+/**
+ * Entries that already failed in this turn without leaving a block in the state (the provider did not respond). The
+ * usage limits and missing logins are already in the state, with their return time.
+ */
+function unavailableIds(skipped: ReadonlyMap<string, BackendSkip>): Set<string> {
+  return new Set(
+    [...skipped.values()].filter((skip) => skip.reason === "unavailable").map((skip) => skip.backendId),
+  );
+}
+
 /** Who answered the main conversation last time (identity and the id to tell the user). */
 interface LastAnswer {
   account: string;
@@ -134,7 +153,14 @@ export class BackendRouter implements ClaudeRunner {
     const now = this.deps.clock.now();
     const owner = req.resume ? this.deps.state.ownerOf(req.sessionId) : null;
     const ownerSpec = owner === null ? null : (eligible.find((spec) => accountOf(spec) === owner) ?? null);
-    const preference = ownerSpec ? [ownerSpec, ...eligible.filter((spec) => spec !== ownerSpec)] : eligible;
+    // The main conversation does not stay on a last-resort entry: an account that is back takes it over.
+    const sticky = ownerSpec && isLastResortBackend(ownerSpec) && req.mainConversation ? null : ownerSpec;
+    // Last-resort entries always come last, whatever their position in the configuration.
+    const ranked = [
+      ...eligible.filter((spec) => !isLastResortBackend(spec)),
+      ...eligible.filter(isLastResortBackend),
+    ];
+    const preference = sticky ? [sticky, ...ranked.filter((spec) => spec !== sticky)] : ranked;
     const pending = new Map<string, BackendSkip>();
     for (const spec of preference) {
       if (this.deps.queue.usageRecheckUntil(spec, now) !== null)
@@ -146,22 +172,33 @@ export class BackendRouter implements ClaudeRunner {
     // non-urgent tasks; the owner of a resumed conversation stays where it was. Nobody leaves the queue.
     const reserved = (spec: BackendSpec): boolean =>
       req.urgency !== "interactive" && spec !== ownerSpec && this.deps.queue.reservedByOther(spec, now);
+    const regular = preference.filter((spec) => !isLastResortBackend(spec) || spec === sticky);
     const order = [
-      ...preference.filter((spec) => !pending.has(spec.id) && !reserved(spec)),
-      ...preference.filter((spec) => !pending.has(spec.id) && reserved(spec)),
-      ...preference.filter((spec) => pending.has(spec.id)),
+      ...regular.filter((spec) => !pending.has(spec.id) && !reserved(spec)),
+      ...regular.filter((spec) => !pending.has(spec.id) && reserved(spec)),
+      ...regular.filter((spec) => pending.has(spec.id)),
+      ...preference.filter((spec) => !regular.includes(spec)),
     ];
     const previous = req.mainConversation ? this.lastAnswer() : null;
     const skipped = new Map<string, BackendSkip>();
 
     let last: ClaudeRunResult | null = null;
     let spent = 0;
+    let lastResortSkip: BackendSkip | null = null;
     for (const spec of order) {
       if (req.signal.aborted) break;
       if (req.profile.kind === "group" && !servesGroup(spec)) continue;
       if (refusesImages(spec, req)) continue;
       const restarts = req.resume && spec !== ownerSpec;
       if (restarts && !req.mainConversation) continue;
+      // Idle while another entry is free or comes back soon. A resumed non-main conversation that lives on the entry has
+      // nowhere else to go, so it is not gated.
+      if (
+        isLastResortBackend(spec) &&
+        spec !== sticky &&
+        !this.deps.queue.lastResortOpen(spec, taskClass, unavailableIds(skipped))
+      )
+        continue;
       const until = this.deps.queue.usageBlockedUntil(spec);
       if (until !== null) {
         skipped.set(spec.id, skipFor(spec, "usage_limit", until));
@@ -169,7 +206,9 @@ export class BackendRouter implements ClaudeRunner {
       }
       if (this.backend(spec).needsLogin?.()) {
         this.markNeedsLogin(spec, "config_dir_missing");
-        skipped.set(spec.id, skipFor(spec, "needs_login", null));
+        const skip = skipFor(spec, "needs_login", null);
+        skipped.set(spec.id, skip);
+        if (isLastResortBackend(spec)) lastResortSkip = skip;
         continue;
       }
       const { result, ranTools } = await this.attempt(spec, restarts ? this.restartRequest(req) : req, req);
@@ -188,8 +227,11 @@ export class BackendRouter implements ClaudeRunner {
       const skip = skipOf(spec, result);
       if (!skip || ranTools || req.signal.aborted) return outcome;
       skipped.set(spec.id, skip);
+      if (isLastResortBackend(spec)) lastResortSkip = skip;
     }
-    return this.unavailable(req, last, skipped, spent);
+    const failed = this.unavailable(req, last, skipped, spent);
+    // The owner learns that the fallback was configured but could not answer (for example, no key in the Keychain).
+    return lastResortSkip === null ? failed : { ...failed, lastResortSkipped: lastResortSkip };
   }
 
   /**

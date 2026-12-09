@@ -370,6 +370,31 @@ function gatewayCapabilityRaised(before: unknown, after: unknown): boolean {
 }
 
 /**
+ * A `ninerouter` entry that already existed and stops being a last resort starts answering before the Claude accounts
+ * that come back soon: that is looser, like a new entry.
+ */
+function lastResortDropped(before: unknown, after: unknown): boolean {
+  if (!Array.isArray(before) || !Array.isArray(after)) return false;
+  const wasLast = new Set(
+    before
+      .filter(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          (entry as { lastResort?: unknown }).lastResort === true,
+      )
+      .map(backendAccount),
+  );
+  return after.some(
+    (entry) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      wasLast.has(backendAccount(entry)) &&
+      (entry as { lastResort?: unknown }).lastResort !== true,
+  );
+}
+
+/**
  * Account queue. A new account (or a changed folder) is looser: the assistant starts running with credentials
  * the owner has not yet approved. Removing an account tightens; reordering, renaming or changing the classes is
  * neutral.
@@ -383,6 +408,7 @@ const backendsComparator: Comparator = (before, after) => {
   if (agentCommandChanged(before, after)) return "looser";
   // Turning on group or image on an already existing 9router entry is looser.
   if (gatewayCapabilityRaised(before, after)) return "looser";
+  if (lastResortDropped(before, after)) return "looser";
   if ([...previous].some((account) => !next.has(account))) return "tighter";
   return JSON.stringify(before) === JSON.stringify(after) ? "same" : "neutral";
 };

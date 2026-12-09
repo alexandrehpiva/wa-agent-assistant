@@ -112,6 +112,8 @@ const limits = z.strictObject({
  * latter stays as a text-only fallback).
  */
 export const BACKEND_KINDS = ["claude-cli", "agent-cli", "openai-http", "ninerouter"] as const;
+/** How long every other entry must stay out before a last-resort entry may answer. */
+export const DEFAULT_LAST_RESORT_WAIT_MINUTES = 15;
 /** Default address of the local 9router for `claude` (no `/v1`: the client appends `/v1/messages`). */
 export const DEFAULT_NINEROUTER_GATEWAY = "http://127.0.0.1:20128";
 export const DEFAULT_OPENAI_HTTP_BASE = "http://127.0.0.1:20128/v1";
@@ -264,6 +266,15 @@ const ninerouterBackend = z.strictObject({
   keyRef: z.literal(NINEROUTER_KEY_REF).default(NINEROUTER_KEY_REF),
   capabilities: capabilitiesOverride,
   classes: backendClasses.default(defaultClasses),
+  /**
+   * Last-resort role: the entry only runs while every other entry serving the class is out (usage limit that returns
+   * later than `lastResortWaitMinutes`, or no login), never before a Claude account that comes back soon, and it runs
+   * under exactly the same launch profile (permissions, tools) as the Claude accounts. Default `false`: the entry is
+   * an ordinary queue member, as before.
+   */
+  lastResort: z.boolean().default(false),
+  /** A last-resort entry stays idle when some other entry comes back within this many minutes. */
+  lastResortWaitMinutes: positiveInt.default(DEFAULT_LAST_RESORT_WAIT_MINUTES),
 });
 
 const backendUnion = z.discriminatedUnion("kind", [
@@ -302,6 +313,11 @@ export function isOpenAiHttpBackend(spec: BackendSpec): spec is OpenAiHttpBacken
 
 export function isNineRouterBackend(spec: BackendSpec): spec is NineRouterBackendSpec {
   return spec.kind === "ninerouter";
+}
+
+/** An entry with the last-resort role: it answers only while every other entry of the class is out. */
+export function isLastResortBackend(spec: BackendSpec): spec is NineRouterBackendSpec {
+  return isNineRouterBackend(spec) && spec.lastResort;
 }
 
 /** Entries that run through the single harness with a provider that is not the Anthropic account. */
@@ -373,6 +389,21 @@ const backends = z
     for (const taskClass of QUEUE_TASK_CLASSES) {
       if (!value.some((entry) => entry.classes.includes(taskClass))) {
         ctx.addIssue({ code: "custom", message: `at least one backend must serve "${taskClass}"` });
+      }
+    }
+    // A last-resort entry only makes sense behind another entry that serves the same classes.
+    for (const entry of value.filter(isLastResortBackend)) {
+      for (const taskClass of entry.classes) {
+        if (
+          !value.some(
+            (other) => other !== entry && !isLastResortBackend(other) && other.classes.includes(taskClass),
+          )
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            message: `last-resort backend ${entry.id} needs another backend that serves "${taskClass}"`,
+          });
+        }
       }
     }
   })

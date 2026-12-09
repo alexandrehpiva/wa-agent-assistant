@@ -214,6 +214,16 @@ function notLoggedInNotice(result: ClaudeRunResult, config: AssistantConfig): st
   return "Claude is not logged in on the Mac. Run `claude auth login` there and, if I paused, send /resume.";
 }
 
+/** Why a configured last-resort entry did not answer, in one sentence appended to the usage-limit notice. */
+function lastResortNotice(skip: NonNullable<ClaudeRunResult["lastResortSkipped"]>): string {
+  const name = skip.provider ? ` (${skip.provider.name})` : "";
+  const why =
+    skip.reason === "needs_login"
+      ? `it is not logged in${skip.provider ? `: ${skip.provider.loginHint}` : ""}`
+      : "it did not respond";
+  return ` The last-resort fallback ${skip.backendId}${name} could not answer either: ${why}.`;
+}
+
 /**
  * Notice to the user when the request failed. One sentence saying what failed and that nothing more will be tried;
  * it never asks for `/retry`. The cases that need a fix on the Mac say what the fix is.
@@ -231,7 +241,7 @@ export function failureNotice(input: {
     case "not_logged_in":
       return notLoggedInNotice(result, config);
     case "usage_limit":
-      return input.usageLimit(result.usageLimitResetsAt ?? null);
+      return `${input.usageLimit(result.usageLimitResetsAt ?? null)}${result.lastResortSkipped ? lastResortNotice(result.lastResortSkipped) : ""}`;
     case "max_turns":
       return `I stopped: your request needed more than ${limits.maxTurns} steps, the limit for one request${effectsClause(calls)}. If possible, split it into smaller parts.`;
     case "budget":
