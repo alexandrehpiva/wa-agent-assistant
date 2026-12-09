@@ -13,6 +13,7 @@
  */
 import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Clock } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { sessionDir } from "./spool-writer.js";
 
 export type NoteState = "pending" | "done" | "rejected" | "gone";
@@ -222,6 +223,6 @@ function parseSaved(raw: unknown): SavedWatch | null {
 export function unreadNotice(note: ReadWatch, leftAtText: string, now: number): string {
   const shown = note.sessionName.replace(/[<>"]/g, " ").trim();
   const minutes = Math.max(1, Math.round((now - note.leftAt) / 60_000));
-  const tried = (note.attempt ?? 0) === 1 ? " I already tried to wake it once more, with no response." : "";
-  return `Session "${shown}" has not read the note I left at ${leftAtText} yet (${minutes} min ago).${tried} It stays in the inbox and the session reads it at the next possible step; if you want, I can run it directly in the session or you can open the session.`;
+  const tried = (note.attempt ?? 0) === 1 ? ` ${t("inboxUnlock.readMonitor.triedOnce")}` : "";
+  return t("inboxUnlock.readMonitor.unreadNotice", { session: shown, at: leftAtText, minutes, tried });
 }

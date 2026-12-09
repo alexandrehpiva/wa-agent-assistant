@@ -18,6 +18,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { NoteKind, type OwnerChannelNote } from "../core/owner-channel.js";
 import { safeLine } from "../core/owner-text.js";
+import { t } from "../i18n/index.js";
 import {
   ChannelClosedReason,
   ErrorCode,
@@ -143,50 +144,50 @@ export function requestFrame(input: {
   const until = clock(input.expiresAt);
   const how =
     input.openCount > 1
-      ? `There are ${input.openCount} open requests: reply with ${input.shortCode} and the code (e.g. ${input.shortCode} 123456), or deny ${input.shortCode}. The code is the one for the '${input.item}' item in your authenticator. Valid until ${until}.`
-      : `If you asked for this and it is exactly what you expect, reply with only the 6-digit code for the '${input.item}' item in your authenticator (not the WhatsApp one). To refuse, reply deny. Valid until ${until}.`;
+      ? t("inboxUnlock.broker.frame.howMany", {
+          count: input.openCount,
+          code: input.shortCode,
+          item: input.item,
+          until,
+        })
+      : t("inboxUnlock.broker.frame.howOne", { item: input.item, until });
   return [
-    `Request ${input.shortCode} from a program on your Mac that identifies itself as: ${input.providerLabel} (${input.providerId})`,
-    "It was made by a command or an agent session, not by you here in the chat.",
+    t("inboxUnlock.broker.frame.request", {
+      code: input.shortCode,
+      label: input.providerLabel,
+      id: input.providerId,
+    }),
+    t("inboxUnlock.broker.frame.madeByCommand"),
     input.title,
     ...input.lines.map((line) => `${LINE_MARK} ${line}`),
     how,
-    "If you do not recognize the request, do not reply: it expires on its own and nothing changes.",
+    t("inboxUnlock.broker.frame.unrecognized"),
   ].join("\n");
 }
 
 const TEXT = {
-  accepted: (label: string, code: string) =>
-    `${label}: request ${code} approved. The program checked the code itself and the change has been applied.`,
+  accepted: (label: string, code: string) => t("inboxUnlock.broker.text.accepted", { label, code }),
   wrong: (label: string, code: string, item: string, until: number) =>
-    `${label}: the code did not match for request ${code}. Check that it is the '${item}' item in the authenticator (not the WhatsApp one) and send it again by ${clock(until)}.`,
+    t("inboxUnlock.broker.text.wrong", { label, code, item, until: clock(until) }),
   replayed: (label: string, code: string, until: number) =>
-    `${label}: that code was already used for request ${code}. Wait for the next authenticator code and send it again by ${clock(until)}.`,
-  locked: (label: string, code: string) =>
-    `${label}: the program locked after repeated wrong codes on request ${code}. Nothing was released; unlock it from the program itself, in the Mac terminal.`,
-  failed: (label: string, code: string) =>
-    `${label}: the code for request ${code} was valid, but the program could not apply the change. Nothing was changed; try again from the program.`,
-  denied: (label: string, code: string) => `${label}: request ${code} denied. Nothing was released.`,
-  expired: (label: string, code: string) =>
-    `${label}: request ${code} expired without a reply. Nothing was released.`,
+    t("inboxUnlock.broker.text.replayed", { label, code, until: clock(until) }),
+  locked: (label: string, code: string) => t("inboxUnlock.broker.text.locked", { label, code }),
+  failed: (label: string, code: string) => t("inboxUnlock.broker.text.failed", { label, code }),
+  denied: (label: string, code: string) => t("inboxUnlock.broker.text.denied", { label, code }),
+  expired: (label: string, code: string) => t("inboxUnlock.broker.text.expired", { label, code }),
   providerCancelled: (label: string, code: string) =>
-    `${label}: the program gave up on request ${code}; nothing changed.`,
-  providerGone: (label: string, code: string) =>
-    `${label}: the program gave up or closed before finishing request ${code}; nothing changed.`,
+    t("inboxUnlock.broker.text.providerCancelled", { label, code }),
+  providerGone: (label: string, code: string) => t("inboxUnlock.broker.text.providerGone", { label, code }),
   providerLeftWhileChecking: (label: string, code: string) =>
-    `${label}: the program gave up or closed request ${code} after receiving the code, without reporting a result. I do not know whether the change was applied: check in the program itself before trying again.`,
-  noVerdict: (label: string, code: string) =>
-    `${label}: the program did not answer request ${code} after receiving the code. I do not know whether the change was applied: check in the program itself before trying again.`,
+    t("inboxUnlock.broker.text.providerLeftWhileChecking", { label, code }),
+  noVerdict: (label: string, code: string) => t("inboxUnlock.broker.text.noVerdict", { label, code }),
   cancelledWhileChecking: (label: string, code: string) =>
-    `${label}: request ${code} cancelled, but the code had already gone to the program. Check there whether the change was applied.`,
-  alreadyClosed: (label: string, code: string) =>
-    `${label}: request ${code} was already closed (expired, denied or completed). Your code was not used.`,
-  unknownClosed: (code: string) =>
-    `Owner channel: there is no open request ${code} (it already closed, or the short code was typed differently). I deleted your reply and the code was not used.`,
-  checking: (label: string, code: string) =>
-    `${label}: I am still checking the previous code for request ${code}. Wait for the result before sending another.`,
+    t("inboxUnlock.broker.text.cancelledWhileChecking", { label, code }),
+  alreadyClosed: (label: string, code: string) => t("inboxUnlock.broker.text.alreadyClosed", { label, code }),
+  unknownClosed: (code: string) => t("inboxUnlock.broker.text.unknownClosed", { code }),
+  checking: (label: string, code: string) => t("inboxUnlock.broker.text.checking", { label, code }),
   ambiguous: (codes: readonly string[]) =>
-    `Owner channel: more than one request is open (${codes.join(", ")}). I deleted your reply without using it. Send it again with the short code in front, for example: ${codes[0] ?? "TMS"} 123456, or deny ${codes[0] ?? "TMS"}.`,
+    t("inboxUnlock.broker.text.ambiguous", { codes: codes.join(", "), first: codes[0] ?? "TMS" }),
 };
 
 export class OwnerChannelBroker {
