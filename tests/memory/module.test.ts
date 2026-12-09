@@ -125,15 +125,11 @@ describe("memory routes: taint-aware writes", () => {
     expect(verified.unverified).toBe(false);
   });
 
-  it("given the MCP actor, when mcpWrite is off, then writes are denied but reads work; when on, writes are unverified", async () => {
+  it("given the MCP actor, when it writes, then writes are denied with no setting to enable them, but reads work", async () => {
     const off = build();
     expect(await codeOf(off.call("memoryAdd", { title: "a", body: "b" }, "mcp"))).toBe("POLICY_DENIED");
     expect(await off.call("memoryList", {}, "mcp")).toEqual([]);
-    fx.dispose();
-
-    const on = build({ mcpWrite: true });
-    const entry = (await on.call("memoryAdd", { title: "a", body: "b" }, "mcp")) as { unverified: boolean };
-    expect(entry.unverified).toBe(true);
+    expect(await codeOf(off.call("memoryRemove", { id: "x" }, "mcp"))).toBe("POLICY_DENIED");
   });
 
   it("given an unknown key in the input, when parsing, then the strict schema rejects it", () => {

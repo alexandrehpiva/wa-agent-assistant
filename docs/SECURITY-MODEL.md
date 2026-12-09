@@ -294,7 +294,7 @@ Each run launches `claude` with (`src/agent/runner/launch-profile.ts`): `--setti
 
 #### Memory and directives
 
-A memory entry of kind `directive` opens `<owner_memory>` in every turn and is the only stored text the persona treats as your instruction; it never grants a permission nor loosens a rule. Because it is a persistent prompt, only two writers exist: you (`wa memory add --directive`), and the assistant in a run that is not tainted, citing your own messages that the daemon checks structurally. The daemon stores your literal words read from its own records, never the model's paraphrase, and anything the redactor matches is refused. External MCP clients never write directives, and write memory at all only if `assistant.memory.mcpWrite` is on.
+A memory entry of kind `directive` opens `<owner_memory>` in every turn and is the only stored text the persona treats as your instruction; it never grants a permission nor loosens a rule. Because it is a persistent prompt, only two writers exist: you (`wa memory add --directive`), and the assistant in a run that is not tainted, citing your own messages that the daemon checks structurally. The daemon stores your literal words read from its own records, never the model's paraphrase, and anything the redactor matches is refused. External MCP clients can read memory but never write it, directives or notes: those calls are always denied, and no setting changes that.
 
 ### Optional assistants
 
