@@ -15,12 +15,14 @@ export interface SplitOptions {
   prefix?: string;
 }
 
+import { t } from "../../i18n/index.js";
+
 export const DEFAULT_MAX_PART_CHARS = 3000;
 export const DEFAULT_MAX_PARTS = 6;
 
 /** Text of the notice when the content exceeds `maxParts`. */
 export function truncationNotice(remainingChars: number): string {
-  return `[truncated: ${remainingChars} more characters; ask me to continue]`;
+  return t("agentChat.split.truncated", { remaining: remainingChars });
 }
 
 /** ` (i/n)` marker appended to the end of each part when there is more than one. */

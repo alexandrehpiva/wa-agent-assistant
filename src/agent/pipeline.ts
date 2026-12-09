@@ -103,8 +103,8 @@ import { isBlankReply } from "./reply/blank-reply.js";
 import { PresenceController } from "./reply/presence.js";
 import {
   containsToolCallMarkup,
-  TOOL_MARKUP_CONTINUATION,
-  TOOL_MARKUP_FALLBACK,
+  toolMarkupContinuation,
+  toolMarkupFallback,
   toolMarkupFreshRetryNote,
 } from "./reply/tool-markup.js";
 import { ToolOutcome, toolSummaryFromDuration } from "./run-trace.js";
@@ -1512,7 +1512,7 @@ export class AgentPipeline {
           const second = await this.runWithRecovery(
             {
               ...continuation,
-              prompt: TOOL_MARKUP_CONTINUATION,
+              prompt: toolMarkupContinuation(),
               sessionId: result.sessionId,
               resume: true,
               previousCostUsdTotal: result.costUsdTotal,
@@ -1634,7 +1634,7 @@ export class AgentPipeline {
       finishAll("done", null, record.runId);
       // The continuation also wrote the tool call as text: the owner gets the fixed sentence, never the markup.
       if (markupFallback) {
-        await sink(TOOL_MARKUP_FALLBACK, "notice", record.runId);
+        await sink(toolMarkupFallback(), "notice", record.runId);
         await this.noticeBackendSwitch(result, sink, record.runId);
         return;
       }

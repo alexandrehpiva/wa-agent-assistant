@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   ConversationService,
-  DIRECT_RUN_REFUSAL,
+  directRunRefusal,
   type QuoteContext,
 } from "../../../src/agent/conversation/service.js";
 import type { SessionRef } from "../../../src/agent/conversation/session-match.js";
@@ -305,7 +305,7 @@ describe("direct run: declared by the model, never read from verbs", () => {
     turn("r1", "run it right there directly and wake it up");
     const out = service.directRunAllowed("r1");
     expect(out.allowed).toBe(false);
-    expect(out.message).toBe(DIRECT_RUN_REFUSAL);
+    expect(out.message).toBe(directRunRefusal());
     expect(out.message).not.toMatch(/type "run directly"/);
   });
 
