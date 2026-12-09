@@ -55,7 +55,7 @@ const ptBR: Shape<typeof en> = {
     notAttachedDownloadFailed: "não anexada: o daemon não conseguiu baixar",
     authorOwner: "o dono",
     authorAssistant: "você (uma resposta anterior sua)",
-    authorDaemon: "o daemon (um aviso; pode trazer texto de uma sessão ou de uma ferramenta)",
+    authorDaemon: "o daemon (um aviso, que pode trazer texto de sessão ou de ferramenta)",
     authorThirdParty: "um terceiro (encaminhada ou escrita por outra pessoa)",
     authorUnknown: "desconhecido (não está nos registros do daemon)",
     trustTrusted: "confiável",
@@ -214,7 +214,7 @@ const ptBR: Shape<typeof en> = {
     retryCall:
       "Chame ferramentas só pela interface real de ferramentas, nunca como texto, e responda ao dono em palavras simples.",
     fallback:
-      "Tentei fazer o que você pediu, mas a ação não chegou a rodar: a chamada da ferramenta saiu como texto, inclusive na nova tentativa que eu fiz sozinho numa conversa nova, então nada foi feito. O problema foi registrado no log do daemon.",
+      "Tentei fazer o que você pediu, mas a ação não chegou a rodar: a chamada da ferramenta saiu como texto, inclusive na nova tentativa que eu fiz sozinho numa conversa nova, então nada foi feito. O problema ficou registrado no log do daemon.",
   },
   split: {
     truncated: "[cortado: mais {remaining} caracteres; peça para eu continuar]",
