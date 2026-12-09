@@ -9,7 +9,11 @@ const HIDDEN = /[​-‏‪- ⁠-⁤﻿￼  - ]|[\u{E0000}-\u{E007F}]/u;
  * Messages that are legitimately identical in English and Portuguese (names, commands, formats). Anything else
  * with three or more words that is equal in both languages was probably never translated.
  */
-const SAME_IN_ALL_LOCALES: ReadonlySet<string> = new Set<string>([]);
+const SAME_IN_ALL_LOCALES: ReadonlySet<string> = new Set<string>([
+  // Pure layouts made only of placeholders and punctuation: nothing to translate.
+  "watch.text.staleItem",
+  "watch.text.teamsLine",
+]);
 
 const others = SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE);
 const baseKeys = allKeys(DEFAULT_LOCALE);
