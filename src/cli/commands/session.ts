@@ -1,15 +1,25 @@
 import type { Command } from "commander";
+import { t } from "../../i18n/index.js";
 import { type CliContext, CommandFailure } from "../context.js";
 import { type DoctorCheck, runDoctor } from "../doctor.js";
 import { parsePositiveInt } from "../parse.js";
 import { relativeTime, renderKeyValues, renderQr } from "../render.js";
 import { registerDoctorAccept } from "./doctor-accept.js";
 
-const STATUS_ICON = { ok: "ok  ", warn: "warn", fail: "FAIL" } as const;
+function statusIcon(status: DoctorCheck["status"]): string {
+  switch (status) {
+    case "ok":
+      return t("cliCore.session.statusOk");
+    case "warn":
+      return t("cliCore.session.statusWarn");
+    case "fail":
+      return t("cliCore.session.statusFail");
+  }
+}
 
 function renderChecks(checks: DoctorCheck[]): string {
   return checks
-    .map((c) => `[${STATUS_ICON[c.status]}] ${c.name}: ${c.detail}${c.fix ? `\n       -> ${c.fix}` : ""}`)
+    .map((c) => `[${statusIcon(c.status)}] ${c.name}: ${c.detail}${c.fix ? `\n       -> ${c.fix}` : ""}`)
     .join("\n");
 }
 
@@ -17,23 +27,31 @@ export function registerSession(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("status")
-      .description("Show the connection state, account and active policy mode")
-      .addHelpText("after", "\nExamples:\n  $ wa status\n  $ wa status --json"),
+      .description(t("cliCore.session.statusDesc"))
+      .addHelpText("after", t("cliCore.session.statusHelp")),
     async (call) => {
       const api = await ctx.api();
       const s = await api.status();
       await ctx.emit(call, s, () =>
         renderKeyValues([
-          ["State", s.state],
+          [t("cliCore.session.stateLabel"), s.state],
           [
-            "Account",
+            t("cliCore.session.accountLabel"),
             s.accountPhone ? `${s.accountPhone}${s.accountName ? ` (${s.accountName})` : ""}` : null,
           ],
-          ["Policy mode", `${s.mode}${s.dryRun ? " (dry-run)" : ""}`],
-          ["Last connected", s.lastConnectedAt ? relativeTime(s.lastConnectedAt, ctx.now()) : null],
-          ["Messages stored", s.messageCount],
-          ["Version", s.version],
-          ...(s.loginPending ? ([["Login", "pending: run `wa login`"]] as [string, string][]) : []),
+          [
+            t("cliCore.session.policyModeLabel"),
+            `${s.mode}${s.dryRun ? t("cliCore.session.dryRunSuffix") : ""}`,
+          ],
+          [
+            t("cliCore.session.lastConnectedLabel"),
+            s.lastConnectedAt ? relativeTime(s.lastConnectedAt, ctx.now()) : null,
+          ],
+          [t("cliCore.session.messagesStoredLabel"), s.messageCount],
+          [t("cliCore.session.versionLabel"), s.version],
+          ...(s.loginPending
+            ? ([[t("cliCore.session.loginLabel"), t("cliCore.session.loginPending")]] as [string, string][])
+            : []),
         ]),
       );
     },
@@ -42,20 +60,11 @@ export function registerSession(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("login")
-      .description("Link this machine to WhatsApp: shows a QR code to scan (or a pairing code with --phone)")
-      .option("--phone <number>", "get an 8-character pairing code for this number instead of a QR")
-      .option("--no-wait", "print the QR/code and return without waiting for the scan")
-      .option("--timeout <seconds>", "how long to wait for the scan", "120")
-      .addHelpText(
-        "after",
-        `
-On your phone: WhatsApp > Settings > Linked devices > Link a device.
-
-Examples:
-  $ wa login
-  $ wa login --phone 5511999999999
-  $ wa login --json            # machine-readable, does not wait`,
-      ),
+      .description(t("cliCore.session.loginDesc"))
+      .option("--phone <number>", t("cliCore.session.phoneOpt"))
+      .option("--no-wait", t("cliCore.session.noWaitOpt"))
+      .option("--timeout <seconds>", t("cliCore.session.timeoutOpt"), "120")
+      .addHelpText("after", t("cliCore.session.loginHelp")),
     async (call) => {
       const api = await ctx.api();
       const phone = call.opts.phone as string | undefined;
@@ -65,14 +74,11 @@ Examples:
         return;
       }
       if (login.state === "connected") {
-        ctx.print("Already connected.");
+        ctx.print(t("cliCore.session.alreadyConnected"));
         return;
       }
       ctx.print(login.message);
-      if (login.pairingCode)
-        ctx.print(
-          `\nPairing code: ${login.pairingCode}\nEnter it in WhatsApp > Linked devices > Link with phone number instead.`,
-        );
+      if (login.pairingCode) ctx.print(t("cliCore.session.pairingCode", { code: login.pairingCode }));
       else ctx.print(`\n${await renderQr(login)}`);
       if (call.opts.wait === false) return;
 
@@ -82,57 +88,52 @@ Examples:
         await ctx.deps.sleep(2000);
         const status = await api.status();
         if (status.state === "connected") {
-          ctx.print(`\nConnected as ${status.accountPhone ?? "your account"}.`);
+          ctx.print(
+            t("cliCore.session.connectedAs", {
+              account: status.accountPhone ?? t("cliCore.session.yourAccount"),
+            }),
+          );
           return;
         }
         if (status.state === "awaiting_login" && !phone) {
           const refreshed = await api.login();
           if (refreshed.qr && refreshed.qr !== lastQr) {
             lastQr = refreshed.qr;
-            ctx.print(`\nThe QR code was refreshed:\n${await renderQr(refreshed)}`);
+            ctx.print(t("cliCore.session.qrRefreshed", { qr: await renderQr(refreshed) }));
           }
         }
       }
-      throw new CommandFailure("Timed out waiting for the QR scan.", "Run `wa login` again.");
+      throw new CommandFailure(t("cliCore.session.timedOut"), t("cliCore.session.runLoginAgain"));
     },
   );
 
   ctx.action(
     program
       .command("logout")
-      .description("Unlink this device from your WhatsApp account (destructive)")
+      .description(t("cliCore.session.logoutDesc"))
       .option("-y, --yes", "skip the confirmation prompt")
-      .option("--purge-data", "also erase local chats, contacts, groups and messages (the audit log is kept)")
-      .addHelpText(
-        "after",
-        "\nA new QR scan is needed afterwards. Stored original messages are always erased; chat history stays unless --purge-data is given. Only you can run this: agents (MCP) are denied.\n\nExamples:\n  $ wa logout --yes\n  $ wa logout --yes --purge-data",
-      ),
+      .option("--purge-data", t("cliCore.session.purgeOpt"))
+      .addHelpText("after", t("cliCore.session.logoutHelp")),
     async (call) => {
       const purgeData = call.opts.purgeData === true;
       await ctx.confirmDestructive(
         call,
-        purgeData
-          ? "Unlink this device AND erase all local chats and messages?"
-          : "Unlink this device and end the WhatsApp session?",
+        purgeData ? t("cliCore.session.purgeConfirm") : t("cliCore.session.logoutConfirm"),
       );
       const api = await ctx.api();
       const result = await api.logout(purgeData ? { purgeData: true } : undefined);
       await ctx.emit(call, result, () =>
-        purgeData
-          ? "Logged out; local chats and messages were erased. Run `wa login` to link again."
-          : "Logged out. Run `wa login` to link again.",
+        purgeData ? t("cliCore.session.loggedOutPurged") : t("cliCore.session.loggedOut"),
       );
     },
   );
 
-  const doctor = program
-    .command("doctor")
-    .description("Check Node version, state directory permissions, daemon and session");
+  const doctor = program.command("doctor").description(t("cliCore.session.doctorDesc"));
   registerDoctorAccept(doctor, ctx);
   ctx.action(doctor, async (call) => {
     const checks = await runDoctor(ctx.deps.doctorEnv);
     await ctx.emit(call, checks, () => renderChecks(checks));
     if (checks.some((c) => c.status === "fail"))
-      throw new CommandFailure("Some checks failed.", "Follow the arrows above.");
+      throw new CommandFailure(t("cliCore.session.doctorFailed"), t("cliCore.session.followArrows"));
   });
 }
