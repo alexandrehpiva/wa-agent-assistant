@@ -7,7 +7,7 @@ import {
   checkReply,
   findUngrounded,
   MAX_MARKED_ISSUES,
-  UNGROUNDED_REPLY,
+  ungroundedReply,
 } from "../../src/group-assistant/reply-check.js";
 import { baseRoutine } from "./helpers.js";
 
@@ -33,7 +33,7 @@ describe("reply check", () => {
     const text = Array.from({ length: MAX_MARKED_ISSUES + 1 }, (_, i) => `https://x${i}.com/a`).join(" ");
     const out = checkReply({ text, corpus: "", research: "" });
     expect(out.replaced).toBe(true);
-    expect(out.text).toBe(UNGROUNDED_REPLY);
+    expect(out.text).toBe(ungroundedReply());
   });
 });
 
