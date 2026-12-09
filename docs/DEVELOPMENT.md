@@ -105,11 +105,11 @@ docs/                 documentation
 
 Vitest, in `tests/` mirroring `src/`. Rules:
 
-- **Never connect to real WhatsApp, the network or your real home directory.** Use the fakes in `tests/helpers` (`fake-driver.ts`, `fake-api.ts`, `fake-claude-runner.ts`, `fake-clock.ts`, `fake-keychain.ts`, `fake-transcriber.ts`, ...) and temporary directories. Tests never run the real `claude`, `ffmpeg` or `transcribe-cli`.
+- **Never connect to real WhatsApp, the network or your real home directory.** Use the fakes in `tests/helpers` (`fake-driver.ts`, `fake-api.ts`, `fake-claude-runner.ts`, `fake-clock.ts`, `fake-keychain.ts`, `fake-transcriber.ts`, ...) and temporary directories. Tests never run the real `claude` or `transcribe-cli` unless you opt in (see the table below). A few tests do run real local programs when they are installed, and skip themselves otherwise: `ffmpeg` (`tests/group-assistant/photo-resize.test.ts`, `tests/tts/opus-encoder.test.ts`, which also uses `say` on macOS), a Chromium-family browser against a local test server (`tests/group-assistant/browser/session.test.ts`), `whisper-cli` with its default model (`tests/audio/whisper-cpp.integration.test.ts`), and the system Python for the TTS worker (`tests/tts/mlx-audio-synthesizer.test.ts`). They need no network and write only to temporary directories.
 - Name tests with **Given-When-Then** structure.
 - Prefer a simple fake over a mock.
 - Do not wait with a fixed `setTimeout`. Wait for a condition with `waitUntil` (`tests/helpers/wait.ts`). To prove that something did **not** happen, send an ordered probe message and assert after the probe was handled.
-- Portuguese-language fixtures are legitimate where they exercise Portuguese behavior (voice vocabulary, the pt-BR text normalizer, command words); keep them free of real people and companies.
+- Portuguese data fixtures are legitimate only for features that are about the pt-BR language (voice vocabulary, the pt-BR text normalizer). Words in other languages that must not be understood as commands appear only in negative tests. Keep every fixture free of real people and companies.
 - Run one file with `pnpm vitest run tests/policy/allowlist.test.ts`.
 - The MCP tool lists of every profile are pinned by snapshots (`tests/mcp/__snapshots__`). Update a snapshot only when you changed the tool list on purpose, and review the diff.
 
@@ -117,12 +117,16 @@ Vitest, in `tests/` mirroring `src/`. Rules:
 
 Skipped by default and in CI. Run one only on a machine where you accept the effect, never against your real state directory.
 
-| Variable                 | Test file                                                | What it does                                                                                                                      |
-| ------------------------ | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `WA_TEST_REAL_CLAUDE=1`  | `tests/agent/runner/claude-runner.real.test.ts`          | Runs the real `claude` with tiny prompts in a temporary directory (a few cents of your subscription). Needs a logged-in `claude`. |
-| `WA_TEST_REAL_AUDIO=1`   | `tests/audio/real-audio.integration.test.ts`             | Generates synthetic speech with macOS `say`, converts it with real `ffmpeg` and transcribes it with a real transcriber.           |
-| `WA_TEST_REAL_DIALOG=1`  | `tests/agent/human-gate/osascript-presence.real.test.ts` | Shows a real macOS dialog and waits for you to press Approve. Needs a graphical session.                                          |
-| `WA_TEST_REAL_BROWSER=1` | `tests/browser/playwright-mcp.real.test.ts`              | Starts the real Playwright MCP browser. Needs network and a Chromium-based browser.                                               |
+| Variable                                       | Test file                                                | What it does                                                                                                                      |
+| ---------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `WA_TEST_REAL_CLAUDE=1`                        | `tests/agent/runner/claude-runner.real.test.ts`          | Runs the real `claude` with tiny prompts in a temporary directory (a few cents of your subscription). Needs a logged-in `claude`. |
+| `WA_TEST_REAL_AUDIO=1`                         | `tests/audio/real-audio.integration.test.ts`             | Generates synthetic speech with macOS `say`, converts it with real `ffmpeg` and transcribes it with a real transcriber.           |
+| `WA_TEST_REAL_DIALOG=1`                        | `tests/agent/human-gate/osascript-presence.real.test.ts` | Shows a real macOS dialog and waits for you to press Approve. Needs a graphical session.                                          |
+| `WA_TEST_REAL_BROWSER=1`                       | `tests/browser/playwright-mcp.real.test.ts`              | Starts the real Playwright MCP browser. Needs network and a Chromium-based browser.                                               |
+| `WA_TTS_PIPER_REAL=1`                          | `tests/tts/piper-synthesizer.test.ts`                    | Synthesizes with the Piper environment and voice installed by `scripts/tts-setup.sh` under your home directory.                   |
+| `WA_TEST_WHISPER_CLI`, `WA_TEST_WHISPER_MODEL` | `tests/audio/whisper-cpp.integration.test.ts`            | Optional paths for the whisper.cpp integration test; it runs by default when `whisper-cli` and the default model are found.       |
+
+Two more tests read, but never write, your real home directory when the files exist: `tests/tts/tts-setup-script.test.ts` checks a Kokoro model snapshot under `~/.local/share/wa-agent/hf-cache`, and the Piper test above uses `~/.local/share/wa-agent`.
 
 ## Adding a capability
 
@@ -156,4 +160,4 @@ Core tools live in `src/mcp/tools.ts`; module tools live in the module descripto
 
 ## Releasing
 
-Releases are tagged from `main` after `pnpm check` and `pnpm pack:check` pass and `CHANGELOG.md` is updated. The package is `"private": true` until it is published; when that changes, drop `private`, add `repository` metadata and review the `files` whitelist with `pnpm pack:check`.
+Releases are tagged from `main` after `pnpm check` and `pnpm pack:check` pass and `CHANGELOG.md` is updated. The package is not marked `private`. The release workflow builds the npm tarball and attaches it to a GitHub Release; it does not publish to npm, so an npm publish is a separate, deliberate step. `pnpm pack:check` lists exactly what would ship, and the `files` whitelist in `package.json` controls it.
