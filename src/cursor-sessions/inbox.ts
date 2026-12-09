@@ -15,12 +15,23 @@ export interface CursorInboxNote {
   createdAtMs: number;
 }
 
+/** Chat ids are UUIDs from `agent create-chat` or catalog folder names: letters, digits and hyphens only, starting with a letter or digit. */
+export const CURSOR_SESSION_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/i;
+
+/** Rejects ids that could escape the inbox root (separators, `..`) or reach a CLI argument as something else. */
+export function assertCursorSessionId(sessionId: string): string {
+  if (!CURSOR_SESSION_ID_PATTERN.test(sessionId)) {
+    throw new WaError("INVALID_INPUT", "invalid Cursor session id");
+  }
+  return sessionId.toLowerCase();
+}
+
 function pendingDir(root: string, sessionId: string): string {
-  return path.join(root, sessionId.toLowerCase(), "pending");
+  return path.join(root, assertCursorSessionId(sessionId), "pending");
 }
 
 function deliveredDir(root: string, sessionId: string): string {
-  return path.join(root, sessionId.toLowerCase(), "delivered");
+  return path.join(root, assertCursorSessionId(sessionId), "delivered");
 }
 
 export async function cursorInboxSend(
@@ -28,10 +39,11 @@ export async function cursorInboxSend(
   sessionId: string,
   text: string,
 ): Promise<CursorInboxNote> {
+  const normalized = assertCursorSessionId(sessionId);
   const id = randomUUID();
   const note: CursorInboxNote = {
     id,
-    sessionId: sessionId.toLowerCase(),
+    sessionId: normalized,
     text,
     createdAtMs: Date.now(),
   };
@@ -72,7 +84,7 @@ export async function cursorInboxPreview(
   if (notes.length === 0) return { notes: [], promptBlock: null };
   const body = notes.map((n, i) => `(${i + 1}) ${n.text}`).join("\n\n");
   const promptBlock = [
-    "[cursor-inbox] Mensagens do assistente WhatsApp entregues nesta caixa (leia e atenda):",
+    "[cursor-inbox] Messages from the WhatsApp assistant delivered to this inbox (read them and act on them):",
     body,
   ].join("\n\n");
   return { notes, promptBlock };

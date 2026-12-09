@@ -9,6 +9,7 @@ import { WaError } from "../core/types.js";
 import { desktopBridgeListThreads, desktopBridgeSendMessage, desktopBridgeStatus } from "./bridge.js";
 import { type CursorSessionSummary, filterCursorSessions, scanCursorSessions } from "./catalog.js";
 import {
+  assertCursorSessionId,
   cursorInboxListPending,
   cursorInboxMarkDelivered,
   cursorInboxPreview,
@@ -54,7 +55,11 @@ export type CursorWakeResult =
 
 const BRIDGE_ACCEPTED = new Set(["submitted", "queued"]);
 
-/** `sendMessage` returns `submitted|queued|not-found|not-sendable|error|timeout` (spike); shape not confirmed live. */
+/**
+ * `sendMessage` is expected to return one of `submitted|queued|not-found|not-sendable|error|timeout`. The exact
+ * response shape is not confirmed against a live Cursor desktop bridge, so a bare string and an object with
+ * `status` or `result` are both accepted.
+ */
 function bridgeOutcome(raw: unknown): string {
   if (typeof raw === "string") return raw;
   if (typeof raw === "object" && raw !== null) {
@@ -170,7 +175,7 @@ export class CursorSessionsService {
     headless?: boolean;
   }): Promise<CursorWakeResult> {
     this.assertEnabled();
-    const id = input.sessionId.toLowerCase();
+    const id = assertCursorSessionId(input.sessionId);
     const summary = await this.status(id).catch(() => null);
     return this.wake({
       id,
@@ -184,9 +189,9 @@ export class CursorSessionsService {
 
   async inboxSend(input: { sessionId: string; text: string; wake?: boolean }) {
     this.assertEnabled();
-    const id = input.sessionId.toLowerCase();
-    // Ensure the chat exists in the catalog (or allow explicit wake with workspace later).
-    const summary = await this.status(id).catch(() => null);
+    const id = assertCursorSessionId(input.sessionId);
+    // The chat must exist in the catalog: a failed lookup (NOT_FOUND included) stops the send.
+    const summary = await this.status(id);
     const note = await cursorInboxSend(this.deps.inboxRoot(), id, input.text);
     if (!input.wake) return { note, woken: false as const, mode: "note_only" as const };
     const wake = await this.wake({
@@ -301,7 +306,7 @@ export class CursorSessionsService {
 
   async inboxList(sessionId: string) {
     this.assertEnabled();
-    const notes = await cursorInboxListPending(this.deps.inboxRoot(), sessionId);
+    const notes = await cursorInboxListPending(this.deps.inboxRoot(), assertCursorSessionId(sessionId));
     return { items: notes };
   }
 
@@ -321,6 +326,7 @@ export class CursorSessionsService {
 
   async bridgeSend(input: { threadId: string; text: string; force?: boolean }) {
     this.assertEnabled();
+    assertCursorSessionId(input.threadId);
     try {
       return await desktopBridgeSendMessage(this.home(), input);
     } catch (err) {

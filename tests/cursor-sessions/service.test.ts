@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +24,12 @@ beforeEach(() => {
   spawns = [];
   spawnBehavior = "spawn";
   bridgeCalls = { sent: [] };
+  const chatDir = join(dir, ".cursor", "projects", "Users-jane-ws", "agent-transcripts", CHAT);
+  mkdirSync(chatDir, { recursive: true });
+  writeFileSync(
+    join(chatDir, `${CHAT}.jsonl`),
+    `${JSON.stringify({ role: "user", message: { content: "wake the session" } })}\n`,
+  );
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -60,7 +66,7 @@ function service(bridge: Partial<DesktopBridgePorts> & { mode: "off" | "open" | 
   return new CursorSessionsService({
     config: () => ({
       enabled: true,
-      projectsRoots: [],
+      projectsRoots: ["~/.cursor/projects"],
       agentCommand: null,
       defaultForce: false,
       maxConcurrent: 3,
@@ -73,6 +79,39 @@ function service(bridge: Partial<DesktopBridgePorts> & { mode: "off" | "open" | 
     home: dir,
   });
 }
+
+describe("CursorSessionsService id validation", () => {
+  const evil = ["../../etc", "a/b", "..", "a\\b", "x".repeat(65), ""];
+
+  it.each(evil)(
+    "Given the id %j, When sending to the inbox, Then it is rejected and nothing is written",
+    async (id) => {
+      await expect(service({ mode: "off" }).inboxSend({ sessionId: id, text: "x" })).rejects.toMatchObject({
+        code: "INVALID_INPUT",
+      });
+      expect(existsSync(inboxRoot)).toBe(false);
+      expect(existsSync(join(dir, "etc"))).toBe(false);
+    },
+  );
+
+  it.each(evil)("Given the id %j, When listing the inbox, Then it is rejected", async (id) => {
+    await expect(service({ mode: "off" }).inboxList(id)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  });
+
+  it.each(evil)("Given the id %j, When launching, Then it is rejected and no process starts", async (id) => {
+    await expect(
+      service({ mode: "closed" }).launch({ sessionId: id, prompt: "x", workspace, headless: true }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(spawns).toHaveLength(0);
+  });
+
+  it("Given a well formed id missing from the catalog, When sending to the inbox, Then it fails with NOT_FOUND and writes nothing", async () => {
+    await expect(
+      service({ mode: "off" }).inboxSend({ sessionId: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee", text: "x" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(existsSync(inboxRoot)).toBe(false);
+  });
+});
 
 const pendingCount = async () => (await cursorInboxListPending(inboxRoot, CHAT)).length;
 const deliveredCount = () => {

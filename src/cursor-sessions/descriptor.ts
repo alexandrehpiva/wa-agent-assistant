@@ -4,6 +4,7 @@
 import { z } from "zod";
 import type { AssistantModuleDescriptor, ModuleRpcContext } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { CURSOR_SESSION_ID_PATTERN } from "./inbox.js";
 import type { CursorSessionsService } from "./service.js";
 
 let bound: CursorSessionsService | null = null;
@@ -17,32 +18,34 @@ function requireService(): CursorSessionsService {
   return bound;
 }
 
+const cursorId = z.string().regex(CURSOR_SESSION_ID_PATTERN, "invalid Cursor session id");
+
 const listInput = z.strictObject({
   query: z.string().min(1).max(200).optional(),
   limit: z.number().int().min(1).max(100).optional(),
   /** Only Cursor chats exist here; `all` is accepted for callers that list every harness. */
   source: z.enum(["cursor", "all"]).optional(),
 });
-const statusInput = z.strictObject({ sessionId: z.string().min(1).max(64) });
+const statusInput = z.strictObject({ sessionId: cursorId });
 const createInput = z.strictObject({
   workspace: z.string().min(1).max(1000),
   prompt: z.string().min(1).max(20_000),
   name: z.string().min(1).max(200).optional(),
 });
 const launchInput = z.strictObject({
-  sessionId: z.string().min(1).max(64),
+  sessionId: cursorId,
   prompt: z.string().min(1).max(20_000),
   workspace: z.string().min(1).max(1000).optional(),
   force: z.boolean().optional(),
   headless: z.boolean().optional(),
 });
 const inboxSendInput = z.strictObject({
-  sessionId: z.string().min(1).max(64),
+  sessionId: cursorId,
   text: z.string().min(1).max(20_000),
   wake: z.boolean().optional(),
 });
 const bridgeSendInput = z.strictObject({
-  threadId: z.string().min(1).max(64),
+  threadId: cursorId,
   text: z.string().min(1).max(20_000),
   force: z.boolean().optional(),
 });

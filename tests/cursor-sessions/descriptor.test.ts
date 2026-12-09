@@ -57,3 +57,34 @@ describe("wa_cursor_sessions_list", () => {
     expect(out.items[0]?.preview).toContain("wake");
   });
 });
+
+describe("session id schemas", () => {
+  const names = [
+    "wa_cursor_sessions_status",
+    "wa_cursor_sessions_launch",
+    "wa_cursor_sessions_inbox_send",
+    "wa_cursor_sessions_inbox_list",
+  ];
+  const base: Record<string, Record<string, unknown>> = {
+    wa_cursor_sessions_status: {},
+    wa_cursor_sessions_launch: { prompt: "p" },
+    wa_cursor_sessions_inbox_send: { text: "t" },
+    wa_cursor_sessions_inbox_list: {},
+  };
+  it.each(names)(
+    "Given %s, When the id has separators or dots, Then it is rejected; a UUID is accepted",
+    (name) => {
+      const t = cursorSessionsModule.mcpTools.find((x) => x.name === name);
+      for (const bad of ["../x", "a/b", "..", "a\\b"]) {
+        expect(t?.inputSchema.safeParse({ ...base[name], sessionId: bad }).success).toBe(false);
+      }
+      expect(t?.inputSchema.safeParse({ ...base[name], sessionId: CHAT }).success).toBe(true);
+    },
+  );
+
+  it("Given the bridge send tool, When threadId has a separator, Then it is rejected", () => {
+    const t = cursorSessionsModule.mcpTools.find((x) => x.name === "wa_cursor_bridge_send");
+    expect(t?.inputSchema.safeParse({ threadId: "../x", text: "t" }).success).toBe(false);
+    expect(t?.inputSchema.safeParse({ threadId: CHAT, text: "t" }).success).toBe(true);
+  });
+});
