@@ -174,7 +174,7 @@ const ptBR: Shape<typeof en> = {
   },
   ttsPipeline: {
     speechSynthesisCancelled: "a síntese de voz foi cancelada",
-    noTextToRead: "não há texto para ler em voz alta",
+    noTextToRead: "não havia texto para ler",
     wroteOutsideFolder: "o motor de voz gravou fora da pasta do pedido",
     synthesisFailed: "a síntese de voz falhou",
     anotherReplyBeingGenerated: "outra resposta em áudio está sendo gerada; tente de novo mais tarde",
