@@ -2,7 +2,7 @@ export {
   type CommandActions,
   type CommandContext,
   CommandRouter,
-  HELP_TEXT,
+  helpText,
   parseCommand,
 } from "./commands.js";
 export * from "./inbox/index.js";

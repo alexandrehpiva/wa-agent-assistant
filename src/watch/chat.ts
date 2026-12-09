@@ -1,48 +1,56 @@
 /**
- * Watch commands in the owner's own chat, handled by the DAEMON without a model: `/watches` lists; `/watch pause
- * NAME`, `/watch resume NAME`, `/watch delete NAME`; and the owner's numeric answer to the open card.
+ * Watch commands in the owner's own chat, handled by the DAEMON without a model: `/watches` (`/vigias`) lists;
+ * `/watch pause NAME`, `/watch resume NAME`, `/watch delete NAME` (`/vigia pausa|retoma|apaga NOME`); and the owner's numeric answer to the open card.
  *
  * Only exact commands (slash) and the structural answer to the card (digits). A free-text request ("pause the Atlas
  * watch", "which watches?") goes on to the assistant, which understands the language and uses the tools
  * (`wa_watch_list`, `wa_watch_pause`, `wa_watch_resume`, `wa_watch_delete`).
  */
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
+import { alternation, wordsOf } from "../i18n/vocabulary.js";
 import type { WatchService } from "./service.js";
 import { safe } from "./text.js";
 
-/** Verbs accepted after `/watch` (exact command; case does not matter). */
-const VERB_ACTION: Record<string, "pause" | "resume" | "remove"> = {
-  pause: "pause",
-  resume: "resume",
-  delete: "remove",
-};
+type WatchAction = "pause" | "resume" | "remove";
 
-const LIST = /^\/watches\s*$/i;
-const VERB = new RegExp(`^\\/watch\\s+(${Object.keys(VERB_ACTION).join("|")})\\s+(.{1,60})$`, "i");
+/** Verbs accepted after `/watch` (exact command; case does not matter), in every supported language. */
+const VERB_ACTION: Record<string, WatchAction> = Object.fromEntries([
+  ...wordsOf((v) => v.watchPauseVerbs).map((word) => [word, "pause"] as const),
+  ...wordsOf((v) => v.watchResumeVerbs).map((word) => [word, "resume"] as const),
+  ...wordsOf((v) => v.watchRemoveVerbs).map((word) => [word, "remove"] as const),
+]);
+
+const LIST = new RegExp(`^\\/(${alternation(wordsOf((v) => v.watchListWords))})\\s*$`, "iu");
+const VERB = new RegExp(
+  `^\\/(?:${alternation(wordsOf((v) => v.watchWords))})\\s+(${alternation(Object.keys(VERB_ACTION))})\\s+(.{1,60})$`,
+  "iu",
+);
 
 /** The action for the owner's text, or `null` when it is not about a watch. */
 export function matchWatchChat(text: string, service: WatchService): (() => Promise<string>) | null {
-  const t = text.trim();
-  if (LIST.test(t)) return async () => service.listText();
-  const verb = VERB.exec(t);
+  const typed = text.trim();
+  if (LIST.test(typed)) return async () => service.listText();
+  const verb = VERB.exec(typed);
   if (verb) {
-    const action = VERB_ACTION[(verb[1] as string).toLowerCase()] as "pause" | "resume" | "remove";
+    const action = VERB_ACTION[(verb[1] as string).toLowerCase()] as WatchAction;
     const name = (verb[2] as string).trim();
     return async () => {
       try {
-        if (action === "pause") return `Paused the watch "${safe(service.pause(name).job.name)}".`;
-        if (action === "resume") return `Resumed the watch "${safe(service.resume(name).job.name)}".`;
-        return `Deleted the watch "${safe(service.remove(name).removed)}".`;
+        if (action === "pause") return t("chat.watch.paused", { name: safe(service.pause(name).job.name) });
+        if (action === "resume")
+          return t("chat.watch.resumed", { name: safe(service.resume(name).job.name) });
+        return t("chat.watch.deleted", { name: safe(service.remove(name).removed) });
       } catch (error) {
         if (error instanceof WaError && error.code === "NOT_FOUND") {
-          return `No watch named "${safe(name)}". See the names with /watches.`;
+          return t("chat.watch.notFound", { name: safe(name) });
         }
         throw error;
       }
     };
   }
   // Numeric answer to the open card: decided NOW (synchronously), so a message that is not an answer is not swallowed.
-  const answer = service.answerProposal(t);
+  const answer = service.answerProposal(typed);
   if (answer !== null) return async () => answer;
   return null;
 }

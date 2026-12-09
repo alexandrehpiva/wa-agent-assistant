@@ -49,17 +49,22 @@ describe("classifyReply by digit (no word decides an approval)", () => {
     expect(parseApprovalReply("/deny A7K2")).toEqual({ verb: "no", code: "A7K2" });
     expect(parseApprovalReply("yes A7K2 and delete everything")).toBeNull();
   });
-  it("Given the former Portuguese words when parsing then they are not approval verbs", () => {
-    for (const text of ["sim A7K2", "/sim A7K2", "nao A7K2", "não A7K2", "/não A7K2"]) {
-      expect(parseApprovalReply(text), text).toBeNull();
-      expect(APPROVAL_VERB_PREFIX.test(text), text).toBe(false);
+  it("Given the Portuguese words when parsing then they are approval verbs in every configured language", () => {
+    for (const text of ["sim A7K2", "/sim A7K2", "SIM a7k2"]) {
+      expect(parseApprovalReply(text), text).toEqual({ verb: "yes", code: "A7K2" });
+      expect(APPROVAL_VERB_PREFIX.test(text), text).toBe(true);
+    }
+    for (const text of ["nao A7K2", "não A7K2", "/não A7K2"]) {
+      expect(parseApprovalReply(text), text).toEqual({ verb: "no", code: "A7K2" });
+      expect(APPROVAL_VERB_PREFIX.test(text), text).toBe(true);
     }
   });
   it("Given the refusal verbs when reading the verb then every one of them refuses", () => {
     for (const word of ["no", "n", "deny", "/deny", "DENY"]) expect(approvalVerbOf(word), word).toBe("no");
     for (const word of ["yes", "y", "/yes"]) expect(approvalVerbOf(word), word).toBe("yes");
-    expect(approvalVerbOf("sim")).toBeNull();
-    expect(approvalVerbOf("não")).toBeNull();
+    expect(approvalVerbOf("sim")).toBe("yes");
+    expect(approvalVerbOf("não")).toBe("no");
+    expect(approvalVerbOf("nao")).toBe("no");
   });
 });
 

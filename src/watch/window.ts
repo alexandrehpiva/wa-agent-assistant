@@ -3,6 +3,8 @@
  * the watch does not call the owner; the burst waits for the start of the next window.
  */
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
+import { VOCABULARY, wordsOf } from "../i18n/vocabulary.js";
 import type { ActiveWindow } from "./types.js";
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -46,27 +48,34 @@ export function nextWindowStart(window: ActiveWindow | null, at: number): number
   return at + 24 * 60 * MINUTE_MS;
 }
 
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_IDS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
-/** "Mon to Fri, 08:00 to 20:00" or "any time". */
+function dayName(day: number): string {
+  return t(`chat.window.dayNames.${DAY_IDS[day] as (typeof DAY_IDS)[number]}`);
+}
+
+/** "Mon to Fri, 08:00 to 20:00" or "any time" (in the current language). */
 export function describeWindow(window: ActiveWindow | null): string {
-  if (window === null) return "any time";
+  if (window === null) return t("chat.window.anyTime");
   const days = window.days;
   const contiguous = days.every((d, i) => i === 0 || d === (days[i - 1] as number) + 1);
   const dayText =
     days.length === 7
-      ? "every day"
+      ? t("chat.window.everyDay")
       : contiguous && days.length > 2
-        ? `${DAY_NAMES[days[0] as number]} to ${DAY_NAMES[days.at(-1) as number]}`
-        : days.map((d) => DAY_NAMES[d]).join(", ");
-  return `${dayText}, ${window.from} to ${window.to}`;
+        ? t("chat.window.daysRange", {
+            first: dayName(days[0] as number),
+            last: dayName(days.at(-1) as number),
+          })
+        : days.map(dayName).join(", ");
+  return `${dayText}, ${t("chat.window.range", { from: window.from, to: window.to })}`;
 }
 
 /** "mon-fri 08:00-20:00" (short form of the CLI and the chat) to a window. `null` = no window. */
 export function parseWindow(text: string): ActiveWindow | null {
-  const t = text.trim().toLowerCase();
-  if (t === "" || t === "always") return null;
-  const m = /^([a-z,\-0-9]+)\s+(\d{1,2}(?::\d{2})?)\s*-\s*(\d{1,2}(?::\d{2})?)$/.exec(t);
+  const lower = text.trim().toLowerCase();
+  if (lower === "" || ALWAYS.has(lower)) return null;
+  const m = /^([\p{L},\-0-9]+)\s+(\d{1,2}(?::\d{2})?)\s*-\s*(\d{1,2}(?::\d{2})?)$/u.exec(lower);
   if (!m) throw new WaError("INVALID_INPUT", `invalid window "${text}" (example: "mon-fri 08:00-20:00")`);
   const pad = (v: string) => (v.includes(":") ? v.padStart(5, "0") : `${v.padStart(2, "0")}:00`);
   return validateWindow({
@@ -76,17 +85,32 @@ export function parseWindow(text: string): ActiveWindow | null {
   });
 }
 
-const DAY_KEYS: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+/** Weekday of a typed name: the first three letters (accents removed) in any supported language, or a digit 0-6. */
+const DAY_BY_PREFIX: ReadonlyMap<string, number> = new Map(
+  Object.values(VOCABULARY).flatMap((vocabulary) =>
+    vocabulary.dayPrefixes.flatMap((prefixes, day) =>
+      prefixes.map((prefix) => [stripAccents(prefix), day] as const),
+    ),
+  ),
+);
+const ALWAYS: ReadonlySet<string> = new Set(wordsOf((v) => v.alwaysWords));
+const EVERY_DAY: ReadonlySet<string> = new Set(wordsOf((v) => v.everyDayWords));
+const WEEKDAYS: ReadonlySet<string> = new Set(wordsOf((v) => v.weekdaysWords));
+
+function stripAccents(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "");
+}
 
 function dayOf(token: string): number {
-  const day = DAY_KEYS[token.slice(0, 3)] ?? (/^[0-6]$/.test(token) ? Number(token) : undefined);
+  const day =
+    DAY_BY_PREFIX.get(stripAccents(token).slice(0, 3)) ?? (/^[0-6]$/.test(token) ? Number(token) : undefined);
   if (day === undefined) throw new WaError("INVALID_INPUT", `unknown weekday "${token}"`);
   return day;
 }
 
 function parseDays(text: string): number[] {
-  if (text === "all" || text === "daily") return [0, 1, 2, 3, 4, 5, 6];
-  if (text === "weekdays") return [1, 2, 3, 4, 5];
+  if (EVERY_DAY.has(text)) return [0, 1, 2, 3, 4, 5, 6];
+  if (WEEKDAYS.has(text)) return [1, 2, 3, 4, 5];
   const out: number[] = [];
   for (const part of text.split(",")) {
     const [a, b] = part.split("-");
@@ -101,13 +125,15 @@ function parseDays(text: string): number[] {
 }
 
 /**
- * Time of a scheduled summary: "mon-fri 18:00", "all 08:30", "fri 17:30", "weekdays 18h", or a ready 5-field cron
+ * Time of a scheduled summary: "mon-fri 18:00" (or "seg-sex 18:00"), "all 08:30", "fri 17:30", "weekdays 18h", or a ready 5-field cron
  * expression. Returns the cron expression.
  */
 export function parseScheduleText(text: string): string {
-  const t = text.trim().toLowerCase();
-  if (/^\S+\s+\S+\s+\S+\s+\S+\s+\S+$/.test(t) && /^[\d*/,\- ]+$/.test(t)) return t.replace(/\s+/g, " ");
-  const m = /^([a-z,\-0-9]+)\s+(\d{1,2})(?:(?::|h)(\d{2})?)?$/.exec(t);
+  const lower = text.trim().toLowerCase();
+  if (/^\S+\s+\S+\s+\S+\s+\S+\s+\S+$/.test(lower) && /^[\d*/,\- ]+$/.test(lower)) {
+    return lower.replace(/\s+/g, " ");
+  }
+  const m = /^([\p{L},\-0-9]+)\s+(\d{1,2})(?:(?::|h)(\d{2})?)?$/u.exec(lower);
   if (!m) throw new WaError("INVALID_INPUT", `invalid schedule "${text}" (example: "mon-fri 18:00")`);
   const days = [...new Set(parseDays(m[1] as string))].sort();
   const hour = Number(m[2]);
