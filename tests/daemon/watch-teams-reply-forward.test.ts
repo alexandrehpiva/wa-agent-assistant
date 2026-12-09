@@ -18,7 +18,7 @@ import { consumeInbox } from "../../src/inbox/hook-cli.js";
 import { InboxSpoolWriter } from "../../src/inbox/spool-writer.js";
 import { watchMigration, watchTeamsMigration, watchV2Migration } from "../../src/watch/index.js";
 import { watchModule } from "../../src/watch/module.js";
-import { WORK_REQUEST_RULES } from "../../src/watch/teams/forward-classify.js";
+import { workRequestRules } from "../../src/watch/teams/forward-classify.js";
 import { watchTeamsReplyMigration } from "../../src/watch/teams/reply-store.js";
 import { FakeClock } from "../helpers/fake-clock.js";
 import { createFakeTeams, type FakeTeams, RecordingLogger } from "../helpers/fake-teams-cli.js";
@@ -96,7 +96,7 @@ async function openParts(): Promise<WatchParts> {
     // Scripted model: the request evaluation (its own rules in the prompt) and the suggestion each get their own output.
     startDetached: (request: DetachedRunRequest) => {
       runs.push(request);
-      const reply = request.prompt.startsWith(WORK_REQUEST_RULES) ? verdictReply : suggestionReply;
+      const reply = request.prompt.startsWith(workRequestRules()) ? verdictReply : suggestionReply;
       return { runId: `run${runs.length}`, outcome: Promise.resolve(reply), cancel: () => undefined };
     },
     isPaused: () => false,
