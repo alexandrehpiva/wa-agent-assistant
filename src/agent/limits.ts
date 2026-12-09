@@ -55,6 +55,16 @@ export function usageLimitNotice(resetsAt: number | null, now: number): string {
     : `I hit the usage limit of the Claude plan. I will come back on my own at ${formatLocal(resetsAt, now)}; until then I cannot run.`;
 }
 
+/**
+ * Notice when the owner's request was kept because every account is at its limit: says what is true (the request is
+ * stored and the assistant resumes it by itself and tells the owner), with the expected time when there is one.
+ */
+export function usageWaitNotice(retryAt: number | undefined, now: number): string {
+  const when =
+    retryAt === undefined ? "" : ` (the earliest I expect one back is ${formatLocal(retryAt, now)})`;
+  return `Every Claude account I can use is at its usage limit, so I did not run your request. I kept it and I will resume it on my own as soon as an account comes back${when}; I will tell you here when I do.`;
+}
+
 function skipWords(skip: BackendSkip, now: number): string {
   if (skip.reason === "needs_login") {
     return skip.provider

@@ -54,8 +54,10 @@ import { bindTopics, unbindTopics } from "./topics/tool.js";
 import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
 import { HISTORY_MAX_AGE_MS } from "./trusted-history.js";
 import { createQueueUsageProbe } from "./usage-queue.js";
+import { UsageWaitResumer } from "./usage-wait.js";
 import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
 
+const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_LIST_LIMIT = 20;
 
@@ -172,6 +174,7 @@ class AgentRuntime implements AssistantRuntime {
   private runner: ClaudeRunner | null = null;
   private watcher: InboxWatcher | null = null;
   private late: LateMessages | null = null;
+  private usageWait: UsageWaitResumer | null = null;
   private teardown: (() => void)[] = [];
   private cancelPrune: (() => void) | null = null;
   private partsContext: PartsContext | null = null;
@@ -202,6 +205,8 @@ class AgentRuntime implements AssistantRuntime {
       store.prune();
       this.schedulePrune(store);
       await pipeline.recoverOnBoot();
+      // Requests parked for the usage limit before the restart are waited for again.
+      this.usageWait?.start();
       // Owner voice notes left without a transcript (failure, dead process, start in the middle) are transcribed
       // again in the background, now and every 15 minutes.
       pipeline.voice.start();
@@ -431,8 +436,24 @@ class AgentRuntime implements AssistantRuntime {
         assistantUsage: () => limiter.usage(),
         ...(parts.nineRouterKeychain ? { nineRouterKeychain: parts.nineRouterKeychain } : {}),
       });
+    // Requests wait here while every account is at its usage limit; the pipeline exists only after this.
+    const usageWait = new UsageWaitResumer({
+      clock: deps.clock,
+      logger: log,
+      selfJid: () => deps.host.selfJid(),
+      messageTtlMs: () => Math.max(1, config.inbox.messageTtlHours) * HOUR_MS,
+      limiter,
+      pipeline: () => this.pipeline,
+      inbox: store.inbox,
+      announce: async (text) => {
+        await this.pipeline?.announceOwner(text);
+      },
+    });
+    this.usageWait = usageWait;
+    this.teardown.push(() => usageWait.stop());
     const pipeline = new AgentPipeline({
       config: () => config,
+      usageWait,
       usageProbe,
       store,
       conversation,
