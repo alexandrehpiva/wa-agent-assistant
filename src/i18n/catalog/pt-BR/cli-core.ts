@@ -414,11 +414,11 @@ Códigos de saída: 0 ok, 1 erro, 2 uso, 3 negado pela política, 4 não conecta
     participants: "Participantes ({count}):",
   },
   runtime: {
-    promptCodeWords: "Para {words}, digite o código de 6 dígitos do seu app autenticador: ",
-    codeNotWorked: "Esse código não funcionou. Digite o próximo código de 6 dígitos: ",
-    daemonExitNotice: "wa daemon: {message} Saindo com código 0; o outro daemon continua rodando.",
+    promptCodeWords: "Para {words}, digite o código de 6 dígitos do app autenticador: ",
+    codeNotWorked: "Esse código não passou. Digite o próximo código de 6 dígitos: ",
+    daemonExitNotice: "wa daemon: {message} Saindo com código 0, o outro daemon continua.",
     strayTakeover:
-      "wa daemon (launchd): um daemon avulso fora do launchd (pid {holder}) segura o lock; pedi para ele sair (SIGTERM) e assumo no lugar dele.",
+      "wa daemon (launchd): um daemon avulso, fora do launchd (pid {holder}), segura o lock; pedi para ele sair (SIGTERM) e assumo no lugar dele.",
     assistantRuns: "Execuções do assistente",
     seeTrace: "Veja com `wa agent trace list`.",
     noTerminalPolicy:

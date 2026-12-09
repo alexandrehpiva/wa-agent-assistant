@@ -227,17 +227,17 @@ Exemplos:
     },
     refusal: {
       sendDisabled:
-        "Não mandei no Teams ({label}): o envio está desligado no CLI do Teams (send.enabled). Nada saiu; responda direto no Teams.",
+        "Não mandei no Teams ({label}): o envio está desligado no teams-agent-kit (send.enabled). Nada saiu; responda direto no Teams.",
       rateLimited:
-        "Não mandei no Teams ({label}): o CLI do Teams chegou ao limite de envios por hora. Nada saiu; responda direto no Teams.",
+        "Não mandei no Teams ({label}): o teams-agent-kit chegou ao limite de envios por hora. Nada saiu; responda direto no Teams.",
       loginExpired:
         "Não mandei no Teams ({label}): o login do Teams dessa conta venceu. Nada saiu; só você refaz o login no Terminal e responde direto no Teams.",
       unknown:
-        "Não mandei no Teams ({label}): o CLI do Teams recusou ({code}). Nada saiu; responda direto no Teams.",
+        "Não mandei no Teams ({label}): o teams-agent-kit recusou ({code}). Nada saiu; responda direto no Teams.",
     },
     hint: {
       severalPending:
-        "{total} pedidos esperando a sua resposta. Responda citando o cartão (arraste para responder) com 1, 2 ou o ajuste. Não mandei nada no Teams.",
+        "Tem {total} pedidos esperando a sua resposta. Responda citando o cartão (arraste para responder) com 1, 2 ou o ajuste. Não mandei nada no Teams.",
       otherMessages:
         "Chegaram outras mensagens depois do cartão do Teams, então não sei com certeza a que você respondeu. Responda citando o cartão (arraste para responder) com 1, 2 ou o ajuste. Não mandei nada no Teams.",
     },
@@ -254,10 +254,10 @@ Exemplos:
     interrupted:
       "Não sei se a resposta no Teams ({label}) saiu: o daemon parou no meio do envio. Confira no Teams; não vou mandar de novo.",
     notApprovedExpired:
-      "Não mandei: esse chat ainda não está aprovado no CLI do Teams, e o cartão venceu enquanto isso. Nada saiu.",
+      "Não mandei: esse chat ainda não está aprovado no teams-agent-kit, e o cartão venceu enquanto isso. Nada saiu.",
     notApproved:
-      "Não mandei: esse chat no Teams ({label}) ainda não está na lista aprovada do CLI do Teams. Nada saiu.",
-    allowHint: "Se quiser liberar, rode no Terminal (o CLI pede o código do seu autenticador):",
+      "Não mandei: esse chat no Teams ({label}) ainda não está na lista aprovada do teams-agent-kit. Nada saiu.",
+    allowHint: "Se quiser liberar, rode no Terminal (o kit pede o código do seu autenticador):",
     allowThen: "Depois responda 1 citando o cartão; ele vale até o prazo.",
     adjust: {
       unclear: "Não entendi o ajuste. Responda 1, 2 ou escreva o que mudar.",
