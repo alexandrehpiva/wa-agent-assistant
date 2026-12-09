@@ -14,6 +14,7 @@ import {
   PLAYWRIGHT_MCP_VERSION,
 } from "../core/browser-tools.js";
 import { EnvKey, readEnv } from "../core/env.js";
+import { t } from "../i18n/index.js";
 import { type BrowserEntry, type DetectEnv, detectBrowser, readLaunchServicesBundle } from "./detect.js";
 
 export interface BrowserSettings {
@@ -162,7 +163,7 @@ export async function resolveBrowserSetup(deps: BrowserSetupDeps): Promise<Brows
     return {
       ...base,
       available: false,
-      reason: "disabled (assistant.sessions.browser.enabled is false)",
+      reason: t("installOps.setup.disabled"),
     };
   }
   const detected = await detectBrowser(deps.detectEnv, deps.settings.executablePath);
@@ -173,7 +174,10 @@ export async function resolveBrowserSetup(deps: BrowserSetupDeps): Promise<Brows
       ...base,
       browser: detected.browser,
       available: false,
-      reason: `${detected.browser.name} found, but neither npx nor a local install of ${PLAYWRIGHT_MCP_PACKAGE} was found`,
+      reason: t("installOps.setup.npxOrLocalMissing", {
+        browser: detected.browser.name,
+        package: PLAYWRIGHT_MCP_PACKAGE,
+      }),
     };
   }
   try {
@@ -183,7 +187,10 @@ export async function resolveBrowserSetup(deps: BrowserSetupDeps): Promise<Brows
       ...base,
       browser: detected.browser,
       available: false,
-      reason: `could not create ${paths.dir} with mode 0700: ${error instanceof Error ? error.message : String(error)}`,
+      reason: t("installOps.setup.cannotCreateDir", {
+        dir: paths.dir,
+        error: error instanceof Error ? error.message : String(error),
+      }),
     };
   }
   const server = buildBrowserServerSpec({
