@@ -34,6 +34,7 @@ import { EnvKey, processEnv, readEnv } from "../core/env.js";
 import { maskJid } from "../core/log-redaction.js";
 import type { Store } from "../core/store.js";
 import { type ActorKind, type PolicyConfig, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { DAEMON_MODULES } from "../modules.js";
 import { OwnerChannel } from "../owner-channel/channel.js";
 import {
@@ -547,7 +548,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         if (!unchanged) {
           if (askedOnWhatsApp) {
             wa?.sendSelfText({
-              text: "The configuration changed while I was waiting for the code, so I did not change the list of sessions I can open. If you still want to, ask again.",
+              text: t("daemon.main.inboxListChangedWhileWaiting"),
               messageId: newSelfMessageId(),
               purpose: "notice",
             }).catch(() => logger.warn({}, "could not deliver the stale open-list notice to the self chat"));
@@ -587,7 +588,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         if (!unchanged) {
           if (askedOnWhatsApp) {
             wa?.sendSelfText({
-              text: "The configuration changed while I was waiting for the code, so I did not change the assistant groups. If you still want to, ask again.",
+              text: t("daemon.main.groupsChangedWhileWaiting"),
               messageId: newSelfMessageId(),
               purpose: "notice",
             }).catch(() => logger.warn({}, "could not deliver the stale groups notice to the self chat"));
@@ -658,7 +659,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
           if (!unchanged) {
             if (askedOnWhatsApp) {
               wa?.sendSelfText({
-                text: "The configuration changed while I was waiting for the code, so I did not apply the change you confirmed. If you still want it, ask again.",
+                text: t("daemon.main.policyChangedWhileWaiting"),
                 messageId: newSelfMessageId(),
                 purpose: "notice",
               }).catch(() => logger.warn({}, "could not deliver the stale policy notice to the self chat"));
