@@ -95,7 +95,7 @@ describe("shopping list: store", () => {
 
   it("given control characters and a huge text, when added, then it is cleaned and capped", () => {
     const store = newStore();
-    const added = store.add(GROUP, { text: `a‮b\n${"x".repeat(500)}` }, null, NOW);
+    const added = store.add(GROUP, { text: `a\u202Eb\n${"x".repeat(500)}` }, null, NOW);
     expect(added.ok && added.item.text.length).toBeLessThanOrEqual(LIST_LIMITS.textChars);
     expect(added.ok && /[\p{C}]/u.test(added.item.text)).toBe(false);
   });

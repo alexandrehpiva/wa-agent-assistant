@@ -395,7 +395,7 @@ describe("ApprovalService owner reply routes", () => {
         { senderJid: ALICE_JID },
         { chatJid: ALICE_JID },
         { messageId: "3EB0OTHER" },
-        { emoji: "❤️" },
+        { emoji: "❤\uFE0F" },
         { emoji: "" },
       ]) {
         expect(h.service.decideByReaction(thumbsUp(h, over)), JSON.stringify(over)).toEqual({

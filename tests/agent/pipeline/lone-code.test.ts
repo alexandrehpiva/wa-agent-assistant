@@ -40,7 +40,7 @@ function rig() {
 
 // With no open request no screen claims the code; even so it must reach neither the model nor a session.
 describe("lone security code with no open request", () => {
-  it.each([CODE_TEXT, "739104", "739-104", "KQE 739 104", "739 104"])(
+  it.each([CODE_TEXT, "739104", "739-104", "KQE 739 104", "739\u202F104"])(
     "Given no open request, When the owner sends only %j, Then the fixed notice is the only reply and no model, router or relay sees it",
     async (text) => {
       const { h, routed, relayed } = rig();

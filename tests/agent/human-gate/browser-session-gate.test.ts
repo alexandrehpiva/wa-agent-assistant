@@ -91,9 +91,9 @@ describe("browser session gate", () => {
 
   it("given a malicious reason with control characters and an em dash, when the words are built, then they are cleaned and cut", async () => {
     const { gate, asks } = setup("approved");
-    await gate.requireBrowserSession({ ...ASK, reason: `ok\n‮— ${"x".repeat(500)}` });
+    await gate.requireBrowserSession({ ...ASK, reason: `ok\n\u202E— ${"x".repeat(500)}` });
     const words = asks[0]?.words ?? "";
-    expect(words).not.toMatch(/[\n‮—]/);
+    expect(words).not.toMatch(/[\n\u202E—]/);
     expect(words.length).toBeLessThan(700);
   });
 });

@@ -53,7 +53,7 @@ describe("parseOwnerChannelReply: with the short code in front", () => {
     ["TMS: 739 104", "colon and spaced digits"],
     ["739104 TMS", "code after the digits"],
     ["TMS 739-104", "hyphen"],
-    ["TMS 739 104", "narrow no-break space"],
+    ["TMS 739\u202F104", "narrow no-break space"],
   ])("Given %s (%s), When read, Then the code goes to TMS", (text) => {
     expect(parseOwnerChannelReply(text, state())).toEqual({
       type: ReplyType.Submit,

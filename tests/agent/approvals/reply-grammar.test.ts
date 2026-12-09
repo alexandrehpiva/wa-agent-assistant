@@ -39,8 +39,8 @@ describe("classifyReply by digit (no word decides an approval)", () => {
   );
   it("Given a reaction emoji with skin tone or a variation selector, when read, then only the thumbs count", () => {
     expect(thumbOf("👍🏽")).toBe("yes");
-    expect(thumbOf("👎️")).toBe("no");
-    expect(thumbOf("❤️")).toBeNull();
+    expect(thumbOf("👎\uFE0F")).toBe("no");
+    expect(thumbOf("❤\uFE0F")).toBeNull();
   });
   it("Given the typed forms when parsing then the code grammar is unchanged", () => {
     expect(parseApprovalReply("yes a7k2")).toEqual({ verb: "yes", code: "A7K2" });

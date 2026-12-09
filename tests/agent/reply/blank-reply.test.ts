@@ -3,7 +3,7 @@ import { isBlankReply } from "../../../src/agent/reply/blank-reply.js";
 
 describe("blank final reply", () => {
   it("Given empty, spaces or invisible characters, when checked, then it is blank", () => {
-    for (const text of ["", "  \n\t", "​﻿"]) expect(isBlankReply(text)).toBe(true);
+    for (const text of ["", "  \n\t", "\u200B\uFEFF"]) expect(isBlankReply(text)).toBe(true);
   });
 
   it("Given only markup tags (a lone tag after a tool call), when checked, then it is blank", () => {

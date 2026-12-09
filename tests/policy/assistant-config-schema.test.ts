@@ -13,7 +13,7 @@ const problemsOf = (raw: unknown): string => {
 
 describe("assistant.replyPrefix", () => {
   it("Given a control-character, bidi or oversized prefix, when parsing, then it is rejected", () => {
-    for (const replyPrefix of ["\t", "\n", "a\nb", "a\u0007", "‮hi", "x".repeat(33)]) {
+    for (const replyPrefix of ["\t", "\n", "a\nb", "a\u0007", "\u202Ehi", "x".repeat(33)]) {
       expect(problemsOf({ replyPrefix }), JSON.stringify(replyPrefix)).toContain("assistant.replyPrefix");
     }
   });

@@ -173,7 +173,7 @@ describe("owner channel intake canary (synthetic code)", () => {
 
   it.each([
     ["a plain space", "739 104"],
-    ["a narrow no-break space", "739 104"],
+    ["a narrow no-break space", "739\u202F104"],
     ["a hyphen", "739-104"],
     ["the short code and a spaced code", "SHORT 739 104"],
   ])(
@@ -190,7 +190,7 @@ describe("owner channel intake canary (synthetic code)", () => {
         code: CODE,
       });
       r.agentStore.close();
-      expect(scan(r, [CODE, "739 104", "739 104", "739-104"])).toEqual([]);
+      expect(scan(r, [CODE, "739 104", "739\u202F104", "739-104"])).toEqual([]);
       expect(r.store.getMessage(OWN_JID, "N1")).toBeNull();
     },
   );

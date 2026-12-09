@@ -9,8 +9,9 @@ import { EMPTY_LIST_TEXTS, NOTHING_TO_REVOKE_TEXTS, OWN_TEXTS } from "../../src/
 import { describeUnlockedThing } from "../../src/unlock/marker.js";
 
 /** Characters banned from text addressed to the owner (robot, guillemets and curly quotes, dashes, invisibles). */
-// biome-ignore lint/suspicious/noMisleadingCharacterClass: the set includes variation selectors on purpose
-const BANNED_CHARS = /[\u{1f916}«»“”„‘’—–…​-‍⁠﻿ ­︀-️\u{e0000}-\u{e007f}]/u;
+const BANNED_CHARS =
+  // biome-ignore lint/suspicious/noMisleadingCharacterClass: the set includes variation selectors on purpose
+  /[\u{1f916}«»“”„‘’—–…\u200B-\u200D\u2060\uFEFF\u202F\u00AD\uFE00-\uFE0F\u{e0000}-\u{e007f}]/u;
 
 describe("sanitizeOutboundText", () => {
   it("Given robot, guillemets, curly quotes, dashes and ellipsis, when sanitizing, then plain characters come out", () => {
@@ -21,8 +22,8 @@ describe("sanitizeOutboundText", () => {
   });
 
   it("Given invisible characters, when sanitizing, then they are removed or turned into a plain space", () => {
-    expect(sanitizeOutboundText("a​b‌‍⁠﻿c­️")).toBe("abc");
-    expect(sanitizeOutboundText("1 000")).toBe("1 000");
+    expect(sanitizeOutboundText("a\u200Bb\u200C\u200D\u2060\uFEFFc\u00AD\uFE0F")).toBe("abc");
+    expect(sanitizeOutboundText("1\u202F000")).toBe("1 000");
     expect(sanitizeOutboundText("x\u{e0041}y")).toBe("xy");
   });
 
@@ -123,24 +124,24 @@ describe("sanitizeOutboundText: meaning is preserved (security review B)", () =>
   });
 
   it("Given valid emoji ZWJ sequences and keycaps, when sanitizing, then they survive", () => {
-    const family = "\u{1f469}‍\u{1f4bb}";
-    const heart = "❤️";
-    const keycap = "1️⃣";
+    const family = "\u{1f469}\u200D\u{1f4bb}";
+    const heart = "❤\uFE0F";
+    const keycap = "1\uFE0F\u20E3";
     expect(sanitizeOutboundText(`${family} ${heart} ${keycap}`)).toBe(`${family} ${heart} ${keycap}`);
   });
 
   it("Given stray ZWJ and variation selectors, when sanitizing, then they are removed", () => {
-    expect(sanitizeOutboundText("a‍b️c 1️")).toBe("abc 1");
+    expect(sanitizeOutboundText("a\u200Db\uFE0Fc 1\uFE0F")).toBe("abc 1");
   });
 
   it("Given bidi controls and tag characters, when sanitizing, then they go even inside code and URLs", () => {
-    expect(sanitizeOutboundText("a‮b⁦c‎d‏")).toBe("abcd");
-    expect(sanitizeOutboundText("```\nx‮y\n```")).toBe("```\nxy\n```");
-    expect(sanitizeOutboundText("`x⁧y` https://e.com/\u{e0041}z")).toBe("`xy` https://e.com/z");
+    expect(sanitizeOutboundText("a\u202Eb\u2066c\u200Ed\u200F")).toBe("abcd");
+    expect(sanitizeOutboundText("```\nx\u202Ey\n```")).toBe("```\nxy\n```");
+    expect(sanitizeOutboundText("`x\u2067y` https://e.com/\u{e0041}z")).toBe("`xy` https://e.com/z");
   });
 
   it("Given the new rules, when sanitizing twice, then nothing changes", () => {
-    const dirty = "09:00 – 10:00 — ok `x‮` \u{1f469}‍\u{1f4bb} a‍b";
+    const dirty = "09:00 – 10:00 — ok `x\u202E` \u{1f469}\u200D\u{1f4bb} a\u200Db";
     const once = sanitizeOutboundText(dirty);
     expect(sanitizeOutboundText(once)).toBe(once);
   });
