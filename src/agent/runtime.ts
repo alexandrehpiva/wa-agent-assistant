@@ -37,6 +37,7 @@ import {
   assistantWorkspaceDir,
 } from "../policy/assistant-config-schema.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
+import type { AccountAdvisor } from "./backends/account-advisor.js";
 import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/account-registry.js";
 import { BackendQueue, createClaudeCliRouter } from "./backends/index.js";
 import { ConversationService } from "./conversation/service.js";
@@ -94,6 +95,8 @@ export interface AssistantParts {
    */
   accountRegistry?: AccountRegistryReader;
   accountIdentity?: AccountIdentityProbe;
+  /** The account manager's measurement of each account (`cca status --json`); absent: only recorded blocks count. */
+  accountAdvisor?: AccountAdvisor;
   /** Gateway key for `/usage` (the daemon injects the real keychain). */
   nineRouterKeychain?: OpenAiKeyProbe;
   /**
@@ -371,6 +374,7 @@ class AgentRuntime implements AssistantRuntime {
         clock: deps.clock,
         registry: parts.accountRegistry,
         identity: parts.accountIdentity,
+        advisor: parts.accountAdvisor,
       }),
       clock: deps.clock,
     });
@@ -443,6 +447,9 @@ class AgentRuntime implements AssistantRuntime {
       selfJid: () => deps.host.selfJid(),
       messageTtlMs: () => Math.max(1, config.inbox.messageTtlHours) * HOUR_MS,
       limiter,
+      ...(parts.accountAdvisor
+        ? { refreshAdvice: () => parts.accountAdvisor?.refresh() ?? Promise.resolve() }
+        : {}),
       pipeline: () => this.pipeline,
       inbox: store.inbox,
       announce: async (text) => {
@@ -624,6 +631,7 @@ class AgentRuntime implements AssistantRuntime {
       agentCommand,
       registry: this.parts.accountRegistry,
       identity: this.parts.accountIdentity,
+      advisor: this.parts.accountAdvisor,
       providersDir: join(this.deps.stateDir, "providers"),
     });
   }

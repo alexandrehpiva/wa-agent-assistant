@@ -33,6 +33,7 @@ import { sweepPendingAtBoot } from "../agent/approvals/restart-notice.js";
 import { createRevival, createSqliteRevivalStore } from "../agent/approvals/revival.js";
 import type { LaunchInfo } from "../agent/approvals/summary.js";
 import { createTierPolicy, TIER_TABLE, WA_TOOL_PREFIX } from "../agent/approvals/tiers.js";
+import { CcaCliAdvisor } from "../agent/backends/account-advisor.js";
 import {
   defaultAccountRegistryFiles,
   FileAccountIdentityProbe,
@@ -444,6 +445,13 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     logger: accountRegistryLogger,
   });
 
+  // The account manager measures plan usage and swaps the slot; the assistant only asks it (`cca status --json`).
+  const accountAdvisor = new CcaCliAdvisor({
+    command: () => findExecutable("cca", parentEnv, [join(home, ".local", "bin")]),
+    clock: systemClock,
+    logger: accountRegistryLogger,
+  });
+
   const runnerOf = async (ctx: PartsContext): Promise<ClaudeRunner> => {
     if (runner) return runner;
     const configured = ctx.config.runner.command;
@@ -468,6 +476,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       agentCommand,
       registry: accountRegistry,
       identity: accountIdentity,
+      advisor: accountAdvisor,
       // Claude Code settings for each 9router, with no login at all.
       providersDir: join(stateDir, "providers"),
     });
@@ -669,6 +678,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     nineRouterKeychain: new MacNineRouterKeychain(),
     accountRegistry,
     accountIdentity,
+    accountAdvisor,
     lateCards,
     mcpServer: { command: mcpLaunch.command, args: mcpLaunch.args },
     permissionServer,

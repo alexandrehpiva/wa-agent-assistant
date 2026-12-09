@@ -287,6 +287,62 @@ describe("BackendStateStore transitions are conditional and atomic", () => {
   });
 });
 
+describe("a block remembers the real account it was recorded for", () => {
+  it("Given a block recorded with an account identity, when it is read, then the identity is there and a later success clears both", () => {
+    const clock = new FakeClock();
+    const store = new SqliteAgentStore({ path: ":memory:", clock });
+    store.backends.recordBlock(HOME_REF, {
+      reason: "usage_limit",
+      until: clock.now() + 60_000,
+      failure: "usage_limit",
+      identity: "9747bf",
+    });
+
+    expect(store.backends.get(HOME)?.blockIdentity).toBe("9747bf");
+
+    clock.advance(5);
+    store.backends.recordSuccess(HOME_REF, { startedAt: clock.now(), answeredMain: false });
+
+    expect(store.backends.get(HOME)).toMatchObject({ blockedUntil: null, blockIdentity: null });
+    store.close();
+  });
+
+  it("Given a block recorded with no identity, when it is read, then the identity is null", () => {
+    const clock = new FakeClock();
+    const store = new SqliteAgentStore({ path: ":memory:", clock });
+    store.backends.recordBlock(HOME_REF, {
+      reason: "usage_limit",
+      until: clock.now() + 1,
+      failure: "usage_limit",
+    });
+
+    expect(store.backends.get(HOME)?.blockIdentity).toBeNull();
+    store.close();
+  });
+
+  it("Given a database whose backend state table predates the identity column and holds a block, when the new build opens it, then the column appears and the block survives with no identity", () => {
+    const path = tempPath();
+    const clock = new FakeClock();
+    const first = new SqliteAgentStore({ path, clock, extraMigrations: [SESSIONS] });
+    first.backends.recordBlock(HOME_REF, {
+      reason: "usage_limit",
+      until: clock.now() + 60_000,
+      failure: "usage_limit",
+    });
+    first.db.exec("ALTER TABLE agent_backend_state DROP COLUMN block_identity");
+    first.close();
+
+    const reopened = new SqliteAgentStore({ path, clock, extraMigrations: [SESSIONS] });
+
+    const columns = (
+      reopened.db.prepare("PRAGMA table_info(agent_backend_state)").all() as { name: string }[]
+    ).map((c) => c.name);
+    expect(columns).toContain("block_identity");
+    expect(reopened.backends.get(HOME)).toMatchObject({ blockReason: "usage_limit", blockIdentity: null });
+    reopened.close();
+  });
+});
+
 describe("BackendStateStore conversation ownership", () => {
   it("Given a conversation that moved to another account, when asking its owner, then the latest binding answers and unknown ones are null", () => {
     const clock = new FakeClock();

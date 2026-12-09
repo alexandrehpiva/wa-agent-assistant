@@ -9,6 +9,10 @@
  *   daemon and the others do not run. One account's `claude` history is never copied to another.
  * - It moves on to the next account only on a usage limit or a missing login, and only before any tool of the turn:
  *   after a `tool_use`, the whole turn (recoveries included, via the shared `turn`) stays on the account where it ran.
+ * - Each account's usage comes from the account manager (`cca status --json`, through the queue's advisor) when it is
+ *   installed: an account it measures as blocked is skipped until its reset, and one it measures as free after a block
+ *   was recorded is tried again. The assistant keeps no usage algorithm of its own; a block it records belongs to the
+ *   real account behind the folder at that moment, so a hot swap of the `~/.claude` slot does not carry it to another.
  * - An account blocked by a usage limit is skipped until its reset time; an account at the limit with no reset time or
  *   without a login goes to the end of the queue until the re-check. The block is re-read before each attempt (another
  *   parallel run may have written it).
@@ -137,6 +141,8 @@ export class BackendRouter implements ClaudeRunner {
   }
 
   private async route(req: RunnerRequest): Promise<ClaudeRunResult> {
+    // The account manager's measurement of each account (cached, cheap; none = only the recorded blocks count).
+    await this.deps.queue.refreshAdvice();
     const taskClass = taskClassOf(req);
     if (taskClass === "dev-session") {
       // Queue without an Anthropic account (gateways only): there is nowhere to run a dev session.
@@ -323,12 +329,20 @@ export class BackendRouter implements ClaudeRunner {
     if (result.failure === "usage_limit") {
       const now = this.deps.clock.now();
       const reset = result.usageLimitResetsAt ? toEpochMs(result.usageLimitResetsAt) : null;
+      // The real account behind the folder NOW: the `~/.claude` slot can be hot-swapped later, and this block is the
+      // limit of the account that hit it, not of whoever the slot holds afterwards.
+      const identity = this.deps.queue.identityOf(spec);
       // No reset time (or one already past): a short re-check, never an invented reset time.
       this.deps.state.recordBlock(
         ref,
         reset !== null && reset > now
-          ? { reason: "usage_limit", until: reset, failure: "usage_limit" }
-          : { reason: "usage_limit_no_reset", until: now + USAGE_LIMIT_RECHECK_MS, failure: "usage_limit" },
+          ? { reason: "usage_limit", until: reset, failure: "usage_limit", identity }
+          : {
+              reason: "usage_limit_no_reset",
+              until: now + USAGE_LIMIT_RECHECK_MS,
+              failure: "usage_limit",
+              identity,
+            },
       );
       return;
     }

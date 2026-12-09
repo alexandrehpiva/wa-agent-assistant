@@ -16,7 +16,7 @@ const blocked = (retryAt: number): LimitVerdict => ({
   retryAt,
 });
 
-function rig(ttlHours = 24) {
+function rig(ttlHours = 24, refreshAdvice?: () => Promise<void>) {
   const clock = new FakeClock();
   const store = new SqliteAgentStore({ path: ":memory:", clock });
   const state = {
@@ -24,6 +24,7 @@ function rig(ttlHours = 24) {
     paused: false,
     self: SELF as string | null,
     seq: 0,
+    freeAt: Number.POSITIVE_INFINITY,
   };
   const recovered: string[][] = [];
   const notices: string[] = [];
@@ -33,6 +34,7 @@ function rig(ttlHours = 24) {
     selfJid: () => state.self,
     messageTtlMs: () => ttlHours * HOUR,
     limiter: { check: () => state.verdict },
+    ...(refreshAdvice ? { refreshAdvice } : {}),
     pipeline: () => ({
       isPaused: () => state.paused,
       // Like the real recovery: only rows still parked run, and they become `queued`.
@@ -318,5 +320,53 @@ describe("UsageWaitResumer", () => {
     await flaky.flush();
     expect(calls).toBe(2);
     expect(flaky.count).toBe(0);
+  });
+});
+
+describe("UsageWaitResumer with the account manager's advice", () => {
+  it("Given a request parked until a far reset, When the manager later sees an account free, Then it resumes at the next look and not at the reset", async () => {
+    const r = rig(24, async () => {
+      if (r.clock.now() >= r.state.freeAt) r.state.verdict = { ok: true };
+    });
+    const retryAt = r.clock.now() + 5 * HOUR;
+    r.state.verdict = blocked(retryAt);
+    r.state.freeAt = r.clock.now() + 3 * MINUTE;
+
+    r.park("A", 0, retryAt);
+    await r.advance(2 * MINUTE);
+    expect(r.recovered).toEqual([]);
+
+    await r.advance(2 * MINUTE);
+
+    expect(r.recovered).toEqual([["A"]]);
+    expect(r.notices[0]).toContain("An account is available again");
+  });
+
+  it("Given the advice keeps saying blocked, When looks pass, Then nothing runs and one timer stays aimed", async () => {
+    let looks = 0;
+    const r = rig(24, async () => {
+      looks += 1;
+    });
+    r.state.verdict = blocked(r.clock.now() + 5 * HOUR);
+
+    r.park("A", 0, r.clock.now() + 5 * HOUR);
+    for (let i = 0; i < 5; i += 1) await r.advance(2 * MINUTE);
+
+    expect(r.recovered).toEqual([]);
+    expect(looks).toBeGreaterThanOrEqual(4);
+    expect(r.clock.pendingTimers).toBe(1);
+  });
+
+  it("Given the manager call fails, When the wait looks, Then the wait still decides from the limiter", async () => {
+    const r = rig(24, async () => {
+      throw new Error("cca unavailable");
+    });
+    r.state.verdict = blocked(r.clock.now() + 10 * MINUTE);
+    r.park("A", 0, r.clock.now() + 10 * MINUTE);
+
+    r.state.verdict = { ok: true };
+    await r.advance(10 * MINUTE);
+
+    expect(r.recovered).toEqual([["A"]]);
   });
 });

@@ -25,6 +25,8 @@ export interface UsageWaitPort {
 export const USAGE_WAIT_MAX_DELAY_MS = 60 * 60 * 1000;
 /** Re-check delay when the queue gives no time (budget or hourly rate block, unknown reset). */
 export const USAGE_WAIT_FALLBACK_DELAY_MS = 5 * 60 * 1000;
+/** With an account manager to ask, how often a parked request looks again (a local command, no tokens). */
+export const USAGE_WAIT_ADVICE_INTERVAL_MS = 2 * 60 * 1000;
 /** Re-check delay while WhatsApp is not connected yet (the self chat is unknown). */
 export const USAGE_WAIT_NOT_READY_DELAY_MS = 30 * 1000;
 const USAGE_WAIT_MIN_DELAY_MS = 1000;
@@ -42,6 +44,13 @@ export interface UsageWaitDeps {
   /** Validity of a parked message (`assistant.inbox.messageTtlHours`), in ms. */
   messageTtlMs(): number;
   limiter: { check(): LimitVerdict };
+  /**
+   * Asks the account manager for fresh usage (cached, never throws). Without it the wait only follows the times the
+   * limiter reports; with it, an account the manager sees free (a swap, a reset it measured) wakes the wait early.
+   */
+  refreshAdvice?(): Promise<void>;
+  /** With `refreshAdvice`, how often the wait looks again while something is parked (default 2 minutes). */
+  adviceIntervalMs?: number;
   pipeline(): {
     isPaused(): boolean;
     recoverLate(request: { ids: readonly string[] }): Promise<{ ran: number }>;
@@ -107,10 +116,13 @@ export class UsageWaitResumer implements UsageWaitPort {
   private aim(retryAt?: number): void {
     if (this.stopped) return;
     const now = this.deps.clock.now();
-    const delay =
+    const asked =
       retryAt === undefined
         ? USAGE_WAIT_FALLBACK_DELAY_MS
         : Math.min(Math.max(retryAt - now, USAGE_WAIT_MIN_DELAY_MS), USAGE_WAIT_MAX_DELAY_MS);
+    const delay = this.deps.refreshAdvice
+      ? Math.min(asked, this.deps.adviceIntervalMs ?? USAGE_WAIT_ADVICE_INTERVAL_MS)
+      : asked;
     const target = now + delay;
     if (this.cancelTimer !== null && this.armedAt !== null && this.armedAt <= target) return;
     this.cancelTimer?.();
@@ -147,6 +159,7 @@ export class UsageWaitResumer implements UsageWaitPort {
     }
     await this.dropSettled(self);
     if (this.waiting.size === 0) return;
+    await this.deps.refreshAdvice?.().catch(() => undefined);
     const verdict = this.deps.limiter.check();
     if (!verdict.ok) {
       this.aim(verdict.retryAt);

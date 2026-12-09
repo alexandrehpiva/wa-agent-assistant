@@ -139,6 +139,7 @@ export const BATCH1_COLUMNS: Readonly<Record<string, readonly (readonly [string,
     ["unlock_id", "TEXT"],
     ["depth", "INTEGER NOT NULL DEFAULT 1"],
   ],
+  agent_backend_state: [["block_identity", "TEXT"]],
 };
 
 function tableExists(db: SqlDatabase, table: string): boolean {
@@ -179,7 +180,9 @@ export function applyBatch1Schema(db: SqlDatabase): void {
  * State of each account in the assistant's queue, keyed by the account identity (`account`: the resolved folder, or
  * the label of `~/.claude`), never by the queue id, which the owner can rename or reuse. `blocked_until` with
  * `block_reason` is the block (usage limit until the time it comes back; a limit with no reset time or a missing
- * login, until the next check) and `blocked_at` is when it was recorded; `last_answered_at` is when the account last
+ * login, until the next check) and `blocked_at` is when it was recorded; `block_identity` is the real account (the 6-hex
+ * `accountHash`) that was behind the folder when it was recorded (`NULL` = unknown), so a block recorded for one
+ * account is not read as another's after the account manager hot-swaps the `~/.claude` slot; `last_answered_at` is when the account last
  * answered the main conversation; `backend_id` is the last id under which the account appeared in the queue (only to
  * tell the owner).
  *
@@ -193,6 +196,7 @@ CREATE TABLE IF NOT EXISTS agent_backend_state (
   blocked_until INTEGER,
   block_reason TEXT CHECK (block_reason IS NULL OR block_reason IN ('usage_limit','usage_limit_no_reset','needs_login')),
   blocked_at INTEGER,
+  block_identity TEXT,
   last_answered_at INTEGER,
   last_failure TEXT,
   updated_at INTEGER NOT NULL
