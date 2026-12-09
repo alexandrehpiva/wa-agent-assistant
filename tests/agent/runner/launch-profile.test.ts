@@ -18,7 +18,7 @@ import {
 import {
   BROWSER_ALLOWED_TOOLS,
   BROWSER_DENIED_TOOLS,
-  BROWSER_SYSTEM_PROMPT,
+  browserSystemPrompt,
 } from "../../../src/core/browser-tools.js";
 
 const HOME = "/home/owner";
@@ -565,7 +565,7 @@ describe("session browser in the delegated profile", () => {
       expect(denyOf(profile)).toContain(tool);
     }
     for (const tool of BROWSER_ALLOWED_TOOLS) expect(denyOf(profile)).not.toContain(tool);
-    expect(profile.argv[profile.argv.indexOf("--append-system-prompt") + 1]).toBe(BROWSER_SYSTEM_PROMPT);
+    expect(profile.argv[profile.argv.indexOf("--append-system-prompt") + 1]).toBe(browserSystemPrompt());
     expect(validateArgv(profile.argv, "delegated")).toBeNull();
     expect(profileGrantsBrowser(profile)).toBe(true);
   });
