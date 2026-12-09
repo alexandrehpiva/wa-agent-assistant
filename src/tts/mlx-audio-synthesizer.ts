@@ -16,11 +16,13 @@
  * only goes through stdin (arguments show up in `ps`). Per-part timeout proportional to size (floor 60 s, ceiling
  * `timeoutMs`); the whole process group is killed on timeout or cancellation.
  */
+
 import { constants } from "node:fs";
 import { access, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minimalEnv, withoutSecrets } from "../audio/run-process.js";
+import { t } from "../i18n/index.js";
 import { TTS_MODELS } from "./config.js";
 import { TtsError } from "./errors.js";
 import {
@@ -115,7 +117,8 @@ export class MlxAudioSynthesizer implements Synthesizer {
   /** The single stdin line. */
   buildRequest(request: SynthesisRequest): string {
     const voice = request.voice ?? this.options.voice;
-    if (voice !== null && !VOICE.test(voice)) throw new TtsError("synthesis_failed", "invalid voice name");
+    if (voice !== null && !VOICE.test(voice))
+      throw new TtsError("synthesis_failed", t("voice.mlxAudioSynthesizer.invalidVoiceName"));
     const payload: Record<string, unknown> = {
       parts: request.parts.map((part) => ({
         out: join(resolve(request.workDir), partFileName(part.index, "wav")),
@@ -131,7 +134,8 @@ export class MlxAudioSynthesizer implements Synthesizer {
   }
 
   async *synthesize(request: SynthesisRequest, signal: AbortSignal): AsyncGenerator<SynthesizedPart> {
-    if (signal.aborted) throw new TtsError("aborted", "speech synthesis was cancelled");
+    if (signal.aborted)
+      throw new TtsError("aborted", t("voice.mlxAudioSynthesizer.speechSynthesisCancelled"));
     if (request.parts.length === 0) return;
     yield* runSpeechWorker(
       {
@@ -141,8 +145,8 @@ export class MlxAudioSynthesizer implements Synthesizer {
         env: this.buildEnv(),
         stdin: this.buildRequest(request),
         timeoutMs: this.timeoutMs,
-        missingEnvironment: "the mlx-audio Python environment is not installed",
-        missingEngine: "mlx-audio or the speech model is not installed",
+        missingEnvironment: t("voice.mlxAudioSynthesizer.environmentNotInstalled"),
+        missingEngine: t("voice.mlxAudioSynthesizer.engineNotInstalled"),
       },
       request,
       signal,
@@ -155,19 +159,32 @@ export class MlxAudioSynthesizer implements Synthesizer {
     try {
       await access(this.options.python, constants.X_OK);
     } catch {
-      return { ok: false, detail: `mlx-audio Python not found (${this.options.python})` };
+      return {
+        ok: false,
+        detail: t("voice.mlxAudioSynthesizer.pythonNotFound", { python: this.options.python }),
+      };
     }
     try {
       await access(this.workerPath, constants.R_OK);
     } catch {
-      return { ok: false, detail: `speech worker missing (${this.workerPath})` };
+      return { ok: false, detail: t("voice.mlxAudioSynthesizer.workerMissing", { worker: this.workerPath }) };
     }
     const snapshots = await readdir(
       join(modelCacheDir(this.options.hfHome, this.options.model), "snapshots"),
     ).catch(() => []);
     if (snapshots.length === 0)
-      return { ok: false, detail: `speech model ${model} not downloaded (${this.options.hfHome})` };
-    const voice = this.options.voice === null ? "" : ` voice ${this.options.voice}`;
-    return { ok: true, detail: `mlx-audio ${model}${voice} installed (${this.options.python})` };
+      return {
+        ok: false,
+        detail: t("voice.mlxAudioSynthesizer.modelNotDownloaded", { model, hfHome: this.options.hfHome }),
+      };
+    const detail =
+      this.options.voice === null
+        ? t("voice.mlxAudioSynthesizer.installed", { model, python: this.options.python })
+        : t("voice.mlxAudioSynthesizer.installedWithVoice", {
+            model,
+            voice: this.options.voice,
+            python: this.options.python,
+          });
+    return { ok: true, detail };
   }
 }

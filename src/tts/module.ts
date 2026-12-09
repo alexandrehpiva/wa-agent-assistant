@@ -24,6 +24,7 @@ import type {
   SelfVoiceInput,
 } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { TTS_SPEED_MAX, TTS_SPEED_MIN } from "./config.js";
 import { isTtsError, TtsError, type TtsFailureReason } from "./errors.js";
 import type { TtsPipeline } from "./pipeline.js";
@@ -156,36 +157,33 @@ export interface SpeakDryRun {
 }
 
 /** Failure reason in plain words (the notice goes to the own chat, with no path or stderr). */
-const REASON_WORDS: Readonly<Record<TtsFailureReason, string>> = {
-  unavailable: "the voice engine is not installed or did not respond",
-  timeout: "generation took too long",
-  too_long: "the text is too long",
-  empty_text: "there was no text to read",
-  not_found: "the message was not found",
-  not_self_chat: "the message is not from your own chat",
-  synthesis_failed: "the voice engine failed",
-  encode_failed: "the conversion to a voice note failed",
-  aborted: "the request was cancelled",
-  busy: "another audio was already being generated",
-};
+const REASON_KEYS = {
+  unavailable: "voice.ttsModule.reasonUnavailable",
+  timeout: "voice.ttsModule.reasonTimeout",
+  too_long: "voice.ttsModule.reasonTooLong",
+  empty_text: "voice.ttsModule.reasonEmptyText",
+  not_found: "voice.ttsModule.reasonNotFound",
+  not_self_chat: "voice.ttsModule.reasonNotSelfChat",
+  synthesis_failed: "voice.ttsModule.reasonSynthesisFailed",
+  encode_failed: "voice.ttsModule.reasonEncodeFailed",
+  aborted: "voice.ttsModule.reasonAborted",
+  busy: "voice.ttsModule.reasonBusy",
+} as const satisfies Record<TtsFailureReason, string>;
 
 function failureWords(error: unknown): string {
-  if (isTtsError(error)) return REASON_WORDS[error.reason];
+  if (isTtsError(error)) return t(REASON_KEYS[error.reason]);
   if (error instanceof WaError) {
-    if (error.code === "NOT_CONNECTED") return "WhatsApp is disconnected";
-    if (error.code === "RATE_LIMITED") return "the per-minute send limit was reached";
-    return "sending the voice note failed";
+    if (error.code === "NOT_CONNECTED") return t("voice.ttsModule.whatsappDisconnected");
+    if (error.code === "RATE_LIMITED") return t("voice.ttsModule.sendLimitReached");
+    return t("voice.ttsModule.sendFailed");
   }
-  return "internal error";
+  return t("voice.ttsModule.internalError");
 }
 
 function unavailable(): TtsError {
   const current = state;
-  const why =
-    current && "off" in current
-      ? current.off
-      : "the assistant is not running or voice replies are not set up";
-  return new TtsError("unavailable", `Voice replies are off: ${why}.`);
+  const why = current && "off" in current ? current.off : t("voice.ttsModule.notRunningOrNotSetUp");
+  return new TtsError("unavailable", t("voice.ttsModule.voiceRepliesOff", { why }));
 }
 
 /** Resolves the text to speak from the request (`messageId` is read from the database, never from the model). */
@@ -195,7 +193,7 @@ async function resolveText(
 ): Promise<{ text: string; quotedId?: string; joinedParts: boolean }> {
   if (input.text !== undefined) {
     if (input.text.length > binding.maxChars)
-      throw new TtsError("too_long", `The text has more than ${binding.maxChars} characters.`);
+      throw new TtsError("too_long", t("voice.ttsModule.textTooLong", { max: binding.maxChars }));
     return { text: input.text, joinedParts: false };
   }
   const messageId = input.messageId as string;
@@ -207,16 +205,13 @@ async function resolveText(
   if (read.ok) return { text: read.text, quotedId: messageId, joinedParts: read.joinedParts };
   switch (read.reason) {
     case "not_connected":
-      throw new TtsError("unavailable", "WhatsApp is not connected yet.");
+      throw new TtsError("unavailable", t("voice.ttsModule.whatsappNotConnected"));
     case "not_self_chat":
-      throw new TtsError("not_self_chat", "wa_speak reads only messages of the owner's own chat.");
+      throw new TtsError("not_self_chat", t("voice.ttsModule.readsOnlySelfChat"));
     case "not_found":
-      throw new TtsError(
-        "not_found",
-        "No message with this id in the owner's own chat (wa_speak reads only the self chat; for other text pass `text`).",
-      );
+      throw new TtsError("not_found", t("voice.ttsModule.messageNotInSelfChat"));
     default:
-      throw new TtsError("empty_text", "This message has no text or transcript to read aloud.");
+      throw new TtsError("empty_text", t("voice.ttsModule.noTextOrTranscript"));
   }
 }
 
@@ -250,8 +245,12 @@ function sendInBackground(binding: TtsBinding, text: string, input: SpeakInput, 
       const reason = isTtsError(error) ? error.reason : error instanceof WaError ? error.code : "INTERNAL";
       binding.logger?.warn({ event: "tts_reply_failed", reason, sent, total }, "voice reply failed");
       if (controller.signal.aborted) return; // the daemon is turning the module off: nobody to notify
-      const done = sent > 0 && total > 0 ? ` Sent ${sent} of ${total} parts.` : "";
-      await binding.notice(`Could not generate the audio: ${failureWords(error)}.${done}`).catch(() => {
+      const failure = failureWords(error);
+      const notice =
+        sent > 0 && total > 0
+          ? t("voice.ttsModule.noticeFailedPartial", { reason: failure, sent, total })
+          : t("voice.ttsModule.noticeFailed", { reason: failure });
+      await binding.notice(notice).catch(() => {
         binding.logger?.warn({ event: "tts_notice_failed" }, "could not send the voice reply failure notice");
       });
     } finally {
@@ -303,8 +302,7 @@ async function speak(input: SpeakInput, ctx: ModuleRpcContext): Promise<SpeakAcc
     );
   }
   const resolved = await resolveText(binding, input);
-  if (binding.pipeline.isBusy())
-    throw new TtsError("busy", "Another voice reply is being generated; try again in a few minutes.");
+  if (binding.pipeline.isBusy()) throw new TtsError("busy", t("voice.ttsModule.anotherReplyBeingGenerated"));
   const prepared = binding.pipeline.prepare(resolved.text);
   if (input.dryRun) {
     return dryRun(
@@ -324,7 +322,7 @@ async function speak(input: SpeakInput, ctx: ModuleRpcContext): Promise<SpeakAcc
     engine: binding.pipeline.engine,
     truncated: prepared.truncated,
     joinedParts: resolved.joinedParts,
-    note: "The daemon is generating the voice note(s) and sends them to the owner's own chat, quoting the message. End your turn with an empty answer unless they asked something else; never paste the text again.",
+    note: t("voice.ttsModule.note"),
   };
 }
 
@@ -350,27 +348,40 @@ const DRY_RUN_TIMEOUT_MS = 30 * 60_000;
 
 function humanSpeak(data: SpeakAccepted | SpeakDryRun): string {
   if ("dryRun" in data) {
-    const lines = data.parts.map(
-      (p, i) => `part ${i + 1}: ${p.path} (${p.seconds} s, ${Math.round(p.bytes / 1024)} kB, ${p.engine})`,
+    const lines = data.parts.map((p, i) =>
+      t("voice.ttsModule.partLine", {
+        index: i + 1,
+        path: p.path,
+        seconds: p.seconds,
+        kb: Math.round(p.bytes / 1024),
+        engine: p.engine,
+      }),
     );
     return [
       ...lines,
-      `engine: ${data.engine}; time: ${(data.elapsedMs / 1000).toFixed(1)} s; nothing was sent (dry-run)`,
+      t("voice.ttsModule.dryRunSummary", {
+        engine: data.engine,
+        seconds: (data.elapsedMs / 1000).toFixed(1),
+      }),
     ].join("\n");
   }
-  return `Accepted: ${data.parts} part(s), about ${Math.round(data.estimatedSeconds)} s of audio, engine ${data.engine}. The voice note arrives in your own chat.`;
+  return t("voice.ttsModule.accepted", {
+    parts: data.parts,
+    seconds: Math.round(data.estimatedSeconds),
+    engine: data.engine,
+  });
 }
 
 const registerSpeak: CliRegistrar = (program, ctx) => {
   program
     .command("speak")
-    .description("read a message of your own chat (or a text) aloud as a voice note sent to your own chat")
-    .option("--text <text>", "text to read aloud")
-    .option("--message-id <id>", "id of a message of your own chat to read aloud")
-    .option("--voice <voice>", "voice of the configured model")
-    .option("--speed <speed>", `speed, ${TTS_SPEED_MIN} to ${TTS_SPEED_MAX}`)
-    .option("--no-whole-reply", "read only the quoted part of a split answer")
-    .option("--dry-run", "generate the OGG without sending; print path, time and engine")
+    .description(t("voice.ttsModule.speakDescription"))
+    .option("--text <text>", t("voice.ttsModule.textOption"))
+    .option("--message-id <id>", t("voice.ttsModule.messageIdOption"))
+    .option("--voice <voice>", t("voice.ttsModule.voiceOption"))
+    .option("--speed <speed>", t("voice.ttsModule.speedOption", { min: TTS_SPEED_MIN, max: TTS_SPEED_MAX }))
+    .option("--no-whole-reply", t("voice.ttsModule.wholeReplyOption"))
+    .option("--dry-run", t("voice.ttsModule.dryRunOption"))
     .action(async (opts: Record<string, unknown>, command: Command) => {
       const api = (await ctx.api()) as Partial<ModuleCaller>;
       if (typeof api.callModule !== "function")

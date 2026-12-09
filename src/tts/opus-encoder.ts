@@ -8,10 +8,12 @@
  * `execFile` without a shell, fixed arguments (only the absolute paths and the numeric bitrate vary),
  * `-protocol_whitelist file,pipe`, minimal env. ffmpeg's stderr (paths, metadata) never goes into a message.
  */
+
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { minimalEnv } from "../audio/run-process.js";
+import { t } from "../i18n/index.js";
 import { TtsError } from "./errors.js";
 
 export interface OpusEncoderOptions {
@@ -120,8 +122,8 @@ export class OpusEncoder {
     const input = resolve(inputPath);
     const output = resolve(outputPath);
     if (!INPUT_EXTENSIONS.has(extname(input).toLowerCase()) || extname(output).toLowerCase() !== ".ogg")
-      throw new TtsError("encode_failed", "unexpected audio file type");
-    if (signal.aborted) throw new TtsError("aborted", "voice encoding was cancelled");
+      throw new TtsError("encode_failed", t("voice.opusEncoder.unexpectedFileType"));
+    if (signal.aborted) throw new TtsError("aborted", t("voice.opusEncoder.encodingCancelled"));
     const pcm = await new Promise<Buffer>((done, fail) => {
       execFile(
         this.command,
@@ -137,18 +139,20 @@ export class OpusEncoder {
         (error, stdout) => {
           if (!error) return done(stdout);
           const err = error as NodeJS.ErrnoException & { killed?: boolean; name: string };
-          if (err.name === "AbortError") return fail(new TtsError("aborted", "voice encoding was cancelled"));
+          if (err.name === "AbortError")
+            return fail(new TtsError("aborted", t("voice.opusEncoder.encodingCancelled")));
           if (err.code === "ENOENT")
-            return fail(new TtsError("unavailable", "ffmpeg is not installed or not on PATH"));
-          if (err.killed) return fail(new TtsError("timeout", "voice encoding timed out"));
-          fail(new TtsError("encode_failed", "could not encode the voice note"));
+            return fail(new TtsError("unavailable", t("voice.opusEncoder.ffmpegNotInstalled")));
+          if (err.killed) return fail(new TtsError("timeout", t("voice.opusEncoder.encodingTimedOut")));
+          fail(new TtsError("encode_failed", t("voice.opusEncoder.couldNotEncode")));
         },
       );
     });
     const info = await stat(output).catch(() => null);
-    if (!info?.isFile() || info.size === 0) throw new TtsError("encode_failed", "encoding produced no audio");
+    if (!info?.isFile() || info.size === 0)
+      throw new TtsError("encode_failed", t("voice.opusEncoder.producedNoAudio"));
     const samples = Math.floor(pcm.length / 2);
-    if (samples === 0) throw new TtsError("encode_failed", "encoding produced no audio");
+    if (samples === 0) throw new TtsError("encode_failed", t("voice.opusEncoder.producedNoAudio"));
     return {
       path: output,
       seconds: Math.max(1, Math.ceil(samples / PCM_RATE)),
@@ -161,10 +165,14 @@ export class OpusEncoder {
   async available(): Promise<{ ok: boolean; detail: string }> {
     return new Promise((done) => {
       execFile(this.command, ["-version"], { timeout: 5000, env: this.env }, (error, stdout) => {
-        if (error) return done({ ok: false, detail: `ffmpeg not found (${this.command})` });
+        if (error)
+          return done({
+            ok: false,
+            detail: t("voice.opusEncoder.ffmpegNotFound", { command: this.command }),
+          });
         if (!stdout.includes("libopus"))
-          return done({ ok: false, detail: "ffmpeg was built without libopus" });
-        done({ ok: true, detail: stdout.split("\n")[0]?.trim() || "ffmpeg ok" });
+          return done({ ok: false, detail: t("voice.opusEncoder.builtWithoutLibopus") });
+        done({ ok: true, detail: stdout.split("\n")[0]?.trim() || t("voice.opusEncoder.ffmpegOk") });
       });
     });
   }

@@ -5,11 +5,13 @@
  * request folder, never as an argument; the text's own embedded `say` commands (`[[...]]`) are stripped and only this
  * code writes the pauses (`[[slnc N]]`) between chunks.
  */
+
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { minimalEnv, runProcess } from "../audio/run-process.js";
+import { t } from "../i18n/index.js";
 import type { TextChunk } from "./chunker.js";
 import { TtsError } from "./errors.js";
 import {
@@ -90,7 +92,7 @@ export class SaySynthesizer implements Synthesizer {
   async *synthesize(request: SynthesisRequest, signal: AbortSignal): AsyncGenerator<SynthesizedPart> {
     const workDir = resolve(request.workDir);
     for (const part of request.parts) {
-      if (signal.aborted) throw new TtsError("aborted", "speech synthesis was cancelled");
+      if (signal.aborted) throw new TtsError("aborted", t("voice.saySynthesizer.speechSynthesisCancelled"));
       const textPath = join(workDir, `part-${part.index}.txt`);
       const outPath = join(workDir, partFileName(part.index, "aiff"));
       await writeFile(textPath, sayScript(part.chunks), { mode: 0o600, flag: "wx" });
@@ -110,15 +112,19 @@ export class SaySynthesizer implements Synthesizer {
         const missing = result.spawnError.code === "ENOENT" || result.spawnError.code === "EACCES";
         throw new TtsError(
           missing ? "unavailable" : "synthesis_failed",
-          missing ? "the macOS say command is not available" : "could not start say",
+          missing ? t("voice.saySynthesizer.notAvailable") : t("voice.saySynthesizer.couldNotStart"),
         );
       }
-      if (result.killedBy === "timeout") throw new TtsError("timeout", "speech synthesis timed out");
-      if (result.killedBy === "abort") throw new TtsError("aborted", "speech synthesis was cancelled");
+      if (result.killedBy === "timeout") throw new TtsError("timeout", t("voice.saySynthesizer.timedOut"));
+      if (result.killedBy === "abort")
+        throw new TtsError("aborted", t("voice.saySynthesizer.speechSynthesisCancelled"));
       if (result.exitCode !== 0)
-        throw new TtsError("synthesis_failed", "say exited with an error", { exitCode: result.exitCode });
+        throw new TtsError("synthesis_failed", t("voice.saySynthesizer.exitedWithError"), {
+          exitCode: result.exitCode,
+        });
       const info = await stat(outPath).catch(() => null);
-      if (!info?.isFile() || info.size === 0) throw new TtsError("synthesis_failed", "say produced no audio");
+      if (!info?.isFile() || info.size === 0)
+        throw new TtsError("synthesis_failed", t("voice.saySynthesizer.producedNoAudio"));
       yield { index: part.index, path: outPath, engine: this.name };
     }
   }
@@ -128,16 +134,17 @@ export class SaySynthesizer implements Synthesizer {
     try {
       await access(this.command, constants.X_OK);
     } catch {
-      return { ok: false, detail: `say not found (${this.command})` };
+      return { ok: false, detail: t("voice.saySynthesizer.notFound", { command: this.command }) };
     }
     const voices = await new Promise<string | null>((done) => {
       execFile(this.command, ["-v", "?"], { timeout: 10_000, env: this.env }, (error, stdout) =>
         done(error ? null : stdout),
       );
     });
-    if (voices === null) return { ok: false, detail: "could not list the say voices" };
+    if (voices === null) return { ok: false, detail: t("voice.saySynthesizer.couldNotListVoices") };
     const installed = voices.split("\n").some((line) => line.trim().split(/\s{2,}/)[0] === this.voice);
-    if (!installed) return { ok: false, detail: `say voice ${this.voice} is not installed` };
-    return { ok: true, detail: `say voice ${this.voice}` };
+    if (!installed)
+      return { ok: false, detail: t("voice.saySynthesizer.voiceNotInstalled", { voice: this.voice }) };
+    return { ok: true, detail: t("voice.saySynthesizer.voiceInstalled", { voice: this.voice }) };
   }
 }

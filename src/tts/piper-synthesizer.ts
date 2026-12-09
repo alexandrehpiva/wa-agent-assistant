@@ -8,11 +8,13 @@
  * --tmp-root <workDir>` without a shell, minimal env without secrets, `cwd` = `workDir`. The worker checks both
  * sha256 values before loading the voice (what is on disk must be the tested voice).
  */
+
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minimalEnv, withoutSecrets } from "../audio/run-process.js";
+import { t } from "../i18n/index.js";
 import { PIPER_VOICES, type PiperVoiceInfo } from "./config.js";
 import { TtsError } from "./errors.js";
 import {
@@ -74,7 +76,7 @@ export class PiperSynthesizer implements Synthesizer {
   private voiceFor(request: SynthesisRequest): { model: string; info: PiperVoiceInfo } {
     const model = request.voice ?? this.options.model;
     const info = PIPER_VOICES[model];
-    if (!info) throw new TtsError("synthesis_failed", "the requested voice is not a tested Piper voice");
+    if (!info) throw new TtsError("synthesis_failed", t("voice.piperSynthesizer.requestedVoiceNotTested"));
     return { model, info };
   }
 
@@ -117,7 +119,7 @@ export class PiperSynthesizer implements Synthesizer {
   }
 
   async *synthesize(request: SynthesisRequest, signal: AbortSignal): AsyncGenerator<SynthesizedPart> {
-    if (signal.aborted) throw new TtsError("aborted", "speech synthesis was cancelled");
+    if (signal.aborted) throw new TtsError("aborted", t("voice.piperSynthesizer.speechSynthesisCancelled"));
     if (request.parts.length === 0) return;
     const { model } = this.voiceFor(request);
     yield* runSpeechWorker(
@@ -128,8 +130,8 @@ export class PiperSynthesizer implements Synthesizer {
         env: this.buildEnv(),
         stdin: this.buildRequest(request),
         timeoutMs: this.timeoutMs,
-        missingEnvironment: "the Piper Python environment is not installed",
-        missingEngine: "Piper or the voice files are not installed (or their sha256 does not match)",
+        missingEnvironment: t("voice.piperSynthesizer.environmentNotInstalled"),
+        missingEngine: t("voice.piperSynthesizer.engineNotInstalled"),
       },
       request,
       signal,
@@ -141,21 +143,33 @@ export class PiperSynthesizer implements Synthesizer {
     try {
       await access(this.options.python, constants.X_OK);
     } catch {
-      return { ok: false, detail: `Piper Python not found (${this.options.python})` };
+      return {
+        ok: false,
+        detail: t("voice.piperSynthesizer.pythonNotFound", { python: this.options.python }),
+      };
     }
     try {
       await access(this.workerPath, constants.R_OK);
     } catch {
-      return { ok: false, detail: `speech worker missing (${this.workerPath})` };
+      return { ok: false, detail: t("voice.piperSynthesizer.workerMissing", { worker: this.workerPath }) };
     }
     const files = piperVoiceFiles(this.options.modelDir, this.options.model);
     for (const path of [files.onnx, files.config]) {
       try {
         await access(path, constants.R_OK);
       } catch {
-        return { ok: false, detail: `Piper voice ${this.options.model} not installed (${path})` };
+        return {
+          ok: false,
+          detail: t("voice.piperSynthesizer.voiceNotInstalled", { model: this.options.model, path }),
+        };
       }
     }
-    return { ok: true, detail: `piper voice ${this.options.model} installed (${this.options.python})` };
+    return {
+      ok: true,
+      detail: t("voice.piperSynthesizer.voiceInstalled", {
+        model: this.options.model,
+        python: this.options.python,
+      }),
+    };
   }
 }
