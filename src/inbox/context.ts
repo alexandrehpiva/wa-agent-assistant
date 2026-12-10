@@ -53,6 +53,28 @@ export function noticeContext(text: string, receivedAt: number, kindLabel: strin
   return { text: clipToMax(excerptWithin(prefix, text)), source: "daemon", fromTaintedRun: false };
 }
 
+/**
+ * The assistant's own last message to the owner, which ended with a question the owner has not answered yet: attached by
+ * the daemon (no model, no word list) when it relays the owner's next message to a session, so a short reply ("a",
+ * "yes", "option 3") reaches the session with the question and the options it answers. The daemon does not decide that
+ * the message IS an answer: it states the fact (the assistant asked this just before) and the session judges. A reply
+ * of a turn that read third-party content stays marked as data. `text` already comes redacted by the caller.
+ */
+export function assistantQuestionContext(
+  text: string,
+  askedAt: number,
+  fromTaintedTurn: boolean,
+): InboxContext | null {
+  const body = text.trim();
+  if (body === "") return null;
+  const hhmm = isoLocal(askedAt).slice(11, 16);
+  const prefix = t("inboxUnlock.context.assistantQuestion", { time: hhmm });
+  const suffix = fromTaintedTurn ? ` ${t("inboxUnlock.context.assistantQuestionTainted")}` : "";
+  const room = MAX_CONTEXT_CHARS - [...prefix].length - [...suffix].length - 4;
+  const clipped = clipWithMarker(body, Math.max(80, room), daemonCutNote());
+  return { text: clipToMax(`${prefix}"${clipped}"${suffix}`), source: "daemon", fromTaintedRun: false };
+}
+
 /** The owner replied quoting a message received from the assistant (route without a model, with the assistant idle). */
 export function quoteContext(quotedText: string | null | undefined): InboxContext | null {
   if (typeof quotedText !== "string" || quotedText.trim() === "") return null;

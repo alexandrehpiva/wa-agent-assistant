@@ -120,6 +120,7 @@ import { attachmentsContextText, type SavedAttachment, saveOwnerImage } from "..
 import { planBoxWake } from "../inbox/box-wake-plan.js";
 import { commandRequestContext } from "../inbox/command-request.js";
 import {
+  assistantQuestionContext,
   mergeDaemonContexts,
   modelContext,
   noticeContext,
@@ -2077,6 +2078,19 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             NOTICE_KIND_LABEL[found.kind] ?? "notice",
           );
         };
+        // The assistant's own last message to the owner, when it ended with a question still unanswered as this run
+        // began (the daemon's record, not the model's memory): goes with the relayed message so a short answer
+        // ("a", "yes", "option 3") reaches the session with the question and the options it answers. No word list
+        // decides that it is an answer; the daemon states the fact and the session reads both blocks.
+        const pendingAssistantQuestionContext = (runId: string | null | undefined): RelayContext | null => {
+          const pending = runId ? ctx.pipeline()?.runPendingReply(runId) : null;
+          if (!pending) return null;
+          return assistantQuestionContext(
+            defaultRedactor.redact(pending.text).text,
+            pending.askedAt,
+            pending.fromTaintedTurn,
+          );
+        };
         // The text of the messages the owner quoted (with the voice transcripts) goes to the session in a daemon
         // block, without a model, read from the daemon's own database by the same quote-chain walk the assistant uses.
         const HOP_AUTHOR_LABEL: Readonly<Record<NonNullable<QuoteHop["author"]>, string>> = {
@@ -2204,8 +2218,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             // The command or skill marker comes first so the hook recognizes it.
             commandRequest ? commandRequestContext() : null,
             mergeDaemonContexts(
-              await ownerQuoteContext(carriedIds),
-              daemonContext ?? latestNoticeContext(sessionId),
+              pendingAssistantQuestionContext(runId),
+              mergeDaemonContexts(
+                await ownerQuoteContext(carriedIds),
+                daemonContext ?? latestNoticeContext(sessionId),
+              ),
             ),
           );
           // Owner images in the request become private copies and the path goes in the daemon block.
@@ -2800,8 +2817,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 noteContext,
                 // The text of the messages the owner quoted in this turn goes along, read by the daemon.
                 mergeDaemonContexts(
-                  await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []),
-                  latestNoticeContext(targetId),
+                  pendingAssistantQuestionContext(runId),
+                  mergeDaemonContexts(
+                    await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []),
+                    latestNoticeContext(targetId),
+                  ),
                 ),
               ],
             });

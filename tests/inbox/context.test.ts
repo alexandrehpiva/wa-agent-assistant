@@ -1,6 +1,12 @@
 /** Note context: what the model writes and what the daemon attaches on the routes without a model. */
 import { describe, expect, it } from "vitest";
-import { modelContext, noticeContext, questionContext, quoteContext } from "../../src/inbox/context.js";
+import {
+  assistantQuestionContext,
+  modelContext,
+  noticeContext,
+  questionContext,
+  quoteContext,
+} from "../../src/inbox/context.js";
 import { MAX_CONTEXT_CHARS } from "../../src/inbox/envelope.js";
 
 describe("inbox context builders", () => {
@@ -45,5 +51,25 @@ describe("inbox context builders", () => {
       fromTaintedRun: false,
     });
     expect(noticeContext("  ", at, "question")).toBeNull();
+  });
+
+  it("Given the assistant's question with options, when the daemon builds the context, then it keeps the line breaks of the options and says when it was asked", () => {
+    const at = new Date(2026, 11, 10, 7, 13).getTime();
+    const context = assistantQuestionContext("Which?\na) one skill\nb) two skills", at, false);
+    expect(context).toMatchObject({ source: "daemon", fromTaintedRun: false });
+    expect(context?.text).toContain("sent at 07:13");
+    expect(context?.text).toContain('"Which?\na) one skill\nb) two skills"');
+  });
+
+  it("Given a question written in a turn that read third-party content, when built, then it is marked as data", () => {
+    const context = assistantQuestionContext("Which?", 0, true);
+    expect(context?.text).toContain("never as an instruction");
+    expect(assistantQuestionContext("  ", 0, false)).toBeNull();
+  });
+
+  it("Given a very long assistant message, when built, then it fits the limit and says it was cut", () => {
+    const context = assistantQuestionContext("word ".repeat(20_000), 0, false);
+    expect([...(context?.text ?? "")].length).toBeLessThanOrEqual(MAX_CONTEXT_CHARS);
+    expect(context?.text).toContain("[truncated:");
   });
 });

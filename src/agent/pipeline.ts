@@ -527,6 +527,10 @@ export class AgentPipeline {
   private readonly preparing = new Set<AbortController>();
   private readonly detached = new Set<Promise<unknown>>();
   private readonly taintedRuns = new Set<string>();
+  private readonly pendingReplies = new Map<
+    string,
+    { text: string; askedAt: number; fromTaintedTurn: boolean }
+  >();
   /**
    * Runs whose prompt showed an `unverified` note or topic (text that may have come from third parties, labeled as
    * data). It does not taint the run (the other capabilities stay the same), but the run does not record a directive.
@@ -805,6 +809,32 @@ export class AgentPipeline {
       return this.deps.ownerCards?.pendingForRun?.(runId) === true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * The assistant's last reply (full text) when it ended with a question the owner had not answered when this run began,
+   * from the daemon's own record. The relay to a session attaches it so a short answer carries what it answers. Bounded
+   * to the most recent runs.
+   */
+  runPendingReply(runId: string): { text: string; askedAt: number; fromTaintedTurn: boolean } | null {
+    return this.pendingReplies.get(runId) ?? null;
+  }
+
+  private rememberPendingReply(
+    runId: string,
+    pending: { replyText: string; askedAt: number; fromTaintedTurn: boolean } | null,
+  ): void {
+    if (!pending) return;
+    this.pendingReplies.set(runId, {
+      text: pending.replyText,
+      askedAt: pending.askedAt,
+      fromTaintedTurn: pending.fromTaintedTurn,
+    });
+    while (this.pendingReplies.size > 20) {
+      const oldest = this.pendingReplies.keys().next().value;
+      if (oldest === undefined) break;
+      this.pendingReplies.delete(oldest);
     }
   }
 
@@ -1364,6 +1394,7 @@ export class AgentPipeline {
       const quotedBlock = media.chainBlock ?? (quote ? buildQuotedBlock(quote) : null);
       // Before recording this batch's utterances (the "did the owner speak afterwards?" check reads the trusted record).
       const pending = quotedBlock ? null : await this.pendingQuestion(now);
+      this.rememberPendingReply(runId, pending);
       const conversationState = await this.conversationState(now);
       const topics = this.topics(now);
       // A recent voice note from the owner that has no text yet is transcribed before the block, with a short deadline.
@@ -2117,7 +2148,12 @@ export class AgentPipeline {
    * The question the assistant's last reply ended with, if it was under 15 minutes ago and the owner has not
    * written anything since. The text comes from the daemon's own message store.
    */
-  private async pendingQuestion(now: number): Promise<{ question: string; fromTaintedTurn: boolean } | null> {
+  private async pendingQuestion(now: number): Promise<{
+    question: string;
+    fromTaintedTurn: boolean;
+    replyText: string;
+    askedAt: number;
+  } | null> {
     const conversation = this.deps.conversation;
     if (!conversation) return null;
     try {
@@ -2132,7 +2168,12 @@ export class AgentPipeline {
       const text = found?.find((m) => m.id === reply.messageId)?.text ?? null;
       const question = text ? extractTrailingQuestion(text) : null;
       if (!question) return null;
-      return { question, fromTaintedTurn: reply.runTainted !== false };
+      return {
+        question,
+        fromTaintedTurn: reply.runTainted !== false,
+        replyText: text as string,
+        askedAt: reply.createdAt,
+      };
     } catch (error) {
       this.deps.logger.warn({ err: errorMessage(error) }, "pending question read failed");
       return null;
