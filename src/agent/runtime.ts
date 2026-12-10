@@ -92,6 +92,8 @@ export interface AssistantParts {
   createRunner?(ctx: PartsContext): ClaudeRunner;
   /** `/usage`. Default: one reading per backend of the queue; tests pass a fake. */
   usageProbe?: () => Promise<string>;
+  /** Finds the `claude` binary when `assistant.runner.command` is not set (the runner's own detection). */
+  claudeCommand?: () => Promise<string | null>;
   /** `/lang`: reads and persists the communication language (absent = the command answers it is unavailable). */
   language?: LanguageControl;
   /**
@@ -436,6 +438,9 @@ class AgentRuntime implements AssistantRuntime {
       createQueueUsageProbe({
         backends: () => config.backends,
         command: usageCommand,
+        ...(parts.claudeCommand
+          ? { resolveCommand: () => parts.claudeCommand?.() ?? Promise.resolve(null) }
+          : {}),
         agentCommand: config.runner.agentCommand,
         home,
         parentEnv,

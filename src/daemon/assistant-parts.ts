@@ -454,10 +454,15 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     logger: accountRegistryLogger,
   });
 
+  const claudeCommandOf = (configured: string | null): Promise<string | null> =>
+    configured !== null
+      ? Promise.resolve(configured)
+      : findExecutable("claude", parentEnv, [join(home, ".local", "bin")]);
+
   const runnerOf = async (ctx: PartsContext): Promise<ClaudeRunner> => {
     if (runner) return runner;
     const configured = ctx.config.runner.command;
-    const command = configured ?? (await findExecutable("claude", parentEnv, [join(home, ".local", "bin")]));
+    const command = await claudeCommandOf(configured);
     if (command === null) {
       throw new WaError(
         "INVALID_INPUT",
@@ -697,6 +702,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     accountRegistry,
     accountIdentity,
     accountAdvisor,
+    claudeCommand: () => claudeCommandOf(null),
     lateCards,
     mcpServer: { command: mcpLaunch.command, args: mcpLaunch.args },
     permissionServer,

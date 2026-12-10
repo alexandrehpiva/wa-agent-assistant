@@ -191,6 +191,11 @@ export function formatClaudeUsageSection(specId: string, output: string): string
 export function createQueueUsageProbe(input: {
   backends: () => readonly BackendSpec[];
   command: string | null;
+  /**
+   * Finds `claude` when `command` is not configured, the same way the runner does (PATH and `~/.local/bin`). Without
+   * it, a queue run by detection would report that the binary is not configured.
+   */
+  resolveCommand?: () => Promise<string | null>;
   agentCommand: string | null;
   home: string;
   parentEnv: NodeJS.ProcessEnv;
@@ -202,23 +207,27 @@ export function createQueueUsageProbe(input: {
   exec?: ExecText;
 }): () => Promise<string> {
   const keychain: OpenAiKeyProbe = input.nineRouterKeychain ?? { exists: () => false };
-  const loginOf = async (spec: BackendSpec): Promise<BackendLoginProbe | null> =>
-    probeBackendLogin(spec, {
-      command: input.command,
-      agentCommand: input.agentCommand,
-      home: input.home,
-      parentEnv: input.parentEnv,
-      nineRouterKeychain: keychain,
-      ...(input.exec ? { exec: input.exec } : {}),
-    });
+  const loginOf =
+    (command: string | null) =>
+    async (spec: BackendSpec): Promise<BackendLoginProbe | null> =>
+      probeBackendLogin(spec, {
+        command,
+        agentCommand: input.agentCommand,
+        home: input.home,
+        parentEnv: input.parentEnv,
+        nineRouterKeychain: keychain,
+        ...(input.exec ? { exec: input.exec } : {}),
+      });
   return async () => {
     try {
-      const { backends, ...rest } = input;
+      const { backends, resolveCommand: _resolve, ...rest } = input;
+      const command = input.command ?? (await input.resolveCommand?.().catch(() => null)) ?? null;
       const options: QueueUsageProbeOptions = {
         ...rest,
+        command,
         backends: backends(),
       };
-      return await formatQueueUsage(options, loginOf);
+      return await formatQueueUsage(options, loginOf(command));
     } catch {
       return t("agentRuntime.usageQueue.buildFailed");
     }

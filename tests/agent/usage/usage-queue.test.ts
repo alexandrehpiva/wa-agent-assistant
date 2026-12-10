@@ -229,4 +229,45 @@ describe("createQueueUsageProbe", () => {
     expect(text).toContain("available for the daemon to use");
     expect(text).not.toMatch(/% used/);
   });
+
+  it("given no configured claude command and a resolver, when probed, then the usage is read with the resolved binary instead of saying it is not configured", async () => {
+    const commands: string[] = [];
+    const probe = createQueueUsageProbe({
+      backends: () => queue([{ id: "claude-1" }]),
+      command: null,
+      resolveCommand: async () => "/found/claude",
+      agentCommand: null,
+      home: "/home",
+      parentEnv: {},
+      stateDir,
+      clock,
+      backendStates: () => [],
+      exec: async (command) => {
+        commands.push(command);
+        return SAMPLE;
+      },
+    });
+
+    const text = await probe();
+
+    expect(text).not.toContain("not configured");
+    expect(commands).toContain("/found/claude");
+    expect(text).toContain("40%");
+  });
+
+  it("given no command and no resolver result, when probed, then it says the binary is not configured", async () => {
+    const probe = createQueueUsageProbe({
+      backends: () => queue([{ id: "claude-1" }]),
+      command: null,
+      resolveCommand: async () => null,
+      agentCommand: null,
+      home: "/home",
+      parentEnv: {},
+      stateDir,
+      clock,
+      backendStates: () => [],
+    });
+
+    expect(await probe()).toContain("not configured");
+  });
 });
