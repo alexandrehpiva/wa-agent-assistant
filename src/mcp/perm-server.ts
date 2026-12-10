@@ -18,6 +18,7 @@ import {
 } from "../agent/approvals/permission-tool.js";
 import { EnvKey } from "../core/env.js";
 import { WaError } from "../core/types.js";
+import { VERSION } from "../service/version.js";
 
 export interface PermServerOptions {
   version?: string;
@@ -75,7 +76,7 @@ export function toolUseIdFromContext(ctx: unknown): string | undefined {
 }
 
 export function createPermServer(opts: PermServerOptions): McpServer {
-  const server = new McpServer({ name: "wa-perm", version: opts.version ?? "0.1.0" });
+  const server = new McpServer({ name: "wa-perm", version: opts.version ?? VERSION });
   server.registerTool(
     PERMISSION_TOOL_DEFINITION.name,
     {
