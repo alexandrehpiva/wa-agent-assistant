@@ -5,6 +5,7 @@
  */
 import { readFile, stat } from "node:fs/promises";
 import type { ModelImage } from "../../core/agent-ports.js";
+import { t } from "../../i18n/index.js";
 
 /** Image size cap: the API accepts up to 5 MB in base64 (about 3.75 MB of file). */
 export const MAX_MODEL_IMAGE_BYTES = 3_750_000;
@@ -42,14 +43,14 @@ export type LoadedImage = { ok: true; image: ModelImage } | { ok: false; reason:
 export async function loadModelImage(path: string, mimetype: string | null): Promise<LoadedImage> {
   try {
     const info = await stat(path);
-    if (!info.isFile()) return { ok: false, reason: "the file is missing" };
-    if (info.size > MAX_MODEL_IMAGE_BYTES) return { ok: false, reason: "too large to attach" };
+    if (!info.isFile()) return { ok: false, reason: t("agentChat.images.fileMissing") };
+    if (info.size > MAX_MODEL_IMAGE_BYTES) return { ok: false, reason: t("agentChat.images.tooLarge") };
     const bytes = await readFile(path);
     const declared = BY_MIME[(mimetype ?? "").split(";")[0]?.trim().toLowerCase() ?? ""];
     const mediaType = sniffImageType(bytes.subarray(0, 12)) ?? declared ?? null;
-    if (!mediaType) return { ok: false, reason: "not an image format the model reads" };
+    if (!mediaType) return { ok: false, reason: t("agentChat.images.notModelFormat") };
     return { ok: true, image: { mediaType, data: bytes.toString("base64") } };
   } catch {
-    return { ok: false, reason: "the daemon could not read the file" };
+    return { ok: false, reason: t("agentChat.images.cannotRead") };
   }
 }

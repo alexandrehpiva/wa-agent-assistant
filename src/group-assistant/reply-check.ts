@@ -7,6 +7,8 @@
  * that came from the web research passes: the daemon sees the text the tool returned.
  */
 
+import { t } from "../i18n/index.js";
+
 export const ISSUE_KINDS = ["number", "url", "email", "leak"] as const;
 export type IssueKind = (typeof ISSUE_KINDS)[number];
 
@@ -20,8 +22,10 @@ export const MAX_MARKED_ISSUES = 4;
 /** Numbers with fewer digits than this (rooms, floors, "2 spots") are not checked. */
 export const MIN_CHECKED_DIGITS = 4;
 
-export const UNGROUNDED_REPLY =
-  "I could not confirm these details with confidence, so I prefer not to pass on amounts or contacts without a source. Could you ask me in another way or ask me to search again?";
+/** Fixed reply that replaces the whole answer when too many facts have no source. */
+export function ungroundedReply(): string {
+  return t("groupAssistant.replyCheck.ungrounded");
+}
 
 const URL = /\bhttps?:\/\/[^\s<>"')]+|\bwww\.[^\s<>"')]+/gi;
 const EMAIL = /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g;
@@ -84,13 +88,13 @@ export function markUngrounded(text: string, issues: readonly ReplyIssue[]): str
   let out = text;
   for (const issue of issues) {
     if (issue.kind === "leak") {
-      out = out.replaceAll(issue.value, "[removed]");
+      out = out.replaceAll(issue.value, t("groupAssistant.replyCheck.removedMarker"));
       continue;
     }
     const at = out.indexOf(issue.value);
     if (at >= 0) {
       const end = at + issue.value.length;
-      out = `${out.slice(0, end)} [confirm]${out.slice(end)}`;
+      out = `${out.slice(0, end)} ${t("groupAssistant.replyCheck.confirmMarker")}${out.slice(end)}`;
     }
   }
   return out;
@@ -106,6 +110,6 @@ export interface CheckedReply {
 export function checkReply(input: ReplyCheckInput): CheckedReply {
   const issues = findUngrounded(input);
   const marked = issues.filter((i) => i.kind !== "leak");
-  if (marked.length > MAX_MARKED_ISSUES) return { text: UNGROUNDED_REPLY, issues, replaced: true };
+  if (marked.length > MAX_MARKED_ISSUES) return { text: ungroundedReply(), issues, replaced: true };
   return { text: markUngrounded(input.text, issues), issues, replaced: false };
 }

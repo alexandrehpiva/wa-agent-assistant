@@ -5,6 +5,7 @@
  * here reads the owner's sentence. `amesh` has no pause: pausing and resuming recreate the routine (delete and
  * create again), with a rollback if the creation fails.
  */
+import { t } from "../i18n/index.js";
 import { ROUTINE_NAME_FORMAT, ROUTINE_NODE_FORMAT } from "./port.js";
 import {
   type AmeshRoutine,
@@ -73,7 +74,7 @@ export class RoutinesService {
 
   private async safeList(node: string | undefined): Promise<RoutineOutcome<{ routines: AmeshRoutine[] }>> {
     if (node !== undefined && !ROUTINE_NODE_FORMAT.test(node))
-      return { ok: false, reason: "invalid_node", detail: "node name has an invalid format" };
+      return { ok: false, reason: "invalid_node", detail: t("memory.service.nodeFormat") };
     try {
       return { ok: true, routines: await this.deps.port.list(node) };
     } catch (err) {
@@ -104,18 +105,18 @@ export class RoutinesService {
     const slug = input.name.trim().replace(/^wa-/i, "");
     const name = `${ROUTINE_NAME_PREFIX}${slug}`;
     if (!ROUTINE_NAME_FORMAT.test(name) || slug === "")
-      return { ok: false, reason: "invalid_name", detail: "use letters, digits, dot, dash or underscore" };
+      return { ok: false, reason: "invalid_name", detail: t("memory.service.nameFormat") };
     const step = minuteStep(input.cron);
     if (step === null)
       return {
         ok: false,
         reason: "invalid_cron",
-        detail: "use a 5-field cron: minute hour day month weekday",
+        detail: t("memory.service.cronFormat"),
       };
     const listed = await this.safeList(input.node);
     if (!listed.ok) return listed;
     if (listed.routines.some((r) => r.name === name))
-      return { ok: false, reason: "name_exists", detail: "a routine with this name already exists" };
+      return { ok: false, reason: "name_exists", detail: t("memory.service.nameExists") };
     try {
       await this.deps.port.add(
         {
@@ -149,10 +150,8 @@ export class RoutinesService {
     const listed = await this.safeList(ref.node);
     if (!listed.ok) return listed;
     const found = listed.routines.filter((r) => (ref.id ? r.id === ref.id : r.name === ref.name));
-    if (found.length === 0)
-      return { ok: false, reason: "not_found", detail: "no routine with this name or id" };
-    if (found.length > 1)
-      return { ok: false, reason: "ambiguous", detail: "more than one routine matches; use the id" };
+    if (found.length === 0) return { ok: false, reason: "not_found", detail: t("memory.service.notFound") };
+    if (found.length > 1) return { ok: false, reason: "ambiguous", detail: t("memory.service.ambiguous") };
     const routine = found[0] as AmeshRoutine;
     return { ok: true, routine };
   }
@@ -218,6 +217,6 @@ export class RoutinesService {
 function failure(err: unknown): { ok: false; reason: RoutineRefusal; detail: string } {
   const message = err instanceof Error ? err.message : String(err);
   if (message === "amesh not found")
-    return { ok: false, reason: "amesh_unavailable", detail: "the scheduler CLI (amesh) was not found" };
+    return { ok: false, reason: "amesh_unavailable", detail: t("memory.service.ameshMissing") };
   return { ok: false, reason: "amesh_failed", detail: cut(message.replace(/\s+/g, " "), 300) };
 }

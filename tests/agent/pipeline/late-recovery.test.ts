@@ -8,7 +8,7 @@ import {
   LateMessages,
   LateSkipReason,
 } from "../../../src/agent/inbox/index.js";
-import { LATE_RECOVERY_NOTE } from "../../../src/agent/prompt.js";
+import { lateRecoveryNote } from "../../../src/agent/prompt.js";
 import type { InboundCandidate, InboundEvent } from "../../../src/core/agent-ports.js";
 import type { Message } from "../../../src/core/types.js";
 import { isLoneCode } from "../../../src/secrets/secret-screen.js";
@@ -91,7 +91,7 @@ describe("late owner messages: recovery turn", () => {
     const prompt = h.runner.requests[0]?.prompt ?? "";
     expect(prompt.match(/<owner_request [^>]*arrived_late="true"/g)).toHaveLength(3);
     for (const c of late) expect(prompt).toContain(c.text as string);
-    expect(prompt).toContain(LATE_RECOVERY_NOTE);
+    expect(prompt).toContain(lateRecoveryNote());
     expect(triggerSeen).toBe("late_recovery");
     expect(h.store.runs.list(1)[0]?.triggerKind).toBe("late_recovery");
     expect(h.reply.texts()).toEqual(["Did A and X; not Y, because it is already past."]);

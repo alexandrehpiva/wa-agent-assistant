@@ -23,6 +23,7 @@ import type {
   ClaudeRunner,
   HumanGate,
   InboundCandidate,
+  LanguageControl,
   ReplySender,
   RunRecord,
   RunTrace,
@@ -30,6 +31,7 @@ import type {
 } from "../core/agent-ports.js";
 import { processEnv } from "../core/env.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
 import {
   type AssistantConfig,
@@ -46,7 +48,7 @@ import { LATE_MAX_AGE_MS } from "./inbox/late-types.js";
 import { RunLimiter, SelfSendRateLimiter } from "./limits.js";
 import { type AgentRuntimeApi, agentModule, bindAgent, type SimulateInput, unbindAgent } from "./module.js";
 import { AgentPipeline, type PipelineDeps } from "./pipeline.js";
-import { ASSISTANT_PERSONA, groupAssistantPersona } from "./prompt.js";
+import { assistantPersona, groupAssistantPersona } from "./prompt.js";
 import { defaultRedactor } from "./reply/redactor.js";
 import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
@@ -90,6 +92,8 @@ export interface AssistantParts {
   createRunner?(ctx: PartsContext): ClaudeRunner;
   /** `/usage`. Default: one reading per backend of the queue; tests pass a fake. */
   usageProbe?: () => Promise<string>;
+  /** `/lang`: reads and persists the communication language (absent = the command answers it is unavailable). */
+  language?: LanguageControl;
   /**
    * Read-only access to the Claude account registry (duplicate accounts and reserves) and to the identity of each
    * folder. When absent (tests), the queue is the usual one.
@@ -466,6 +470,7 @@ class AgentRuntime implements AssistantRuntime {
         ? { refreshAdvice: () => parts.accountAdvisor?.refresh() ?? Promise.resolve() }
         : {}),
       usageProbe,
+      ...(parts.language ? { language: parts.language } : {}),
       store,
       conversation,
       host: {
@@ -513,7 +518,7 @@ class AgentRuntime implements AssistantRuntime {
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
                 allowedTools: parts.allowedTools ?? [],
-                appendSystemPrompt: ASSISTANT_PERSONA,
+                appendSystemPrompt: assistantPersona(),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
@@ -562,7 +567,7 @@ class AgentRuntime implements AssistantRuntime {
         await parts.gate?.require(
           "assistant.enable",
           {
-            operation: "resume the assistant",
+            operation: t("agentRuntime.runtime.resumeOperation"),
             source: source === "cli" ? "wa agent resume" : "self chat /resume",
           },
           source === "cli" ? "cli" : "unknown",
@@ -663,7 +668,7 @@ class AgentRuntime implements AssistantRuntime {
     return {
       agentStatus: async (): Promise<AgentStatus> => pipeline.status(),
       agentPause: async (input) => {
-        pipeline.pause(input.reason?.trim() || "paused with `wa agent pause`");
+        pipeline.pause(input.reason?.trim() || t("agentRuntime.runtime.pausedFromCli"));
         return { paused: true };
       },
       agentResume: async () => {

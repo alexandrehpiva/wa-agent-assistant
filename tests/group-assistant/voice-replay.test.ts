@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseSince } from "../../src/agent/cli.js";
 import { GROUP_REPLAY_MAX } from "../../src/group-assistant/constants.js";
-import { GROUP_VOICE_FAILURE_REPLY, GROUP_VOICE_TOO_LONG_REPLY } from "../../src/group-assistant/text.js";
+import { groupVoiceFailureReply, groupVoiceTooLongReply } from "../../src/group-assistant/text.js";
 import { engineRig, GROUP, OWNER, STRANGER } from "./helpers.js";
 
 describe("group assistant: voice note", () => {
@@ -48,21 +48,21 @@ describe("group assistant: voice note", () => {
     await rig.settle();
     expect(rig.prompts).toHaveLength(0);
     expect(rig.host.sent).toHaveLength(1);
-    expect(rig.host.sent[0]?.text).toContain(GROUP_VOICE_FAILURE_REPLY);
+    expect(rig.host.sent[0]?.text).toContain(groupVoiceFailureReply());
   });
 
   it("given an audio over the caps, when it fails, then the fixed text asks for a short text message", async () => {
     const rig = engineRig({ voice: () => ({ ok: false, reason: "too_long" }) });
     rig.host.memberSendsVoice();
     await rig.settle();
-    expect(rig.host.sent[0]?.text).toContain(GROUP_VOICE_TOO_LONG_REPLY);
+    expect(rig.host.sent[0]?.text).toContain(groupVoiceTooLongReply());
   });
 
   it("given no transcriber (audio off), when a voice note arrives, then the fixed text is posted", async () => {
     const rig = engineRig({ voice: null });
     rig.host.memberSendsVoice();
     await rig.settle();
-    expect(rig.host.sent[0]?.text).toContain(GROUP_VOICE_FAILURE_REPLY);
+    expect(rig.host.sent[0]?.text).toContain(groupVoiceFailureReply());
   });
 
   it("given a failed voice note and a text question in one burst, when answered, then the text is answered and the notice is added", async () => {
@@ -75,7 +75,7 @@ describe("group assistant: voice note", () => {
     await rig.settle();
     expect(rig.prompts).toHaveLength(1);
     expect(rig.host.sent[0]?.text).toContain("It is downtown.");
-    expect(rig.host.sent[0]?.text).toContain(GROUP_VOICE_FAILURE_REPLY);
+    expect(rig.host.sent[0]?.text).toContain(groupVoiceFailureReply());
   });
 
   it("given a hostile transcription, when the prompt is built, then it cannot close the untrusted block or open a trusted one", async () => {

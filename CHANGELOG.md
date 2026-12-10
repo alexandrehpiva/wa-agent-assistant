@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Configurable communication language (`en-US` default, `pt-BR`): `language` key in `config.json`, `WA_AGENT_LANG` environment variable, `wa lang` and `wa lang set`, the `/lang` chat command, a "Language" line in `wa doctor` and `wa install --language`.
+
 ## [0.1.0] - 2026-12-09
 
 Initial public release.

@@ -147,6 +147,8 @@ wa policy set dryRun true                # validate and audit writes without sen
 
 Every key, with types and examples, is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
+The language of replies and command output is English by default. Switch to Portuguese with `wa lang set pt-BR` or by sending `/lang pt-BR` to the assistant (see [docs/I18N.md](docs/I18N.md)).
+
 ## Usage
 
 **Read** (always allowed):

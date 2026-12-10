@@ -1,58 +1,49 @@
 import type { Command } from "commander";
+import { t } from "../../i18n/index.js";
 import type { CliContext } from "../context.js";
 import { formatClock, renderTable } from "../render.js";
 
-const ALIAS_NOTE =
-  "\nAliases are local to this machine and only you can change them (agents are denied). They fix names the phone's address book never shares with linked devices.";
+const aliasNote = (): string => t("cliCore.alias.aliasNote");
 
 export function registerAlias(program: Command, ctx: CliContext): void {
-  const alias = program
-    .command("alias")
-    .description("Give local nicknames to chats and contacts (so `wa send text Beto ...` works)");
-  alias.addHelpText(
-    "after",
-    `${ALIAS_NOTE}
-
-Examples:
-  $ wa alias set Beto 5511999999999
-  $ wa alias set Mom "Maria Souza"
-  $ wa alias list
-  $ wa alias rm Beto`,
-  );
+  const alias = program.command("alias").description(t("cliCore.alias.aliasDesc"));
+  alias.addHelpText("after", t("cliCore.alias.helpWithExamples", { note: aliasNote() }));
 
   ctx.action(
     alias
       .command("set")
-      .description("Create or replace an alias (case- and accent-insensitive)")
-      .argument("<name>", "the nickname")
-      .argument("<chat>", "JID, phone number or an existing chat/contact name (not another alias)")
-      .addHelpText("after", ALIAS_NOTE),
+      .description(t("cliCore.alias.setDesc"))
+      .argument("<name>", t("cliCore.alias.nicknameArg"))
+      .argument("<chat>", t("cliCore.alias.chatArg"))
+      .addHelpText("after", aliasNote()),
     async (call) => {
       const created = await (await ctx.api()).setAlias({
         alias: call.args[0] ?? "",
         chat: call.args[1] ?? "",
       });
-      await ctx.emit(call, created, () => `Alias "${created.alias}" now points to ${created.jid}.`);
+      await ctx.emit(call, created, () =>
+        t("cliCore.alias.aliasNow", { alias: created.alias, jid: created.jid }),
+      );
     },
   );
 
   ctx.action(
-    alias.command("rm").description("Remove an alias").argument("<name>", "the nickname to remove"),
+    alias.command("rm").description(t("cliCore.alias.rmDesc")).argument("<name>", t("cliCore.alias.rmArg")),
     async (call) => {
       const name = call.args[0] ?? "";
       const result = await (await ctx.api()).removeAlias({ alias: name });
-      await ctx.emit(call, result, () => `Alias "${name}" removed.`);
+      await ctx.emit(call, result, () => t("cliCore.alias.removed", { alias: name }));
     },
   );
 
-  ctx.action(alias.command("list").description("List aliases"), async (call) => {
+  ctx.action(alias.command("list").description(t("cliCore.alias.listDesc")), async (call) => {
     const items = await (await ctx.api()).listAliases();
     const timeZone = await ctx.timeZone();
     await ctx.emit(call, items, () =>
       renderTable(items, [
-        { header: "alias", value: (a) => a.alias },
-        { header: "jid", value: (a) => a.jid, max: 40 },
-        { header: "created", value: (a) => formatClock(a.createdAt, timeZone) },
+        { header: t("cliCore.alias.aliasHeader"), value: (a) => a.alias },
+        { header: t("cliCore.alias.jidHeader"), value: (a) => a.jid, max: 40 },
+        { header: t("cliCore.alias.createdHeader"), value: (a) => formatClock(a.createdAt, timeZone) },
       ]),
     );
   });

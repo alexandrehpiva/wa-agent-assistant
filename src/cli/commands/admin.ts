@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { isoLocal } from "../../core/text.js";
 import type { PolicyConfig } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import { type CliContext, UsageError } from "../context.js";
 import { buildMcpConfigs, MCP_CLIENTS, type McpClient } from "../mcp-config.js";
 import { parseNonNegativeInt, parsePositiveInt } from "../parse.js";
@@ -33,18 +34,18 @@ function coerce(key: PolicyKey, values: string[]): unknown {
   switch (kind) {
     case "mode":
       if (!POLICY_MODES.includes(joined as (typeof POLICY_MODES)[number])) {
-        throw new UsageError(`mode must be one of ${POLICY_MODES.join(", ")}`);
+        throw new UsageError(t("cliCore.admin.modeMustBeOneOf", { modes: POLICY_MODES.join(", ") }));
       }
       return joined;
     case "groupConfirmation":
       if (joined !== "always" && joined !== "off") {
-        throw new UsageError('groupSendConfirmation must be "always" or "off"');
+        throw new UsageError(t("cliCore.admin.groupConfirmationValues"));
       }
       return joined;
     case "boolean": {
       if (["true", "on", "yes", "1"].includes(joined.toLowerCase())) return true;
       if (["false", "off", "no", "0"].includes(joined.toLowerCase())) return false;
-      throw new UsageError(`${key} must be true or false (got "${joined}")`);
+      throw new UsageError(t("cliCore.admin.booleanRequired", { key, value: joined }));
     }
     case "number":
       return parseNonNegativeInt(joined, key);
@@ -69,46 +70,41 @@ function renderPolicy(p: PolicyConfig): string {
     ["groupSendConfirmation", p.groupSendConfirmation],
     [
       "groupsWithoutConfirmation",
-      (p.groupsWithoutConfirmation ?? []).length ? p.groupsWithoutConfirmation.join(", ") : "(none)",
+      (p.groupsWithoutConfirmation ?? []).length
+        ? p.groupsWithoutConfirmation.join(", ")
+        : t("cliCore.admin.noneEntry"),
     ],
     [
       "allowedRecipients",
-      p.allowedRecipients.length ? p.allowedRecipients.join(", ") : "(none: nobody can receive messages)",
+      p.allowedRecipients.length ? p.allowedRecipients.join(", ") : t("cliCore.admin.noRecipients"),
     ],
     ["mediaRoots", p.mediaRoots.join(", ")],
     ["maxMediaBytes", p.maxMediaBytes],
     [
       "rateLimits",
-      `${p.rateLimits.perMinute}/min, ${p.rateLimits.perHour}/h, ${p.rateLimits.perDay}/day, ${p.rateLimits.perChatPerMinute}/chat/min, jitter ${p.rateLimits.jitterMinMs}-${p.rateLimits.jitterMaxMs} ms`,
+      t("cliCore.admin.rateLimits", {
+        perMinute: p.rateLimits.perMinute,
+        perHour: p.rateLimits.perHour,
+        perDay: p.rateLimits.perDay,
+        perChatPerMinute: p.rateLimits.perChatPerMinute,
+        jitterMin: p.rateLimits.jitterMinMs,
+        jitterMax: p.rateLimits.jitterMaxMs,
+      }),
     ],
   ]);
 }
 
 const applyNote = (reloaded: boolean): string =>
-  reloaded
-    ? "Applied to the running daemon."
-    : "The daemon is not running: the change applies when it starts.";
+  reloaded ? t("cliCore.admin.appliedToDaemon") : t("cliCore.admin.daemonNotRunning");
 
 export function registerAdmin(program: Command, ctx: CliContext): void {
-  const policy = program
-    .command("policy")
-    .description("Show or change the safety policy (stored in config.json)");
+  const policy = program.command("policy").description(t("cliCore.admin.policyDesc"));
   policy.addHelpText(
     "after",
-    `
-Modes: readonly (default, only reads) < interact (mark read, react, pin...) < draft (messages need confirmation) < send.
-Sending also needs the recipient in allowedRecipients. Settings:
-  ${Object.keys(POLICY_KEYS).join("\n  ")}
-
-Examples:
-  $ wa policy show
-  $ wa policy set mode draft
-  $ wa policy allow 5511999999999
-  $ wa policy set rateLimits.perMinute 3
-  $ wa policy set dryRun true`,
+    t("cliCore.admin.policyHelp", { settings: Object.keys(POLICY_KEYS).join("\n  ") }),
   );
 
-  ctx.action(policy.command("show").description("Print the effective policy"), async (call) => {
+  ctx.action(policy.command("show").description(t("cliCore.admin.policyShowDesc")), async (call) => {
     const current = await ctx.deps.policy.read();
     await ctx.emit(call, current, () => `${renderPolicy(current)}\n\nFile: ${ctx.deps.policy.configPath}`);
   });
@@ -116,15 +112,15 @@ Examples:
   ctx.action(
     policy
       .command("set")
-      .description("Change one policy setting")
-      .argument("<key>", "setting name (see `wa policy --help`)")
-      .argument("<value...>", "new value (lists: comma separated or several values)"),
+      .description(t("cliCore.admin.policySetDesc"))
+      .argument("<key>", t("cliCore.admin.policySetKeyArg"))
+      .argument("<value...>", t("cliCore.admin.policySetValueArg")),
     async (call) => {
       const [key = "", ...values] = call.args;
       if (!(key in POLICY_KEYS)) {
         throw new UsageError(
-          `Unknown policy setting "${key}".`,
-          `Valid settings: ${Object.keys(POLICY_KEYS).join(", ")}`,
+          t("cliCore.admin.unknownSetting", { key }),
+          t("cliCore.admin.validSettings", { settings: Object.keys(POLICY_KEYS).join(", ") }),
         );
       }
       const { policy: updated, reloaded } = await ctx.deps.policy.update(
@@ -137,16 +133,17 @@ Examples:
   ctx.action(
     policy
       .command("allow")
-      .description("Add recipients (phone numbers or JIDs) to the allowlist")
-      .argument("<recipients...>", "phone numbers or JIDs"),
+      .description(t("cliCore.admin.policyAllowDesc"))
+      .argument("<recipients...>", t("cliCore.admin.recipientsArg")),
     async (call) => {
       const current = await ctx.deps.policy.read();
       const merged = [...new Set([...current.allowedRecipients, ...call.args])];
       const { policy: updated, reloaded } = await ctx.deps.policy.update({ allowedRecipients: merged });
-      await ctx.emit(
-        call,
-        updated,
-        () => `Allowlist now: ${updated.allowedRecipients.join(", ")}\n${applyNote(reloaded)}`,
+      await ctx.emit(call, updated, () =>
+        t("cliCore.admin.allowlistNow", {
+          list: updated.allowedRecipients.join(", "),
+          note: applyNote(reloaded),
+        }),
       );
     },
   );
@@ -154,16 +151,17 @@ Examples:
   ctx.action(
     policy
       .command("disallow")
-      .description("Remove recipients from the allowlist")
-      .argument("<recipients...>", "entries exactly as listed by `wa policy show`"),
+      .description(t("cliCore.admin.policyDisallowDesc"))
+      .argument("<recipients...>", t("cliCore.admin.disallowArg")),
     async (call) => {
       const current = await ctx.deps.policy.read();
       const remaining = current.allowedRecipients.filter((entry) => !call.args.includes(entry));
       const { policy: updated, reloaded } = await ctx.deps.policy.update({ allowedRecipients: remaining });
-      await ctx.emit(
-        call,
-        updated,
-        () => `Allowlist now: ${updated.allowedRecipients.join(", ") || "(empty)"}\n${applyNote(reloaded)}`,
+      await ctx.emit(call, updated, () =>
+        t("cliCore.admin.allowlistNow", {
+          list: updated.allowedRecipients.join(", ") || t("cliCore.admin.emptyList"),
+          note: applyNote(reloaded),
+        }),
       );
     },
   );
@@ -171,8 +169,8 @@ Examples:
   ctx.action(
     program
       .command("audit")
-      .description("Show recent audit entries (metadata only, no message content)")
-      .option("-n, --limit <count>", "how many entries", "20"),
+      .description(t("cliCore.admin.auditDesc"))
+      .option("-n, --limit <count>", t("cliCore.admin.auditLimitOpt"), "20"),
     async (call) => {
       const items = await (await ctx.api()).listAudit({
         limit: parsePositiveInt(String(call.opts.limit), "--limit"),
@@ -181,12 +179,15 @@ Examples:
       await ctx.emit(call, items, () =>
         renderTable(items, [
           { header: "#", value: (a) => String(a.id), align: "right" },
-          { header: "time", value: (a) => isoLocal(a.at, timeZone).slice(0, 19).replace("T", " ") },
-          { header: "actor", value: (a) => a.actor },
-          { header: "action", value: (a) => a.action },
-          { header: "chat", value: (a) => a.chatJid ?? "", max: 32 },
-          { header: "outcome", value: (a) => a.outcome },
-          { header: "detail", value: (a) => a.detail ?? "", max: 40 },
+          {
+            header: t("cliCore.admin.auditTimeHeader"),
+            value: (a) => isoLocal(a.at, timeZone).slice(0, 19).replace("T", " "),
+          },
+          { header: t("cliCore.admin.auditActorHeader"), value: (a) => a.actor },
+          { header: t("cliCore.admin.auditActionHeader"), value: (a) => a.action },
+          { header: t("cliCore.admin.auditChatHeader"), value: (a) => a.chatJid ?? "", max: 32 },
+          { header: t("cliCore.admin.auditOutcomeHeader"), value: (a) => a.outcome },
+          { header: t("cliCore.admin.auditDetailHeader"), value: (a) => a.detail ?? "", max: 40 },
         ]),
       );
     },
@@ -195,21 +196,19 @@ Examples:
   ctx.action(
     program
       .command("mcp")
-      .description("Print ready-to-paste MCP server config for Claude Code, Claude Desktop and Cursor")
-      .option("--client <client>", `${MCP_CLIENTS.join(" | ")} (default: all)`)
-      .addHelpText("after", "\nExamples:\n  $ wa mcp\n  $ wa mcp --client claude-code\n  $ wa mcp --json"),
+      .description(t("cliCore.admin.mcpDesc"))
+      .option("--client <client>", t("cliCore.admin.mcpClientOpt", { clients: MCP_CLIENTS.join(" | ") }))
+      .addHelpText("after", t("cliCore.admin.mcpExamples")),
     async (call) => {
       const requested = call.opts.client as string | undefined;
       if (requested && !MCP_CLIENTS.includes(requested as McpClient)) {
-        throw new UsageError(`--client must be one of ${MCP_CLIENTS.join(", ")}`);
+        throw new UsageError(t("cliCore.admin.mcpClientInvalid", { clients: MCP_CLIENTS.join(", ") }));
       }
       const bundles = buildMcpConfigs(ctx.deps.mcp, requested ? [requested as McpClient] : MCP_CLIENTS);
       await ctx.emit(call, bundles, () =>
         [
           ...bundles.map((b) => `# ${b.title}\n# ${b.where}\n${b.snippet}`),
-          ctx.deps.mcp.launch.source === "dev"
-            ? "# Note: dist/ is not built, so this uses `npx tsx` on the sources. Run `pnpm build` for the faster form."
-            : "",
+          ctx.deps.mcp.launch.source === "dev" ? t("cliCore.admin.mcpDevNote") : "",
         ]
           .filter(Boolean)
           .join("\n\n"),

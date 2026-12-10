@@ -10,6 +10,7 @@ import { join, sep } from "node:path";
 import type { AudioConverter, Transcriber } from "../core/agent-ports.js";
 import type { DownloadMediaResult, MessageTarget } from "../core/api.js";
 import { type Message, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { AudioError } from "./errors.js";
 import { wavDurationMs } from "./wav.js";
 
@@ -70,7 +71,7 @@ function downloadErrorFacts(error: unknown): { downloadError: { code?: string; s
 
 /** Throws `AudioError("aborted")` if the signal has already fired. */
 function ensureNotAborted(signal: AbortSignal): void {
-  if (signal.aborted) throw new AudioError("aborted", "transcription was cancelled");
+  if (signal.aborted) throw new AudioError("aborted", t("voice.audioPipeline.transcriptionCancelled"));
 }
 
 /** True if `candidate` is `root` or lies inside it (both already resolved with `realpath`). */
@@ -94,15 +95,15 @@ export class AudioPipeline {
   /** Checks the declared kind, size and duration without downloading anything. Throws `AudioError` over the cap. */
   checkCaps(message: Pick<Message, "kind" | "media">): void {
     if (message.kind !== "voice" && message.kind !== "audio")
-      throw new AudioError("unsupported_kind", "only voice notes and audio files can be transcribed");
+      throw new AudioError("unsupported_kind", t("voice.audioPipeline.onlyVoiceOrAudio"));
     const media = message.media;
     if (media?.sizeBytes != null && media.sizeBytes > this.maxBytes)
-      throw new AudioError("too_large", `audio is larger than the ${this.maxBytes} byte limit`, {
+      throw new AudioError("too_large", t("voice.audioPipeline.tooLarge", { maxBytes: this.maxBytes }), {
         sizeBytes: media.sizeBytes,
         maxBytes: this.maxBytes,
       });
     if (media?.durationSeconds != null && media.durationSeconds > this.maxSeconds)
-      throw new AudioError("too_long", `audio is longer than the ${this.maxSeconds} second limit`, {
+      throw new AudioError("too_long", t("voice.audioPipeline.tooLong", { maxSeconds: this.maxSeconds }), {
         durationSeconds: media.durationSeconds,
         maxSeconds: this.maxSeconds,
       });
@@ -115,7 +116,7 @@ export class AudioPipeline {
   ): Promise<TranscriptResult> {
     this.checkCaps(message);
     const download = this.options.download;
-    if (!download) throw new AudioError("unavailable", "media download is not configured");
+    if (!download) throw new AudioError("unavailable", t("voice.audioPipeline.downloadNotConfigured"));
     ensureNotAborted(signal);
     const downloadStart = Date.now();
     const downloaded = await this.withTimeout(
@@ -125,7 +126,11 @@ export class AudioPipeline {
       if (error instanceof AudioError) throw error;
       // Only structural facts of the driver error (code and HTTP status), to tell media that expired on the
       // WhatsApp server from a transient failure; no text and no path.
-      throw new AudioError("download_failed", "could not download the audio", downloadErrorFacts(error));
+      throw new AudioError(
+        "download_failed",
+        t("voice.audioPipeline.couldNotDownload"),
+        downloadErrorFacts(error),
+      );
     });
     return this.transcribeFile(downloaded.path, signal, Date.now() - downloadStart);
   }
@@ -134,9 +139,9 @@ export class AudioPipeline {
   async transcribeFile(path: string, signal: AbortSignal, downloadMs = 0): Promise<TranscriptResult> {
     ensureNotAborted(signal);
     const info = await stat(path).catch(() => null);
-    if (!info?.isFile()) throw new AudioError("conversion_failed", "the audio file does not exist");
+    if (!info?.isFile()) throw new AudioError("conversion_failed", t("voice.audioPipeline.fileDoesNotExist"));
     if (info.size > this.maxBytes)
-      throw new AudioError("too_large", `audio is larger than the ${this.maxBytes} byte limit`, {
+      throw new AudioError("too_large", t("voice.audioPipeline.tooLarge", { maxBytes: this.maxBytes }), {
         sizeBytes: info.size,
         maxBytes: this.maxBytes,
       });
@@ -188,7 +193,7 @@ export class AudioPipeline {
     const root = await realpath(mediaDir).catch(() => null);
     const real = await realpath(path).catch(() => null);
     if (!root || !real || !isInside(root, real))
-      throw new AudioError("unsupported_kind", "the file must be inside the media directory");
+      throw new AudioError("unsupported_kind", t("voice.audioPipeline.outsideMediaDir"));
     return this.transcribeFile(real, signal);
   }
 
@@ -199,10 +204,11 @@ export class AudioPipeline {
   private withTimeout<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(
-        () => reject(new AudioError("timeout", "media download timed out")),
+        () => reject(new AudioError("timeout", t("voice.audioPipeline.downloadTimedOut"))),
         this.downloadTimeoutMs,
       );
-      const onAbort = () => reject(new AudioError("aborted", "transcription was cancelled"));
+      const onAbort = () =>
+        reject(new AudioError("aborted", t("voice.audioPipeline.transcriptionCancelled")));
       signal.addEventListener("abort", onAbort, { once: true });
       work.then(resolve, reject).finally(() => {
         clearTimeout(timer);

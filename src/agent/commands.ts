@@ -7,6 +7,8 @@
  */
 import type { ApprovalMatch, ApprovalService, InboundCandidate } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
+import { COMMAND_IDS, commandIdOf, wordsOf } from "../i18n/vocabulary.js";
 import { APPROVAL_VERB_PREFIX, approvalVerbOf } from "./approvals/reply-grammar.js";
 
 export type RetryOutcome = "queued" | "nothing" | "unavailable" | "busy";
@@ -22,6 +24,8 @@ export interface CommandActions {
   newSession(): void;
   /** `/usage`: per-backend usage of the queue, read without the model. Absent = command unavailable. */
   usage?(): Promise<string>;
+  /** `/lang [locale]` (alias `/idioma`): shows or changes the language of the replies; returns the reply text. Absent = unavailable. */
+  lang?(args: string): Promise<string>;
 }
 
 export interface CommandContext {
@@ -31,34 +35,16 @@ export interface CommandContext {
   approvals?: Pick<ApprovalService, "matchReply">;
 }
 
-export const HELP_TEXT = [
-  "Commands (handled without running the assistant):",
-  "/status - state, today's spend and the queue",
-  "/cancel - stops the request in progress and drops the queued ones",
-  "/pause [reason] - stops replying until resumed on the Mac",
-  "/resume - asks the Mac to confirm and resume",
-  "/retry - runs the last interrupted or failed request again, once",
-  "/new - starts a new conversation (saved notes are kept)",
-  "/usage - per-backend usage of the queue (Claude accounts via claude -p /usage; the others: login and block state)",
-  "/yes CODE or /no CODE (or /deny CODE) - answers an approval request",
-].join("\n");
+/** The help text in the current language. */
+export function helpText(): string {
+  return t("chat.commands.help");
+}
 
-const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
-  "pause",
-  "resume",
-  "cancel",
-  "status",
-  "retry",
-  "new",
-  "usage",
-  "help",
-  "yes",
-  "no",
-  "y",
-  "n",
-  "deny",
-]);
-const COMMAND_PATTERN = /^\s*\/([a-z]+)(?:@\S+)?(?:\s+([\s\S]*))?$/i;
+/** Every spelling of every command, in every supported language (`uso` and `usage` are the same command). */
+const KNOWN_COMMANDS: ReadonlySet<string> = new Set(
+  COMMAND_IDS.flatMap((id) => [id, ...wordsOf((v) => v.commands[id])]),
+);
+const COMMAND_PATTERN = /^\s*\/([\p{L}]+)(?:@\S+)?(?:\s+([\s\S]*))?$/iu;
 /** Approval replies without a slash (`yes A7K2`): only these verbs go to the `ApprovalService` (single grammar). */
 const APPROVAL_VERB = APPROVAL_VERB_PREFIX;
 
@@ -78,17 +64,25 @@ export function parseCommand(text: string): ParsedCommand | null {
  * sends the late-reply notice (and the revival) through its own port, and a second generic "expired" would
  * contradict the human conversation.
  */
-const APPROVAL_REPLIES: Record<Extract<ApprovalMatch, { matched: true }>["outcome"], string | null> = {
-  approved: "Okay, doing it now.",
-  denied: "Alright, I dropped it.",
-  expired: null,
-  unknown_code: "I have no request waiting with that code.",
-  already_used: "That code was already used.",
-  wrong_run: "That request belongs to another request.",
-};
+function approvalReply(outcome: Extract<ApprovalMatch, { matched: true }>["outcome"]): string | null {
+  switch (outcome) {
+    case "approved":
+      return t("chat.commands.approved");
+    case "denied":
+      return t("chat.commands.denied");
+    case "expired":
+      return null;
+    case "unknown_code":
+      return t("chat.commands.unknownCode");
+    case "already_used":
+      return t("chat.commands.alreadyUsed");
+    case "wrong_run":
+      return t("chat.commands.wrongRun");
+  }
+}
 
 function errorText(error: unknown): string {
-  return error instanceof WaError ? error.message : "unexpected error";
+  return error instanceof WaError ? error.message : t("chat.commands.unexpectedError");
 }
 
 /** Synchronous decision of what to do with an owner text: a known command or an approval reply. */
@@ -133,7 +127,7 @@ export class CommandRouter {
 
   async execute(plan: CommandPlan, ctx: CommandContext): Promise<void> {
     if (plan.type === "approval") {
-      const text = APPROVAL_REPLIES[plan.match.outcome];
+      const text = approvalReply(plan.match.outcome);
       if (text !== null) await ctx.reply(text);
       return;
     }
@@ -150,25 +144,25 @@ export class CommandRouter {
 
   private async runCommand(command: ParsedCommand, ctx: CommandContext): Promise<void> {
     const { actions } = ctx;
-    switch (command.name) {
+    switch (commandIdOf(command.name)) {
       case "pause":
-        await actions.pause(command.args.slice(0, 200) || "paused from the self chat");
-        await ctx.reply(
-          "Paused. I will not reply until you resume on the Mac (/resume or `wa agent resume`).",
-        );
+        await actions.pause(command.args.slice(0, 200) || t("chat.commands.pauseReasonDefault"));
+        await ctx.reply(t("chat.commands.paused"));
         return;
       case "resume":
         try {
           await actions.resume();
-          await ctx.reply("Resumed.");
+          await ctx.reply(t("chat.commands.resumed"));
         } catch (error) {
-          await ctx.reply(`I did not resume: ${errorText(error)}`);
+          await ctx.reply(t("chat.commands.resumeFailed", { reason: errorText(error) }));
         }
         return;
       case "cancel": {
         const result = await actions.cancel();
-        const parts = [result.cancelledRun ? "Cancelled the request in progress." : "Nothing was running."];
-        if (result.dropped > 0) parts.push(`Dropped ${result.dropped} message(s) from the queue.`);
+        const parts = [
+          result.cancelledRun ? t("chat.commands.cancelRunning") : t("chat.commands.cancelIdle"),
+        ];
+        if (result.dropped > 0) parts.push(t("chat.commands.cancelDropped", { count: result.dropped }));
         await ctx.reply(parts.join(" "));
         return;
       }
@@ -179,23 +173,26 @@ export class CommandRouter {
         const outcome = await actions.retry();
         await ctx.reply(
           {
-            queued: "Running it again.",
-            nothing: "There is nothing to run again.",
-            unavailable: "I can no longer read that request.",
-            busy: "I am busy and the queue is full. I will run it shortly.",
+            queued: t("chat.commands.retryQueued"),
+            nothing: t("chat.commands.retryNothing"),
+            unavailable: t("chat.commands.retryUnavailable"),
+            busy: t("chat.commands.retryBusy"),
           }[outcome],
         );
         return;
       }
       case "new":
         actions.newSession();
-        await ctx.reply("I will start a new conversation on the next request. Saved notes are kept.");
+        await ctx.reply(t("chat.commands.newSession"));
         return;
       case "usage":
-        await ctx.reply(actions.usage ? await actions.usage() : "/usage is not available in this daemon.");
+        await ctx.reply(actions.usage ? await actions.usage() : t("chat.commands.usageUnavailable"));
+        return;
+      case "lang":
+        await ctx.reply(actions.lang ? await actions.lang(command.args) : t("chat.commands.langUnavailable"));
         return;
       case "help":
-        await ctx.reply(HELP_TEXT);
+        await ctx.reply(helpText());
         return;
       default:
         return;

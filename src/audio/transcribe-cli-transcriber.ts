@@ -8,6 +8,7 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import type { Transcriber } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { AudioError } from "./errors.js";
 import { minimalEnv, runProcess } from "./run-process.js";
 import { SerialQueue } from "./serial-queue.js";
@@ -77,13 +78,16 @@ export class TranscribeCliTranscriber implements Transcriber {
     opts: { language: string | "auto"; signal: AbortSignal },
   ): Promise<{ text: string; language: string | null; durationMs: number }> {
     if (opts.language !== "auto" && !LANGUAGE_CODE.test(opts.language)) {
-      return Promise.reject(new AudioError("transcription_failed", "invalid language code"));
+      return Promise.reject(
+        new AudioError("transcription_failed", t("voice.transcribeCliTranscriber.invalidLanguageCode")),
+      );
     }
     return this.queue
       .run(() => this.runOnce(wavPath, opts), opts.signal)
       .catch((error) => {
         if (error instanceof AudioError) throw error;
-        if (opts.signal.aborted) throw new AudioError("aborted", "transcription was cancelled");
+        if (opts.signal.aborted)
+          throw new AudioError("aborted", t("voice.transcribeCliTranscriber.transcriptionCancelled"));
         throw error;
       });
   }
@@ -102,18 +106,24 @@ export class TranscribeCliTranscriber implements Transcriber {
       const missing = result.spawnError.code === "ENOENT" || result.spawnError.code === "EACCES";
       throw new AudioError(
         missing ? "unavailable" : "transcription_failed",
-        missing ? "the transcriber is not installed" : "could not start the transcriber",
+        missing
+          ? t("voice.transcribeCliTranscriber.notInstalled")
+          : t("voice.transcribeCliTranscriber.couldNotStart"),
       );
     }
     if (result.killedBy === "timeout")
-      throw new AudioError("timeout", "transcription timed out", { timeoutMs: this.timeoutMs });
-    if (result.killedBy === "abort") throw new AudioError("aborted", "transcription was cancelled");
+      throw new AudioError("timeout", t("voice.transcribeCliTranscriber.timedOut"), {
+        timeoutMs: this.timeoutMs,
+      });
+    if (result.killedBy === "abort")
+      throw new AudioError("aborted", t("voice.transcribeCliTranscriber.transcriptionCancelled"));
     if (result.exitCode !== 0)
-      throw new AudioError("transcription_failed", "the transcriber exited with an error", {
+      throw new AudioError("transcription_failed", t("voice.transcribeCliTranscriber.exitedWithError"), {
         exitCode: result.exitCode,
       });
     const parsed = parseTranscribeCliOutput(result.stdout);
-    if (parsed.text.length === 0) throw new AudioError("empty_transcript", "no speech was detected");
+    if (parsed.text.length === 0)
+      throw new AudioError("empty_transcript", t("voice.transcribeCliTranscriber.noSpeech"));
     return {
       text: parsed.text,
       language: parsed.language,
@@ -128,20 +138,32 @@ export class TranscribeCliTranscriber implements Transcriber {
   async available(): Promise<{ ok: boolean; detail: string }> {
     try {
       await access(this.options.command, constants.X_OK);
-      return { ok: true, detail: `transcribe-cli found (${this.model})` };
+      return { ok: true, detail: t("voice.transcribeCliTranscriber.found", { model: this.model }) };
     } catch {
-      return { ok: false, detail: `transcribe-cli not found or not executable (${this.options.command})` };
+      return {
+        ok: false,
+        detail: t("voice.transcribeCliTranscriber.notFoundOrNotExecutable", {
+          command: this.options.command,
+        }),
+      };
     }
   }
 
   /** Slow check (selftest): does `list-models` report Whisper as ready (`pronto`, the tool's own wording)? */
   async verifyModels(timeoutMs = 120_000): Promise<{ ok: boolean; detail: string }> {
     const result = await runProcess(this.options.command, ["list-models"], { timeoutMs, env: this.env });
-    if (result.spawnError) return { ok: false, detail: `transcribe-cli not found (${this.options.command})` };
-    if (result.killedBy === "timeout") return { ok: false, detail: "transcribe-cli list-models timed out" };
-    if (result.exitCode !== 0) return { ok: false, detail: "transcribe-cli list-models failed" };
+    if (result.spawnError)
+      return {
+        ok: false,
+        detail: t("voice.transcribeCliTranscriber.notFound", { command: this.options.command }),
+      };
+    if (result.killedBy === "timeout")
+      return { ok: false, detail: t("voice.transcribeCliTranscriber.listModelsTimedOut") };
+    if (result.exitCode !== 0)
+      return { ok: false, detail: t("voice.transcribeCliTranscriber.listModelsFailed") };
     const whisperLine = result.stdout.split("\n").find((l) => /^whisper:/i.test(l.trim()));
-    if (whisperLine && /pronto/i.test(whisperLine)) return { ok: true, detail: "whisper ready" };
-    return { ok: false, detail: "whisper model is not ready (run transcribe-cli list-models)" };
+    if (whisperLine && /pronto/i.test(whisperLine))
+      return { ok: true, detail: t("voice.transcribeCliTranscriber.whisperReady") };
+    return { ok: false, detail: t("voice.transcribeCliTranscriber.whisperNotReady") };
   }
 }

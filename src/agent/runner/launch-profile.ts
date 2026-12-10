@@ -18,8 +18,8 @@ import {
   BROWSER_ALLOWED_TOOLS,
   BROWSER_DENIED_TOOLS,
   BROWSER_SERVER_NAME,
-  BROWSER_SYSTEM_PROMPT,
   type BrowserServerSpec,
+  browserSystemPrompt,
 } from "../../core/browser-tools.js";
 import { PROVIDER_ENV_KEYS, type ProviderLaunch } from "../../core/model-provider.js";
 
@@ -615,7 +615,7 @@ export function buildDelegatedProfile(opts: DelegatedProfileOptions): LaunchProf
       if (opts.hidePermissionTool !== false) argv.push("--disallowedTools", PERMISSION_TOOL);
     }
   }
-  if (browser) argv.push("--append-system-prompt", BROWSER_SYSTEM_PROMPT);
+  if (browser) argv.push("--append-system-prompt", browserSystemPrompt());
   return {
     kind: "delegated",
     launchMode: opts.mode === "readonly" ? "auto" : launchMode,

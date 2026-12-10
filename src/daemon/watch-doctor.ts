@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { DoctorCheck } from "../cli/doctor.js";
 import { DbPurpose } from "../core/db-key.js";
 import type { SqlDatabase } from "../core/sql.js";
+import { t } from "../i18n/index.js";
 import { openDatabase } from "../store/db-driver.js";
 import { watchDoctorChecks } from "../watch/doctor.js";
 
@@ -38,9 +39,11 @@ export function runWatchDoctor(input: {
   } catch (error) {
     return [
       {
-        name: "Watches",
+        name: t("daemon.watchDoctor.name"),
         status: "warn",
-        detail: `could not read the watch tables: ${error instanceof Error ? error.message : String(error)}`,
+        detail: t("daemon.watchDoctor.couldNotRead", {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
       },
     ];
   } finally {

@@ -16,12 +16,12 @@ import { MemoryTotpStateStore, TotpGate } from "../../src/secrets/totp-gate.js";
 import {
   type ChatGrantService,
   createChatGrantService,
-  EMPTY_LIST_TEXTS,
+  emptyListTexts,
   GrantRefusedError,
   type GrantRunContext,
   type GrantVoice,
   type MessageDeletion,
-  NOTHING_TO_REVOKE_TEXTS,
+  nothingToRevokeTexts,
   OWN_TEXTS,
   type OwnerTargetCheck,
   type ResolvedSession,
@@ -746,7 +746,7 @@ describe("revoke and list (no code)", () => {
     const result = await ctx.service.revoke({ scope: "session", session: "other" }, OWNER_RUN);
 
     expect(result.revoked).toBe(0);
-    expect(NOTHING_TO_REVOKE_TEXTS).toContain(ctx.sent.at(-1));
+    expect(nothingToRevokeTexts()).toContain(ctx.sent.at(-1));
   });
 
   it("Given a tainted run, when revoking, then it still works (tightening) but a wake run cannot", async () => {
@@ -783,7 +783,7 @@ describe("revoke and list (no code)", () => {
     const listed = ctx.service.list();
 
     expect(listed.items).toEqual([]);
-    expect(EMPTY_LIST_TEXTS).toContain(listed.text);
+    expect(emptyListTexts()).toContain(listed.text);
   });
 });
 
@@ -1007,13 +1007,13 @@ describe("tool descriptor", () => {
 
 describe("owner-facing texts", () => {
   it("Given every text this module adds, when scanned, then none says TOTP, token, grant, OTP or the other banned words", () => {
-    const pools = [...Object.values(OWN_TEXTS).flat(), ...EMPTY_LIST_TEXTS, ...NOTHING_TO_REVOKE_TEXTS];
+    const pools = [...Object.values(OWN_TEXTS).flat(), ...emptyListTexts(), ...nothingToRevokeTexts()];
 
     for (const text of pools) {
       expect(text).not.toMatch(BANNED);
       expect(hasBannedOwnerWord(text)).toBe(false);
     }
-    for (const pool of [...Object.values(OWN_TEXTS), EMPTY_LIST_TEXTS, NOTHING_TO_REVOKE_TEXTS]) {
+    for (const pool of [...Object.values(OWN_TEXTS), emptyListTexts(), nothingToRevokeTexts()]) {
       expect(pool.length).toBeGreaterThanOrEqual(5);
     }
     expect(REQUEST_PHRASE_COUNT).toBeGreaterThanOrEqual(5);

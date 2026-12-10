@@ -8,6 +8,7 @@ import { type CliContext, CommandFailure, UsageError } from "../cli/context.js";
 import { relativeTime, renderTable, stripControl } from "../cli/render.js";
 import type { SessionSummary } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import {
   type OpenCandidate,
   RECENT_WRITE_MS,
@@ -25,14 +26,15 @@ interface ModuleCaller {
 async function callRoute<T>(ctx: CliContext, method: string, input: unknown): Promise<T> {
   const api = (await ctx.api()) as unknown as Partial<ModuleCaller>;
   if (typeof api.callModule !== "function") {
-    throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+    throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
   }
   return api.callModule<T>(method, input);
 }
 
 const toInt = (value: string): number => {
   const n = Number.parseInt(value, 10);
-  if (!Number.isInteger(n) || n < 0) throw new UsageError(`Expected a non-negative integer, got "${value}".`);
+  if (!Number.isInteger(n) || n < 0)
+    throw new UsageError(t("sessions.cli.expectedNonNegativeInt", { value }));
   return n;
 };
 
@@ -42,21 +44,22 @@ type Delegated = (typeof DELEGATED_MODES)[number];
 function delegatedOf(value: unknown): Delegated | undefined {
   if (value === undefined) return undefined;
   const found = DELEGATED_MODES.find((m) => m === value);
-  if (!found) throw new UsageError(`--delegated must be one of: ${DELEGATED_MODES.join(", ")}.`);
+  if (!found)
+    throw new UsageError(t("sessions.cli.delegatedMustBeOneOf", { modes: DELEGATED_MODES.join(", ") }));
   return found;
 }
 
 function title(s: SessionSummary): string {
-  return s.title ?? s.aiTitle ?? s.firstPrompt ?? "(untitled)";
+  return s.title ?? s.aiTitle ?? s.firstPrompt ?? t("sessions.cli.untitled");
 }
 
 function sessionsTable(sessions: SessionSummary[], now: number): string {
   return renderTable(sessions, [
     { header: "id", value: (s) => s.sessionId },
-    { header: "project", value: (s) => s.projectDir, max: 36 },
-    { header: "title", value: (s) => title(s), max: 50 },
-    { header: "kind", value: (s) => s.kind },
-    { header: "updated", value: (s) => relativeTime(s.mtimeMs, now) },
+    { header: t("sessions.cli.table.project"), value: (s) => s.projectDir, max: 36 },
+    { header: t("sessions.cli.table.title"), value: (s) => title(s), max: 50 },
+    { header: t("sessions.cli.table.kind"), value: (s) => s.kind },
+    { header: t("sessions.cli.table.updated"), value: (s) => relativeTime(s.mtimeMs, now) },
   ]);
 }
 
@@ -81,12 +84,18 @@ interface ExistingSessionOut {
 
 function acceptedText(out: AcceptedOut): string {
   return [
-    `accepted: ${out.delegationId}${out.duplicate ? " (same request as before; nothing new started)" : ""}`,
-    `state: ${out.state}`,
-    `session: ${out.sessionId} (${out.sessionCode}) ${stripControl(out.sessionName)}`,
+    out.duplicate
+      ? t("sessions.cli.acceptedDuplicate", { delegationId: out.delegationId })
+      : t("sessions.cli.acceptedLine", { delegationId: out.delegationId }),
+    t("sessions.cli.stateLine", { state: out.state }),
+    t("sessions.cli.acceptedSessionLine", {
+      sessionId: out.sessionId,
+      sessionCode: out.sessionCode,
+      name: stripControl(out.sessionName),
+    }),
     out.phrase,
-    `follow with: wa sessions delegation ${out.delegationId}`,
-    `take it back with: claude --resume ${out.sessionId}`,
+    t("sessions.cli.followWithLine", { delegationId: out.delegationId }),
+    t("sessions.cli.takeBackLine", { sessionId: out.sessionId }),
   ].join("\n");
 }
 
@@ -95,7 +104,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPEN_LIST_LIMIT = 100;
 
 function candidateLine(c: OpenCandidate, index: number, now: number): string {
-  return `${index + 1}. ${c.name ?? "(unnamed)"}  ·  ${relativeTime(c.session.mtimeMs, now)}  ·  ${sessionCwd(c.session)}  ·  ${c.session.sessionId}`;
+  return `${index + 1}. ${c.name ?? t("sessions.cli.unnamed")}  ·  ${relativeTime(c.session.mtimeMs, now)}  ·  ${sessionCwd(c.session)}  ·  ${c.session.sessionId}`;
 }
 
 async function findOpenCandidates(ctx: CliContext, query: string): Promise<OpenCandidate[]> {
@@ -115,17 +124,11 @@ export function createSessionsCliRegistrar(opener: SessionOpener) {
 export const registerSessionsCli = createSessionsCliRegistrar(nodeSessionOpener);
 
 function registerSessionsCommands(program: Command, ctx: CliContext, opener: SessionOpener): void {
-  const sessions = program
-    .command("sessions")
-    .description("Search, read and delegate to your Claude Code sessions");
+  const sessions = program.command("sessions").description(t("sessions.cli.description"));
   sessions.addHelpText(
     "after",
     `
-Delegated runs follow assistant.sessions.delegatedMode (default auto: a normal session with full tools,
-bypass only through an authenticator unlock). --delegated readonly can only read; approve-each asks you on
-WhatsApp for every write or command. The assistant's own sessions are never listed.
-
-Examples:
+${t("sessions.cli.help.intro")}
   $ wa sessions list --query billing
   $ wa sessions open "pesquisa hd"
   $ wa sessions search "retry policy"
@@ -136,16 +139,16 @@ Examples:
   $ wa sessions continue delegation-1f3c... --force
   $ wa sessions cancel delegation-1f3c...
 
-send and new return at once ("accepted"); the result is delivered to your chat when the run ends.`,
+${t("sessions.cli.help.footer")}`,
   );
 
   ctx.action(
     sessions
       .command("list")
-      .description("List sessions (most recent first)")
-      .option("--project <dir>", "only this project directory")
-      .option("--query <text>", "filter by title or prompt text")
-      .option("--limit <n>", "maximum number of sessions", toInt),
+      .description(t("sessions.cli.list.description"))
+      .option("--project <dir>", t("sessions.cli.projectOption"))
+      .option("--query <text>", t("sessions.cli.list.queryOption"))
+      .option("--limit <n>", t("sessions.cli.limitOption"), toInt),
     async (call) => {
       const out = await callRoute<{ sessions: SessionSummary[] }>(ctx, "sessionsList", {
         ...(call.opts.project ? { project: String(call.opts.project) } : {}),
@@ -159,29 +162,24 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("open")
-      .description(
-        "Open a session in this terminal by its name or id (claude --resume in its folder, including the ones the assistant created)",
-      )
-      .argument("<name...>", "the session name, part of it, or its id")
-      .option("--pick <n>", "when several sessions match, open the n-th of the list", toInt)
-      .option("--print", "only print the command that opens it")
-      .option(
-        "--force",
-        "open even if the session was written in the last 2 minutes (it may still be running)",
-      ),
+      .description(t("sessions.cli.open.description"))
+      .argument("<name...>", t("sessions.cli.open.nameArg"))
+      .option("--pick <n>", t("sessions.cli.open.pickOption"), toInt)
+      .option("--print", t("sessions.cli.open.printOption"))
+      .option("--force", t("sessions.cli.open.forceOption")),
     async (call) => {
       const query = call.args.join(" ").trim();
-      if (query.length < 2) throw new UsageError("Give the session name (2 characters or more) or its id.");
+      if (query.length < 2) throw new UsageError(t("sessions.cli.open.nameTooShort"));
       const candidates = await findOpenCandidates(ctx, query);
       if (candidates.length === 0) {
-        throw new UsageError(`No session matches "${query}".`, "See them with `wa sessions list`.");
+        throw new UsageError(t("sessions.cli.open.noMatch", { query }), t("sessions.cli.open.seeList"));
       }
       const now = ctx.now();
       let chosen: OpenCandidate | undefined;
       if (candidates.length === 1) chosen = candidates[0];
       else if (Number.isInteger(call.opts.pick)) {
         chosen = candidates[call.opts.pick - 1];
-        if (!chosen) throw new UsageError(`--pick must be between 1 and ${candidates.length}.`);
+        if (!chosen) throw new UsageError(t("sessions.cli.open.pickRange", { count: candidates.length }));
       } else {
         const list = candidates.map((c, i) => candidateLine(c, i, now)).join("\n");
         if (call.json || call.opts.print || !ctx.deps.io.interactive) {
@@ -191,16 +189,16 @@ send and new return at once ("accepted"); the result is delivered to your chat w
           }
           ctx.warn(list);
           throw new UsageError(
-            `${candidates.length} sessions match "${query}".`,
-            "Repeat with --pick <n> or with the session id.",
+            t("sessions.cli.open.severalMatch", { count: candidates.length, query }),
+            t("sessions.cli.open.repeatWithPick"),
           );
         }
         ctx.warn(list);
-        const n = await opener.askNumber(`Which one to open (1-${candidates.length})? `);
+        const n = await opener.askNumber(t("sessions.cli.open.askWhichOne", { count: candidates.length }));
         chosen = n === null ? undefined : candidates[n - 1];
-        if (!chosen) throw new UsageError("No session opened.");
+        if (!chosen) throw new UsageError(t("sessions.cli.open.notOpened"));
       }
-      if (!chosen) throw new UsageError("No session opened.");
+      if (!chosen) throw new UsageError(t("sessions.cli.open.notOpened"));
       const { session, name } = chosen;
       const cwd = sessionCwd(session);
       const command = resumeCommandLine(session);
@@ -213,27 +211,35 @@ send and new return at once ("accepted"); the result is delivered to your chat w
         return;
       }
       if (!opener.dirExists(cwd)) {
-        throw new CommandFailure(`The folder of this session no longer exists: ${cwd}`);
+        throw new CommandFailure(t("sessions.cli.open.folderMissing", { cwd }));
       }
       if (now - session.mtimeMs < RECENT_WRITE_MS && !call.opts.force) {
-        const question = `"${name ?? session.sessionId}" was written ${relativeTime(session.mtimeMs, now)}; it may still be running. Open anyway?`;
-        if (!ctx.deps.io.interactive)
-          throw new UsageError(question, "Repeat with --force to open it anyway.");
-        if (!(await ctx.deps.io.confirm(question))) throw new UsageError("No session opened.");
+        const question = t("sessions.cli.open.recentWrite", {
+          name: name ?? session.sessionId,
+          ago: relativeTime(session.mtimeMs, now),
+        });
+        if (!ctx.deps.io.interactive) throw new UsageError(question, t("sessions.cli.open.repeatWithForce"));
+        if (!(await ctx.deps.io.confirm(question))) throw new UsageError(t("sessions.cli.open.notOpened"));
       }
-      ctx.warn(`Opening "${name ?? "(unnamed)"}" (${session.sessionId}) in ${cwd}`);
+      ctx.warn(
+        t("sessions.cli.open.opening", {
+          name: name ?? t("sessions.cli.unnamed"),
+          sessionId: session.sessionId,
+          cwd,
+        }),
+      );
       const code = await opener.launch({ cwd, sessionId: session.sessionId });
-      if (code !== 0) throw new CommandFailure(`claude exited with code ${code}.`);
+      if (code !== 0) throw new CommandFailure(t("sessions.cli.open.claudeExited", { code }));
     },
   );
 
   ctx.action(
     sessions
       .command("search")
-      .description("Search the text of session turns")
-      .argument("<query>", "words to look for (2 characters or more)")
-      .option("--project <dir>", "only this project directory")
-      .option("--limit <n>", "maximum number of sessions", toInt),
+      .description(t("sessions.cli.search.description"))
+      .argument("<query>", t("sessions.cli.search.queryArg"))
+      .option("--project <dir>", t("sessions.cli.projectOption"))
+      .option("--limit <n>", t("sessions.cli.limitOption"), toInt),
     async (call) => {
       const out = await callRoute<{ results: { session: SessionSummary; snippets: string[] }[] }>(
         ctx,
@@ -245,7 +251,7 @@ send and new return at once ("accepted"); the result is delivered to your chat w
         },
       );
       await ctx.emit(call, out, () => {
-        if (out.results.length === 0) return "(none)";
+        if (out.results.length === 0) return t("sessions.cli.search.none");
         return out.results
           .map((r) =>
             [
@@ -261,11 +267,11 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("show")
-      .description("Read the turns of one session")
-      .argument("<id>", "session id")
-      .option("--from-turn <n>", "start at this turn", toInt)
-      .option("--max-chars <n>", "limit the amount of text", toInt)
-      .option("--tool-results", "include tool results"),
+      .description(t("sessions.cli.show.description"))
+      .argument("<id>", t("sessions.cli.sessionIdArg"))
+      .option("--from-turn <n>", t("sessions.cli.show.fromTurnOption"), toInt)
+      .option("--max-chars <n>", t("sessions.cli.show.maxCharsOption"), toInt)
+      .option("--tool-results", t("sessions.cli.show.toolResultsOption")),
     async (call) => {
       const out = await callRoute<{
         turns: { role: "user" | "assistant"; at: number | null; text: string }[];
@@ -278,7 +284,7 @@ send and new return at once ("accepted"); the result is delivered to your chat w
       });
       await ctx.emit(call, out, () => {
         const lines = out.turns.map((t) => `[${t.role}] ${stripControl(t.text)}`);
-        if (out.truncated) lines.push("", "(truncated; use --from-turn or --max-chars to read more)");
+        if (out.truncated) lines.push("", t("sessions.cli.show.truncated"));
         return lines.join("\n\n");
       });
     },
@@ -287,19 +293,16 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("send")
-      .description("Delegate a message to an existing session (restricted headless run)")
-      .argument("<id>", "session id")
-      .argument("<text>", "the message ('-' reads stdin)")
-      .option("--fork", "run on a fork of the session instead of resuming it")
-      .option(
-        "--delegated <mode>",
-        `auto (default, set by assistant.sessions.delegatedMode), readonly or approve-each`,
-      )
-      .option("--key <idempotency-key>", "repeat the same key after a timeout to avoid a duplicate send"),
+      .description(t("sessions.cli.send.description"))
+      .argument("<id>", t("sessions.cli.sessionIdArg"))
+      .argument("<text>", t("sessions.cli.send.textArg"))
+      .option("--fork", t("sessions.cli.send.forkOption"))
+      .option("--delegated <mode>", t("sessions.cli.send.delegatedOption"))
+      .option("--key <idempotency-key>", t("sessions.cli.send.keyOption")),
     async (call) => {
       const raw = call.args[1] ?? "";
       const text = raw === "-" ? (await ctx.deps.io.readStdin()).replace(/\n$/, "") : raw;
-      if (!text) throw new UsageError("No message text.");
+      if (!text) throw new UsageError(t("sessions.cli.send.noText"));
       const out = await callRoute<AcceptedOut | { text: string; sessionId: string }>(ctx, "sessionsSend", {
         sessionId: call.args[0] ?? "",
         text,
@@ -308,7 +311,9 @@ send and new return at once ("accepted"); the result is delivered to your chat w
         ...(call.opts.key ? { idempotencyKey: String(call.opts.key) } : {}),
       });
       await ctx.emit(call, out, () =>
-        "accepted" in out ? acceptedText(out) : `${stripControl(out.text)}\n\nsession: ${out.sessionId}`,
+        "accepted" in out
+          ? acceptedText(out)
+          : `${stripControl(out.text)}\n\n${t("sessions.cli.send.sessionFooter", { sessionId: out.sessionId })}`,
       );
     },
   );
@@ -316,17 +321,17 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("new")
-      .description("Start a new session in a project directory (restricted headless run)")
-      .argument("<projectDir>", "absolute project directory")
-      .argument("<prompt>", "the first prompt ('-' reads stdin)")
-      .option("--name <name>", "session name")
-      .option("--delegated <mode>", "auto (default), readonly or approve-each")
-      .option("--key <idempotency-key>", "repeat the same key after a timeout to avoid a duplicate")
-      .option("--allow-same-name", "create even if a visible session already has this name"),
+      .description(t("sessions.cli.new.description"))
+      .argument("<projectDir>", t("sessions.cli.new.projectDirArg"))
+      .argument("<prompt>", t("sessions.cli.new.promptArg"))
+      .option("--name <name>", t("sessions.cli.new.nameOption"))
+      .option("--delegated <mode>", t("sessions.cli.new.delegatedOption"))
+      .option("--key <idempotency-key>", t("sessions.cli.new.keyOption"))
+      .option("--allow-same-name", t("sessions.cli.new.allowSameNameOption")),
     async (call) => {
       const raw = call.args[1] ?? "";
       const prompt = raw === "-" ? (await ctx.deps.io.readStdin()).replace(/\n$/, "") : raw;
-      if (!prompt) throw new UsageError("No prompt text.");
+      if (!prompt) throw new UsageError(t("sessions.cli.new.noPrompt"));
       const out = await callRoute<
         | AcceptedOut
         | ExistingSessionOut
@@ -341,10 +346,10 @@ send and new return at once ("accepted"); the result is delivered to your chat w
       });
       await ctx.emit(call, out, () =>
         "status" in out
-          ? `not created: session ${out.sessionId} already has this name; use it, or pass --allow-same-name`
+          ? t("sessions.cli.new.alreadyNamed", { sessionId: out.sessionId })
           : "accepted" in out
             ? acceptedText(out)
-            : `${stripControl(out.text)}\n\nresume with: ${out.resumeHint}`,
+            : `${stripControl(out.text)}\n\n${t("sessions.cli.new.resumeWith", { resumeHint: out.resumeHint })}`,
       );
     },
   );
@@ -352,8 +357,8 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("delegation")
-      .description("Show the state of a delegation (send or new)")
-      .argument("<delegationId>", "delegation id returned by send or new"),
+      .description(t("sessions.cli.delegation.description"))
+      .argument("<delegationId>", t("sessions.cli.delegation.idArg")),
     async (call) => {
       const out = await callRoute<{
         delegationId: string;
@@ -370,15 +375,26 @@ send and new return at once ("accepted"); the result is delivered to your chat w
       }>(ctx, "sessionsDelegation", { delegationId: call.args[0] ?? "" });
       await ctx.emit(call, out, () =>
         [
-          `delegation: ${out.delegationId}`,
-          `state: ${out.state}${out.failureClass ? ` (${out.failureClass})` : ""}`,
-          `session: ${out.sessionId ?? "-"} (${out.sessionCode})`,
-          ...(out.liveOverride ? ["continued while the session looked open on the computer"] : []),
-          ...(out.costUsd === null ? [] : [`cost: US$ ${out.costUsd.toFixed(2)}`]),
-          ...(out.endedAt === null ? [] : [`ended: ${relativeTime(out.endedAt, ctx.now())}`]),
+          t("sessions.cli.delegation.line", { delegationId: out.delegationId }),
+          `${t("sessions.cli.stateLine", { state: out.state })}${out.failureClass ? ` (${out.failureClass})` : ""}`,
+          t("sessions.cli.delegation.sessionLine", {
+            sessionId: out.sessionId ?? "-",
+            sessionCode: out.sessionCode,
+          }),
+          ...(out.liveOverride ? [t("sessions.cli.delegation.continuedWhileOpen")] : []),
+          ...(out.costUsd === null
+            ? []
+            : [t("sessions.cli.delegation.cost", { amount: out.costUsd.toFixed(2) })]),
+          ...(out.endedAt === null
+            ? []
+            : [t("sessions.cli.delegation.ended", { ago: relativeTime(out.endedAt, ctx.now()) })]),
           ...(out.resultRelayedAt === null
             ? []
-            : [`result delivered: ${relativeTime(out.resultRelayedAt, ctx.now())}`]),
+            : [
+                t("sessions.cli.delegation.resultDelivered", {
+                  ago: relativeTime(out.resultRelayedAt, ctx.now()),
+                }),
+              ]),
           out.phrase,
         ].join("\n"),
       );
@@ -388,9 +404,9 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("continue")
-      .description("Answer the hand-off question of a delegation waiting for you to close the session")
-      .argument("<delegationId>", "delegation id in awaiting_handoff")
-      .option("--force", "continue even though the session looks open on the computer ('continue anyway')"),
+      .description(t("sessions.cli.continue.description"))
+      .argument("<delegationId>", t("sessions.cli.continue.idArg"))
+      .option("--force", t("sessions.cli.continue.forceOption")),
     async (call) => {
       const out = await callRoute<AcceptedOut>(ctx, "sessionsContinue", {
         delegationId: call.args[0] ?? "",
@@ -403,14 +419,16 @@ send and new return at once ("accepted"); the result is delivered to your chat w
   ctx.action(
     sessions
       .command("cancel")
-      .description("Cancel a running or waiting delegation (kills its process group)")
-      .argument("<delegationId>", "delegation id"),
+      .description(t("sessions.cli.cancel.description"))
+      .argument("<delegationId>", t("sessions.cli.delegationIdArg")),
     async (call) => {
       const out = await callRoute<{ delegationId: string; cancelled: boolean }>(ctx, "sessionsCancel", {
         delegationId: call.args[0] ?? "",
       });
       await ctx.emit(call, out, () =>
-        out.cancelled ? `cancelled: ${out.delegationId}` : `nothing to cancel for ${out.delegationId}`,
+        out.cancelled
+          ? t("sessions.cli.cancel.cancelled", { delegationId: out.delegationId })
+          : t("sessions.cli.cancel.nothingToCancel", { delegationId: out.delegationId }),
       );
     },
   );

@@ -14,6 +14,7 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isoLocal } from "../core/text.js";
+import { t } from "../i18n/index.js";
 import {
   CONTEXT_SOURCES,
   INBOX_ORIGINS,
@@ -330,24 +331,28 @@ const EXCERPT_CHARS = 280;
 export function reasonText(reason: NoteReason, ttlHours: number): string {
   switch (reason) {
     case "expired":
-      return `it passed its deadline (${ttlHours} h) without the session reading it`;
+      return t("inboxUnlock.rejected.reasons.expired", { hours: ttlHours });
     case "bad_signature":
-      return "the daemon signature does not match";
+      return t("inboxUnlock.rejected.reasons.badSignature");
     case "wrong_session":
-      return "the file was in another session's inbox";
+      return t("inboxUnlock.rejected.reasons.wrongSession");
     case "unsafe_file":
-      return "the file had an unsafe owner or permissions";
+      return t("inboxUnlock.rejected.reasons.unsafeFile");
     case "invalid":
-      return "the file was malformed";
+      return t("inboxUnlock.rejected.reasons.invalid");
     default:
-      return "the reason was not recorded (it was rejected before reasons were recorded)";
+      return t("inboxUnlock.rejected.reasons.notRecorded");
   }
 }
 
 /** `24/11 at 14:05` in local time. */
 export function whenText(epochMs: number): string {
   const iso = isoLocal(epochMs);
-  return `${iso.slice(8, 10)}/${iso.slice(5, 7)} at ${iso.slice(11, 16)}`;
+  return t("inboxUnlock.rejected.when", {
+    day: iso.slice(8, 10),
+    month: iso.slice(5, 7),
+    time: iso.slice(11, 16),
+  });
 }
 
 function excerpt(text: string): string {
@@ -382,12 +387,23 @@ export interface NoticeItem {
 
 function itemText(item: NoticeItem, ttlHours: number): string {
   const { note } = item;
-  const head = `session "${shownSessionName(item.sessionName)}" (note ${note.id.slice(0, 8)}, from ${whenText(note.createdAt)}): ${reasonText(note.reason, ttlHours)}.`;
+  const head = t("inboxUnlock.rejected.item.head", {
+    session: shownSessionName(item.sessionName),
+    note: note.id.slice(0, 8),
+    when: whenText(note.createdAt),
+    reason: reasonText(note.reason, ttlHours),
+  });
   const env = note.envelope;
+  const label =
+    env?.origin === "owner_chat"
+      ? t("inboxUnlock.rejected.item.ownerText")
+      : env?.origin === "watch_forward"
+        ? t("inboxUnlock.rejected.item.teamsWatch")
+        : t("inboxUnlock.rejected.item.assistantSummary");
   const body = env
-    ? ` ${env.origin === "owner_chat" ? "Your text" : env.origin === "watch_forward" ? "Teams watch note" : "Assistant summary"}: "${excerpt(env.body)}"`
-    : " Text not shown: it cannot be confirmed that it came from you.";
-  const resent = note.resent ? " Already resent." : "";
+    ? ` ${t("inboxUnlock.rejected.item.body", { label, text: excerpt(env.body) })}`
+    : ` ${t("inboxUnlock.rejected.item.notShown")}`;
+  const resent = note.resent ? ` ${t("inboxUnlock.rejected.item.alreadyResent")}` : "";
   return `${head}${body}${resent}`;
 }
 
@@ -398,18 +414,21 @@ function itemText(item: NoticeItem, ttlHours: number): string {
 export function rejectedNoticeText(items: readonly NoticeItem[], ttlHours: number, more = 0): string {
   const many = items.length + more > 1;
   const lead = many
-    ? `${items.length + more} of your notes did not reach the sessions:`
-    : "One of your notes did not reach the session:";
+    ? t("inboxUnlock.rejected.notice.leadMany", { count: items.length + more })
+    : t("inboxUnlock.rejected.notice.leadOne");
   const lines = items.map(
     (item) => `${item.option !== null ? `${item.option}.` : "•"} ${itemText(item, ttlHours)}`,
   );
-  if (more > 0) lines.push(`And ${more} more; the full list comes out with wa inbox rejected.`);
+  if (more > 0) lines.push(t("inboxUnlock.rejected.notice.more", { more }));
   const options = items.filter((i) => i.option !== null);
   const tail =
     options.length === 0
-      ? "None of these can be resent from here; if it still matters, send it again."
+      ? t("inboxUnlock.rejected.notice.noneResendable")
       : options.length === 1
-        ? `To resend, reply ${options[0]?.option}. In the terminal: wa inbox resend ${options[0]?.note.id.slice(0, 8)}.`
-        : "To resend, reply with the number (e.g. 1). In the terminal: wa inbox resend <note>.";
+        ? t("inboxUnlock.rejected.notice.resendOne", {
+            option: options[0]?.option ?? "",
+            note: options[0]?.note.id.slice(0, 8) ?? "",
+          })
+        : t("inboxUnlock.rejected.notice.resendMany");
   return [lead, ...lines, tail].join("\n");
 }

@@ -25,6 +25,7 @@ import { classifyReply, ReplyClass } from "../../agent/approvals/reply-grammar.j
 import { CARD_REPLY_MAX_CHARS } from "../../agent/cards/interpreter.js";
 import type { Clock, SelfChatSender } from "../../core/agent-ports.js";
 import { sanitizeOutboundText } from "../../core/sanitize-outbound.js";
+import { t, tn } from "../../i18n/index.js";
 import { safe, shellQuote, watchHeader } from "../text.js";
 import type { TeamsSender, TeamsSendResult } from "./contract.js";
 import {
@@ -105,8 +106,10 @@ export function allowCommand(account: string, chatId: string): string {
 }
 
 function chatLine(row: Pick<TeamsReplyRow, "account" | "chatId" | "label" | "kind">): string {
-  const kind = row.kind === "group" ? "group" : "conversation";
-  return `Account ${row.account}, chat ${safe(row.label)} (${kind}, id ending in ${row.chatId.slice(-CHAT_TAIL_CHARS)}).`;
+  const params = { account: row.account, label: safe(row.label), tail: row.chatId.slice(-CHAT_TAIL_CHARS) };
+  return row.kind === "group"
+    ? t("watchTeams.replyCards.chatLine.group", params)
+    : t("watchTeams.replyCards.chatLine.conversation", params);
 }
 
 /** Card text, entirely built by the daemon. The draft goes as a JSON string, exactly as it will be sent. */
@@ -117,42 +120,37 @@ export function teamsReplyCardText(
   ttlMs: number = TEAMS_REPLY_TTL_MS,
 ): string {
   const lines = [
-    `${watchHeader({ name: row.jobName })} ${intro ?? "Reply on Teams? Nothing has been sent yet."}`,
+    `${watchHeader({ name: row.jobName })} ${intro ?? t("watchTeams.replyCards.card.defaultIntro")}`,
     chatLine(row),
   ];
-  if (row.kind === "group")
-    lines.push("Warning: this is a group, the message goes to everyone in this chat.");
-  lines.push("", "This exact text will be sent (between the quotes):", JSON.stringify(draft), "");
-  lines.push("The text was written by the AI from other people's messages; check it first.");
-  if (draft.includes("[confirm]"))
-    lines.push('The text has "[confirm]": write the adjustment before sending.');
-  lines.push(`Send it? 1 sends, 2 does not send, or write the adjustment. Valid for ${validityText(ttlMs)}.`);
+  if (row.kind === "group") lines.push(t("watchTeams.replyCards.card.groupWarning"));
+  lines.push("", t("watchTeams.replyCards.card.exactText"), JSON.stringify(draft), "");
+  lines.push(t("watchTeams.replyCards.card.aiWritten"));
+  if (draft.includes("[confirm]")) lines.push(t("watchTeams.replyCards.card.confirmMarker"));
+  lines.push(t("watchTeams.replyCards.card.sendQuestion", { validity: validityText(ttlMs) }));
   return lines.join("\n");
 }
 
 /** Card deadline in words, from the configured deadline (rounded up: never promises less). */
 export function validityText(ttlMs: number): string {
   const minutes = Math.max(1, Math.ceil(ttlMs / 60_000));
-  if (minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return hours === 1 ? "1 hour" : `${hours} hours`;
-  }
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+  if (minutes % 60 === 0) return tn("watchTeams.replyCards.validity.hours", minutes / 60);
+  return tn("watchTeams.replyCards.validity.minutes", minutes);
 }
 
 /** Fixed sentence for each Teams CLI refusal (by code, never by the error text). */
 function refusedText(label: string, code: string): string {
-  const where = `on Teams (${safe(label)})`;
+  const params = { label: safe(label) };
   switch (code) {
     case "send_disabled":
-      return `Not sent ${where}: sending is turned off in the Teams CLI (send.enabled). Nothing went out; reply directly on Teams.`;
+      return t("watchTeams.replyCards.refusal.sendDisabled", params);
     case "rate_limited":
-      return `Not sent ${where}: the Teams CLI reached its hourly send limit. Nothing went out; reply directly on Teams.`;
+      return t("watchTeams.replyCards.refusal.rateLimited", params);
     case "NOT_LOGGED_IN":
     case "AUTH_ERROR":
-      return `Not sent ${where}: the Teams login for that account expired. Nothing went out; only you can log in again in the Terminal, then reply directly on Teams.`;
+      return t("watchTeams.replyCards.refusal.loginExpired", params);
     default:
-      return `Not sent ${where}: the Teams CLI refused (${code}). Nothing went out; reply directly on Teams.`;
+      return t("watchTeams.replyCards.refusal.unknown", { label: safe(label), code });
   }
 }
 
@@ -172,9 +170,7 @@ export class TeamsReplyCards {
     const now = this.deps.clock.now();
     for (const row of this.deps.store.interruptedSends(now)) {
       this.log("warn", "teams_reply_interrupted", { draftId: row.id });
-      this.notice(
-        `I don't know whether the reply ${this.where(row)} went out: the daemon stopped in the middle of sending. Check on Teams; I will not send it again.`,
-      );
+      this.notice(t("watchTeams.replyCards.interrupted", { label: safe(row.label) }));
     }
     for (const row of this.deps.store.overdue(now)) this.expire(row.id);
     for (const row of this.deps.store.pending(now)) this.arm(row);
@@ -283,8 +279,7 @@ export class TeamsReplyCards {
     const cls = classifyReply(text);
     if (cls === ReplyClass.NotAReply) {
       if (text.trim().length <= CARD_REPLY_MAX_CHARS) return null;
-      return async () =>
-        `Text too long for me to read as an adjustment to the Teams card (${safe(row.label)}). I sent nothing and the card stays open: quote the card and answer 2, send a shorter adjustment, or reply directly on Teams.`;
+      return async () => t("watchTeams.replyCards.tooLong", { label: safe(row.label) });
     }
     return async () => this.answer(row.id, { kind: cls === ReplyClass.Yes ? "yes" : "no" });
   }
@@ -329,10 +324,10 @@ export class TeamsReplyCards {
   quoteHint(reason: TeamsReplyRefusal, total: number): string {
     switch (reason) {
       case "several_pending":
-        return `${total} requests are waiting for your reply. Reply by quoting the card (swipe to reply) with 1, 2 or the adjustment. I sent nothing on Teams.`;
+        return t("watchTeams.replyCards.hint.severalPending", { total });
       case "not_last":
       case "answer_before_card":
-        return "Other messages arrived after the Teams card, so I am not sure what you are replying to. Reply by quoting the card (swipe to reply) with 1, 2 or the adjustment. I sent nothing on Teams.";
+        return t("watchTeams.replyCards.hint.otherMessages");
     }
   }
 
@@ -344,27 +339,25 @@ export class TeamsReplyCards {
   async answer(id: string, choice: TeamsReplyChoice): Promise<string | null> {
     const now = this.deps.clock.now();
     const row = this.deps.store.get(id);
-    if (!row) return "That Teams card no longer exists. I sent nothing.";
+    if (!row) return t("watchTeams.replyCards.noCard");
     if (choice.kind === "yes") return this.send(row);
     if (row.state !== "pending" || row.expiresAt <= now)
-      return `That Teams card (${safe(row.label)}) is no longer open. I sent nothing through it.`;
+      return t("watchTeams.replyCards.closed", { label: safe(row.label) });
     if (choice.kind === "no") {
       if (!this.deps.store.closePending(row.id, "cancelled", TEAMS_REPLY_OUTCOMES.declined, now))
-        return `That Teams card (${safe(row.label)}) is no longer open. I sent nothing through it.`;
+        return t("watchTeams.replyCards.closed", { label: safe(row.label) });
       this.disarm(row.id);
       this.log("info", "teams_reply_declined", { draftId: row.id });
-      return `All right, I sent nothing on Teams (${safe(row.label)}).`;
+      return t("watchTeams.replyCards.declined", { label: safe(row.label) });
     }
     return this.adjust(row, choice);
   }
 
   private async send(row: TeamsReplyRow): Promise<string> {
     const now = this.deps.clock.now();
-    const closed = `That Teams card (${safe(row.label)}) is no longer open. I sent nothing through it.`;
-    if (row.state === "sending")
-      return `I am already sending that reply ${this.where(row)}; I will not send it again.`;
-    if (row.state === "sent")
-      return `That reply already went out ${this.where(row)}; I will not send it again.`;
+    const closed = t("watchTeams.replyCards.closed", { label: safe(row.label) });
+    if (row.state === "sending") return t("watchTeams.replyCards.alreadySending", { label: safe(row.label) });
+    if (row.state === "sent") return t("watchTeams.replyCards.alreadySent", { label: safe(row.label) });
     const text = this.deps.store.claimSend(row.id, now);
     if (text === null) return closed;
     let result: TeamsSendResult;
@@ -381,7 +374,7 @@ export class TeamsReplyCards {
         this.deps.store.finishSend(row.id, "sent", TEAMS_REPLY_OUTCOMES.sent, null, at);
         this.disarm(row.id);
         this.log("info", "teams_reply_sent", { draftId: row.id, account: row.account });
-        return `Sent on Teams (${safe(row.label)}).`;
+        return t("watchTeams.replyCards.sent", { label: safe(row.label) });
       case "target_not_approved":
         return this.notApproved(row, at);
       case "refused":
@@ -393,7 +386,7 @@ export class TeamsReplyCards {
         this.deps.store.finishSend(row.id, "failed", TEAMS_REPLY_OUTCOMES.uncertain, result.code, at);
         this.disarm(row.id);
         this.log("warn", "teams_reply_uncertain", { draftId: row.id, code: result.code });
-        return `I don't know whether the reply ${this.where(row)} went out (${result.code}). Check on Teams; I will not send it again.`;
+        return t("watchTeams.replyCards.uncertain", { label: safe(row.label), code: result.code });
     }
   }
 
@@ -403,13 +396,13 @@ export class TeamsReplyCards {
     this.log("info", "teams_reply_target_not_approved", { draftId: row.id, account: row.account });
     if (row.expiresAt <= at) {
       this.expire(row.id);
-      return `Not sent: that chat is not approved in the Teams CLI yet, and the card expired in the meantime. Nothing went out.`;
+      return t("watchTeams.replyCards.notApprovedExpired");
     }
     return [
-      `Not sent: that chat ${this.where(row)} is not on the Teams CLI's approved list yet. Nothing went out.`,
-      "To allow it, run this in the Terminal (the CLI asks for your authenticator code):",
+      t("watchTeams.replyCards.notApproved", { label: safe(row.label) }),
+      t("watchTeams.replyCards.allowHint"),
       allowCommand(row.account, row.chatId),
-      "Then answer 1 quoting the card; it is valid until the deadline.",
+      t("watchTeams.replyCards.allowThen"),
     ].join("\n");
   }
 
@@ -424,12 +417,11 @@ export class TeamsReplyCards {
     choice: { kind: "adjust"; instruction: string; text?: string },
   ): Promise<string | null> {
     const instruction = choice.instruction.trim().slice(0, ADJUST_MAX_CHARS);
-    if (instruction === "")
-      return "I did not understand the adjustment. Answer 1, 2 or write what to change.";
+    if (instruction === "") return t("watchTeams.replyCards.adjust.unclear");
     const previous = row.draftText ?? "";
     const now = this.deps.clock.now();
     if (!this.deps.store.closePending(row.id, "cancelled", TEAMS_REPLY_OUTCOMES.adjusted, now))
-      return `That Teams card (${safe(row.label)}) is no longer open. I sent nothing through it.`;
+      return t("watchTeams.replyCards.closed", { label: safe(row.label) });
     this.disarm(row.id);
     this.log("info", "teams_reply_adjusted", { draftId: row.id, ownText: choice.text !== undefined });
     const base = {
@@ -445,18 +437,13 @@ export class TeamsReplyCards {
       const opened = await this.open({
         ...base,
         draft: choice.text,
-        intro:
-          "All right, I did not send the previous text. New text, as you wrote it; nothing has been sent yet.",
+        intro: t("watchTeams.replyCards.adjust.intro"),
       });
-      return opened
-        ? null
-        : "I could not build the card with your text. Nothing went out; reply directly on Teams.";
+      return opened ? null : t("watchTeams.replyCards.adjust.buildFailed");
     }
     const redraft = this.deps.redraft;
-    if (!redraft) return "All right, I sent nothing. Reply directly on Teams.";
-    await this.say(
-      "All right, I sent nothing. I will redo the text with your adjustment and send you a new card.",
-    );
+    if (!redraft) return t("watchTeams.replyCards.adjust.noRedraft");
+    await this.say(t("watchTeams.replyCards.adjust.redrafting"));
     void (async () => {
       let result: TeamsRedraftResult;
       try {
@@ -476,13 +463,11 @@ export class TeamsReplyCards {
         (await this.open({
           ...base,
           draft: result.draft,
-          intro: "Text redone with your adjustment. Nothing has been sent yet.",
+          intro: t("watchTeams.replyCards.adjust.redoneIntro"),
         }));
       if (!opened) {
         this.log("warn", "teams_reply_redraft_failed", { draftId: row.id });
-        this.notice(
-          `I could not redo the text ${this.where(row)} safely. Nothing went out; reply directly on Teams.`,
-        );
+        this.notice(t("watchTeams.replyCards.adjust.redoFailed", { label: safe(row.label) }));
       }
     })();
     return null;
@@ -509,21 +494,15 @@ export class TeamsReplyCards {
   /** Sentence when a reply reaches a card that is no longer open. Nothing is sent here. */
   private closedReply(id: string): string {
     const row = this.deps.store.get(id);
-    if (!row) return "That Teams card no longer exists. I sent nothing.";
-    if (row.state === "sending")
-      return `I am already sending that reply ${this.where(row)}; I will not send it again.`;
-    if (row.state === "sent")
-      return `That reply already went out ${this.where(row)}; I will not send it again.`;
-    return `That Teams card (${safe(row.label)}) is no longer open. I sent nothing through it.`;
+    if (!row) return t("watchTeams.replyCards.noCard");
+    if (row.state === "sending") return t("watchTeams.replyCards.alreadySending", { label: safe(row.label) });
+    if (row.state === "sent") return t("watchTeams.replyCards.alreadySent", { label: safe(row.label) });
+    return t("watchTeams.replyCards.closed", { label: safe(row.label) });
   }
 
   private openRow(id: string): TeamsReplyRow | null {
     const row = this.deps.store.get(id);
     return row && row.state === "pending" && row.expiresAt > this.deps.clock.now() ? row : null;
-  }
-
-  private where(row: Pick<TeamsReplyRow, "label">): string {
-    return `on Teams (${safe(row.label)})`;
   }
 
   private arm(row: TeamsReplyRow): void {
@@ -550,7 +529,7 @@ export class TeamsReplyCards {
       return;
     this.disarm(id);
     this.log("info", "teams_reply_expired", { draftId: id });
-    this.notice(`The reply card ${this.where(row)} expired without an answer. I sent nothing.`);
+    this.notice(t("watchTeams.replyCards.expired", { label: safe(row.label) }));
   }
 
   /** Speaks to the owner and waits for the send (order guaranteed); a failure only becomes a log. */

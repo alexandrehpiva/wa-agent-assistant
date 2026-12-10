@@ -12,6 +12,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NOTIFY_KINDS, type NotifyKind } from "../../core/agent-ports.js";
 import { EnvKey } from "../../core/env.js";
+import { t } from "../../i18n/index.js";
 import { MAX_ATTACHMENT_PATH_CHARS, MAX_NOTIFY_ATTACHMENTS } from "./attachments.js";
 import { DEFAULT_NOTIFY_CONFIG, type NotifyDenialReason } from "./config.js";
 
@@ -40,26 +41,30 @@ export interface NotifyServerOptions {
   maxChars?: number;
 }
 
-const DENIAL_HINT: Readonly<Record<string, string>> = {
-  token_unknown: "This run has no notify permission. Do not retry.",
-  token_expired:
-    "This notify permission ended with its run. Do not retry; the user is talking to you directly.",
-  token_exhausted: "No notify calls left for this run. Do not retry.",
-  muted: "The user muted notifications for this session. Do not retry.",
-  disabled: "Notifications are disabled. Do not retry.",
-  depth_exceeded: "Notifications are not available at this delegation depth. Do not retry.",
-  text_too_long: "The text is too long. Send a shorter one.",
-  empty_text: "The text is empty.",
-  rate_limited_session: "Too many notifications from this session. Do not retry now.",
-  rate_limited_global: "Too many notifications overall. Do not retry now.",
-  rate_limited_progress: "Progress notices are limited. Do not retry now.",
-  kind_disabled: "This kind is disabled. Use question or final_report.",
-  attachment_invalid:
-    "An attachment was refused (see detail); nothing was sent. Fix or drop the attachment and send again.",
-  invalid_kind: "Invalid call. Use kind question or final_report.",
-  session_mismatch: "Rejected.",
-  unavailable: "The notification service is unavailable. Keep your normal answer in the chat history.",
-};
+/** Hint for the model, per denial reason (the text is in the owner's language). */
+const DENIAL_HINT_KEY = {
+  token_unknown: "sessionsNotify.mcpServer.denialHint.tokenUnknown",
+  token_expired: "sessionsNotify.mcpServer.denialHint.tokenExpired",
+  token_exhausted: "sessionsNotify.mcpServer.denialHint.tokenExhausted",
+  muted: "sessionsNotify.mcpServer.denialHint.muted",
+  disabled: "sessionsNotify.mcpServer.denialHint.disabled",
+  depth_exceeded: "sessionsNotify.mcpServer.denialHint.depthExceeded",
+  text_too_long: "sessionsNotify.mcpServer.denialHint.textTooLong",
+  empty_text: "sessionsNotify.mcpServer.denialHint.emptyText",
+  rate_limited_session: "sessionsNotify.mcpServer.denialHint.rateLimitedSession",
+  rate_limited_global: "sessionsNotify.mcpServer.denialHint.rateLimitedGlobal",
+  rate_limited_progress: "sessionsNotify.mcpServer.denialHint.rateLimitedProgress",
+  kind_disabled: "sessionsNotify.mcpServer.denialHint.kindDisabled",
+  attachment_invalid: "sessionsNotify.mcpServer.denialHint.attachmentInvalid",
+  invalid_kind: "sessionsNotify.mcpServer.denialHint.invalidKind",
+  session_mismatch: "sessionsNotify.mcpServer.denialHint.rejected",
+  unavailable: "sessionsNotify.mcpServer.denialHint.unavailable",
+} as const;
+
+function denialHint(reason: string): string {
+  const key = DENIAL_HINT_KEY[reason as keyof typeof DENIAL_HINT_KEY];
+  return key ? t(key) : t("sessionsNotify.mcpServer.denialHint.rejected");
+}
 
 function result(reply: NotifyToolReply): CallToolResult {
   if (reply.accepted) return { content: [{ type: "text", text: JSON.stringify({ accepted: true }) }] };
@@ -71,7 +76,7 @@ function result(reply: NotifyToolReply): CallToolResult {
         text: JSON.stringify({
           accepted: false,
           reason: reply.reason,
-          hint: DENIAL_HINT[reply.reason] ?? "Rejected.",
+          hint: denialHint(reply.reason),
           ...(reply.detail ? { detail: reply.detail } : {}),
         }),
       },

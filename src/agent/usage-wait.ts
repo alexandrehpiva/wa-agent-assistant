@@ -11,6 +11,7 @@
  * inbox validity (`assistant.inbox.messageTtlHours`): they are not run, only kept and listed.
  */
 import type { Clock, InboxRow, InboxStatus } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import type { LimitVerdict } from "./limits.js";
 
 /** What the pipeline needs from the resumer. */
@@ -169,7 +170,12 @@ export class UsageWaitResumer implements UsageWaitPort {
     const ids = [...this.waiting];
     this.waiting.clear();
     await this.deps.announce(
-      `An account is available again. I am resuming ${ids.length === 1 ? "the request" : `the ${ids.length} requests`} I kept while every account was at its limit.`,
+      t("agentRuntime.usageWait.available", {
+        what:
+          ids.length === 1
+            ? t("agentRuntime.usageWait.theRequest")
+            : t("agentRuntime.usageWait.theRequests", { count: ids.length }),
+      }),
     );
     try {
       await pipeline.recoverLate({ ids });
@@ -205,7 +211,10 @@ export class UsageWaitResumer implements UsageWaitPort {
     }
     if (expired > 0) {
       await this.deps.announce(
-        `I did not resume ${expired} request(s) I kept during the usage limit because they are older than ${Math.round(this.deps.messageTtlMs() / HOUR_MS)} h. They are still stored (wa agent catch-up lists them).`,
+        t("agentRuntime.usageWait.expired", {
+          count: expired,
+          hours: Math.round(this.deps.messageTtlMs() / HOUR_MS),
+        }),
       );
     }
   }

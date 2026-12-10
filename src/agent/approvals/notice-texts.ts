@@ -6,6 +6,7 @@
  * `{count}`) so the notices work and can be tested on their own. The texts never come from the model, and
  * nothing here mentions a code, a token or the tool input.
  */
+import { t } from "../../i18n/index.js";
 
 export type LateReplyEnd = "expired" | "orphaned" | "cancelled" | "run_ended";
 
@@ -40,12 +41,16 @@ const HOUR = 60 * MINUTE;
 /** "about 40 minutes ago", "almost an hour ago", "about 3 hours ago", "yesterday". */
 export function humanElapsed(ms: number): string {
   const elapsed = Math.max(0, ms);
-  if (elapsed < 2 * MINUTE) return "just now";
-  if (elapsed < 50 * MINUTE) return `about ${Math.round(elapsed / (5 * MINUTE)) * 5 || 5} minutes ago`;
-  if (elapsed < 80 * MINUTE) return "almost an hour ago";
-  if (elapsed < 22 * HOUR) return `about ${Math.round(elapsed / HOUR)} hours ago`;
-  if (elapsed < 48 * HOUR) return "yesterday";
-  return `about ${Math.round(elapsed / (24 * HOUR))} days ago`;
+  if (elapsed < 2 * MINUTE) return t("approvalsCards.noticeTexts.elapsed.justNow");
+  if (elapsed < 50 * MINUTE)
+    return t("approvalsCards.noticeTexts.elapsed.aboutMinutesAgo", {
+      minutes: Math.round(elapsed / (5 * MINUTE)) * 5 || 5,
+    });
+  if (elapsed < 80 * MINUTE) return t("approvalsCards.noticeTexts.elapsed.almostAnHourAgo");
+  if (elapsed < 22 * HOUR)
+    return t("approvalsCards.noticeTexts.elapsed.aboutHoursAgo", { hours: Math.round(elapsed / HOUR) });
+  if (elapsed < 48 * HOUR) return t("approvalsCards.noticeTexts.elapsed.yesterday");
+  return t("approvalsCards.noticeTexts.elapsed.aboutDaysAgo", { days: Math.round(elapsed / (24 * HOUR)) });
 }
 
 /** Cuts at the limit without splitting a word and without trailing whitespace. */
@@ -57,25 +62,17 @@ export function truncateAtWord(text: string, max: number): string {
   return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}...`;
 }
 
-const LATE_YES =
-  "It has been a while ({ago}) since I asked you about this: {action}. Since the deadline has passed, I did nothing. If you still want it, ask me again.";
-const LATE_YES_NO_SUMMARY =
-  "It has been a while ({ago}) since I asked you about that. Since the deadline has passed, I did nothing. If you still want it, ask me again.";
-const LATE_NO = "Alright, I dropped it.";
-const RESTART =
-  "I restarted while {count} thing(s) were waiting for your answer, so I did none of them. If you still want them, ask me again.";
-
 /** Default set of notices (one sentence per situation); `prompts.ts` provides the production templates. */
 export const placeholderNoticeTexts: ApprovalNoticeTexts = {
   lateReply(info) {
-    if (info.verb === "no") return LATE_NO;
+    if (info.verb === "no") return t("approvalsCards.noticeTexts.lateNo");
     const action = truncateAtWord(info.summary, 120);
-    return fillTemplate(action ? LATE_YES : LATE_YES_NO_SUMMARY, {
-      ago: humanElapsed(info.elapsedMs),
-      action,
-    });
+    const ago = humanElapsed(info.elapsedMs);
+    return action
+      ? t("approvalsCards.noticeTexts.lateYes", { ago, action })
+      : t("approvalsCards.noticeTexts.lateYesNoSummary", { ago });
   },
   restart(info) {
-    return fillTemplate(RESTART, { count: String(info.count) });
+    return t("approvalsCards.noticeTexts.restart", { count: info.count });
   },
 };

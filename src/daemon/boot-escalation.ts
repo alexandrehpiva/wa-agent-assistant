@@ -18,6 +18,7 @@ import {
   type EffectiveConfig,
 } from "../agent/human-gate/index.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 export const DENIAL_MEMORY_MS = 24 * 3_600_000;
 
@@ -129,17 +130,13 @@ export async function raiseBootEscalation(deps: BootEscalationDeps): Promise<Boo
       { reason: reason || "denied" },
       "config.json escalation was not confirmed; keeping the approved values",
     );
-    deps.tell(
-      `I could not get confirmation for the configuration change (${words}), so I am keeping the safer settings. If you still want to apply it, ask me again.`,
-    );
+    deps.tell(t("daemon.bootEscalation.notConfirmed", { words }));
     return "denied";
   }
   const current = await deps.reloadDisk();
   if (!sameConfig(current, deps.proposed)) {
     deps.log.warn({}, "config.json changed again while waiting for the code; keeping the approved values");
-    deps.tell(
-      "The configuration file changed again while I was waiting for the code, so I applied nothing and am keeping the safer settings.",
-    );
+    deps.tell(t("daemon.bootEscalation.changedAgain"));
     return "stale";
   }
   await deps.apply(deps.proposed);

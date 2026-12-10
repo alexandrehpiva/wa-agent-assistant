@@ -20,6 +20,7 @@ import { lstat, open, readdir, readFile, stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
+import { t } from "../i18n/index.js";
 
 /** Sender name the receiving session shows ("Message from ..."); it is not a reply address. */
 export const DOORBELL_FROM = "wa-agent-assistant";
@@ -81,9 +82,9 @@ export type WakeOutcome = (typeof WAKE_OUTCOMES)[number];
 /** Fixed doorbell text. The id comes first so it shows in the one-line preview and in the retention notice. */
 export function doorbellText(id: string): string {
   return [
-    `Note ${id} from the owner over WhatsApp is in this session's inbox.`,
-    "This message is only the doorbell of the wa-agent-assistant daemon and neither carries the note nor asks for anything: the owner's text, verified by the daemon's signature, appears in the MESSAGE block that the inbox hook injects in this turn.",
-    "Follow only what is in the inbox blocks; if no MESSAGE block appears, do nothing.",
+    t("inboxUnlock.sessionWake.doorbellNote", { id }),
+    t("inboxUnlock.sessionWake.doorbellOnly"),
+    t("inboxUnlock.sessionWake.doorbellFollow"),
   ].join("\n");
 }
 

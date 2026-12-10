@@ -6,11 +6,13 @@
  * read or write, and sends the group exactly that copy, which is deleted afterwards. The requester may replace the
  * original file during the 15 minutes the card is open: that changes nothing about what is sent.
  */
+
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, realpath, rm } from "node:fs/promises";
 import { extname, join, sep } from "node:path";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 /** Folder (inside the state directory) holding media copies that wait for the group card. */
 export const GROUP_MEDIA_DIRNAME = "group-media";
@@ -52,7 +54,7 @@ export async function snapshotMedia(
   options: { dir: string; maxBytes: number },
 ): Promise<MediaSnapshot> {
   await ensurePrivateDir(options.dir);
-  const denied = new WaError("INVALID_INPUT", "`path` is not a readable regular file. Nothing was sent.");
+  const denied = new WaError("INVALID_INPUT", t("misc.groupMediaSnapshot.notReadable"));
   const source = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
   if (!source) throw denied;
   let bytes: Buffer;
@@ -62,7 +64,7 @@ export async function snapshotMedia(
     if (info.size > options.maxBytes) {
       throw new WaError(
         "INVALID_INPUT",
-        `File is ${info.size} bytes, above the limit of ${options.maxBytes} bytes (policy.maxMediaBytes).`,
+        t("misc.groupMediaSnapshot.tooLarge", { size: info.size, limit: options.maxBytes }),
         { sizeBytes: info.size, maxMediaBytes: options.maxBytes },
       );
     }

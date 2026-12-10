@@ -31,6 +31,7 @@ import type {
   SelfChatSender,
 } from "../../core/agent-ports.js";
 import type { ActorKind } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import { newSelfMessageId } from "../approvals/late-reply-notice.js";
 import { classifyReply, ReplyClass } from "../approvals/reply-grammar.js";
 
@@ -86,39 +87,44 @@ interface OpenCard {
 }
 
 const HEADERS: Readonly<Record<GroupSendAction, (group: string) => string>> = {
-  send_text: (g) => `I will send this to the group ${g}:`,
-  send_media: (g) => `I will send this to the group ${g}:`,
-  send_location: (g) => `I will send this to the group ${g}:`,
-  send_contact: (g) => `I will send this to the group ${g}:`,
-  send_poll: (g) => `I will send this to the group ${g}:`,
-  send_forward: (g) => `I will forward this to the group ${g}:`,
-  send_edit: (g) => `I will edit one of my messages in the group ${g}:`,
-  send_delete: (g) => `I will delete a message in the group ${g}:`,
-  react: (g) => `I will react in the group ${g}:`,
-  group_create: (g) => `I will create a new group called ${g}:`,
-  group_update: (g) => `I will change the group ${g}:`,
-  group_participants: (g) => `I will change the participants of the group ${g}:`,
-  group_leave: (g) => `I will leave the group ${g}.`,
+  send_text: (g) => t("agentChat.groupSendCards.headers.sendText", { group: g }),
+  send_media: (g) => t("agentChat.groupSendCards.headers.sendText", { group: g }),
+  send_location: (g) => t("agentChat.groupSendCards.headers.sendText", { group: g }),
+  send_contact: (g) => t("agentChat.groupSendCards.headers.sendText", { group: g }),
+  send_poll: (g) => t("agentChat.groupSendCards.headers.sendText", { group: g }),
+  send_forward: (g) => t("agentChat.groupSendCards.headers.forward", { group: g }),
+  send_edit: (g) => t("agentChat.groupSendCards.headers.edit", { group: g }),
+  send_delete: (g) => t("agentChat.groupSendCards.headers.delete", { group: g }),
+  react: (g) => t("agentChat.groupSendCards.headers.react", { group: g }),
+  group_create: (g) => t("agentChat.groupSendCards.headers.create", { group: g }),
+  group_update: (g) => t("agentChat.groupSendCards.headers.update", { group: g }),
+  group_participants: (g) => t("agentChat.groupSendCards.headers.participants", { group: g }),
+  group_leave: (g) => t("agentChat.groupSendCards.headers.leave", { group: g }),
 };
 
 /**
  * Who is asking. The daemon knows the assistant and the daemon itself; MCP, terminal and session are what the
  * client ITSELF declared in the connection header (this is not authentication), and the card says so.
  */
-const ACTOR_WORDS: Readonly<Record<ActorKind | "daemon", string>> = {
-  assistant: "the assistant",
-  mcp: "a Claude Code session (MCP), as the client itself declared",
-  cli: "the terminal (wa command), as the client itself declared",
-  session: "a Claude Code session, as the client itself declared",
-  daemon: "the daemon",
-};
+function actorWords(actor: ActorKind | "daemon"): string {
+  switch (actor) {
+    case "assistant":
+      return t("agentChat.groupSendCards.actors.assistant");
+    case "mcp":
+      return t("agentChat.groupSendCards.actors.mcp");
+    case "cli":
+      return t("agentChat.groupSendCards.actors.cli");
+    case "session":
+      return t("agentChat.groupSendCards.actors.session");
+    case "daemon":
+      return t("agentChat.groupSendCards.actors.daemon");
+  }
+}
 
 /** Card warning for a request made by a run that read third-party content (same sentence as the approval request). */
-export const GROUP_CARD_TAINT_WARNING =
-  "This request came from other people's content, not from you, so check it carefully.";
+export const groupCardTaintWarning = (): string => t("agentChat.groupSendCards.taintWarning");
 /** How to answer when a bare digit does not count. */
-const QUOTE_ONLY_LINE =
-  "To answer, quote THIS message (swipe to reply) with 1, 2 or the adjustment; a bare 1 does not count in this case.";
+const quoteOnlyLine = (): string => t("agentChat.groupSendCards.quoteOnlyLine");
 
 function isAdmin(action: GroupSendAction): boolean {
   return action.startsWith("group_");
@@ -127,16 +133,18 @@ function isAdmin(action: GroupSendAction): boolean {
 /** Card text: group (with disambiguator and same-name warning), exact content, who asked and the three answers. */
 export function groupCardText(request: GroupSendConfirmRequest, options: { tainted?: boolean } = {}): string {
   const header = HEADERS[request.action](request.groupLabel);
-  const ask = isAdmin(request.action) ? "Can I do it?" : "Can I send it?";
+  const ask = isAdmin(request.action)
+    ? t("agentChat.groupSendCards.askAdmin")
+    : t("agentChat.groupSendCards.askSend");
   return [
     header,
     ...(request.groupWarning ? [request.groupWarning] : []),
     ...(request.action === "group_leave" ? [] : ["", request.body]),
     "",
-    `Requested by: ${ACTOR_WORDS[request.actor]}.`,
-    ...(options.tainted ? [GROUP_CARD_TAINT_WARNING] : []),
-    `${ask} 1 yes, 2 no, or write the adjustment.`,
-    ...(options.tainted ? [QUOTE_ONLY_LINE] : []),
+    t("agentChat.groupSendCards.requestedBy", { actor: actorWords(request.actor) }),
+    ...(options.tainted ? [groupCardTaintWarning()] : []),
+    t("agentChat.groupSendCards.answerLine", { ask }),
+    ...(options.tainted ? [quoteOnlyLine()] : []),
   ].join("\n");
 }
 
@@ -173,9 +181,7 @@ export class GroupSendCards implements GroupSendConfirmer {
     const onAbort = (): void => {
       if (!this.open.has(id)) return;
       card.settle({ kind: "cancelled" });
-      this.notice(
-        `The request for the group ${request.groupLabel} was cancelled before your answer (the requester stopped). I sent nothing.`,
-      );
+      this.notice(t("agentChat.groupSendCards.cancelled", { group: request.groupLabel }));
     };
     const card: OpenCard = {
       id,
@@ -227,9 +233,7 @@ export class GroupSendCards implements GroupSendConfirmer {
     cancelTimer = this.deps.clock.setTimer(() => {
       if (!this.open.has(id)) return;
       card.settle({ kind: "expired" });
-      this.notice(
-        `The request for the group ${request.groupLabel} expired without an answer. I sent nothing.`,
-      );
+      this.notice(t("agentChat.groupSendCards.expired", { group: request.groupLabel }));
     }, this.ttlMs);
     signal?.addEventListener("abort", onAbort, { once: true });
     this.log("info", "group_card_opened", {
@@ -262,23 +266,22 @@ export class GroupSendCards implements GroupSendConfirmer {
    */
   answer(id: string, choice: GroupCardChoice): string {
     const card = this.open.get(id);
-    if (!card) return "That group send request is no longer open. I sent nothing through it.";
+    if (!card) return t("agentChat.groupSendCards.noLongerOpen");
     const group = card.request.groupLabel;
     switch (choice.kind) {
       case "yes":
         card.settle({ kind: "approved", contentHash: card.request.contentHash });
         return isAdmin(card.request.action)
-          ? `Done, I am doing it now in the group ${group}.`
-          : `Done, it is going to the group ${group} now, exactly as I showed it.`;
+          ? t("agentChat.groupSendCards.doingNow", { group })
+          : t("agentChat.groupSendCards.goingNow", { group });
       case "no":
         card.settle({ kind: "declined" });
-        return `All right, I sent nothing to the group ${group}.`;
+        return t("agentChat.groupSendCards.declined", { group });
       case "adjust": {
         const instruction = choice.instruction.trim().slice(0, ADJUST_MAX_CHARS);
-        if (instruction === "")
-          return "I did not understand the adjustment. Answer 1, 2 or write what to change.";
+        if (instruction === "") return t("agentChat.groupSendCards.adjustNotUnderstood");
         card.settle({ kind: "adjust", instruction });
-        return `Got it, I asked for the adjustment. The new text comes back for you to confirm before it goes to the group ${group}.`;
+        return t("agentChat.groupSendCards.adjustAsked", { group });
       }
     }
   }
@@ -315,12 +318,12 @@ export class GroupSendCards implements GroupSendConfirmer {
   quoteHint(reason: UnquotedRefusal, total: number): string {
     switch (reason) {
       case "several_pending":
-        return `There are ${total} requests waiting for your answer. Answer by quoting the request message (swipe to reply) with 1 or 2.`;
+        return t("agentChat.groupSendCards.severalPending", { total });
       case "tainted":
-        return "This group send request came from other people's content, so only an answer quoting the card (swipe to reply) with 1, 2 or the adjustment counts. I sent nothing.";
+        return t("agentChat.groupSendCards.tainted");
       case "not_last":
       case "answer_before_card":
-        return "Other messages arrived after the group send request, so I am not sure what you answered. Answer by quoting the card (swipe to reply) with 1, 2 or the adjustment. I sent nothing.";
+        return t("agentChat.groupSendCards.notLast");
     }
   }
 

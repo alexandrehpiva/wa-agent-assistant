@@ -24,6 +24,7 @@ import { constants } from "node:fs";
 import { access, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Transcriber } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { AudioError } from "./errors.js";
 import { minimalEnv, runProcess } from "./run-process.js";
 import { SerialQueue } from "./serial-queue.js";
@@ -166,13 +167,16 @@ export class WhisperCppTranscriber implements Transcriber {
     opts: { language: string | "auto"; signal: AbortSignal; prompt?: string },
   ): Promise<{ text: string; language: string | null; durationMs: number }> {
     if (opts.language !== "auto" && !LANGUAGE_CODE.test(opts.language)) {
-      return Promise.reject(new AudioError("transcription_failed", "invalid language code"));
+      return Promise.reject(
+        new AudioError("transcription_failed", t("voice.whisperCppTranscriber.invalidLanguageCode")),
+      );
     }
     return this.queue
       .run(() => this.runOnce(wavPath, opts), opts.signal)
       .catch((error) => {
         if (error instanceof AudioError) throw error;
-        if (opts.signal.aborted) throw new AudioError("aborted", "transcription was cancelled");
+        if (opts.signal.aborted)
+          throw new AudioError("aborted", t("voice.whisperCppTranscriber.transcriptionCancelled"));
         throw error;
       });
   }
@@ -182,7 +186,7 @@ export class WhisperCppTranscriber implements Transcriber {
     opts: { language: string; signal: AbortSignal; prompt?: string },
   ): Promise<{ text: string; language: string | null; durationMs: number }> {
     if (!(await isFile(this.options.modelPath)))
-      throw new AudioError("unavailable", "the whisper.cpp model is not installed");
+      throw new AudioError("unavailable", t("voice.whisperCppTranscriber.modelNotInstalled"));
     const durationMs = (await wavDurationMs(wavPath)) ?? 0;
     let parsed = await this.runWhisper(wavPath, opts.language, opts.prompt, opts.signal);
     if (
@@ -219,14 +223,19 @@ export class WhisperCppTranscriber implements Transcriber {
       const missing = result.spawnError.code === "ENOENT" || result.spawnError.code === "EACCES";
       throw new AudioError(
         missing ? "unavailable" : "transcription_failed",
-        missing ? "whisper.cpp is not installed" : "could not start whisper.cpp",
+        missing
+          ? t("voice.whisperCppTranscriber.notInstalled")
+          : t("voice.whisperCppTranscriber.couldNotStart"),
       );
     }
     if (result.killedBy === "timeout")
-      throw new AudioError("timeout", "transcription timed out", { timeoutMs: this.timeoutMs });
-    if (result.killedBy === "abort") throw new AudioError("aborted", "transcription was cancelled");
+      throw new AudioError("timeout", t("voice.whisperCppTranscriber.timedOut"), {
+        timeoutMs: this.timeoutMs,
+      });
+    if (result.killedBy === "abort")
+      throw new AudioError("aborted", t("voice.whisperCppTranscriber.transcriptionCancelled"));
     if (result.exitCode !== 0)
-      throw new AudioError("transcription_failed", "whisper.cpp exited with an error", {
+      throw new AudioError("transcription_failed", t("voice.whisperCppTranscriber.exitedWithError"), {
         exitCode: result.exitCode,
       });
     const json = await readFile(jsonPath, "utf8").catch(() => null);
@@ -235,7 +244,8 @@ export class WhisperCppTranscriber implements Transcriber {
       language: null,
       endMs: null,
     };
-    if (parsed.text.length === 0) throw new AudioError("empty_transcript", "no speech was detected");
+    if (parsed.text.length === 0)
+      throw new AudioError("empty_transcript", t("voice.whisperCppTranscriber.noSpeech"));
     return parsed;
   }
 
@@ -245,13 +255,22 @@ export class WhisperCppTranscriber implements Transcriber {
     try {
       await access(this.options.command, constants.X_OK);
     } catch {
-      return { ok: false, detail: `whisper.cpp not found or not executable (${this.options.command})` };
+      return {
+        ok: false,
+        detail: t("voice.whisperCppTranscriber.notFoundOrNotExecutable", { command: this.options.command }),
+      };
     }
     const info = await stat(this.options.modelPath).catch(() => null);
     if (!info?.isFile())
-      return { ok: false, detail: `whisper.cpp model ${model} missing (${this.options.modelPath})` };
+      return {
+        ok: false,
+        detail: t("voice.whisperCppTranscriber.modelMissing", { model, modelPath: this.options.modelPath }),
+      };
     const mb = Math.round(info.size / 1_000_000);
-    return { ok: true, detail: `whisper.cpp ${model} installed (${this.options.command}; model ${mb} MB)` };
+    return {
+      ok: true,
+      detail: t("voice.whisperCppTranscriber.installed", { model, command: this.options.command, mb }),
+    };
   }
 }
 

@@ -25,9 +25,11 @@ import {
   updatePolicyConfig,
 } from "../daemon/config.js";
 import { groupRunsDoctorChecks } from "../daemon/group-runs-doctor.js";
+import { readLanguage, saveLanguage } from "../daemon/language-config.js";
 import { DaemonAlreadyRunningError } from "../daemon/lock.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
 import { runWatchDoctor } from "../daemon/watch-doctor.js";
+import { t } from "../i18n/index.js";
 import { wakeDoctorChecks } from "../inbox/wake-doctor.js";
 import {
   DEFAULT_MIN_CLAUDE_VERSION,
@@ -89,8 +91,8 @@ export async function promptGateCodeHidden(info: { words: string; attempt: numbe
   if (!process.stdin.isTTY || !process.stderr.isTTY) return null;
   const lead =
     info.attempt === 1
-      ? `To ${info.words}, type the 6-digit code from your authenticator app: `
-      : "That code did not work. Type the next 6-digit code: ";
+      ? t("cliCore.runtime.promptCodeWords", { words: info.words })
+      : t("cliCore.runtime.codeNotWorked");
   return readHidden(lead);
 }
 
@@ -280,7 +282,7 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
         const self = deps.selfPid ?? process.pid;
         if (jobPid !== self) {
           // Outside launchd (manual or detached): do not fight the daemon that is already running.
-          notice(`wa daemon: ${error.message} Exiting with code 0; the other daemon keeps running.`);
+          notice(t("cliCore.runtime.daemonExitNotice", { message: error.message }));
           return;
         }
         // I am the launchd daemon and another process holds the lock: it is a stray daemon (launchd runs only one
@@ -290,19 +292,17 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
         if (!confirmed || holder === null) {
           throw new WaError(
             "NOT_CONNECTED",
-            `launchd daemon: another process (pid ${holder ?? "?"}) holds the daemon lock and could not be confirmed as a wa daemon of ${paths.stateDir}; exiting non-zero so launchd retries.`,
+            t("cliCore.runtime.launchdLockUnconfirmed", { holder: holder ?? "?", stateDir: paths.stateDir }),
             { reason: "lock_held_unconfirmed" },
           );
         }
-        notice(
-          `wa daemon (launchd): a stray daemon outside launchd (pid ${holder}) holds the lock; asked it to exit (SIGTERM) and taking over.`,
-        );
+        notice(t("cliCore.runtime.strayTakeover", { holder }));
         kill(holder, "SIGTERM");
         await waitStopped(holder);
         if (isAlive(holder) || (await fetchHealth(paths.socketPath)) !== null) {
           throw new WaError(
             "NOT_CONNECTED",
-            `launchd daemon: the stray daemon (pid ${holder}) did not stop within ${stopWaitMs} ms; exiting non-zero so launchd retries.`,
+            t("cliCore.runtime.launchdStrayNotStopped", { holder, ms: stopWaitMs }),
             { reason: "stray_did_not_stop" },
           );
         }
@@ -353,6 +353,7 @@ export function createRealDeps(home: string | undefined): CliDeps {
     daemonRunning: () => isDaemonRunning(home),
     connectionStatus: () => new DaemonClient({ homeDir: home, actor: "cli" }).status(),
     assistantChecks: () => assistantDoctorChecks(paths, home),
+    language: async () => ({ env: readEnv(EnvKey.AgentLang), config: await readLanguage(paths) }),
     encryptionChecks: async () => {
       // FileVault off, already accepted by the user, is not pending (unreadable config = normal warning).
       const accepted = await loadAssistantConfig(paths)
@@ -370,10 +371,10 @@ export function createRealDeps(home: string | undefined): CliDeps {
       const summary = summarizeRuns(runs, Date.now() - 24 * 3_600_000);
       return [
         {
-          name: "Assistant runs",
+          name: t("cliCore.runtime.assistantRuns"),
           status: summary.latestFailed ? "warn" : "ok",
           detail: runsSummaryLine(summary, zone),
-          ...(summary.failed > 0 ? { fix: "See them with `wa agent trace list`." } : {}),
+          ...(summary.failed > 0 ? { fix: t("cliCore.runtime.seeTrace") } : {}),
         },
       ];
     },
@@ -428,15 +429,28 @@ export function createRealDeps(home: string | undefined): CliDeps {
         // directly and the escalation diff runs on the next start.
         if (await isDaemonRunning(home)) {
           if (!hasTerminal()) {
-            process.stderr.write(
-              "No terminal: if the change loosens the policy, the code is requested from the account owner on WhatsApp and this command waits for the answer (up to 10 minutes).\n",
-            );
+            process.stderr.write(t("cliCore.runtime.noTerminalPolicy"));
           }
           const policy = await cliClient(home).callModule<PolicyConfig>("policyUpdate", { patch });
           return { policy, reloaded: true };
         }
         const policy = await updatePolicyConfig(paths, patch as PolicyPatch);
         return { policy, reloaded: false };
+      },
+    },
+    language: {
+      configPath: paths.configPath,
+      read: async () => ({ env: readEnv(EnvKey.AgentLang), config: await readLanguage(paths) }),
+      save: async (locale) => {
+        await saveLanguage(paths, locale);
+        // A running daemon reloads the file (the language is outside the approved configuration: no dialog for it).
+        if (!(await isDaemonRunning(home))) return { reloaded: false };
+        try {
+          await cliClient(home).reloadConfig();
+          return { reloaded: true };
+        } catch (error) {
+          return { reloaded: false, reloadError: error instanceof Error ? error.message : String(error) };
+        }
       },
     },
     doctorEnv,
@@ -498,7 +512,7 @@ export async function assistantDoctorChecks(
   const config = await loadAssistantConfig(paths);
   if (!config.enabled) {
     return [
-      { name: "Assistant", status: "ok", detail: "disabled (assistant.enabled is false)" },
+      { name: t("cliCore.runtime.assistantName"), status: "ok", detail: t("cliCore.runtime.disabled") },
       ...(await assistantBackendChecks(paths, home, config)),
     ];
   }
@@ -511,7 +525,7 @@ export async function assistantDoctorChecks(
     apiKeyPresent: Boolean(readEnv(EnvKey.AnthropicApiKey)),
     ffmpeg: async () => {
       const found = await findExecutable("ffmpeg", processEnv(), ["/opt/homebrew/bin", "/usr/local/bin"]);
-      if (!found) return { ok: false, detail: "ffmpeg not found" };
+      if (!found) return { ok: false, detail: t("cliCore.runtime.ffmpegNotFound") };
       try {
         await run(found, ["-version"], { timeout: 10_000 });
         return { ok: true, detail: found };
@@ -528,8 +542,16 @@ export async function assistantDoctorChecks(
             findExecutable,
           });
           const result = await transcriber.available();
-          const tempo = config.audio.tempo === 1 ? "" : `; tempo ${config.audio.tempo}x`;
-          return { ok: result.ok, detail: `${config.audio.transcriber.kind}: ${result.detail}${tempo}` };
+          const tempo =
+            config.audio.tempo === 1 ? "" : t("cliCore.runtime.tempoSuffix", { factor: config.audio.tempo });
+          return {
+            ok: result.ok,
+            detail: t("cliCore.runtime.transcriberDetail", {
+              kind: config.audio.transcriber.kind,
+              detail: result.detail,
+              tempo,
+            }),
+          };
         }
       : null,
     // The same speech parts as the daemon (venv, model, espeak-ng, absolute ffmpeg, `say` fallback).
@@ -595,20 +617,24 @@ export async function assistantDoctorChecks(
 async function bypassSettingsCheck(stateDir: string): Promise<DoctorCheck> {
   const records = await new BypassSettingsLedger(join(stateDir, BYPASS_SETTINGS_FILE)).list();
   if (records.length === 0) {
-    return { name: "Bypass settings", status: "ok", detail: "no bypass grant has a settings record" };
+    return {
+      name: t("cliCore.runtime.bypassName"),
+      status: "ok",
+      detail: t("cliCore.runtime.bypassNoRecord"),
+    };
   }
   const drifted = await findSettingsDrift(records);
   if (drifted.length === 0) {
     return {
-      name: "Bypass settings",
+      name: t("cliCore.runtime.bypassName"),
       status: "ok",
-      detail: `${records.length} grant(s), settings unchanged`,
+      detail: t("cliCore.runtime.grantsUnchanged", { count: records.length }),
     };
   }
   return {
-    name: "Bypass settings",
+    name: t("cliCore.runtime.bypassName"),
     status: "warn",
-    detail: `Claude settings changed since the bypass was granted: ${describeDrift(drifted)}`,
-    fix: "Review the changed settings (hooks, permissions). If they are yours, run `wa unlock revoke` and grant again to record the new state.",
+    detail: t("cliCore.runtime.settingsDrift", { drift: describeDrift(drifted) }),
+    fix: t("cliCore.runtime.settingsDriftFix"),
   };
 }

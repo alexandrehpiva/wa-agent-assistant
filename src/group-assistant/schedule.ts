@@ -10,6 +10,8 @@
  * what is missing, delete what is left over, and roll everything back if a step fails. A routine whose cron is not a
  * simple daily fire is only listed, never changed. Pausing and resuming recreate the slot with or without `--disabled`.
  */
+
+import { t } from "../i18n/index.js";
 import {
   MAX_DAILY_FIRES,
   type ROUTINE_TASK_KINDS,
@@ -130,11 +132,13 @@ export function cloneOf(name: string): string | null {
 }
 
 function describeSlots(slots: readonly { time: string; enabled: boolean }[]): string {
-  if (slots.length === 0) return "no schedule";
+  if (slots.length === 0) return t("groupAssistant.schedule.noSchedule");
   const times = [...slots].sort((a, b) => a.time.localeCompare(b.time));
   const paused = times.every((s) => !s.enabled);
-  const list = times.map((s) => (s.enabled || paused ? s.time : `${s.time} (off)`)).join(", ");
-  return paused ? `${list} (paused)` : list;
+  const list = times
+    .map((s) => (s.enabled || paused ? s.time : t("groupAssistant.schedule.slotOff", { time: s.time })))
+    .join(", ");
+  return paused ? t("groupAssistant.schedule.slotsPaused", { list }) : list;
 }
 
 interface Template {
@@ -412,8 +416,10 @@ function errorText(error: unknown): string {
 /** Short lines with the state of the routines, for the model's context. */
 export function describeViews(views: readonly ScheduleView[]): string[] {
   return views.map((view) => {
-    if (!view.found) return `${view.routine}: not found`;
+    if (!view.found) return t("groupAssistant.schedule.viewNotFound", { routine: view.routine });
     const slots = describeSlots(view.slots);
-    return `${view.routine}: ${slots}${view.editable ? "" : " (not a simple daily time: read only)"}`;
+    return view.editable
+      ? t("groupAssistant.schedule.viewLine", { routine: view.routine, slots })
+      : t("groupAssistant.schedule.viewLineReadOnly", { routine: view.routine, slots });
   });
 }

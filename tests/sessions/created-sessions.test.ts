@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ModuleRpcContext } from "../../src/core/agent-ports.js";
 import { prepareWorkDir } from "../../src/inbox/work-dir.js";
 import { normalizeSessionName } from "../../src/sessions/delegation.js";
-import { createSessionsDescriptor, EXISTING_SESSION_NOTE } from "../../src/sessions/descriptor.js";
+import { createSessionsDescriptor, existingSessionNote } from "../../src/sessions/descriptor.js";
 import {
   type DelegationEntry,
   MemoryDelegationStore,
@@ -218,7 +218,7 @@ describe("no twin session with the same name", () => {
       created: false,
       status: "existing_session",
       sessionId: CREATED,
-      note: EXISTING_SESSION_NOTE,
+      note: existingSessionNote(),
     });
     expect(String(out.sessionName)).toContain("<untrusted_session_content");
     await t.service.delegations.idle();

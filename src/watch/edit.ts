@@ -5,6 +5,7 @@
  * answer). A new target goes through the same candidate resolution as creation; the model picks nothing.
  */
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import type { WatchPatch } from "./store.js";
 import { maskTarget } from "./teams/mask.js";
 import { describeCron, safe } from "./text.js";
@@ -43,6 +44,8 @@ export interface EditResult {
   targets: WatchSpec["targets"] | null;
   /** What changes, in plain text, for the card and for the CLI reply. */
   changes: string[];
+  /** The subset of `changes` that adds targets (shown with the target list, not in the change list). */
+  addedChanges: string[];
 }
 
 function fold(text: string): string {
@@ -54,21 +57,34 @@ function fold(text: string): string {
 }
 
 function minText(sec: number): string {
-  return sec % 3600 === 0 && sec >= 3600 ? `${sec / 3600} h` : `${Math.round(sec / 60)} min`;
+  return sec % 3600 === 0 && sec >= 3600
+    ? t("watch.edit.hoursShort", { count: sec / 3600 })
+    : t("watch.text.minutesShort", { count: Math.round(sec / 60) });
 }
 
-const ACTION_NAMES: Record<WatchAction, string> = {
-  notify: "notify only",
-  suggest_reply: "suggest a reply",
-  summarize: "summarize",
-};
+function actionName(action: WatchAction): string {
+  switch (action) {
+    case "notify":
+      return t("watch.edit.action.notify");
+    case "suggest_reply":
+      return t("watch.edit.action.suggestReply");
+    case "summarize":
+      return t("watch.edit.action.summarize");
+  }
+}
 
-const TRIGGER_NAMES: Record<WatchTrigger, string> = {
-  inbound_quiet: "quiet chat",
-  keyword: "keyword",
-  unanswered: "unanswered message",
-  schedule: "scheduled digest",
-};
+function triggerName(trigger: WatchTrigger): string {
+  switch (trigger) {
+    case "inbound_quiet":
+      return t("watch.edit.trigger.inboundQuiet");
+    case "keyword":
+      return t("watch.edit.trigger.keyword");
+    case "unanswered":
+      return t("watch.edit.trigger.unanswered");
+    case "schedule":
+      return t("watch.edit.trigger.schedule");
+  }
+}
 
 /**
  * Applies the edit to the current watch and validates the whole result (the edited watch obeys the same limits
@@ -81,7 +97,9 @@ export function computeEdit(
   added: WatchSpec["targets"] = [],
 ): EditResult {
   const changes: string[] = [];
+  const addedChanges: string[] = [];
   const removeKeys = new Set((input.removeTargets ?? []).map(fold));
+  let targetsChanged = false;
   for (const label of input.removeTargets ?? []) {
     if (!current.some((t) => fold(t.label) === fold(label)))
       throw new WaError("NOT_FOUND", `the watch has no chat labeled "${label}"`, {
@@ -90,18 +108,27 @@ export function computeEdit(
   }
   const modes = new Map((input.groupModes ?? []).map((m) => [fold(m.label), m.groupMode]));
   const targets: WatchSpec["targets"] = [];
-  for (const t of current) {
-    if (removeKeys.has(fold(t.label))) {
-      changes.push(`remove ${safe(t.label)} (${maskTarget(t.chatJid)})`);
+  for (const target of current) {
+    if (removeKeys.has(fold(target.label))) {
+      changes.push(
+        t("watch.edit.removeTarget", { label: safe(target.label), chat: maskTarget(target.chatJid) }),
+      );
+      targetsChanged = true;
       continue;
     }
-    const mode = t.kind === "group" ? (modes.get(fold(t.label)) ?? t.groupMode) : "all";
-    if (t.kind === "group" && mode !== t.groupMode) {
+    const mode = target.kind === "group" ? (modes.get(fold(target.label)) ?? target.groupMode) : "all";
+    if (target.kind === "group" && mode !== target.groupMode) {
       changes.push(
-        `group ${safe(t.label)}: ${mode === "all" ? "every message" : "only when you are mentioned"} (was ${t.groupMode === "all" ? "every message" : "mentions only"})`,
+        t("watch.edit.groupMode", {
+          label: safe(target.label),
+          mode: mode === "all" ? t("watch.edit.groupEvery") : t("watch.edit.groupMentions"),
+          previous:
+            target.groupMode === "all" ? t("watch.edit.groupEvery") : t("watch.edit.groupMentionsOnly"),
+        }),
       );
+      targetsChanged = true;
     }
-    targets.push({ chatJid: t.chatJid, label: t.label, kind: t.kind, groupMode: mode });
+    targets.push({ chatJid: target.chatJid, label: target.label, kind: target.kind, groupMode: mode });
   }
   for (const label of modes.keys()) {
     if (!current.some((t) => fold(t.label) === label) && !added.some((a) => fold(a.label) === label))
@@ -112,7 +139,10 @@ export function computeEdit(
   for (const a of added) {
     const mode = modes.get(fold(a.label));
     targets.push(a.kind === "group" && mode && !a.groupMode ? { ...a, groupMode: mode } : a);
-    changes.push(`add ${safe(a.label)} (${maskTarget(a.chatJid)})`);
+    const line = t("watch.edit.addTarget", { label: safe(a.label), chat: maskTarget(a.chatJid) });
+    changes.push(line);
+    addedChanges.push(line);
+    targetsChanged = true;
   }
 
   const trigger = input.trigger ?? job.trigger;
@@ -155,56 +185,92 @@ export function computeEdit(
   const tc = spec.triggerConfig;
   if (spec.trigger !== job.trigger) {
     patch.trigger = spec.trigger;
-    changes.push(`trigger: ${TRIGGER_NAMES[spec.trigger]} (was ${TRIGGER_NAMES[job.trigger]})`);
+    changes.push(
+      t("watch.edit.triggerChanged", {
+        trigger: triggerName(spec.trigger),
+        previous: triggerName(job.trigger),
+      }),
+    );
   }
   if (JSON.stringify(tc) !== JSON.stringify(job.triggerConfig)) {
     patch.triggerConfig = { ...job.triggerConfig, ...tc };
     if (tc.keywords.join("|") !== job.triggerConfig.keywords.join("|"))
-      changes.push(`keywords: ${tc.keywords.map((k) => `"${safe(k)}"`).join(", ") || "none"}`);
+      changes.push(
+        t("watch.edit.keywords", {
+          keywords: tc.keywords.map((k) => `"${safe(k)}"`).join(", ") || t("watch.edit.none"),
+        }),
+      );
     if (tc.afterSec !== job.triggerConfig.afterSec)
-      changes.push(`unanswered for: ${minText(tc.afterSec)} (was ${minText(job.triggerConfig.afterSec)})`);
-    if (tc.cron !== job.triggerConfig.cron) changes.push(`digest schedule: ${describeCron(tc.cron)}`);
+      changes.push(
+        t("watch.edit.unansweredFor", {
+          after: minText(tc.afterSec),
+          previous: minText(job.triggerConfig.afterSec),
+        }),
+      );
+    if (tc.cron !== job.triggerConfig.cron)
+      changes.push(t("watch.edit.digestSchedule", { schedule: describeCron(tc.cron) }));
     if (tc.mentionNames.join("|") !== job.triggerConfig.mentionNames.join("|"))
       changes.push(
-        `names people call you by: ${tc.mentionNames.map(safe).join(", ") || "only the account name"}`,
+        t("watch.edit.mentionNames", {
+          names: tc.mentionNames.map(safe).join(", ") || t("watch.edit.onlyAccountName"),
+        }),
       );
     if (tc.groupCooldownSec !== job.triggerConfig.groupCooldownSec)
-      changes.push(`busy group interval: ${minText(tc.groupCooldownSec)}`);
+      changes.push(t("watch.edit.busyGroupInterval", { interval: minText(tc.groupCooldownSec) }));
   }
   if (spec.action !== job.action) {
     patch.action = spec.action;
-    changes.push(`action: ${ACTION_NAMES[spec.action]} (was ${ACTION_NAMES[job.action]})`);
+    changes.push(
+      t("watch.edit.actionChanged", { action: actionName(spec.action), previous: actionName(job.action) }),
+    );
   }
   if (spec.debounceSec !== job.debounceSec) {
     patch.debounceSec = spec.debounceSec;
-    changes.push(`silence: ${minText(spec.debounceSec)} (was ${minText(job.debounceSec)})`);
+    changes.push(
+      t("watch.edit.silence", { silence: minText(spec.debounceSec), previous: minText(job.debounceSec) }),
+    );
   }
   if (spec.ownerGraceSec !== job.ownerGraceSec) {
     patch.ownerGraceSec = spec.ownerGraceSec;
-    changes.push(`time for you to reply: ${minText(spec.ownerGraceSec)} (was ${minText(job.ownerGraceSec)})`);
+    changes.push(
+      t("watch.edit.ownerGrace", {
+        grace: minText(spec.ownerGraceSec),
+        previous: minText(job.ownerGraceSec),
+      }),
+    );
   }
   if (JSON.stringify(spec.activeWindow) !== JSON.stringify(job.activeWindow)) {
     patch.activeWindow = spec.activeWindow;
-    changes.push(`hours: ${describeWindow(spec.activeWindow)} (was ${describeWindow(job.activeWindow)})`);
+    changes.push(
+      t("watch.edit.hours", {
+        window: describeWindow(spec.activeWindow),
+        previous: describeWindow(job.activeWindow),
+      }),
+    );
   }
   if (spec.instructions !== job.instructions) {
     patch.instructions = spec.instructions;
-    changes.push(`instructions: ${spec.instructions ? safe(spec.instructions) : "none"}`);
+    changes.push(
+      t("watch.edit.instructions", {
+        instructions: spec.instructions ? safe(spec.instructions) : t("watch.edit.none"),
+      }),
+    );
   }
   if (JSON.stringify(spec.context) !== JSON.stringify(job.context)) {
     patch.context = spec.context;
     changes.push(
-      `context: last ${spec.context.messages} messages, ${spec.context.sessions.length} session(s), ${spec.context.paths.length} folder(s) or file(s)`,
+      t("watch.edit.context", {
+        messages: spec.context.messages,
+        sessions: spec.context.sessions.length,
+        paths: spec.context.paths.length,
+      }),
     );
     const work = spec.context.workSession ?? null;
     if (work !== (job.context.workSession ?? null))
       changes.push(
-        work ? `session that receives work requests: ${work.slice(0, 8)}` : "work requests: stop forwarding",
+        work ? t("watch.edit.workSession", { session: work.slice(0, 8) }) : t("watch.edit.stopForwarding"),
       );
   }
-  const targetsChanged = changes.some(
-    (c) => c.startsWith("remove ") || c.startsWith("add ") || c.startsWith("group "),
-  );
   if (changes.length === 0) throw new WaError("INVALID_INPUT", "nothing to change", { reason: "no_change" });
-  return { patch, targets: targetsChanged ? spec.targets : null, changes };
+  return { patch, targets: targetsChanged ? spec.targets : null, changes, addedChanges };
 }

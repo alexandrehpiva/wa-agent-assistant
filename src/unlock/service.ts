@@ -22,6 +22,7 @@ import type {
   UnlockTargetKind,
 } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import {
   buildGrantDialogDetails,
   lockMarker,
@@ -246,7 +247,7 @@ export class UnlockServiceImpl implements UnlockService {
   /** Grant from the Mac: only the `cli` actor, with the human-gate dialog. */
   async grant(input: GrantInput): Promise<GrantResult> {
     if (input.actor !== "cli") {
-      throw new WaError("POLICY_DENIED", "Only the owner CLI can grant an unlock here.", {
+      throw new WaError("POLICY_DENIED", t("unlockSecrets.service.refusals.onlyOwnerCli"), {
         actor: input.actor,
       });
     }
@@ -378,7 +379,11 @@ export class UnlockServiceImpl implements UnlockService {
         return {
           record,
           role: "standing" as const,
-          marker: lockMarker({ kind: "run_kind", id: record.targetId, name: "all sessions" }),
+          marker: lockMarker({
+            kind: "run_kind",
+            id: record.targetId,
+            name: t("unlockSecrets.service.allSessionsName"),
+          }),
           excludedSessionId: null,
         };
       }
@@ -388,7 +393,7 @@ export class UnlockServiceImpl implements UnlockService {
         return {
           record,
           role: "exclusion" as const,
-          marker: `no bypass: ${lockMarker(target)}`,
+          marker: t("unlockSecrets.service.noBypassMarker", { marker: lockMarker(target) }),
           excludedSessionId: excluded,
         };
       }
@@ -451,13 +456,15 @@ export class UnlockServiceImpl implements UnlockService {
     if (this.deps.supportedTargetKinds && !this.deps.supportedTargetKinds.includes(target.kind)) {
       throw new WaError(
         "POLICY_DENIED",
-        `This daemon does not launch runs of kind "${target.kind}", so an unlock for it would do nothing.`,
+        t("unlockSecrets.service.refusals.kindNotLaunched", { kind: target.kind }),
         { kind: target.kind },
       );
     }
     if (target.kind === "run_kind") {
       if (!isGrantableRunKind(target.id)) {
-        throw new WaError("POLICY_DENIED", "This kind of run can never be unlocked.", { kind: target.id });
+        throw new WaError("POLICY_DENIED", t("unlockSecrets.service.refusals.runKindNever"), {
+          kind: target.id,
+        });
       }
       return target;
     }
@@ -468,7 +475,7 @@ export class UnlockServiceImpl implements UnlockService {
     if (!SESSION_ID_PATTERN.test(target.id)) throw invalid("The session id must be a UUID.");
     const id = target.id.toLowerCase();
     if (this.deps.isMainConversationSession?.(id)) {
-      throw new WaError("POLICY_DENIED", "The main assistant conversation can never be unlocked.", {
+      throw new WaError("POLICY_DENIED", t("unlockSecrets.service.refusals.mainConversation"), {
         reason: "main_conversation",
       });
     }

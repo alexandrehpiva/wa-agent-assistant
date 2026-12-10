@@ -19,6 +19,7 @@ import type {
   ModuleMcpTool,
   ModuleRpcRoute,
 } from "../../core/agent-ports.js";
+import { t } from "../../i18n/index.js";
 import { PERMISSION_SERVER_NAME, PERMISSION_TOOL, PERMISSION_TOOL_NAME } from "../runner/launch-profile.js";
 import type { ApprovalRequestOptions } from "./approval-service.js";
 import { PERM_FAILURE, PERM_FAILURE_TEXT, type PermFailureClass } from "./perm-failures.js";
@@ -44,7 +45,7 @@ function toResponse(decision: ApprovalDecision): PermissionResponse {
     if (typeof updated === "object" && updated !== null && !Array.isArray(updated)) {
       return { behavior: "allow", updatedInput: updated as Record<string, unknown> };
     }
-    return { behavior: "deny", message: "The approved input has an unsupported shape." };
+    return { behavior: "deny", message: t("approvalsFlow.permissionTool.unsupportedInput") };
   }
   return { behavior: "deny", message: decision.message };
 }
@@ -171,7 +172,7 @@ export function createApprovalsModule(
     actors: ["assistant"],
     async call(input, ctx) {
       const service = resolve();
-      if (!service) return { behavior: "deny", message: "The assistant approvals are not available." };
+      if (!service) return { behavior: "deny", message: t("approvalsFlow.permissionTool.notAvailable") };
       return handlePermissionRequest(service, ctx.actor === "assistant" ? ctx.runId : null, input, {
         ...options,
         ...(ctx.signal ? { signal: ctx.signal } : {}),

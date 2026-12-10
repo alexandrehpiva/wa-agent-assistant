@@ -1,9 +1,10 @@
 # Configuration reference
 
-All settings live in `<state>/config.json` (mode 0600). The state directory is `$WA_AGENT_HOME`, or `~/.wa-agent` if unset; the `--home <dir>` flag of `wa` and `wa-mcp` overrides both. The file has two top-level keys:
+All settings live in `<state>/config.json` (mode 0600). The state directory is `$WA_AGENT_HOME`, or `~/.wa-agent` if unset; the `--home <dir>` flag of `wa` and `wa-mcp` overrides both. The file has three top-level keys:
 
 - `policy`: what agents and clients may do (always present, safe defaults).
 - `assistant`: the optional [assistant layer](ASSISTANT.md) (off by default).
+- `language`: the language of replies and command output, `"en-US"` (default) or `"pt-BR"`. See [Language](#language).
 
 Rules that apply to both:
 
@@ -22,7 +23,15 @@ wa policy disallow 5511900000000        # remove them
 
 `wa policy set` accepts list values comma-separated or space-separated, and booleans as `true|false|on|off|yes|no`. If the daemon is not running the change applies at next start. The `assistant` key has no CLI setter: edit the file, then reload with `kill -HUP <pid>` (pid from `wa daemon status`) or `wa daemon restart`.
 
-Environment variables: `WA_AGENT_HOME` (state directory), `WA_MCP_TOKEN` (bearer token for `wa-mcp --http`, at least 24 characters), `WA_GROUP_BROWSER` (browser executable for the group assistant). `WA_RUN_TOKEN` and `WA_NOTIFY_TOKEN` are set by the daemon for the assistant's child processes and are not for you to set.
+Environment variables: `WA_AGENT_LANG` (language, see below), `WA_AGENT_HOME` (state directory), `WA_MCP_TOKEN` (bearer token for `wa-mcp --http`, at least 24 characters), `WA_GROUP_BROWSER` (browser executable for the group assistant). `WA_RUN_TOKEN` and `WA_NOTIFY_TOKEN` are set by the daemon for the assistant's child processes and are not for you to set.
+
+## Language
+
+`language` is a top-level string: `"en-US"` (default) or `"pt-BR"`. The spellings `en` and `pt` are accepted and normalized. Any other value is rejected with a message listing the supported ones.
+
+The language in force is chosen in this order: the `WA_AGENT_LANG` environment variable, then `language` in `config.json`, then `en-US`. An unsupported value in the environment variable is ignored and `wa doctor` warns about it.
+
+The key is not part of the approved configuration: changing it never loosens anything, so it does not ask for the authenticator code. Change it with `wa lang set <locale>` or `/lang <locale>` in the chat (see [I18N.md](I18N.md#choosing-the-language)); a running daemon picks it up on reload without a restart. `wa install --language <locale>` writes it into a new config.
 
 ## `policy`
 

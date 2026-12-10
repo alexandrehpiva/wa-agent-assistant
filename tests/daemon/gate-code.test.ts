@@ -197,11 +197,11 @@ describe("GateCodeBridge", () => {
     const words =
       "add the number +55 11 90000-9999 (Alice, name saved in your contacts) to the list of who can receive messages sent by the agent";
 
-    const answer = b.askOwner({ action: "policy.update", words, requester: NO_TERMINAL_REQUESTER });
+    const answer = b.askOwner({ action: "policy.update", words, requester: NO_TERMINAL_REQUESTER() });
     await new Promise((r) => setTimeout(r, 0));
 
     expect(p.sent[0]).toBe(
-      `Unlock request made by ${NO_TERMINAL_REQUESTER}.\n\n` +
+      `Unlock request made by ${NO_TERMINAL_REQUESTER()}.\n\n` +
         `What changes: ${words}.\n\n` +
         "Only send the 6-digit code from your authenticator app if you made this request and this is exactly it. It is valid for 10 minutes. If you do not recognize the request, do not reply: it expires on its own and nothing changes.",
     );
@@ -218,7 +218,7 @@ describe("GateCodeBridge", () => {
     b.bind(p.value);
     const words = `add ${"the number +55 11 90000-0000 (no name saved in your contacts), ".repeat(4)}to the list`;
 
-    void b.askOwner({ action: "policy.update", words, requester: NO_TERMINAL_REQUESTER });
+    void b.askOwner({ action: "policy.update", words, requester: NO_TERMINAL_REQUESTER() });
     await new Promise((r) => setTimeout(r, 0));
 
     expect(p.sent[0]).toContain(words.trim());

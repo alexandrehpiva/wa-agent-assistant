@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CommandActions, CommandRouter, HELP_TEXT, parseCommand } from "../../../src/agent/commands.js";
+import { type CommandActions, CommandRouter, helpText, parseCommand } from "../../../src/agent/commands.js";
 import type { ApprovalMatch } from "../../../src/core/agent-ports.js";
 import { candidate } from "../pipeline/helpers.js";
 
@@ -37,13 +37,14 @@ describe("parseCommand", () => {
   it("given slash texts, when parsed, then name is lowercased and args trimmed; plain text is not a command", () => {
     expect(parseCommand("/Pause  going out ")).toEqual({ name: "pause", args: "going out" });
     expect(parseCommand("/status@bot")).toEqual({ name: "status", args: "" });
+    expect(parseCommand("/não A7K2")).toEqual({ name: "não", args: "A7K2" });
     expect(parseCommand("hello /pause")).toBeNull();
     expect(parseCommand("/home/user/file")).toBeNull();
   });
 });
 
 describe("CommandRouter /usage", () => {
-  it("given /usage, when handled, then the usage action answers without running the assistant, and the old Portuguese name is not a command", async () => {
+  it("given /usage, when handled, then the usage action answers without running the assistant, and the Portuguese alias /uso is the same command", async () => {
     const replies: string[] = [];
     const router = new CommandRouter();
     const ctx = (usage?: () => Promise<string>) => ({
@@ -75,11 +76,11 @@ describe("CommandRouter /usage", () => {
     expect(
       await router.handle(
         candidate({ text: "/uso" }),
-        ctx(async () => "NEVER"),
+        ctx(async () => "USO VIA ALIAS"),
       ),
-    ).toBe(false);
+    ).toBe(true);
 
-    expect(replies).toEqual(["USO", "USAGE 2", "/usage is not available in this daemon."]);
+    expect(replies).toEqual(["USO", "USAGE 2", "/usage is not available in this daemon.", "USO VIA ALIAS"]);
   });
 });
 
@@ -95,7 +96,7 @@ describe("CommandRouter", () => {
     expect(replies[2]).toBe("Cancelled the request in progress. Dropped 2 message(s) from the queue.");
     expect(replies).toContain("STATUS TEXT");
     expect(replies).toContain("Running it again.");
-    expect(replies).toContain(HELP_TEXT);
+    expect(replies).toContain(helpText());
   });
 
   it("given an unknown slash text such as a path, when handled, then it is not a command", async () => {
@@ -131,15 +132,15 @@ describe("CommandRouter", () => {
     expect(asked).toHaveLength(12);
   });
 
-  it("given the old Portuguese approval words, when handled, then they are neither approvals nor commands", async () => {
-    const { handle, asked, replies } = fixture({ matched: true, outcome: "approved" });
+  it("given the Portuguese approval words, when handled, then they are approvals like yes and no", async () => {
+    const { handle, asked } = fixture({ matched: true, outcome: "approved" });
 
     for (const text of ["sim A7K2", "/sim A7K2", "nao A7K2", "não A7K2", "/nao A7K2", "/não A7K2"]) {
-      expect(await handle(text), text).toBe(false);
+      expect(await handle(text), text).toBe(true);
     }
 
-    expect(asked).toEqual([]);
-    expect(replies).toEqual([]);
+    // The slash form of a known command goes with its canonical verb; the rest is passed as typed and the service parses it.
+    expect(asked).toEqual(["sim A7K2", "yes A7K2", "nao A7K2", "não A7K2", "no A7K2", "no A7K2"]);
   });
 
   it("given every approval outcome, when replied, then each has a distinct message", async () => {

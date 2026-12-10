@@ -13,6 +13,7 @@
  *   process, with clean state and a freshly fetched version.
  */
 import type { ConnectionState } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 export interface WatchdogOptions {
   notifyAfterMs: number;
@@ -138,38 +139,41 @@ export class ConnectionWatchdog {
 
 function minutes(ms: number): string {
   const m = Math.max(1, Math.round(ms / 60_000));
-  if (m < 60) return `${m} min`;
+  if (m < 60) return t("daemon.connectionWatchdog.duration.minutes", { count: m });
   const h = Math.floor(m / 60);
   const rest = m % 60;
-  return rest === 0 ? `${h} h` : `${h} h ${rest} min`;
+  return rest === 0
+    ? t("daemon.connectionWatchdog.duration.hours", { count: h })
+    : t("daemon.connectionWatchdog.duration.hoursMinutes", { hours: h, minutes: rest });
 }
 
 /** Text of the macOS notification (no message data; state only). */
 export function watchdogNotice(action: WatchdogAction): { title: string; body: string } {
   switch (action.kind) {
     case "notify_down": {
+      const reason = action.reason ?? t("daemon.connectionWatchdog.noReason");
       const why =
         action.state === "logged_out"
-          ? "The device was disconnected: scan the QR code again (wa login)."
+          ? t("daemon.connectionWatchdog.why.loggedOut")
           : action.state === "awaiting_login"
-            ? "Waiting for you to scan the QR code (wa login)."
+            ? t("daemon.connectionWatchdog.why.awaitingLogin")
             : action.state === "stopped"
-              ? `The connection stopped (${action.reason ?? "no reason given"}) and will not retry on its own: run wa doctor.`
-              : `Trying to reconnect (${action.reason ?? "no reason given"}). If it does not come back, I will restart the daemon myself.`;
+              ? t("daemon.connectionWatchdog.why.stopped", { reason })
+              : t("daemon.connectionWatchdog.why.reconnecting", { reason });
       return {
-        title: "WhatsApp assistant offline",
-        body: `No WhatsApp for ${minutes(action.downForMs)}. ${why}`,
+        title: t("daemon.connectionWatchdog.down.title"),
+        body: t("daemon.connectionWatchdog.down.body", { downFor: minutes(action.downForMs), why }),
       };
     }
     case "notify_up":
       return {
-        title: "WhatsApp assistant back online",
-        body: `The connection is back after ${minutes(action.downForMs)} offline.`,
+        title: t("daemon.connectionWatchdog.up.title"),
+        body: t("daemon.connectionWatchdog.up.body", { downFor: minutes(action.downForMs) }),
       };
     case "restart":
       return {
-        title: "Restarting the WhatsApp assistant",
-        body: `No WhatsApp for ${minutes(action.downForMs)}; restarting the daemon to reconnect from scratch.`,
+        title: t("daemon.connectionWatchdog.restart.title"),
+        body: t("daemon.connectionWatchdog.restart.body", { downFor: minutes(action.downForMs) }),
       };
   }
 }
