@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { AssistantModuleDescriptor, McpProfile } from "../core/agent-ports.js";
 import type { WaApi } from "../core/api.js";
 import { inputSchemas } from "../service/schemas.js";
+import { VERSION } from "../service/version.js";
 import { daemonUnavailableResult, errorResult, isDaemonConnectionError, okResult } from "./format.js";
 import { coreToolsForProfile, type ToolEnv, type ToolSpec } from "./tools.js";
 
@@ -97,7 +98,7 @@ async function runWithRecovery(
 
 export function createMcpServer(api: WaApi, opts: McpServerOptions = {}): McpServer {
   const server = new McpServer(
-    { name: opts.name ?? "wa-agent-assistant", version: opts.version ?? "0.1.0" },
+    { name: opts.name ?? "wa-agent-assistant", version: opts.version ?? VERSION },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
