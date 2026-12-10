@@ -37,6 +37,7 @@ import { approvedConfigPath, saveApprovedConfig } from "../../src/daemon/approve
 import { loadDaemonConfig } from "../../src/daemon/config.js";
 import { type DaemonHandle, type StartDaemonOptions, startDaemon } from "../../src/daemon/main.js";
 import { resolveDaemonPaths } from "../../src/daemon/paths.js";
+import cards from "../../src/i18n/catalog/en-US/approvals-cards.js";
 import { ensureKeyFile, signEnvelope } from "../../src/inbox/envelope.js";
 import { runHook } from "../../src/inbox/hook-cli.js";
 import { counterAt, hotp } from "../../src/secrets/totp.js";
@@ -55,6 +56,8 @@ import { approvingPresence, denyingPresence } from "../helpers/presence.js";
 const SELF_JID = "5511900000000@s.whatsapp.net";
 /** Guard for fact waits (see `waitFor`). */
 const WAIT_GUARD_MS = 10_000;
+/** The daemon picks one of several wordings for the "sensitive, too old" notice; any of them is the right answer. */
+const SENSITIVE_REVIVAL_NOTICES: ReadonlySet<string> = new Set(Object.values(cards.prompts.revivalSensitive));
 const OTHER_JID = "5511911111111@s.whatsapp.net";
 
 type Handler = (req: ClaudeRunRequest, ctx: RunContext) => Promise<Partial<ClaudeRunResult>>;
@@ -1034,6 +1037,8 @@ describe("delegation, unlock and notice wiring (in process, fakes only)", () => 
       delegated: "readonly",
     });
     await waitFor(() => e.runner.requests.length >= 2, "the wake run");
+    // The wake run starts while the notify call is still returning to the first run: wait for its answer, a fact.
+    await waitFor(() => first, "the first run to get the notify answer");
     expect(first).toMatchObject({ accepted: true });
 
     const wake = e.runner.requests[1] as ClaudeRunRequest;
@@ -1135,7 +1140,7 @@ describe("approval revival (in process, fakes only)", () => {
       () =>
         sentTexts(e)
           .slice(sentBefore)
-          .find((m) => /sensitive/.test(m.text)),
+          .find((m) => SENSITIVE_REVIVAL_NOTICES.has(m.text)),
       "the sensitive notice",
     );
     expect(notice.text).toMatch(/ask/i);
@@ -2534,9 +2539,14 @@ describe("rotation of a tainted main conversation (in process, fakes only)", () 
         },
       }),
     );
-    await waitForRunsEnded(e, 2);
+    // The voice note makes three runs in all: the tainted first turn, the transcript fix and the voice turn. Counting
+    // only two returned once the fix ended, and the next message then joined the voice turn's batch under load.
+    const assistantReply = await waitFor(
+      () => sentTexts(e).find((m) => m.text.includes("Vou mandar.")),
+      "the voice turn's reply",
+    );
+    await waitForRunsEnded(e, 3);
     expect(boxBodies(e)).toEqual([]);
-    const assistantReply = sentTexts(e).find((m) => m.text.includes("Vou mandar."));
 
     let prompt = "";
     let laundered: unknown;
