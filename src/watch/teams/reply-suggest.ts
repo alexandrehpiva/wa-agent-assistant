@@ -9,6 +9,7 @@
  * after it the approval card (`TeamsReplyCards`): nothing goes out before the owner's answer to the card.
  */
 import { formatLocal } from "../../agent/daemon-state.js";
+import { t } from "../../i18n/index.js";
 import {
   appendSourceItems,
   type ContextItem,
@@ -75,11 +76,11 @@ export async function buildTeamsContextPack(
     const id = `M${i + 1}`;
     const inBurst = inTeamsBurst(m, burst);
     const who = m.fromSelf
-      ? "you"
+      ? t("watchTeams.replySuggest.youLabel")
       : target.kind === "group"
-        ? m.author?.trim() || "participant"
+        ? m.author?.trim() || t("watchTeams.replySuggest.participant")
         : target.label;
-    const cut = clip(m.text.trim() || "[message without text]", MESSAGE_CHARS);
+    const cut = clip(m.text.trim() || t("watchTeams.replySuggest.messageWithoutText"), MESSAGE_CHARS);
     truncated ||= cut.cut;
     items.push({ id, kind: "message", label: `${who} ${formatLocal(m.at, now)}`, text: cut.text, inBurst });
     if (inBurst) burstIds.push(id);
@@ -94,7 +95,7 @@ export async function buildTeamsContextPack(
       items.push({
         id: `R${i + 1}`,
         kind: "owner_reply",
-        label: `you ${formatLocal(m.at, now)}`,
+        label: t("watchTeams.replySuggest.ownerReplyLabel", { time: formatLocal(m.at, now) }),
         text: clip(m.text, OWNER_REPLY_CHARS).text,
       });
     });
@@ -168,9 +169,7 @@ export async function runTeamsSuggestion(
       burst: { firstAt: burst.firstAt, lastAt: burst.lastAt, count: burst.count },
     }));
   if (!opened) {
-    await ports.send(
-      "I could not open the approval card for this Teams reply, so nothing can go out from here. If you want, copy the suggestion and reply directly on Teams.",
-    );
+    await ports.send(t("watchTeams.replySuggest.cannotOpenCard"));
   }
   return { outcome: "suggested", runId };
 }

@@ -51,3 +51,44 @@ describe("installModule", () => {
     expect(bundle.claude.registered).toBeNull();
   });
 });
+
+describe("install --language", () => {
+  it("Given --language pt, When installing, Then config.json gets language pt-BR", async () => {
+    const { bundle, run } = setup();
+
+    expect(await run("install", "--language", "pt")).toBe(0);
+
+    const config = JSON.parse(bundle.fs.files.get(bundle.env.configPath)?.content ?? "{}");
+    expect(config).toEqual({ assistant: { enabled: false }, language: "pt-BR" });
+  });
+
+  it("Given no --language, When installing, Then config.json has no language key", async () => {
+    const { bundle, run } = setup();
+
+    expect(await run("install")).toBe(0);
+
+    expect(JSON.parse(bundle.fs.files.get(bundle.env.configPath)?.content ?? "{}")).toEqual({
+      assistant: { enabled: false },
+    });
+  });
+
+  it("Given an existing config and --language en-US, When installing, Then the language is added and the other keys are kept", async () => {
+    const { bundle, run } = setup();
+    await bundle.fs.writeText(bundle.env.configPath, JSON.stringify({ policy: { mode: "readonly" } }), 0o600);
+
+    expect(await run("install", "--language", "en-US")).toBe(0);
+
+    expect(JSON.parse(bundle.fs.files.get(bundle.env.configPath)?.content ?? "{}")).toEqual({
+      policy: { mode: "readonly" },
+      language: "en-US",
+    });
+  });
+
+  it("Given an unsupported --language, When installing, Then it fails before writing anything", async () => {
+    const { bundle, run } = setup();
+
+    expect(await run("install", "--language", "klingon")).toBe(2);
+
+    expect(bundle.fs.writes).toEqual([]);
+  });
+});

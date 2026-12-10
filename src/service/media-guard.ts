@@ -2,9 +2,11 @@
  * Validation of the file path for `sendMedia`: the agent may only send files located inside
  * `policy.mediaRoots`. Uses `realpath` (resolves symlinks) to block escapes through links and `..`.
  */
+
 import { open, realpath, stat } from "node:fs/promises";
 import { basename, extname, isAbsolute, sep } from "node:path";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { overlapsProtectedDirs } from "../policy/media-roots.js";
 
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -58,9 +60,9 @@ export async function validateMediaPath(
   rawPath: string,
   options: { roots: string[]; maxBytes: number; stateDir: string },
 ): Promise<ValidatedMedia> {
-  if (rawPath.includes("\0")) throw new WaError("INVALID_INPUT", "`path` contains an invalid character.");
+  if (rawPath.includes("\0")) throw new WaError("INVALID_INPUT", t("misc.mediaGuard.invalidCharacter"));
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(rawPath)) {
-    throw new WaError("INVALID_INPUT", "`path` must be a local file path. URLs are not accepted.");
+    throw new WaError("INVALID_INPUT", t("misc.mediaGuard.urlNotAccepted"));
   }
   const roots: string[] = [];
   const stateReal = (await realpathOrNull(options.stateDir)) ?? options.stateDir;
@@ -70,20 +72,13 @@ export async function validateMediaPath(
     if (real && !overlapsProtectedDirs(real, stateReal)) roots.push(real);
   }
   if (roots.length === 0) {
-    throw new WaError(
-      "POLICY_DENIED",
-      "No usable media root: `policy.mediaRoots` is empty, none of its directories exist, or they cover the wa-agent state directory (not allowed). Ask the owner to create a dedicated directory and add it to policy.mediaRoots.",
-      { setting: "policy.mediaRoots" },
-    );
+    throw new WaError("POLICY_DENIED", t("misc.mediaGuard.noUsableRoot"), { setting: "policy.mediaRoots" });
   }
-  const hint = `Use an absolute path to a regular file inside one of the allowed media roots: ${roots.join(", ")}.`;
-  if (!isAbsolute(rawPath)) throw new WaError("INVALID_INPUT", `\`path\` must be absolute. ${hint}`);
+  if (!isAbsolute(rawPath))
+    throw new WaError("INVALID_INPUT", t("misc.mediaGuard.notAbsolute", { roots: roots.join(", ") }));
 
   // Same message for "does not exist" and "outside the roots": it must not become an existence oracle.
-  const denied = new WaError(
-    "INVALID_INPUT",
-    `\`path\` is not a readable file inside the allowed media roots. ${hint}`,
-  );
+  const denied = new WaError("INVALID_INPUT", t("misc.mediaGuard.notReadable", { roots: roots.join(", ") }));
   const real = await realpathOrNull(rawPath);
   if (!real || !roots.some((root) => isInside(root, real))) throw denied;
   const info = await stat(real).catch(() => null);
@@ -91,7 +86,7 @@ export async function validateMediaPath(
   if (info.size > options.maxBytes) {
     throw new WaError(
       "INVALID_INPUT",
-      `File is ${info.size} bytes, above the limit of ${options.maxBytes} bytes (policy.maxMediaBytes).`,
+      t("misc.mediaGuard.tooLarge", { size: info.size, limit: options.maxBytes }),
       { sizeBytes: info.size, maxMediaBytes: options.maxBytes },
     );
   }
@@ -123,12 +118,12 @@ export async function validateVoiceNotePath(
   options: { root: string; maxBytes: number },
 ): Promise<ValidatedVoiceNote> {
   if (typeof rawPath !== "string" || rawPath.includes("\0"))
-    throw new WaError("INVALID_INPUT", "`path` contains an invalid character.");
-  if (!isAbsolute(rawPath)) throw new WaError("INVALID_INPUT", "`path` must be absolute.");
+    throw new WaError("INVALID_INPUT", t("misc.mediaGuard.invalidCharacter"));
+  if (!isAbsolute(rawPath)) throw new WaError("INVALID_INPUT", t("misc.mediaGuard.voiceNotAbsolute"));
   if (extname(rawPath).toLowerCase() !== ".ogg")
-    throw new WaError("INVALID_INPUT", "Voice replies must be OGG/Opus files (.ogg).");
+    throw new WaError("INVALID_INPUT", t("misc.mediaGuard.voiceNotOgg"));
   const root = await realpathOrNull(options.root);
-  const denied = new WaError("INVALID_INPUT", "`path` is not a readable .ogg file inside the TTS folder.");
+  const denied = new WaError("INVALID_INPUT", t("misc.mediaGuard.voiceNotReadable"));
   if (!root) throw denied;
   const real = await realpathOrNull(rawPath);
   if (!real || real === root || !isInside(root, real)) throw denied;
@@ -138,7 +133,7 @@ export async function validateVoiceNotePath(
   if (info.size > options.maxBytes) {
     throw new WaError(
       "INVALID_INPUT",
-      `Voice note is ${info.size} bytes, above the limit of ${options.maxBytes} bytes.`,
+      t("misc.mediaGuard.voiceTooLarge", { size: info.size, limit: options.maxBytes }),
       { sizeBytes: info.size, maxBytes: options.maxBytes },
     );
   }
@@ -152,6 +147,6 @@ export async function validateVoiceNotePath(
     await handle.close();
   }
   if (read !== OGG_MAGIC.length || !head.equals(OGG_MAGIC))
-    throw new WaError("INVALID_INPUT", "Voice replies must be OGG/Opus files (.ogg).");
+    throw new WaError("INVALID_INPUT", t("misc.mediaGuard.voiceNotOgg"));
   return { realPath: real, fileName: basename(real), sizeBytes: info.size };
 }

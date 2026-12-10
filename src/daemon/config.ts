@@ -1,11 +1,12 @@
 /**
- * `config.json` (0600): `policy` and `assistant` keys. Unknown keys are rejected with a helpful message.
+ * `config.json` (0600): `policy`, `assistant` and `language` keys. Unknown keys are rejected with a helpful message.
  * Atomic writes (temporary file + rename).
  */
 import { randomBytes } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { PolicyConfig } from "../core/types.js";
 import { WaError } from "../core/types.js";
+import { type Locale, resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import {
   type AssistantConfig,
   canonicalizeMediaRoots,
@@ -15,7 +16,7 @@ import {
 } from "../policy/index.js";
 import type { DaemonPaths } from "./paths.js";
 
-const ALLOWED_TOP_LEVEL_KEYS = ["policy", "assistant"] as const;
+const ALLOWED_TOP_LEVEL_KEYS = ["policy", "assistant", "language"] as const;
 
 export type PolicyPatch = {
   [K in keyof PolicyConfig]?: PolicyConfig[K] extends object
@@ -29,10 +30,28 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Full daemon configuration: policy and assistant (each key validated by its strict schema). */
+/**
+ * Validates the top-level `language` key (any spelling `resolveLocale` knows). `undefined` = not set.
+ * Not part of the approved-configuration snapshot: it never loosens the human gate.
+ */
+export function parseLanguage(raw: unknown, configPath: string): Locale | undefined {
+  if (raw === undefined) return undefined;
+  const locale = typeof raw === "string" ? resolveLocale(raw) : null;
+  if (locale === null) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `"language" in ${configPath} must be one of: ${SUPPORTED_LOCALES.join(", ")}.`,
+    );
+  }
+  return locale;
+}
+
+/** Full daemon configuration: policy and assistant (each key validated by its strict schema) and the language. */
 export interface DaemonConfig {
   policy: PolicyConfig;
   assistant: AssistantConfig;
+  /** Communication language from `config.json`; `undefined` when the key is absent. */
+  language: Locale | undefined;
 }
 
 /**
@@ -45,7 +64,11 @@ export async function loadDaemonConfig(paths: DaemonPaths): Promise<DaemonConfig
     text = await readFile(paths.configPath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { policy: defaultPolicyConfig(paths.stateDir), assistant: parseAssistantConfig(undefined) };
+      return {
+        policy: defaultPolicyConfig(paths.stateDir),
+        assistant: parseAssistantConfig(undefined),
+        language: undefined,
+      };
     }
     throw error;
   }
@@ -78,6 +101,7 @@ export async function loadDaemonConfig(paths: DaemonPaths): Promise<DaemonConfig
   return {
     policy: { ...parsed, mediaRoots: await canonicalizeMediaRoots(parsed.mediaRoots, paths.stateDir) },
     assistant: parseAssistantConfig(raw.assistant),
+    language: parseLanguage(raw.language, paths.configPath),
   };
 }
 
@@ -91,23 +115,27 @@ export async function loadAssistantConfig(paths: DaemonPaths): Promise<Assistant
   return (await loadDaemonConfig(paths)).assistant;
 }
 
-/** The raw `assistant` key of the current file, so writing the policy does not erase it. */
-async function readRawAssistantKey(paths: DaemonPaths): Promise<unknown> {
+/** The raw `assistant` and `language` keys of the current file, so writing the policy does not erase them. */
+async function readPreservedKeys(paths: DaemonPaths): Promise<{ assistant?: unknown; language?: unknown }> {
   try {
     const raw: unknown = JSON.parse(await readFile(paths.configPath, "utf8"));
-    return isPlainObject(raw) ? raw.assistant : undefined;
+    if (!isPlainObject(raw)) return {};
+    return {
+      ...(raw.assistant === undefined ? {} : { assistant: raw.assistant }),
+      ...(raw.language === undefined ? {} : { language: raw.language }),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 /** Writes the policy atomically with 0600. */
 export async function savePolicyConfig(paths: DaemonPaths, policy: PolicyConfig): Promise<void> {
   const validated = parsePolicyConfig(policy);
-  const assistant = await readRawAssistantKey(paths);
+  const preserved = await readPreservedKeys(paths);
   const temp = `${paths.configPath}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    const content = { policy: validated, ...(assistant === undefined ? {} : { assistant }) };
+    const content = { policy: validated, ...preserved };
     await writeFile(temp, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600 });
     await rename(temp, paths.configPath);
   } catch (error) {

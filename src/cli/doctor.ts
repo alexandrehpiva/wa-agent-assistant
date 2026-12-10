@@ -1,5 +1,7 @@
 /** `wa doctor`: environment checks. All I/O goes through `DoctorEnv`, so it is testable without a real disk. */
 import type { ConnectionStatus } from "../core/types.js";
+import { pickLocale, t } from "../i18n/index.js";
+import { LOCALE_LABELS, SUPPORTED_LOCALES } from "../i18n/locales.js";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -26,6 +28,8 @@ export interface DoctorEnv {
   daemonRunning: () => Promise<boolean>;
   /** Connection status; only called with the daemon running. */
   connectionStatus: () => Promise<ConnectionStatus>;
+  /** Raw language sources (`WA_AGENT_LANG` and `language` in config.json); absent = no language line. */
+  language?: () => Promise<{ env?: string | undefined; config?: string | undefined }>;
   /** Assistant checks (`runInstallDoctorChecks`); only present when the real CLI wires them. */
   assistantChecks?: () => Promise<DoctorCheck[]>;
   /** Database encryption; runs with or without the daemon. */
@@ -55,22 +59,21 @@ export function groupSendCheck(policy: {
   groupsWithoutConfirmation?: number;
 }): DoctorCheck {
   if (!policy.allowGroups) {
-    return { name: "Group sends", status: "ok", detail: "groups denied (policy.allowGroups is false)" };
+    return { name: t("cliCore.doctor.groupSends"), status: "ok", detail: t("cliCore.doctor.groupsDenied") };
   }
   if (policy.groupSendConfirmation === "always") {
     return {
-      name: "Group sends",
+      name: t("cliCore.doctor.groupSends"),
       status: "warn",
-      detail: `conditional release: a group must be in allowedRecipients (added one by one with the authenticator code); every send or change in it, from any actor (assistant, MCP sessions, CLI), waits for your answer to a WhatsApp card (1 yes, 2 no, or an adjustment), except the groups in policy.groupsWithoutConfirmation, which send with no card (${policy.groupsWithoutConfirmation ?? 0} now); cards expire in 15 minutes and groups are denied while the assistant is off; the group assistant answers only in its configured groups and sends through this same rule`,
-      fix: "Nothing to fix if this is what you want. To go back to the old rule (allowlisted groups, no card), run `wa policy set groupSendConfirmation off` (human gate); to deny groups, `wa policy set allowGroups false`.",
+      detail: t("cliCore.doctor.conditionalRelease", { groups: policy.groupsWithoutConfirmation ?? 0 }),
+      fix: t("cliCore.doctor.conditionalReleaseFix"),
     };
   }
   return {
-    name: "Group sends",
+    name: t("cliCore.doctor.groupSends"),
     status: "warn",
-    detail:
-      "groups in allowedRecipients receive sends from any actor with no per-message confirmation (policy.groupSendConfirmation is off)",
-    fix: "Run `wa policy set groupSendConfirmation always` to confirm each group send on WhatsApp.",
+    detail: t("cliCore.doctor.groupsWithoutConfirmation"),
+    fix: t("cliCore.doctor.groupsWithoutConfirmationFix"),
   };
 }
 
@@ -80,14 +83,44 @@ function octal(mode: number): string {
   return `0${(mode & 0o777).toString(8)}`;
 }
 
+/** Which language is active and where it comes from; a value that is not supported was ignored (warn). */
+export function languageCheck(sources: {
+  env?: string | undefined;
+  config?: string | undefined;
+}): DoctorCheck {
+  const picked = pickLocale(sources);
+  const source = {
+    env: t("lang.doctor.sourceEnv"),
+    config: t("lang.doctor.sourceConfig"),
+    default: t("lang.doctor.sourceDefault"),
+  }[picked.from];
+  const label = LOCALE_LABELS[picked.locale];
+  if (picked.invalid.length === 0) {
+    return { name: t("lang.doctor.name"), status: "ok", detail: t("lang.doctor.ok", { label, source }) };
+  }
+  return {
+    name: t("lang.doctor.name"),
+    status: "warn",
+    detail: t("lang.doctor.ignored", { values: picked.invalid.join(", "), label, source }),
+    fix: t("lang.doctor.fix", { list: SUPPORTED_LOCALES.join(", ") }),
+  };
+}
+
 export async function runDoctor(env: DoctorEnv): Promise<DoctorCheck[]> {
   const checks = await runCoreChecks(env);
+  if (env.language) {
+    try {
+      checks.push(languageCheck(await env.language()));
+    } catch {
+      // Informational only: an unreadable file is already reported by the config check.
+    }
+  }
   if (env.groupPolicy) {
     try {
       checks.push(groupSendCheck(await env.groupPolicy()));
     } catch (error) {
       checks.push({
-        name: "Group sends",
+        name: t("cliCore.doctor.groupSends"),
         status: "warn",
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -98,7 +131,7 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorCheck[]> {
       checks.push(...(await env.groupRunChecks()));
     } catch (error) {
       checks.push({
-        name: "Group assistant model runs",
+        name: t("cliCore.doctor.groupModelRuns"),
         status: "warn",
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -109,7 +142,7 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorCheck[]> {
       checks.push(...(await env.runChecks()));
     } catch (error) {
       checks.push({
-        name: "Assistant runs",
+        name: t("cliCore.doctor.assistantRuns"),
         status: "warn",
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -120,7 +153,7 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorCheck[]> {
       checks.push(...(await env.encryptionChecks()));
     } catch (error) {
       checks.push({
-        name: "Database encryption",
+        name: t("cliCore.doctor.databaseEncryption"),
         status: "warn",
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -131,7 +164,7 @@ export async function runDoctor(env: DoctorEnv): Promise<DoctorCheck[]> {
       checks.push(...(await env.assistantChecks()));
     } catch (error) {
       checks.push({
-        name: "Assistant checks",
+        name: t("cliCore.doctor.assistantChecks"),
         status: "fail",
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -150,28 +183,32 @@ async function runCoreChecks(env: DoctorEnv): Promise<DoctorCheck[]> {
       : {
           name: "Node.js",
           status: "fail",
-          detail: `${env.nodeVersion} (need >= ${MIN_NODE_MAJOR})`,
-          fix: `Install Node ${MIN_NODE_MAJOR} or newer.`,
+          detail: t("cliCore.doctor.nodeNeeds", { version: env.nodeVersion, min: MIN_NODE_MAJOR }),
+          fix: t("cliCore.doctor.installNode", { min: MIN_NODE_MAJOR }),
         },
   );
 
   const dir = await env.statPath(env.stateDir);
   if (!dir.exists) {
     checks.push({
-      name: "State directory",
+      name: t("cliCore.doctor.stateDirectory"),
       status: "warn",
-      detail: `${env.stateDir} does not exist yet`,
-      fix: "It is created on first `wa daemon start` or `wa login`.",
+      detail: t("cliCore.doctor.missingDir", { dir: env.stateDir }),
+      fix: t("cliCore.doctor.createdOnFirstStart"),
     });
   } else if ((dir.mode & 0o077) !== 0) {
     checks.push({
-      name: "State directory",
+      name: t("cliCore.doctor.stateDirectory"),
       status: "fail",
-      detail: `${env.stateDir} has mode ${octal(dir.mode)} (expected 0700)`,
+      detail: t("cliCore.doctor.dirMode", { dir: env.stateDir, mode: octal(dir.mode) }),
       fix: `chmod 700 "${env.stateDir}"`,
     });
   } else {
-    checks.push({ name: "State directory", status: "ok", detail: `${env.stateDir} (${octal(dir.mode)})` });
+    checks.push({
+      name: t("cliCore.doctor.stateDirectory"),
+      status: "ok",
+      detail: `${env.stateDir} (${octal(dir.mode)})`,
+    });
   }
 
   const config = await env.statPath(env.configPath);
@@ -179,34 +216,34 @@ async function runCoreChecks(env: DoctorEnv): Promise<DoctorCheck[]> {
     checks.push({
       name: "config.json",
       status: "fail",
-      detail: `mode ${octal(config.mode)} (expected 0600)`,
+      detail: t("cliCore.doctor.configMode", { mode: octal(config.mode) }),
       fix: `chmod 600 "${env.configPath}"`,
     });
   } else {
     checks.push({
       name: "config.json",
       status: "ok",
-      detail: config.exists ? `${octal(config.mode)}` : "not created yet (defaults apply)",
+      detail: config.exists ? `${octal(config.mode)}` : t("cliCore.doctor.notCreatedYet"),
     });
   }
 
   const running = await env.daemonRunning();
   if (!running) {
     checks.push({
-      name: "Daemon",
+      name: t("cliCore.doctor.daemon"),
       status: "warn",
-      detail: "not running",
-      fix: "Run `wa daemon start` (it also starts on demand).",
+      detail: t("cliCore.doctor.notRunning"),
+      fix: t("cliCore.doctor.startOnDemand"),
     });
     return checks;
   }
-  checks.push({ name: "Daemon", status: "ok", detail: "running" });
+  checks.push({ name: t("cliCore.doctor.daemon"), status: "ok", detail: t("cliCore.doctor.running") });
   if (env.supervisionChecks) {
     try {
       checks.push(...(await env.supervisionChecks()));
     } catch (error) {
       checks.push({
-        name: "Daemon supervisor",
+        name: t("cliCore.doctor.supervisor"),
         status: "warn",
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -217,36 +254,42 @@ async function runCoreChecks(env: DoctorEnv): Promise<DoctorCheck[]> {
     const status = await env.connectionStatus();
     if (status.state === "connected") {
       checks.push({
-        name: "WhatsApp session",
+        name: t("cliCore.doctor.whatsappSession"),
         status: "ok",
-        detail: `connected as ${status.accountPhone ?? "unknown"}`,
+        detail: t("cliCore.doctor.connectedAs", {
+          account: status.accountPhone ?? t("cliCore.doctor.unknownAccount"),
+        }),
       });
     } else if (status.state === "connecting" || status.state === "reconnecting") {
       checks.push({
-        name: "WhatsApp session",
+        name: t("cliCore.doctor.whatsappSession"),
         status: "warn",
         detail: status.state,
-        fix: "Wait a few seconds and run `wa status` again.",
+        fix: t("cliCore.doctor.waitAndStatus"),
       });
     } else {
       checks.push({
-        name: "WhatsApp session",
+        name: t("cliCore.doctor.whatsappSession"),
         status: "fail",
         detail: status.state,
-        fix: "Run `wa login` and scan the QR code.",
+        fix: t("cliCore.doctor.loginScan"),
       });
     }
     checks.push({
-      name: "Policy",
+      name: t("cliCore.doctor.policy"),
       status: "ok",
-      detail: `mode ${status.mode}${status.dryRun ? " (dry-run)" : ""}${status.mode === "readonly" ? " - agents can only read" : ""}`,
+      detail: t("cliCore.doctor.policyDetail", {
+        mode: status.mode,
+        dryRun: status.dryRun ? t("cliCore.doctor.dryRunSuffix") : "",
+        readonlyNote: status.mode === "readonly" ? t("cliCore.doctor.readonlyNote") : "",
+      }),
     });
   } catch (error) {
     checks.push({
-      name: "WhatsApp session",
+      name: t("cliCore.doctor.whatsappSession"),
       status: "fail",
       detail: error instanceof Error ? error.message : String(error),
-      fix: "Run `wa daemon logs` to see why.",
+      fix: t("cliCore.doctor.seeLogs"),
     });
   }
   return checks;
@@ -282,14 +325,14 @@ export function groupModelRunsCheck(
     byGroup.set(trace.group, row);
   }
   if (byGroup.size === 0) return [];
-  const parts = [...byGroup.values()].map(
-    (g) => `${g.name}: ${g.hour} in the last hour (${g.silent} burst(s) with no reply), ${g.day} in 24 hours`,
+  const parts = [...byGroup.values()].map((g) =>
+    t("cliCore.doctor.groupRunsLine", { name: g.name, hour: g.hour, silent: g.silent, day: g.day }),
   );
   return [
     {
-      name: "Group assistant model runs",
+      name: t("cliCore.doctor.groupModelRuns"),
       status: "ok",
-      detail: `${parts.join("; ")}; counted only, no limit applies`,
+      detail: t("cliCore.doctor.groupRunsSummary", { parts: parts.join("; ") }),
     },
   ];
 }

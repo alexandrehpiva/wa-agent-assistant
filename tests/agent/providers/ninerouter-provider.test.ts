@@ -111,6 +111,8 @@ function spec(over: Partial<NineRouterBackendSpec> = {}): NineRouterBackendSpec 
     keyRef: "keychain:9router",
     capabilities: {},
     classes: ["assistant-turn", "aux-no-tools"],
+    lastResort: false,
+    lastResortWaitMinutes: 15,
     ...over,
   };
 }

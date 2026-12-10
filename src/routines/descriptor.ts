@@ -8,6 +8,7 @@
 import { z } from "zod";
 import type { AssistantModuleDescriptor, ModuleRpcContext } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import type { RoutineOutcome, RoutinesService, RoutineView } from "./service.js";
 import { ROUTINE_TASK_KINDS } from "./types.js";
 
@@ -66,11 +67,13 @@ export const routinesSchemas = {
   }),
 };
 
-const NOT_OWNER_TURN = {
-  ok: false,
-  reason: "not_owner_turn",
-  detail: "This needs the owner's own request in this turn (phone or recovered messages). Nothing was done.",
-} as const;
+/** A function, not a constant: the language is read when the refusal is built, not when the module loads. */
+const notOwnerTurn = () =>
+  ({
+    ok: false,
+    reason: "not_owner_turn",
+    detail: t("memory.routinesDescriptor.notOwnerTurn"),
+  }) as const;
 
 /** Common entry point: owner turn (fails closed) before any effect. */
 function ownerOnly(ctx: ModuleRpcContext): boolean {
@@ -106,7 +109,7 @@ export const routinesModule: AssistantModuleDescriptor = {
       actors: ["assistant"],
       call: async (input, ctx) => {
         const parsed = routinesSchemas.create.parse(input);
-        if (!ownerOnly(ctx)) return NOT_OWNER_TURN;
+        if (!ownerOnly(ctx)) return notOwnerTurn();
         return withNote(await need().service.create(parsed));
       },
     },
@@ -115,9 +118,9 @@ export const routinesModule: AssistantModuleDescriptor = {
       actors: ["assistant"],
       call: async (input, ctx) => {
         const parsed = routinesSchemas.setEnabled.parse(input);
-        if (!ownerOnly(ctx)) return NOT_OWNER_TURN;
+        if (!ownerOnly(ctx)) return notOwnerTurn();
         if (!parsed.name && !parsed.id)
-          return { ok: false, reason: "not_found", detail: "pass a name or an id" };
+          return { ok: false, reason: "not_found", detail: t("memory.routinesDescriptor.passNameOrId") };
         return withNote(
           await need().service.setEnabled(
             {
@@ -135,9 +138,9 @@ export const routinesModule: AssistantModuleDescriptor = {
       actors: ["assistant"],
       call: async (input, ctx) => {
         const parsed = routinesSchemas.delete.parse(input);
-        if (!ownerOnly(ctx)) return NOT_OWNER_TURN;
+        if (!ownerOnly(ctx)) return notOwnerTurn();
         if (!parsed.name && !parsed.id)
-          return { ok: false, reason: "not_found", detail: "pass a name or an id" };
+          return { ok: false, reason: "not_found", detail: t("memory.routinesDescriptor.passNameOrId") };
         return withNote(
           await need().service.remove({
             ...(parsed.name ? { name: parsed.name } : {}),

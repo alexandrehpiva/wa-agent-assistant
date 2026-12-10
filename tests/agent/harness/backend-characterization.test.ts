@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createClaudeCliRouter } from "../../../src/agent/backends/index.js";
 import { OpenAiHttpBackend } from "../../../src/agent/backends/openai-http-backend.js";
-import { ASSISTANT_PERSONA, groupAssistantPersona } from "../../../src/agent/prompt.js";
+import { assistantPersona, groupAssistantPersona } from "../../../src/agent/prompt.js";
 import { SpawnAgentCliRunner } from "../../../src/agent/runner/agent-cli-runner.js";
 import { type RunnerRequest, SpawnClaudeRunner } from "../../../src/agent/runner/claude-runner.js";
 import {
@@ -76,7 +76,7 @@ function ownerProfile(extraEnv: Record<string, string>, over: { noTools?: boolea
     builtinTools: over.noTools ? [] : ["WebSearch", "WebFetch"],
     allowBash: false,
     allowedTools: ["mcp__wa__wa_chats_list"],
-    appendSystemPrompt: ASSISTANT_PERSONA,
+    appendSystemPrompt: assistantPersona(),
     permissionMode: "auto",
     accountDirs: ["/accounts/claude-2"],
   });
@@ -186,7 +186,7 @@ describe("characterization: Claude CLI, main assistant turn", () => {
       "0.25",
     ]);
     // The whole persona goes as the system prompt; the turn goes through stdin only.
-    expect(flagValue(rec.argv, "--append-system-prompt")).toBe(ASSISTANT_PERSONA);
+    expect(flagValue(rec.argv, "--append-system-prompt")).toBe(assistantPersona());
     expect(rec.stdin).toBe(TURN_PROMPT);
     expect(rec.argv.join(" ")).not.toContain("what time is it");
     // The deny rules, the sandbox and the hook refusal stay in `--settings`.
@@ -231,7 +231,7 @@ describe("characterization: Claude CLI, main assistant turn", () => {
 
     const rec = claudeFake.record();
     expect(flagValue(rec.argv, "--tools")).toBe("");
-    expect(flagValue(rec.argv, "--append-system-prompt")).toBe(ASSISTANT_PERSONA);
+    expect(flagValue(rec.argv, "--append-system-prompt")).toBe(assistantPersona());
     expect(rec.mcpConfig).toEqual({ mcpServers: {} });
   });
 });
@@ -341,8 +341,8 @@ describe("characterization: Cursor Agent (agent-cli), current behavior", () => {
       SESSION,
     ]);
     expect(rec.stdin).toBe(TURN_PROMPT);
-    expect(rec.stdin).not.toContain(ASSISTANT_PERSONA.slice(0, 60));
-    expect(rec.argv.join(" ")).not.toContain(ASSISTANT_PERSONA.slice(0, 60));
+    expect(rec.stdin).not.toContain(assistantPersona().slice(0, 60));
+    expect(rec.argv.join(" ")).not.toContain(assistantPersona().slice(0, 60));
     // None of the Claude profile's locks reaches the Cursor Agent.
     for (const flag of ["--strict-mcp-config", "--permission-prompt-tool", "--settings", "--tools"]) {
       expect(rec.argv).not.toContain(flag);

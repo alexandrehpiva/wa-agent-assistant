@@ -4,6 +4,7 @@
 import { z } from "zod";
 import type { AssistantModuleDescriptor, HumanGate } from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { type QuitVscodePorts, quitVisualStudioCode, realQuitVscodePorts } from "./quit-vscode.js";
 
 export interface EditorQuitBinding {
@@ -33,7 +34,7 @@ export const editorControlModule: AssistantModuleDescriptor = {
           "editor.quit.vscode",
           {
             app: "Visual Studio Code",
-            reason: "release Claude Code session files for append or clean reopen",
+            reason: t("memory.editorControlDescriptor.quitReason"),
           },
           "assistant",
         );

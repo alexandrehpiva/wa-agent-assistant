@@ -24,6 +24,7 @@ import { extractHome } from "../cli/terminal-input.js";
 import { SESSION_ID_RE } from "../core/session-id.js";
 import { WaError } from "../core/types.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
+import { t } from "../i18n/index.js";
 import {
   type InstallPlan,
   type InstallScope,
@@ -70,10 +71,10 @@ function readSettings(file: string): SettingsJson | null {
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
-    throw new UsageError(`${file} is not valid JSON; fix it by hand first (nothing was changed).`);
+    throw new UsageError(t("inboxUnlock.cli.notValidJson", { file }));
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new UsageError(`${file} is not a JSON object (nothing was changed).`);
+    throw new UsageError(t("inboxUnlock.cli.notJsonObject", { file }));
   }
   return parsed as SettingsJson;
 }
@@ -90,7 +91,7 @@ export function runInstallCommand(input: InstallCommandInput): InstallCommandRes
         changes: [],
         merged: {},
         written: false,
-        note: "no settings file; nothing to remove",
+        note: t("inboxUnlock.cli.noSettingsFile"),
       };
     }
     merged = planUninstallHook(current);
@@ -110,11 +111,12 @@ export function runInstallCommand(input: InstallCommandInput): InstallCommandRes
   }
   const nothingToDo = changes.every((c) => c.action === "keep");
   if (input.dryRun)
-    return { target: file, changes, merged, written: false, note: "dry run: nothing written" };
+    return { target: file, changes, merged, written: false, note: t("inboxUnlock.cli.dryRunNothingWritten") };
   if (!input.yes) {
-    return { target: file, changes, merged, written: false, note: "not written: add --yes to apply" };
+    return { target: file, changes, merged, written: false, note: t("inboxUnlock.cli.notWrittenAddYes") };
   }
-  if (nothingToDo) return { target: file, changes, merged, written: false, note: "already up to date" };
+  if (nothingToDo)
+    return { target: file, changes, merged, written: false, note: t("inboxUnlock.cli.alreadyUpToDate") };
   mkdirSync(dirname(file), { recursive: true });
   if (current !== null)
     writeFileSync(`${file}.wa-inbox.bak`, JSON.stringify(current, null, 2), { mode: 0o600 });
@@ -122,13 +124,13 @@ export function runInstallCommand(input: InstallCommandInput): InstallCommandRes
   writeFileSync(tmp, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 });
   if (existsSync(file)) chmodSync(tmp, 0o600);
   renameSync(tmp, file);
-  return { target: file, changes, merged, written: true, note: "written" };
+  return { target: file, changes, merged, written: true, note: t("inboxUnlock.cli.written") };
 }
 
 function render(result: InstallCommandResult): string {
-  const lines = [`target: ${result.target}`];
+  const lines = [t("inboxUnlock.cli.targetLine", { target: result.target })];
   for (const c of result.changes) lines.push(`  ${c.action.padEnd(8)} ${c.event}`);
-  if (result.changes.length === 0) lines.push("  (no changes)");
+  if (result.changes.length === 0) lines.push(`  ${t("inboxUnlock.cli.noChanges")}`);
   lines.push("", JSON.stringify(result.merged, null, 2), "", result.note);
   return lines.join("\n");
 }
@@ -140,67 +142,50 @@ interface ModuleCaller {
 async function callRoute<T>(ctx: CliContext, method: string, input: unknown): Promise<T> {
   const api = (await ctx.api()) as unknown as Partial<ModuleCaller>;
   if (typeof api.callModule !== "function") {
-    throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+    throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
   }
   return api.callModule<T>(method, input);
 }
 
 function rejectedTable(items: RejectedListItem[]): string {
-  if (items.length === 0) return "(no rejected notes)";
+  if (items.length === 0) return t("inboxUnlock.cli.noRejectedNotes");
   return renderTable(items, [
     { header: "id", value: (r) => r.id },
-    { header: "session", value: (r) => stripControl(r.sessionName), max: 40 },
-    { header: "written", value: (r) => r.createdAt },
-    { header: "reason", value: (r) => r.reason },
-    { header: "resend", value: (r) => (r.resent ? "done" : r.resendable ? "yes" : "no") },
+    { header: t("inboxUnlock.cli.headers.session"), value: (r) => stripControl(r.sessionName), max: 40 },
+    { header: t("inboxUnlock.cli.headers.written"), value: (r) => r.createdAt },
+    { header: t("inboxUnlock.cli.headers.reason"), value: (r) => r.reason },
+    {
+      header: t("inboxUnlock.cli.headers.resend"),
+      value: (r) =>
+        r.resent
+          ? t("inboxUnlock.cli.values.done")
+          : r.resendable
+            ? t("inboxUnlock.cli.values.yes")
+            : t("inboxUnlock.cli.values.no"),
+    },
   ]);
 }
 
 export function registerInboxCli(program: Command, ctx: CliContext): void {
-  const inbox = program
-    .command("inbox")
-    .description("Let the assistant hand your WhatsApp messages to a Claude Code session (hook)");
-  inbox.addHelpText(
-    "after",
-    `
-The hook is a small node script the Claude Code session runs; it only reads messages the daemon signed.
-Both commands print the plan first. Nothing is written unless you pass --yes and not --dry-run.
-
-Examples:
-  $ wa inbox install-hook --scope project --dry-run
-  $ wa inbox install-hook --scope user --yes
-  $ wa inbox uninstall-hook --scope project --yes
-  $ wa inbox rejected
-  $ wa inbox resend 1a2b3c4d`,
-  );
+  const inbox = program.command("inbox").description(t("inboxUnlock.cli.inboxDescription"));
+  inbox.addHelpText("after", t("inboxUnlock.cli.inboxHelp"));
 
   // List of closed sessions the daemon may open in VS Code to read a note. Growing it asks for the code.
-  const open = inbox
-    .command("open")
-    .description("Closed sessions the assistant may open in VS Code to read a note (adding asks the code)");
-  open.addHelpText(
-    "after",
-    `
-A session on this list that is closed when a note arrives is opened in VS Code (vscode://anthropic.claude-code/open,
-which also starts VS Code) and then rung. If it does not come up in time, it runs without a window
-(assistant.inbox.openFallbackResume). "*" means every session.
-
-Examples:
-  $ wa inbox open list
-  $ wa inbox open add 1a2b3c4d
-  $ wa inbox open remove 1a2b3c4d`,
-  );
+  const open = inbox.command("open").description(t("inboxUnlock.cli.openDescription"));
+  open.addHelpText("after", t("inboxUnlock.cli.openHelp"));
   const currentOpenList = async (): Promise<string[]> => {
     const cfg = await callRoute<{ inbox?: { openSessions?: string[] } }>(ctx, "agentConfig", {});
     return cfg.inbox?.openSessions ?? [];
   };
   const showOpenList = (list: string[]): string =>
     list.length === 0
-      ? "(no session: only open sessions are woken)"
+      ? t("inboxUnlock.cli.noOpenSessions")
       : list
-          .map((id) => (id === "*" ? "* (every session)" : `${id}  ${sessionTitle(id) ?? ""}`.trim()))
+          .map((id) =>
+            id === "*" ? t("inboxUnlock.cli.everySession") : `${id}  ${sessionTitle(id) ?? ""}`.trim(),
+          )
           .join("\n");
-  ctx.action(open.command("list").description("Show the list"), async (call) => {
+  ctx.action(open.command("list").description(t("inboxUnlock.cli.showList")), async (call) => {
     const list = await currentOpenList();
     await ctx.emit(call, { openSessions: list }, () => showOpenList(list));
   });
@@ -211,8 +196,8 @@ Examples:
     ctx.action(
       open
         .command(name)
-        .description(adding ? "Add sessions (asks the authenticator code)" : "Remove sessions")
-        .argument("<sessions...>", 'session ids, their first 8+ characters, or "*"'),
+        .description(adding ? t("inboxUnlock.cli.addSessions") : t("inboxUnlock.cli.removeSessions"))
+        .argument("<sessions...>", t("inboxUnlock.cli.sessionsArgument")),
       async (call) => {
         const refs = call.args.map((ref) => resolveSessionId(String(ref)));
         const current = await currentOpenList();
@@ -222,14 +207,18 @@ Examples:
         const out = await callRoute<{ openSessions: string[] }>(ctx, "inboxOpenUpdate", {
           openSessions: next,
         });
-        await ctx.emit(call, out, () => `Open list now:\n${showOpenList(out.openSessions)}`);
+        await ctx.emit(
+          call,
+          out,
+          () => `${t("inboxUnlock.cli.openListNow")}\n${showOpenList(out.openSessions)}`,
+        );
       },
     );
   }
 
   // Rejected notes (expired or refused by the hook). Facts only, never the text.
   ctx.action(
-    inbox.command("rejected").description("List the notes that expired or that a session's hook refused"),
+    inbox.command("rejected").description(t("inboxUnlock.cli.rejectedDescription")),
     async (call) => {
       const out = await callRoute<{ items: RejectedListItem[] }>(ctx, "inboxRejectedList", {});
       await ctx.emit(call, out, () => rejectedTable(out.items));
@@ -238,19 +227,21 @@ Examples:
   ctx.action(
     inbox
       .command("resend")
-      .description(
-        "Send a rejected note again, signed anew, to its session (owner only: asks the authenticator code)",
-      )
-      .argument("<id>", "note id, or its first 8+ characters (see wa inbox rejected)"),
+      .description(t("inboxUnlock.cli.resendDescription"))
+      .argument("<id>", t("inboxUnlock.cli.resendIdArgument")),
     async (call) => {
       const ref = String(call.args[0] ?? "").trim();
-      if (ref === "" || ref === "undefined")
-        throw new UsageError("Give the note id (see wa inbox rejected).");
+      if (ref === "" || ref === "undefined") throw new UsageError(t("inboxUnlock.cli.giveNoteId"));
       const out = await callRoute<InboxResendResult>(ctx, "inboxResend", { ref });
       await ctx.emit(call, out, () =>
         out.ok
-          ? `Resent as ${out.id} to "${stripControl(out.sessionName)}" (originally written ${out.originalCreatedAt}). ${out.deliveryNote}`
-          : `Not resent (${out.reason}): ${out.message}`,
+          ? t("inboxUnlock.cli.resent", {
+              id: out.id,
+              session: stripControl(out.sessionName),
+              at: out.originalCreatedAt,
+              note: out.deliveryNote,
+            })
+          : t("inboxUnlock.cli.notResent", { reason: out.reason, message: out.message }),
       );
     },
   );
@@ -261,21 +252,13 @@ Examples:
   ] as const) {
     const command = inbox
       .command(name)
-      .description(
-        uninstall
-          ? "Remove the inbox hook entries from settings.json"
-          : "Add the inbox hook to settings.json",
-      )
-      .requiredOption(
-        "--scope <scope>",
-        "project (./.claude/settings.json) or user (~/.claude/settings.json)",
-      )
-      .option("--dry-run", "show the plan and write nothing")
-      .option("--yes", "apply the change (required to write)");
+      .description(uninstall ? t("inboxUnlock.cli.removeHook") : t("inboxUnlock.cli.addHook"))
+      .requiredOption("--scope <scope>", t("inboxUnlock.cli.scopeOption"))
+      .option("--dry-run", t("inboxUnlock.cli.dryRunOption"))
+      .option("--yes", t("inboxUnlock.cli.yesOption"));
     ctx.action(command, async (call) => {
       const scope = String(call.opts.scope);
-      if (scope !== "project" && scope !== "user")
-        throw new UsageError('--scope must be "project" or "user".');
+      if (scope !== "project" && scope !== "user") throw new UsageError(t("inboxUnlock.cli.scopeMustBe"));
       const paths = resolveDaemonPaths({ homeDir: extractHome(process.argv) });
       const result = runInstallCommand({
         scope,
@@ -319,16 +302,16 @@ export function resolveSessionId(ref: string, known: string[] = transcriptIds())
   if (value === "*" || SESSION_ID_RE.test(value)) return value;
   if (!/^[0-9a-f-]{8,35}$/.test(value))
     throw new UsageError(
-      `"${stripControl(ref)}" is not a session id.`,
-      "Use the id or its first 8+ characters.",
+      t("inboxUnlock.cli.notSessionId", { ref: stripControl(ref) }),
+      t("inboxUnlock.cli.useIdPrefix"),
     );
   const matches = [...new Set(known.filter((id) => id.startsWith(value)))];
   if (matches.length === 1) return matches[0] as string;
   throw new UsageError(
     matches.length === 0
-      ? `No session starts with "${value}".`
-      : `"${value}" matches ${matches.length} sessions.`,
-    "Use the full session id.",
+      ? t("inboxUnlock.cli.noSessionStarts", { value })
+      : t("inboxUnlock.cli.matchesSessions", { value, count: matches.length }),
+    t("inboxUnlock.cli.useFullId"),
   );
 }
 

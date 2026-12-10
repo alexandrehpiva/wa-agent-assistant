@@ -2,6 +2,7 @@
  * `wa 9router key set|status|remove`: the local 9router API key lives only in the Keychain; it is read from the configuration without being echoed.
  */
 import type { Command } from "commander";
+import { t } from "../../i18n/index.js";
 import type { NineRouterKeyStore } from "../../secrets/ninerouter-keychain.js";
 import { type CliContext, UsageError } from "../context.js";
 import { renderKeyValues } from "../render.js";
@@ -15,66 +16,50 @@ export function createNineRouterRegistrar(
   deps: NineRouterCliDeps,
 ): (program: Command, ctx: CliContext) => void {
   return (program, ctx) => {
-    const nine = program
-      .command("9router")
-      .description("Manage the local 9router API key used by assistant.backends openai-http");
+    const nine = program.command("9router").description(t("cliCore.ninerouter.nineDesc"));
 
-    const key = nine.command("key").description("API key stored only in the macOS Keychain");
+    const key = nine.command("key").description(t("cliCore.ninerouter.keyDesc"));
 
     ctx.action(
       key
         .command("set")
-        .description("Save the 9router API key (hidden typing; never stored in config.json)")
-        .addHelpText(
-          "after",
-          `
-Run in your own terminal. The key is read with hidden input and written to the Keychain only.
-
-Example:
-  $ wa 9router key set`,
-        ),
+        .description(t("cliCore.ninerouter.setDesc"))
+        .addHelpText("after", t("cliCore.ninerouter.setHelp")),
       async () => {
         if (!ctx.deps.io.interactive) {
           throw new UsageError(
-            "wa 9router key set needs an interactive terminal.",
-            "Run it yourself so the key is never captured by an agent transcript or a log.",
+            t("cliCore.ninerouter.setNeedsTerminal"),
+            t("cliCore.ninerouter.setRunYourself"),
           );
         }
-        const value = await readHidden("Paste the 9router API key (input hidden): ");
-        if (value === null || value.length === 0)
-          throw new UsageError("No API key entered; nothing was saved.");
+        const value = await readHidden(t("cliCore.ninerouter.pasteKey"));
+        if (value === null || value.length === 0) throw new UsageError(t("cliCore.ninerouter.noKeyEntered"));
         deps.keychain.write(value);
-        ctx.print("9router API key saved in the Keychain (wa-agent-assistant.9router).");
+        ctx.print(t("cliCore.ninerouter.keySaved"));
       },
     );
 
-    ctx.action(
-      key.command("status").description("Report whether a 9router API key is stored (never prints the key)"),
-      async () => {
-        ctx.print(
-          renderKeyValues([
-            ["stored", deps.keychain.exists() ? "yes" : "no"],
-            ["keyRef", "keychain:9router"],
-          ]),
-        );
-      },
-    );
+    ctx.action(key.command("status").description(t("cliCore.ninerouter.statusDesc")), async () => {
+      ctx.print(
+        renderKeyValues([
+          [
+            t("cliCore.ninerouter.storedLabel"),
+            deps.keychain.exists() ? t("cliCore.ninerouter.yes") : t("cliCore.ninerouter.no"),
+          ],
+          ["keyRef", "keychain:9router"],
+        ]),
+      );
+    });
 
-    ctx.action(
-      key.command("remove").description("Remove the 9router API key from the Keychain"),
-      async () => {
-        if (!deps.keychain.exists()) {
-          ctx.print("No 9router API key is stored.");
-          return;
-        }
-        if (
-          ctx.deps.io.interactive &&
-          !(await ctx.deps.io.confirm("Remove the 9router API key from the Keychain?"))
-        )
-          throw new UsageError("Aborted: nothing was changed.");
-        deps.keychain.remove();
-        ctx.print("9router API key removed from the Keychain.");
-      },
-    );
+    ctx.action(key.command("remove").description(t("cliCore.ninerouter.removeDesc")), async () => {
+      if (!deps.keychain.exists()) {
+        ctx.print(t("cliCore.ninerouter.noKeyStored"));
+        return;
+      }
+      if (ctx.deps.io.interactive && !(await ctx.deps.io.confirm(t("cliCore.ninerouter.removeConfirm"))))
+        throw new UsageError(t("cliCore.ninerouter.aborted"));
+      deps.keychain.remove();
+      ctx.print(t("cliCore.ninerouter.keyRemoved"));
+    });
   };
 }

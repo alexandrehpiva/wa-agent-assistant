@@ -1,30 +1,17 @@
 import type { Command } from "commander";
 import type { GroupParticipantAction } from "../../core/api.js";
+import { t } from "../../i18n/index.js";
 import type { CliContext } from "../context.js";
 import { renderGroup } from "../render.js";
 
-const ADMIN_NOTE =
-  '\nGroup administration needs policy mode `send` and `allowGroups` on. With `groupSendConfirmation` "always" (default) each change waits for the owner\'s yes on WhatsApp; with "off" the group must be in the allowlist (`wa policy show`).';
+const adminNote = (): string => t("cliCore.group.adminNote");
 
 export function registerGroup(program: Command, ctx: CliContext): void {
-  const group = program
-    .command("group")
-    .description("Inspect and administer a group (list groups with `wa groups`)");
-  group.addHelpText(
-    "after",
-    `${ADMIN_NOTE}
-
-Examples:
-  $ wa group Family                       # same as: wa group info Family
-  $ wa group create "Trip" 5511999999999 5511988887777
-  $ wa group add Trip 5511977776666
-  $ wa group invite Trip`,
-  );
+  const group = program.command("group").description(t("cliCore.group.groupDesc"));
+  group.addHelpText("after", t("cliCore.group.helpWithExamples", { note: adminNote() }));
 
   ctx.action(
-    group
-      .command("info <chat>", { isDefault: true })
-      .description("Show a group's subject, settings and participants"),
+    group.command("info <chat>", { isDefault: true }).description(t("cliCore.group.infoDesc")),
     async (call) => {
       const info = await (await ctx.api()).getGroupInfo(call.args[0] ?? "");
       await ctx.emit(call, info, () => renderGroup(info));
@@ -34,89 +21,112 @@ Examples:
   ctx.action(
     group
       .command("create")
-      .description("Create a group (notifies every participant)")
-      .argument("<subject>", "group name")
-      .argument("<participants...>", "phone numbers or JIDs")
-      .addHelpText("after", ADMIN_NOTE),
+      .description(t("cliCore.group.createDesc"))
+      .argument("<subject>", t("cliCore.group.subjectArg"))
+      .argument("<participants...>", t("cliCore.group.participantsArg"))
+      .addHelpText("after", adminNote()),
     async (call) => {
       const [subject = "", ...participants] = call.args;
       const info = await (await ctx.api()).createGroup({ subject, participants });
-      await ctx.emit(call, info, () => `Group created.\n${renderGroup(info)}`);
+      await ctx.emit(call, info, () => t("cliCore.group.created", { group: renderGroup(info) }));
     },
   );
 
   const participantAction = (
     action: GroupParticipantAction,
     description: string,
-    past: string,
+    done: (count: number) => string,
     destructive: boolean,
   ) => {
     const cmd = group
       .command(`${action} <chat> <participants...>`)
       .description(description)
-      .addHelpText("after", ADMIN_NOTE);
-    if (destructive) cmd.option("-y, --yes", "skip the confirmation prompt");
+      .addHelpText("after", adminNote());
+    if (destructive) cmd.option("-y, --yes", t("cliCore.group.skipConfirmOpt"));
     ctx.action(cmd, async (call) => {
       const [chat = "", ...participants] = call.args;
       if (destructive)
-        await ctx.confirmDestructive(call, `Remove ${participants.length} participant(s) from ${chat}?`);
+        await ctx.confirmDestructive(
+          call,
+          t("cliCore.group.removeConfirm", { count: participants.length, chat }),
+        );
       const result = await (await ctx.api()).updateGroupParticipants({ chat, participants, action });
-      await ctx.emit(call, result, () => `${past} ${participants.length} participant(s).`);
+      await ctx.emit(call, result, () => done(participants.length));
     });
   };
-  participantAction("add", "Add participants to a group", "Added", false);
-  participantAction("remove", "Remove participants from a group", "Removed", true);
-  participantAction("promote", "Make participants admins", "Promoted", false);
-  participantAction("demote", "Remove admin rights from participants", "Demoted", false);
+  participantAction(
+    "add",
+    t("cliCore.group.addDesc"),
+    (n) => t("cliCore.group.addedParticipants", { count: n }),
+    false,
+  );
+  participantAction(
+    "remove",
+    t("cliCore.group.removeDesc"),
+    (n) => t("cliCore.group.removedParticipants", { count: n }),
+    true,
+  );
+  participantAction(
+    "promote",
+    t("cliCore.group.promoteDesc"),
+    (n) => t("cliCore.group.promotedParticipants", { count: n }),
+    false,
+  );
+  participantAction(
+    "demote",
+    t("cliCore.group.demoteDesc"),
+    (n) => t("cliCore.group.demotedParticipants", { count: n }),
+    false,
+  );
 
   ctx.action(
     group
       .command("rename")
-      .description("Change the group subject")
-      .argument("<chat>", "group JID or name")
-      .argument("<subject>", "new group name")
-      .addHelpText("after", ADMIN_NOTE),
+      .description(t("cliCore.group.renameDesc"))
+      .argument("<chat>", t("cliCore.group.chatArg"))
+      .argument("<subject>", t("cliCore.group.newSubjectArg"))
+      .addHelpText("after", adminNote()),
     async (call) => {
       const [chat = "", subject = ""] = call.args;
       const result = await (await ctx.api()).updateGroup({ chat, subject });
-      await ctx.emit(call, result, () => "Group renamed.");
+      await ctx.emit(call, result, () => t("cliCore.group.renamed"));
     },
   );
 
   ctx.action(
     group
       .command("describe")
-      .description("Change the group description")
-      .argument("<chat>", "group JID or name")
-      .argument("<description>", "new description")
-      .addHelpText("after", ADMIN_NOTE),
+      .description(t("cliCore.group.describeDesc"))
+      .argument("<chat>", t("cliCore.group.chatArg"))
+      .argument("<description>", t("cliCore.group.newDescriptionArg"))
+      .addHelpText("after", adminNote()),
     async (call) => {
       const [chat = "", description = ""] = call.args;
       const result = await (await ctx.api()).updateGroup({ chat, description });
-      await ctx.emit(call, result, () => "Group description updated.");
+      await ctx.emit(call, result, () => t("cliCore.group.described"));
     },
   );
 
   ctx.action(
     group
       .command("leave")
-      .description("Leave a group (destructive: rejoining needs a new invite)")
-      .argument("<chat>", "group JID or name")
-      .option("-y, --yes", "skip the confirmation prompt")
-      .addHelpText("after", ADMIN_NOTE),
+      .description(t("cliCore.group.leaveDesc"))
+      .argument("<chat>", t("cliCore.group.chatArg"))
+      .option("-y, --yes", t("cliCore.group.skipConfirmOpt"))
+      .addHelpText("after", adminNote()),
     async (call) => {
       const chat = call.args[0] ?? "";
-      await ctx.confirmDestructive(call, `Leave group ${chat}?`);
+      await ctx.confirmDestructive(call, t("cliCore.group.leaveConfirm", { chat }));
       const result = await (await ctx.api()).leaveGroup({ chat });
-      await ctx.emit(call, result, () => "You left the group.");
+      await ctx.emit(call, result, () => t("cliCore.group.left"));
     },
   );
 
   ctx.action(
     group
       .command("invite")
-      .description("Print the group invite link (treat it as a secret)")
-      .argument("<chat>", "group JID or name"),
+      .description(t("cliCore.group.inviteDesc"))
+      .argument("<chat>", t("cliCore.group.chatArg")),
     async (call) => {
       const result = await (await ctx.api()).getGroupInviteLink({ chat: call.args[0] ?? "" });
       await ctx.emit(call, result, () => result.url);

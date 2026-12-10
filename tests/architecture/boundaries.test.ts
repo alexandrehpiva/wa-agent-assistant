@@ -12,6 +12,7 @@ const SRC = join(import.meta.dirname, "..", "..", "src");
 /** Top-level modules each module may import. `daemon` and `(root)` are the composition and import everything. */
 const ALLOWED: Record<string, readonly string[]> = {
   core: [],
+  i18n: [],
   policy: ["core"],
   store: ["core"],
   driver: ["core"],
@@ -45,6 +46,9 @@ const ALLOWED: Record<string, readonly string[]> = {
 
 /** Composition: unrestricted. */
 const UNRESTRICTED = new Set(["daemon", "(root)"]);
+
+/** Shared kernel: every module may import these (they depend on nothing, see `ALLOWED`). The i18n catalog and `t()`. */
+const SHARED_KERNEL = new Set(["i18n"]);
 
 interface Exception {
   /** Source file, relative to `src/`. */
@@ -228,6 +232,7 @@ describe("layer boundaries", () => {
   it("Given the layer rules, When imports cross modules, Then each is allowed or a documented exception", () => {
     const violations = edges.filter((edge) => {
       if (UNRESTRICTED.has(edge.fromModule)) return false;
+      if (SHARED_KERNEL.has(edge.toModule)) return false;
       if (ALLOWED[edge.fromModule]?.includes(edge.toModule)) return false;
       return !EXCEPTIONS.some((ex) => ex.from === edge.from && ex.to === edge.toModule);
     });

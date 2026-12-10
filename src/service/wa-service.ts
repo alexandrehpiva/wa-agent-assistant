@@ -75,6 +75,7 @@ import type {
 } from "../core/types.js";
 import { WaError } from "../core/types.js";
 import { isSafeMessageId } from "../core/untrusted.js";
+import { t, tn } from "../i18n/index.js";
 import { currentActor, currentCallSignal, currentRunId } from "./actor-context.js";
 import { ChatResolver, type ResolvedChat } from "./chat-resolver.js";
 import {
@@ -300,8 +301,7 @@ function decodeCursor(cursor: string, numeric: 1 | 2): [string, string] {
     second !== undefined &&
     /^\d+$/.test(first) &&
     (numeric === 1 || /^\d+$/.test(second));
-  if (!valid)
-    throw new WaError("INVALID_INPUT", "`cursor` is invalid. Use the `nextCursor` of a previous page.");
+  if (!valid) throw new WaError("INVALID_INPUT", t("misc.waService.cursorInvalid"));
   return [first, second];
 }
 
@@ -320,17 +320,13 @@ const GROUP_ADMIN_ACTIONS: Readonly<
   send_group_leave: "group_leave",
 };
 
-const GROUP_REFUSAL_TEXT: Readonly<
-  Record<"unattended" | "too_many_pending" | "card_not_sent" | "preview_not_sent", string>
-> = {
-  unattended:
-    "Sends to groups need the owner's live yes, and this run was not started by him (session notice, watch or routine), so there is nobody to answer. Nothing was sent.",
-  too_many_pending:
-    "There are already several group sends waiting for the owner's answer. Wait for him to answer them. Nothing was sent.",
-  card_not_sent: "The confirmation card could not be sent to the owner. Nothing was sent.",
-  preview_not_sent:
-    "The media could not be shown to the owner before the confirmation card, so he cannot approve it. Nothing was sent.",
-};
+/** Catalog key of the refusal text of each reason: the text is resolved in the owner's language when it is thrown. */
+const GROUP_REFUSAL_KEY = {
+  unattended: "misc.waService.groupRefusal.unattended",
+  too_many_pending: "misc.waService.groupRefusal.tooManyPending",
+  card_not_sent: "misc.waService.groupRefusal.cardNotSent",
+  preview_not_sent: "misc.waService.groupRefusal.previewNotSent",
+} as const;
 
 /** Card action of a send delivered by `deliver` (the draft uses the content kind). */
 function groupActionOf(auditAction: string, kind: Draft["kind"]): GroupSendAction {
@@ -710,10 +706,7 @@ export class WaService implements RpcTarget, AssistantHost {
     return this.mutate("secret_scrub", ctx, async () => {
       const selfJid = this.accountJid;
       if (!selfJid) {
-        throw new WaError(
-          "NOT_CONNECTED",
-          "The own account is not known yet, so the self chat cannot be addressed.",
-        );
+        throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountUnknown"));
       }
       ctx.chatJid = selfJid;
       this.requireConnected();
@@ -869,10 +862,7 @@ export class WaService implements RpcTarget, AssistantHost {
         { err: error instanceof Error ? error.message : String(error) },
         "self chat ledger hook failed; send aborted",
       );
-      throw new WaError(
-        "INTERNAL",
-        "The outbound ledger is unavailable, so the self chat send was not attempted.",
-      );
+      throw new WaError("INTERNAL", t("misc.waService.ledgerUnavailable"));
     }
   }
 
@@ -906,14 +896,14 @@ export class WaService implements RpcTarget, AssistantHost {
   }): Promise<{ id: string; timestamp: number; outcome?: "sent" | "dry_run" }> {
     // Last line of defense: all text for the owner leaves without robot emoji, French quotes, em dash or invisibles.
     input = { ...input, text: sanitizeOutboundText(input.text) };
-    if (input.text.trim() === "") throw new WaError("INVALID_INPUT", "`text` is empty.");
+    if (input.text.trim() === "") throw new WaError("INVALID_INPUT", t("misc.waService.textEmpty"));
     if (input.text.length > MAX_SELF_TEXT_CHARS)
-      throw new WaError("INVALID_INPUT", `\`text\` is longer than ${MAX_SELF_TEXT_CHARS} characters.`);
+      throw new WaError("INVALID_INPUT", t("misc.waService.textTooLong", { max: MAX_SELF_TEXT_CHARS }));
     if (!isSafeMessageId(input.messageId))
-      throw new WaError("INVALID_INPUT", "`messageId` is not a safe message id.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.messageIdUnsafe"));
     const selfJid = this.accountJid;
     if (selfJid === null) {
-      throw new WaError("NOT_CONNECTED", "The own account is not known yet; WhatsApp is not connected.");
+      throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountNotConnected"));
     }
     const detail = `textLength=${input.text.length}`;
     const audit = this.selfChatAudit("assistant_reply", selfJid);
@@ -974,15 +964,14 @@ export class WaService implements RpcTarget, AssistantHost {
     input: SelfVoiceInput,
   ): Promise<{ id: string; timestamp: number; outcome?: "sent" | "dry_run" }> {
     const messageId = input.messageId ?? this.messageIdFactory();
-    if (!isSafeMessageId(messageId))
-      throw new WaError("INVALID_INPUT", "`messageId` is not a safe message id.");
+    if (!isSafeMessageId(messageId)) throw new WaError("INVALID_INPUT", t("misc.waService.messageIdUnsafe"));
     if (input.quotedId !== undefined && !isSafeMessageId(input.quotedId))
-      throw new WaError("INVALID_INPUT", "`quotedId` is not a safe message id.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.quotedIdUnsafe"));
     if (
       input.seconds !== undefined &&
       !(Number.isFinite(input.seconds) && input.seconds > 0 && input.seconds <= MAX_SELF_VOICE_SECONDS)
     ) {
-      throw new WaError("INVALID_INPUT", `\`seconds\` must be between 0 and ${MAX_SELF_VOICE_SECONDS}.`);
+      throw new WaError("INVALID_INPUT", t("misc.waService.secondsRange", { max: MAX_SELF_VOICE_SECONDS }));
     }
     if (input.waveform !== undefined) {
       const wave = input.waveform;
@@ -994,13 +983,13 @@ export class WaService implements RpcTarget, AssistantHost {
       ) {
         throw new WaError(
           "INVALID_INPUT",
-          `\`waveform\` must have 1 to ${MAX_SELF_VOICE_WAVEFORM_POINTS} values from 0 to 100.`,
+          t("misc.waService.waveformRange", { max: MAX_SELF_VOICE_WAVEFORM_POINTS }),
         );
       }
     }
     const selfJid = this.accountJid;
     if (selfJid === null) {
-      throw new WaError("NOT_CONNECTED", "The own account is not known yet; WhatsApp is not connected.");
+      throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountNotConnected"));
     }
     const audit = this.selfChatAudit("assistant_voice_reply", selfJid);
     let media: ValidatedVoiceNote;
@@ -1086,11 +1075,10 @@ export class WaService implements RpcTarget, AssistantHost {
     input: SelfMediaInput,
   ): Promise<{ id: string; timestamp: number; outcome?: "sent" | "dry_run" }> {
     const messageId = input.messageId ?? this.messageIdFactory();
-    if (!isSafeMessageId(messageId))
-      throw new WaError("INVALID_INPUT", "`messageId` is not a safe message id.");
+    if (!isSafeMessageId(messageId)) throw new WaError("INVALID_INPUT", t("misc.waService.messageIdUnsafe"));
     const selfJid = this.accountJid;
     if (selfJid === null) {
-      throw new WaError("NOT_CONNECTED", "The own account is not known yet; WhatsApp is not connected.");
+      throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountNotConnected"));
     }
     const audit = this.selfChatAudit("assistant_media_reply", selfJid);
     const caption =
@@ -1180,10 +1168,10 @@ export class WaService implements RpcTarget, AssistantHost {
     messageId: string;
   }): Promise<{ id: string; timestamp: number; outcome?: "sent" | "dry_run" }> {
     if (!isSafeMessageId(input.messageId))
-      throw new WaError("INVALID_INPUT", "`messageId` is not a safe message id.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.messageIdUnsafe"));
     const selfJid = this.accountJid;
     if (selfJid === null) {
-      throw new WaError("NOT_CONNECTED", "The own account is not known yet; WhatsApp is not connected.");
+      throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountNotConnected"));
     }
     const preview = input.preview;
     const audit = this.selfChatAudit("group_card_preview", selfJid);
@@ -1192,7 +1180,7 @@ export class WaService implements RpcTarget, AssistantHost {
     try {
       if (preview.type === "file") {
         if (!(await isInsideSnapshotDir(preview.path, this.groupMediaDir()))) {
-          throw new WaError("INVALID_INPUT", "The preview file is not a private group media copy.");
+          throw new WaError("INVALID_INPUT", t("misc.waService.previewNotPrivate"));
         }
         kind = preview.kind;
         run = () =>
@@ -1280,7 +1268,7 @@ export class WaService implements RpcTarget, AssistantHost {
         { err: error instanceof Error ? error.message : String(error) },
         "audit pending write failed; self chat send aborted",
       );
-      throw new WaError("INTERNAL", "The audit log is unavailable, so the action was not attempted.");
+      throw new WaError("INTERNAL", t("misc.waService.auditUnavailable"));
     }
   }
 
@@ -1304,7 +1292,7 @@ export class WaService implements RpcTarget, AssistantHost {
 
   async login(input: { phone?: string } = {}): Promise<LoginResult> {
     if (this.isConnected()) {
-      return this.loginResult("Already connected. Nothing to do.");
+      return this.loginResult(t("misc.waService.login.alreadyConnected"));
     }
     if (this.state === "logged_out") {
       // Revoked session: delete the rest of the local session so the driver generates a new QR.
@@ -1315,23 +1303,18 @@ export class WaService implements RpcTarget, AssistantHost {
       () => this.state === "connected" || this.qr !== null,
       this.loginWaitMs,
     );
-    if (this.isConnected()) return this.loginResult("Connected.");
+    if (this.isConnected()) return this.loginResult(t("misc.waService.login.connected"));
     if (!ready) {
-      return this.loginResult(
-        `No QR code available yet (state: ${this.state}). Call login again in a few seconds.`,
-      );
+      return this.loginResult(t("misc.waService.login.noQrYet", { state: this.state }));
     }
     if (input.phone) {
       const code = await this.callDriver(() =>
         this.driver.requestPairingCode(phoneDigits(input.phone ?? "")),
       );
       this.pairingCode = code;
-      return this.loginResult(
-        "On the phone: WhatsApp > Linked devices > Link a device > Link with phone number instead, then type the pairing code.",
-        true,
-      );
+      return this.loginResult(t("misc.waService.login.pairingOnPhone"), true);
     }
-    return this.loginResult("Scan the QR code: WhatsApp > Linked devices > Link a device.", true);
+    return this.loginResult(t("misc.waService.login.scanQr"), true);
   }
 
   /** Writes the QR PNG (0600) and a self-reloading page to display it. */
@@ -1339,7 +1322,7 @@ export class WaService implements RpcTarget, AssistantHost {
     const png = await QRCode.toBuffer(qr, { width: 480, margin: 2 });
     await writeFile(this.paths.qrPngPath, png, { mode: 0o600 });
     await chmod(this.paths.qrPngPath, 0o600);
-    const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>WhatsApp QR</title><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:sans-serif"><div style="text-align:center"><img src="qr.png?t=${Date.now()}" width="480" height="480"><p>WhatsApp &gt; Linked devices &gt; Link a device</p></div></body>`;
+    const page = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>WhatsApp QR</title><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:sans-serif"><div style="text-align:center"><img src="qr.png?t=${Date.now()}" width="480" height="480"><p>${t("misc.waService.qrPage.steps")}</p></div></body>`;
     const pagePath = this.paths.qrPngPath.replace(/\.png$/, ".html");
     await writeFile(pagePath, page, { mode: 0o600 });
   }
@@ -1375,11 +1358,10 @@ export class WaService implements RpcTarget, AssistantHost {
     };
     return this.mutate("logout", ctx, async () => {
       if (this.isAgentActor()) {
-        throw new WaError(
-          "POLICY_DENIED",
-          'Logout is a human-only action and is denied to agents. Do not look for a way around it: tell the owner, who can run "wa logout" in a terminal.',
-          { reason: "human_only_action", action: "logout" },
-        );
+        throw new WaError("POLICY_DENIED", t("misc.waService.logoutHumanOnly"), {
+          reason: "human_only_action",
+          action: "logout",
+        });
       }
       await this.requireHuman("logout", { purgeData: input.purgeData === true });
       await this.callDriver(() => this.driver.logout());
@@ -1401,7 +1383,9 @@ export class WaService implements RpcTarget, AssistantHost {
     if (!this.isAgentActor()) return;
     throw new WaError(
       "POLICY_DENIED",
-      `${action === "setAlias" ? "Creating" : "Removing"} an alias is a human-only action and is denied to agents, because it decides which person a name reaches. Do not look for a way around it: tell the owner, who can run "wa alias ${action === "setAlias" ? "set <name> <chat>" : "rm <name>"}" in a terminal.`,
+      action === "setAlias"
+        ? t("misc.waService.aliasHumanOnly.setAlias")
+        : t("misc.waService.aliasHumanOnly.removeAlias"),
       { reason: "human_only_action", action },
     );
   }
@@ -1413,10 +1397,7 @@ export class WaService implements RpcTarget, AssistantHost {
       await this.requireHuman("alias.set", { alias: input.alias.trim(), target: input.chat.trim() });
       const alias = input.alias.trim();
       if (alias === "" || isJid(alias) || looksLikePhone(alias)) {
-        throw new WaError(
-          "INVALID_INPUT",
-          "`alias` must be a name, not empty, not a phone number and not a JID.",
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.aliasInvalidName"));
       }
       const target = input.chat.trim();
       const { jid } = await this.resolver.resolve(target, { aliases: false });
@@ -1424,16 +1405,10 @@ export class WaService implements RpcTarget, AssistantHost {
       const kind = jidKind(jid);
       const explicitGroup = kind === "group" && isJid(target);
       if (kind === "group" && !explicitGroup) {
-        throw new WaError(
-          "INVALID_INPUT",
-          `"${target}" is a group. To alias a group, pass its explicit group JID (e.g. 120363000000000000@g.us).`,
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.aliasIsGroup", { target }));
       }
       if (kind !== "user" && kind !== "lid" && kind !== "group") {
-        throw new WaError(
-          "INVALID_INPUT",
-          `Only user chats, contacts and groups can have an alias (got ${jid}).`,
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.aliasNotUserOrGroup", { jid }));
       }
       const createdAt = this.now();
       this.store.setAlias(alias, jid, createdAt);
@@ -1448,7 +1423,7 @@ export class WaService implements RpcTarget, AssistantHost {
       await this.requireHuman("alias.remove", { alias: input.alias.trim() });
       const existing = this.store.resolveAlias(input.alias);
       if (!existing)
-        throw new WaError("NOT_FOUND", `No alias "${input.alias.trim()}". List them with listAliases.`);
+        throw new WaError("NOT_FOUND", t("misc.waService.aliasNotFound", { alias: input.alias.trim() }));
       ctx.chatJid = existing.jid;
       this.store.removeAlias(input.alias);
       return { ok: true } as const;
@@ -1503,7 +1478,7 @@ export class WaService implements RpcTarget, AssistantHost {
       });
     }
     if (!found) {
-      throw new WaError("NOT_FOUND", `No local chat for ${jid}: it has no synced messages yet.`);
+      throw new WaError("NOT_FOUND", t("misc.waService.noLocalChat", { jid }));
     }
     return this.presentChat(found);
   }
@@ -1553,10 +1528,7 @@ export class WaService implements RpcTarget, AssistantHost {
       return this.store.searchMessages(input.query, jid, input.limit ?? 20);
     } catch (error) {
       if (error instanceof WaError) throw error;
-      throw new WaError(
-        "INVALID_INPUT",
-        "The search query could not be parsed. Use plain words without special operators.",
-      );
+      throw new WaError("INVALID_INPUT", t("misc.waService.searchParseFailed"));
     }
   }
 
@@ -1570,7 +1542,7 @@ export class WaService implements RpcTarget, AssistantHost {
     const { jid, name } = await this.resolver.resolve(chat);
     const found = this.store.getContact(jid);
     if (found) return found;
-    if (jidKind(jid) !== "user") throw new WaError("NOT_FOUND", `No contact known for ${jid}.`);
+    if (jidKind(jid) !== "user") throw new WaError("NOT_FOUND", t("misc.waService.noContactKnown", { jid }));
     return { jid, phone: jidToPhone(jid), name, pushName: null, isBusiness: false };
   }
 
@@ -1670,12 +1642,15 @@ export class WaService implements RpcTarget, AssistantHost {
     const { jid } = await this.resolver.resolve(input.chat);
     const message = this.requireMessage(jid, input.messageId);
     if (!message.media)
-      throw new WaError("INVALID_INPUT", `Message ${input.messageId} has no media (kind: ${message.kind}).`);
+      throw new WaError(
+        "INVALID_INPUT",
+        t("misc.waService.messageNoMedia", { id: input.messageId, kind: message.kind }),
+      );
     const limit = this.policy.config.maxMediaBytes;
     if (message.media.sizeBytes !== null && message.media.sizeBytes > limit) {
       throw new WaError(
         "INVALID_INPUT",
-        `Media is ${message.media.sizeBytes} bytes, above policy.maxMediaBytes (${limit}).`,
+        t("misc.waService.mediaTooLarge", { bytes: message.media.sizeBytes, limit }),
       );
     }
     if (message.media.localPath) {
@@ -1692,11 +1667,10 @@ export class WaService implements RpcTarget, AssistantHost {
       }),
     ).catch((error: unknown) => {
       if (error instanceof WaError && error.code === "NOT_FOUND") {
-        throw new WaError(
-          "NOT_FOUND",
-          `The media of message ${message.id} is no longer downloadable: media can only be fetched for messages received since the daemon last started (or already downloaded).`,
-          { chatJid: jid, messageId: message.id },
-        );
+        throw new WaError("NOT_FOUND", t("misc.waService.mediaNotDownloadable", { id: message.id }), {
+          chatJid: jid,
+          messageId: message.id,
+        });
       }
       throw error;
     });
@@ -1974,7 +1948,7 @@ export class WaService implements RpcTarget, AssistantHost {
       "send_edit",
       input,
       async (jid, message) => {
-        if (input.text.trim() === "") throw new WaError("INVALID_INPUT", "`text` is empty.");
+        if (input.text.trim() === "") throw new WaError("INVALID_INPUT", t("misc.waService.textEmpty"));
         await this.callDriver(() => this.driver.edit(jid, message.id, input.text));
         this.store.patchMessage(jid, message.id, { text: input.text, edited: true });
       },
@@ -2019,10 +1993,7 @@ export class WaService implements RpcTarget, AssistantHost {
       ctx.chatJid = jid;
       const message = this.requireMessage(jid, input.messageId);
       if (!message.fromMe && !anyMessage) {
-        throw new WaError(
-          "INVALID_INPUT",
-          `Message ${input.messageId} was not sent by this account: only your own messages can be edited or deleted for everyone.`,
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.notOwnMessage", { id: input.messageId }));
       }
       const card = groupCard !== undefined && this.needsGroupCard(jid);
       this.policy.assertRecipientAllowed(jid, jidKind(jid), { ownerConfirmsEach: card });
@@ -2076,22 +2047,17 @@ export class WaService implements RpcTarget, AssistantHost {
     if (replyToMessageId && !this.store.getMessage(jid, replyToMessageId)) {
       throw new WaError(
         "NOT_FOUND",
-        `Message ${replyToMessageId} (replyToMessageId) was not found in chat ${jid}.`,
+        t("misc.waService.replyTargetNotFound", { id: replyToMessageId, chat: jid }),
       );
     }
   }
 
   private async prepareText(input: SendTextInput): Promise<PreparedSend> {
-    if (input.text.trim() === "")
-      throw new WaError("INVALID_INPUT", "`text` is empty. Provide the message text.");
+    if (input.text.trim() === "") throw new WaError("INVALID_INPUT", t("misc.waService.textEmptyProvide"));
     const chat = await this.resolver.resolve(input.chat);
     this.checkReplyTarget(chat.jid, input.replyToMessageId);
     for (const mention of input.mentions ?? []) {
-      if (!isJid(mention))
-        throw new WaError(
-          "INVALID_INPUT",
-          `Mention "${mention}" is not a JID (expected like 5511999999999@s.whatsapp.net).`,
-        );
+      if (!isJid(mention)) throw new WaError("INVALID_INPUT", t("misc.waService.mentionNotJid", { mention }));
     }
     const normalized: SendTextInput = { ...input, chat: chat.jid };
     return {
@@ -2099,7 +2065,10 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "text",
       detail: `textLength=${input.text.length} reply=${input.replyToMessageId !== undefined} mentions=${input.mentions?.length ?? 0}`,
-      preview: `Text to ${this.display(chat)}: "${truncate(input.text, PREVIEW_LENGTH)}"`,
+      preview: t("misc.waService.preview.text", {
+        chat: this.display(chat),
+        text: truncate(input.text, PREVIEW_LENGTH),
+      }),
       chatName: chat.name,
       cardBody: () =>
         textBody(input.text, {
@@ -2136,10 +2105,7 @@ export class WaService implements RpcTarget, AssistantHost {
       stateDir: this.paths.stateDir,
     });
     if (input.kind === "voice" && !/^audio\/ogg/.test(media.mimetype ?? "")) {
-      throw new WaError(
-        "INVALID_INPUT",
-        "Voice notes must be OGG/Opus files (.ogg or .opus). Convert the file first (e.g. ffmpeg -i in.mp3 -c:a libopus out.ogg) or send it with kind=audio.",
-      );
+      throw new WaError("INVALID_INPUT", t("misc.waService.voiceNotOgg"));
     }
     const fileName = input.fileName ?? media.fileName;
     const normalized: SendMediaInput = { ...input, chat: chat.jid, path: media.realPath };
@@ -2160,7 +2126,20 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "media",
       detail: `mediaKind=${input.kind} sizeBytes=${media.sizeBytes} caption=${input.caption !== undefined}`,
-      preview: `${input.kind} "${fileName}" (${media.sizeBytes} bytes) to ${this.display(chat)}${input.caption ? `, caption: "${truncate(input.caption, PREVIEW_LENGTH)}"` : ""}`,
+      preview: input.caption
+        ? t("misc.waService.preview.mediaCaption", {
+            kind: input.kind,
+            file: fileName,
+            size: media.sizeBytes,
+            chat: this.display(chat),
+            caption: truncate(input.caption, PREVIEW_LENGTH),
+          })
+        : t("misc.waService.preview.media", {
+            kind: input.kind,
+            file: fileName,
+            size: media.sizeBytes,
+            chat: this.display(chat),
+          }),
       chatName: chat.name,
       cardBody: () =>
         mediaBody({
@@ -2229,16 +2208,27 @@ export class WaService implements RpcTarget, AssistantHost {
 
   private async prepareLocation(input: SendLocationInput): Promise<PreparedSend> {
     if (!Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90)
-      throw new WaError("INVALID_INPUT", "`latitude` must be between -90 and 90.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.latitudeRange"));
     if (!Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180)
-      throw new WaError("INVALID_INPUT", "`longitude` must be between -180 and 180.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.longitudeRange"));
     const chat = await this.resolver.resolve(input.chat);
     return {
       draftInput: { type: "location", input: { ...input, chat: chat.jid } },
       jid: chat.jid,
       kind: "location",
       detail: `hasName=${input.name !== undefined} hasAddress=${input.address !== undefined}`,
-      preview: `Location ${input.latitude},${input.longitude}${input.name ? ` (${input.name})` : ""} to ${this.display(chat)}`,
+      preview: input.name
+        ? t("misc.waService.preview.locationNamed", {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            name: input.name,
+            chat: this.display(chat),
+          })
+        : t("misc.waService.preview.location", {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            chat: this.display(chat),
+          }),
       chatName: chat.name,
       cardBody: () => locationBody(input),
       execute: (messageId) =>
@@ -2266,15 +2256,11 @@ export class WaService implements RpcTarget, AssistantHost {
   }
 
   private async prepareContact(input: SendContactInput): Promise<PreparedSend> {
-    if (input.contacts.length === 0)
-      throw new WaError("INVALID_INPUT", "`contacts` is empty. Provide at least one { displayName, phone }.");
+    if (input.contacts.length === 0) throw new WaError("INVALID_INPUT", t("misc.waService.contactsEmpty"));
     const contacts = input.contacts.map((c) => {
       const digits = phoneDigits(c.phone);
       if (digits.length < 8 || digits.length > 15)
-        throw new WaError(
-          "INVALID_INPUT",
-          `Contact phone "${c.phone}" must have 8 to 15 digits, with country code.`,
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.contactPhoneInvalid", { phone: c.phone }));
       return { displayName: c.displayName, phone: digits };
     });
     const chat = await this.resolver.resolve(input.chat);
@@ -2283,7 +2269,10 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "contact",
       detail: `contacts=${contacts.length}`,
-      preview: `Contact card${contacts.length > 1 ? "s" : ""} (${contacts.map((c) => c.displayName).join(", ")}) to ${this.display(chat)}`,
+      preview: tn("misc.waService.preview.contact", contacts.length, {
+        names: contacts.map((c) => c.displayName).join(", "),
+        chat: this.display(chat),
+      }),
       chatName: chat.name,
       cardBody: () => contactBody(contacts),
       execute: (messageId) => this.driver.sendContacts(chat.jid, contacts, idOpts(messageId)),
@@ -2303,11 +2292,12 @@ export class WaService implements RpcTarget, AssistantHost {
   private async preparePoll(input: SendPollInput): Promise<PreparedSend> {
     const options = input.options.map((o) => o.trim());
     if (options.length < 2 || options.length > 12)
-      throw new WaError("INVALID_INPUT", "`options` must have between 2 and 12 entries.");
-    if (options.some((o) => o === "")) throw new WaError("INVALID_INPUT", "Poll options cannot be empty.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.pollOptionsCount"));
+    if (options.some((o) => o === ""))
+      throw new WaError("INVALID_INPUT", t("misc.waService.pollOptionEmpty"));
     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length)
-      throw new WaError("INVALID_INPUT", "Poll options must be unique.");
-    if (input.question.trim() === "") throw new WaError("INVALID_INPUT", "`question` is empty.");
+      throw new WaError("INVALID_INPUT", t("misc.waService.pollOptionsUnique"));
+    if (input.question.trim() === "") throw new WaError("INVALID_INPUT", t("misc.waService.questionEmpty"));
     const chat = await this.resolver.resolve(input.chat);
     const multipleAnswers = input.multipleAnswers ?? false;
     return {
@@ -2315,7 +2305,11 @@ export class WaService implements RpcTarget, AssistantHost {
       jid: chat.jid,
       kind: "poll",
       detail: `options=${options.length} multipleAnswers=${multipleAnswers}`,
-      preview: `Poll "${truncate(input.question, PREVIEW_LENGTH)}" (${options.length} options) to ${this.display(chat)}`,
+      preview: t("misc.waService.preview.poll", {
+        question: truncate(input.question, PREVIEW_LENGTH),
+        options: options.length,
+        chat: this.display(chat),
+      }),
       chatName: chat.name,
       cardBody: () => pollBody(input.question, options, multipleAnswers),
       execute: (messageId) =>
@@ -2378,11 +2372,10 @@ export class WaService implements RpcTarget, AssistantHost {
     return this.mutate("send_draft", ctx, async () => {
       this.policy.assertCanDraft("send_draft");
       if (this.isAgentActor() && !this.policy.config.agentMayConfirmDrafts) {
-        throw new WaError(
-          "POLICY_DENIED",
-          'Confirming drafts is a human action and is denied to agents. Do not look for a way around it: tell the owner to run "wa draft confirm <id>", or to set "policy.agentMayConfirmDrafts" to true in config.json.',
-          { reason: "human_only_action", setting: "policy.agentMayConfirmDrafts" },
-        );
+        throw new WaError("POLICY_DENIED", t("misc.waService.draftHumanOnly"), {
+          reason: "human_only_action",
+          setting: "policy.agentMayConfirmDrafts",
+        });
       }
       // Gate dialog BEFORE reading the draft: everything below (expiry, atomic claim) happens after the owner's
       // decision, on the current state.
@@ -2396,32 +2389,22 @@ export class WaService implements RpcTarget, AssistantHost {
       const now = this.now();
       this.store.expireDrafts(now);
       const draft = this.store.getDraft(input.draftId);
-      if (!draft)
-        throw new WaError(
-          "NOT_FOUND",
-          `Draft ${input.draftId} was not found. List drafts to see pending ones.`,
-        );
+      if (!draft) throw new WaError("NOT_FOUND", t("misc.waService.draftNotFound", { id: input.draftId }));
       ctx.chatJid = draft.chatJid;
       if (draft.status !== "pending") {
         throw new WaError(
           "INVALID_INPUT",
-          `Draft ${draft.id} is ${draft.status}, not pending. Create a new draft.`,
+          t("misc.waService.draftNotPending", { id: draft.id, status: draft.status }),
         );
       }
       if (draft.expiresAt <= now) {
         this.store.setDraftStatus(draft.id, "expired");
-        throw new WaError(
-          "INVALID_INPUT",
-          `Draft ${draft.id} expired (drafts last 15 minutes). Create a new draft.`,
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.draftExpired", { id: draft.id }));
       }
       // Claim the draft atomically BEFORE any `await`: concurrent confirmations (CLI + agent, or two clicks) race
       // on the same conditional UPDATE and only one wins; the others see a non-pending draft.
       if (!this.store.claimDraft(draft.id)) {
-        throw new WaError(
-          "INVALID_INPUT",
-          `Draft ${draft.id} is no longer pending (another confirmation is in progress or finished). Create a new draft.`,
-        );
+        throw new WaError("INVALID_INPUT", t("misc.waService.draftClaimed", { id: draft.id }));
       }
       let sent = false;
       try {
@@ -2448,9 +2431,13 @@ export class WaService implements RpcTarget, AssistantHost {
   async discardDraft(input: { draftId: string }): Promise<{ ok: true }> {
     this.policy.assertCanRead();
     const draft = this.store.getDraft(input.draftId);
-    if (!draft) throw new WaError("NOT_FOUND", `Draft ${input.draftId} was not found.`);
+    if (!draft)
+      throw new WaError("NOT_FOUND", t("misc.waService.discardDraftNotFound", { id: input.draftId }));
     if (draft.status !== "pending")
-      throw new WaError("INVALID_INPUT", `Draft ${draft.id} is already ${draft.status}.`);
+      throw new WaError(
+        "INVALID_INPUT",
+        t("misc.waService.discardDraftNotPending", { id: draft.id, status: draft.status }),
+      );
     this.store.setDraftStatus(draft.id, "discarded");
     return { ok: true };
   }
@@ -2460,7 +2447,7 @@ export class WaService implements RpcTarget, AssistantHost {
   private async resolveGroup(chat: string): Promise<ResolvedChat> {
     const resolved = await this.resolver.resolve(chat);
     if (jidKind(resolved.jid) !== "group") {
-      throw new WaError("INVALID_INPUT", `${resolved.jid} is not a group chat (group JIDs end with @g.us).`);
+      throw new WaError("INVALID_INPUT", t("misc.waService.notGroupChat", { jid: resolved.jid }));
     }
     return resolved;
   }
@@ -2468,10 +2455,7 @@ export class WaService implements RpcTarget, AssistantHost {
   private participantJid(value: string): string {
     if (isJid(value)) return stripDevice(value);
     if (looksLikePhone(value)) return phoneToJid(value);
-    throw new WaError(
-      "INVALID_INPUT",
-      `Participant "${value}" must be a phone number with country code or a user JID.`,
-    );
+    throw new WaError("INVALID_INPUT", t("misc.waService.participantInvalid", { value }));
   }
 
   async createGroup(input: GroupCreateInput): Promise<GroupInfo> {
@@ -2484,11 +2468,9 @@ export class WaService implements RpcTarget, AssistantHost {
     return this.mutate("send_group_create", ctx, async () => {
       this.policy.assertMode("send", "send_group_create");
       if (!this.policy.config.allowGroups) {
-        throw new WaError(
-          "POLICY_DENIED",
-          "Group creation is denied: policy.allowGroups is false. Ask the owner to enable it.",
-          { setting: "policy.allowGroups" },
-        );
+        throw new WaError("POLICY_DENIED", t("misc.waService.groupCreateDenied"), {
+          setting: "policy.allowGroups",
+        });
       }
       const jids = input.participants.map((p) => this.participantJid(p));
       for (const jid of jids) this.policy.assertRecipientAllowed(jid, jidKind(jid));
@@ -2502,11 +2484,7 @@ export class WaService implements RpcTarget, AssistantHost {
         : null;
       if (this.policy.isDryRun()) {
         ctx.outcome = "dry_run";
-        throw new WaError(
-          "UNSUPPORTED",
-          "Dry run: group creation was validated and audited but not executed, so there is no group to return.",
-          { outcome: "dry_run" },
-        );
+        throw new WaError("UNSUPPORTED", t("misc.waService.groupCreateDryRun"), { outcome: "dry_run" });
       }
       this.requireConnected();
       if (body !== null) {
@@ -2563,7 +2541,7 @@ export class WaService implements RpcTarget, AssistantHost {
       `subject=${input.subject !== undefined} description=${input.description !== undefined}`,
       async (jid) => {
         if (input.subject === undefined && input.description === undefined) {
-          throw new WaError("INVALID_INPUT", "Provide at least one of `subject` or `description`.");
+          throw new WaError("INVALID_INPUT", t("misc.waService.updateNeedsField"));
         }
         return {
           card: () => groupUpdateBody(input),
@@ -2589,7 +2567,7 @@ export class WaService implements RpcTarget, AssistantHost {
 
   async leaveGroup(input: { chat: string }): Promise<{ ok: true }> {
     return this.groupAdmin("send_group_leave", input.chat, "", async (jid) => ({
-      card: () => "Leave the group.",
+      card: () => t("misc.waService.leaveGroupCard"),
       payload: { leave: true },
       execute: async () => {
         await this.callDriver(() => this.driver.groupLeave(jid));
@@ -2670,10 +2648,7 @@ export class WaService implements RpcTarget, AssistantHost {
   private requireMessage(chatJid: string, id: string): Message {
     const message = this.store.getMessage(chatJid, id);
     if (!message) {
-      throw new WaError(
-        "NOT_FOUND",
-        `Message ${id} was not found in chat ${chatJid}. Use the message id returned by the read tools.`,
-      );
+      throw new WaError("NOT_FOUND", t("misc.waService.messageNotFound", { id, chat: chatJid }));
     }
     return message;
   }
@@ -2686,15 +2661,13 @@ export class WaService implements RpcTarget, AssistantHost {
   private requireConnected(): void {
     if (this.isConnected()) return;
     if (this.state === "logged_out") {
-      throw new WaError(
-        "LOGGED_OUT",
-        "WhatsApp session is logged out. Call login to link the device again.",
-        { state: this.state },
-      );
+      throw new WaError("LOGGED_OUT", t("misc.waService.loggedOut"), { state: this.state });
     }
     throw new WaError(
       "NOT_CONNECTED",
-      `WhatsApp is not connected (state: ${this.state}). ${this.state === "awaiting_login" ? "Call login and scan the QR code." : "Retry in a few seconds."}`,
+      this.state === "awaiting_login"
+        ? t("misc.waService.notConnected.awaitingLogin", { state: this.state })
+        : t("misc.waService.notConnected.retry", { state: this.state }),
       { state: this.state },
     );
   }
@@ -2725,11 +2698,9 @@ export class WaService implements RpcTarget, AssistantHost {
    */
   private recheckRecipient(jid: string, confirmed: boolean, kind: JidKind = jidKind(jid)): void {
     if (!confirmed && this.needsGroupCard(jid)) {
-      throw new WaError(
-        "POLICY_DENIED",
-        "Sends to groups now need the owner's confirmation on WhatsApp and this one did not go through it. Call again. Nothing was sent.",
-        { reason: "group_send_unconfirmed" },
-      );
+      throw new WaError("POLICY_DENIED", t("misc.waService.groupSendUnconfirmed"), {
+        reason: "group_send_unconfirmed",
+      });
     }
     this.policy.assertRecipientAllowed(jid, kind, { ownerConfirmsEach: confirmed });
   }
@@ -2755,10 +2726,12 @@ export class WaService implements RpcTarget, AssistantHost {
   /** Source chat of a forward: the group with its differentiator, or the person by number. */
   private chatLabel(chat: ResolvedChat): string {
     if (jidKind(chat.jid) === "group") {
-      return `the group ${groupLabel(chat.name, chat.jid, this.store.getGroup(chat.jid)?.participants.length ?? null)}`;
+      return t("misc.waService.chatLabel.group", {
+        group: groupLabel(chat.name, chat.jid, this.store.getGroup(chat.jid)?.participants.length ?? null),
+      });
     }
-    if (this.isSelfChat(chat.jid)) return "your own chat";
-    return `the chat with ${this.personLabel(chat.jid)}`;
+    if (this.isSelfChat(chat.jid)) return t("misc.waService.chatLabel.ownChat");
+    return t("misc.waService.chatLabel.person", { person: this.personLabel(chat.jid) });
   }
 
   /** Message quoted by a reply to the group: author and excerpt. */
@@ -2814,11 +2787,9 @@ export class WaService implements RpcTarget, AssistantHost {
   }): Promise<void> {
     const confirmer = this.groupConfirmer;
     if (!confirmer) {
-      throw new WaError(
-        "POLICY_DENIED",
-        'Every send to a group needs the owner\'s yes on WhatsApp ("policy.groupSendConfirmation" is "always"), and the confirmation card is only available while the assistant runs ("assistant.enabled"). Nothing was sent. Tell the owner; do not look for another way to send.',
-        { reason: "group_send_confirmation_unavailable" },
-      );
+      throw new WaError("POLICY_DENIED", t("misc.waService.groupVerdict.noConfirmer"), {
+        reason: "group_send_confirmation_unavailable",
+      });
     }
     const contentHash = groupCardHash({
       groupJid: card.jid,
@@ -2844,45 +2815,49 @@ export class WaService implements RpcTarget, AssistantHost {
       },
       currentCallSignal(),
     );
-    const where = card.jid === "" ? "the new group" : "this group";
+    const newGroup = card.jid === "";
     switch (verdict.kind) {
       case "approved":
         if (verdict.contentHash !== contentHash) {
-          throw new WaError(
-            "INTERNAL",
-            "The owner's confirmation does not match this send. Nothing was sent.",
-            {
-              reason: "group_send_hash_mismatch",
-            },
-          );
+          throw new WaError("INTERNAL", t("misc.waService.groupVerdict.hashMismatch"), {
+            reason: "group_send_hash_mismatch",
+          });
         }
         return;
       case "adjust":
         throw new WaError(
           "INVALID_INPUT",
-          `The owner did not approve this for ${where}: he asked for a change, in his own words in details.ownerAdjustment. Rewrite following exactly what he asked and call the same tool again; the new version goes to him as a new confirmation card. Nothing was sent.`,
+          newGroup
+            ? t("misc.waService.groupVerdict.adjust.newGroup")
+            : t("misc.waService.groupVerdict.adjust.thisGroup"),
           { reason: "group_send_adjust", ownerAdjustment: verdict.instruction },
         );
       case "declined":
         throw new WaError(
           "POLICY_DENIED",
-          `The owner said no to this send to ${where}. Nothing was sent. Do not send it again unless he asks.`,
+          newGroup
+            ? t("misc.waService.groupVerdict.declined.newGroup")
+            : t("misc.waService.groupVerdict.declined.thisGroup"),
           { reason: "group_send_declined" },
         );
       case "expired":
         throw new WaError(
           "POLICY_DENIED",
-          `The owner did not answer the confirmation card for ${where} in time. Nothing was sent.`,
+          newGroup
+            ? t("misc.waService.groupVerdict.expired.newGroup")
+            : t("misc.waService.groupVerdict.expired.thisGroup"),
           { reason: "group_send_unanswered" },
         );
       case "cancelled":
         throw new WaError(
           "POLICY_DENIED",
-          `The confirmation for ${where} was cancelled before the owner answered. Nothing was sent.`,
+          newGroup
+            ? t("misc.waService.groupVerdict.cancelled.newGroup")
+            : t("misc.waService.groupVerdict.cancelled.thisGroup"),
           { reason: "group_send_cancelled" },
         );
       case "refused":
-        throw new WaError("POLICY_DENIED", GROUP_REFUSAL_TEXT[verdict.reason], {
+        throw new WaError("POLICY_DENIED", t(GROUP_REFUSAL_KEY[verdict.reason]), {
           reason: `group_send_${verdict.reason}`,
         });
     }
@@ -2937,7 +2912,7 @@ export class WaService implements RpcTarget, AssistantHost {
         { err: error instanceof Error ? error.message : String(error), action: ctx.action },
         "audit pending write failed; send aborted",
       );
-      throw new WaError("INTERNAL", "The audit log is unavailable, so the action was not attempted.");
+      throw new WaError("INTERNAL", t("misc.waService.auditUnavailable"));
     }
   }
 
@@ -3001,8 +2976,9 @@ export class WaService implements RpcTarget, AssistantHost {
 }
 
 /** Text that explains to whoever listens to WhatsApp why the own chat does not show up in `wait`/`new`. */
-export const SELF_CHAT_ROUTED_NOTICE =
-  "The owner's messages in his own chat go to the WhatsApp assistant, which routes each request to the right session's inbox; they are left out of wait/new while the assistant runs. Do not watch that chat for instructions: requests for your session arrive in your session inbox.";
+export function selfChatRoutedNotice(): string {
+  return t("misc.waService.selfChatRoutedNotice");
+}
 
 function withSelfChatNotice(
   result: NewMessagesResult,
@@ -3010,5 +2986,5 @@ function withSelfChatNotice(
   requested: string | undefined,
 ): NewMessagesResult {
   if (hidden === null || (requested !== undefined && requested !== hidden)) return result;
-  return { ...result, notice: SELF_CHAT_ROUTED_NOTICE };
+  return { ...result, notice: selfChatRoutedNotice() };
 }

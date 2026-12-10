@@ -4,8 +4,10 @@
  * finally `{"done":true}`. The shared reading lives here: part order, each part's file present, a per-part
  * proportional timeout, a deadline to exit after `done`, and translation of how the process ended into `TtsError`.
  */
+
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { t } from "../i18n/index.js";
 import { TtsError } from "./errors.js";
 import { type LineProcessExit, spawnLineProcess } from "./line-process.js";
 import { partFileName, partTimeoutMs, type SynthesisRequest, type SynthesizedPart } from "./synthesizer.js";
@@ -65,7 +67,7 @@ export async function* runSpeechWorker(
   request: SynthesisRequest,
   signal: AbortSignal,
 ): AsyncGenerator<SynthesizedPart> {
-  if (signal.aborted) throw new TtsError("aborted", "speech synthesis was cancelled");
+  if (signal.aborted) throw new TtsError("aborted", t("voice.workerProtocol.speechSynthesisCancelled"));
   if (request.parts.length === 0) return;
   const first = request.parts[0];
   const proc = spawnLineProcess(run.python, run.args, {
@@ -83,7 +85,7 @@ export async function* runSpeechWorker(
       const parsed = done ? null : parseWorkerLine(line);
       if (parsed === null) {
         proc.terminate("overflow");
-        throw new TtsError("synthesis_failed", "the speech worker answered something unexpected");
+        throw new TtsError("synthesis_failed", t("voice.workerProtocol.unexpectedAnswer"));
       }
       if ("done" in parsed) {
         // Reads to the end of stdout: the worker exits right after; any extra line is a protocol error.
@@ -94,11 +96,11 @@ export async function* runSpeechWorker(
       const expected = request.parts[next];
       if (!expected || parsed.part !== expected.index) {
         proc.terminate("overflow");
-        throw new TtsError("synthesis_failed", "the speech worker answered parts out of order");
+        throw new TtsError("synthesis_failed", t("voice.workerProtocol.partsOutOfOrder"));
       }
       if (!parsed.ok) {
         proc.terminate("closed");
-        throw new TtsError("synthesis_failed", "the speech worker could not synthesize a part", {
+        throw new TtsError("synthesis_failed", t("voice.workerProtocol.couldNotSynthesizePart"), {
           part: parsed.part,
           workerReason: parsed.reason ?? null,
         });
@@ -107,7 +109,9 @@ export async function* runSpeechWorker(
       const info = await stat(path).catch(() => null);
       if (!info?.isFile() || info.size === 0) {
         proc.terminate("closed");
-        throw new TtsError("synthesis_failed", "the speech worker produced no audio", { part: parsed.part });
+        throw new TtsError("synthesis_failed", t("voice.workerProtocol.producedNoAudio"), {
+          part: parsed.part,
+        });
       }
       next += 1;
       const following = request.parts[next];
@@ -134,16 +138,17 @@ function workerFailure(
     const missing = exit.spawnError.code === "ENOENT" || exit.spawnError.code === "EACCES";
     return new TtsError(
       missing ? "unavailable" : "synthesis_failed",
-      missing ? run.missingEnvironment : "could not start the speech worker",
+      missing ? run.missingEnvironment : t("voice.workerProtocol.couldNotStart"),
     );
   }
   if (exit.killedBy === "timeout")
-    return new TtsError("timeout", "speech synthesis timed out", { delivered });
-  if (exit.killedBy === "abort") return new TtsError("aborted", "speech synthesis was cancelled");
+    return new TtsError("timeout", t("voice.workerProtocol.timedOut"), { delivered });
+  if (exit.killedBy === "abort")
+    return new TtsError("aborted", t("voice.workerProtocol.speechSynthesisCancelled"));
   if (exit.killedBy === "overflow")
-    return new TtsError("synthesis_failed", "the speech worker wrote too much output");
+    return new TtsError("synthesis_failed", t("voice.workerProtocol.wroteTooMuchOutput"));
   if (exit.exitCode === WORKER_EXIT_UNAVAILABLE) return new TtsError("unavailable", run.missingEngine);
-  return new TtsError("synthesis_failed", "the speech worker stopped before finishing", {
+  return new TtsError("synthesis_failed", t("voice.workerProtocol.stoppedBeforeFinishing"), {
     exitCode: exit.exitCode,
     delivered,
     total,

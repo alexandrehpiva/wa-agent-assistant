@@ -8,9 +8,11 @@
  * A missing venv Python, a model outside the tested list or a voice the model does not have becomes an
  * "unavailable" piece (the doctor shows the reason; with `fallback`, `say` speaks instead).
  */
+
 import { constants, existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { t } from "../i18n/index.js";
 import { PIPER_VOICES, TTS_MODELS, type TtsConfig } from "./config.js";
 import {
   FallbackSynthesizer,
@@ -88,28 +90,33 @@ async function mlxAudio(config: TtsConfig, deps: SynthesizerFactoryDeps): Promis
   const mlx = config.mlxAudio;
   const label = `mlx-audio:${modelShortName(mlx.model)}`;
   const info = TTS_MODELS[mlx.model];
-  if (!info) return new UnavailableSynthesizer(label, `speech model ${mlx.model} is not in the tested list`);
+  if (!info)
+    return new UnavailableSynthesizer(
+      label,
+      t("voice.synthesizerFactory.speechModelNotTested", { model: mlx.model }),
+    );
   if (info.voices.length > 0 && !info.voices.includes(mlx.voice))
     return new UnavailableSynthesizer(
       label,
-      `voice ${mlx.voice} does not exist in ${modelShortName(mlx.model)}`,
+      t("voice.synthesizerFactory.voiceNotInModel", { voice: mlx.voice, name: modelShortName(mlx.model) }),
     );
   if (mlx.langCode !== info.langCode)
     return new UnavailableSynthesizer(
       label,
-      `language ${mlx.langCode} is not the tested one for ${modelShortName(mlx.model)} (${info.langCode})`,
+      t("voice.synthesizerFactory.languageNotTested", {
+        langCode: mlx.langCode,
+        name: modelShortName(mlx.model),
+        expected: info.langCode,
+      }),
     );
   if (info.needsRefAudio && !mlx.refAudio)
     return new UnavailableSynthesizer(
       label,
-      `${modelShortName(mlx.model)} needs assistant.tts.mlxAudio.refAudio`,
+      t("voice.synthesizerFactory.needsRefAudio", { name: modelShortName(mlx.model) }),
     );
   const python = mlx.python ?? defaultTtsPython(deps.home);
   if (!(await executable(python)))
-    return new UnavailableSynthesizer(
-      label,
-      `mlx-audio not installed (${python} not found; run scripts/tts-setup.sh)`,
-    );
+    return new UnavailableSynthesizer(label, t("voice.synthesizerFactory.mlxAudioNotInstalled", { python }));
   return new MlxAudioSynthesizer({
     python,
     model: mlx.model,
@@ -145,13 +152,13 @@ async function piper(config: TtsConfig, deps: SynthesizerFactoryDeps): Promise<S
   const options = config.piper;
   const label = `piper:${options.model}`;
   if (!PIPER_VOICES[options.model])
-    return new UnavailableSynthesizer(label, `Piper voice ${options.model} is not in the tested list`);
-  const python = options.python ?? defaultPiperPython(deps.home);
-  if (!(await executable(python)))
     return new UnavailableSynthesizer(
       label,
-      `Piper not installed (${python} not found; run scripts/tts-setup.sh)`,
+      t("voice.synthesizerFactory.piperVoiceNotTested", { model: options.model }),
     );
+  const python = options.python ?? defaultPiperPython(deps.home);
+  if (!(await executable(python)))
+    return new UnavailableSynthesizer(label, t("voice.synthesizerFactory.piperNotInstalled", { python }));
   return new PiperSynthesizer({
     python,
     modelDir: options.modelDir ?? defaultPiperModelDir(deps.home),

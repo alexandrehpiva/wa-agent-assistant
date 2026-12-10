@@ -18,6 +18,7 @@ import {
   staticDbKey,
 } from "../../core/db-key.js";
 import { processEnv } from "../../core/env.js";
+import { t } from "../../i18n/index.js";
 import { formatRecoveryKey, parseRecoveryKey } from "../../secrets/db-keychain.js";
 import { AuthMigrationError, encryptAuthFolder, exportAuthToFolder } from "../../store/auth-migrate.js";
 import { BackupError, backupDatabases, restoreDatabases } from "../../store/db-backup.js";
@@ -223,68 +224,67 @@ export interface AcceptedFileVault {
 
 /** FileVault. Off and accepted by the user is not pending; if the state changes, the warning comes back. */
 export function fileVaultCheck(state: FileVaultState, accepted?: AcceptedFileVault): DoctorCheck {
-  if (state === FileVaultState.On) return { name: "FileVault", status: "ok", detail: "on" };
+  if (state === FileVaultState.On)
+    return { name: t("cliData.db.labelFileVault"), status: "ok", detail: "on" };
   if (accepted && accepted.state === state) {
     return {
-      name: "FileVault",
+      name: t("cliData.db.labelFileVault"),
       status: "ok",
-      detail: `off, accepted by you on ${accepted.decidedOn}`,
+      detail: t("cliData.db.fileVaultAccepted", { date: accepted.decidedOn }),
     };
   }
   return {
-    name: "FileVault",
+    name: t("cliData.db.labelFileVault"),
     status: "warn",
-    detail: state === FileVaultState.Off ? "off: the whole disk is readable offline" : "unknown",
-    fix: "Turn it on in System Settings > Privacy & Security > FileVault and keep its recovery key safe. If you decided to keep it off, record it with `wa doctor accept filevault` (undo with `wa doctor revoke filevault`).",
+    detail: state === FileVaultState.Off ? t("cliData.db.fileVaultOff") : t("cliData.db.fileVaultUnknown"),
+    fix: t("cliData.db.fileVaultFix"),
   };
 }
 
 export function dbDoctorChecks(status: DbStatus, acceptedFileVault?: AcceptedFileVault): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
   checks.push({
-    name: "Database driver",
+    name: t("cliData.db.checkDriver"),
     status: status.driver === DbDriverName.Cipher ? "ok" : "warn",
     detail:
       status.driver === DbDriverName.Cipher
-        ? "SQLite3 Multiple Ciphers (SQLCipher 4 format)"
-        : "node:sqlite (WA_DB_DRIVER=node): encrypted databases cannot be opened",
-    ...(status.driver === DbDriverName.Cipher
-      ? {}
-      : { fix: "Unset WA_DB_DRIVER to use the driver with encryption." }),
+        ? t("cliData.db.driverCipherDetail")
+        : t("cliData.db.driverNodeDetail"),
+    ...(status.driver === DbDriverName.Cipher ? {} : { fix: t("cliData.db.driverFix") }),
   });
   if (status.key.error) {
     checks.push({
-      name: "Database key",
+      name: t("cliData.db.checkKey"),
       status: "fail",
       detail: status.key.error,
-      fix: "Unlock the login Keychain (log in to the Mac) and run `wa db status` again.",
+      fix: t("cliData.db.keyErrorFix"),
     });
   } else if (status.key.present) {
     checks.push({
-      name: "Database key",
+      name: t("cliData.db.checkKey"),
       status: "ok",
-      detail: `in the macOS Keychain (fingerprint ${status.key.fingerprint})`,
+      detail: t("cliData.db.keyPresentDetail", { fingerprint: String(status.key.fingerprint) }),
     });
   } else {
     checks.push({
-      name: "Database key",
+      name: t("cliData.db.checkKey"),
       status: "warn",
-      detail: "no key in the macOS Keychain: databases stay in plain text",
-      fix: "See docs/SECURITY-MODEL.md (encryption at rest): `wa db key init`, then `wa db key recovery`.",
+      detail: t("cliData.db.keyAbsentDetail"),
+      fix: t("cliData.db.keyAbsentFix"),
     });
   }
   for (const db of status.databases) {
-    const name = `Database ${db.name}`;
+    const name = t("cliData.db.labelDatabase", { name: db.name });
     if (db.open === DbOpenState.Missing) {
-      if (db.name !== "auth") checks.push({ name, status: "ok", detail: "not created yet" });
+      if (db.name !== "auth") checks.push({ name, status: "ok", detail: t("cliData.db.databaseNotCreated") });
     } else if (db.open === DbOpenState.Encrypted)
-      checks.push({ name, status: "ok", detail: "encrypted (SQLCipher 4), opens with the Keychain key" });
+      checks.push({ name, status: "ok", detail: t("cliData.db.databaseEncrypted") });
     else if (db.open === DbOpenState.Plaintext)
       checks.push({
         name,
         status: "warn",
-        detail: "plain text on disk",
-        fix: "Encrypt it with the daemon stopped: `wa db encrypt --dry-run`, then `wa db encrypt`.",
+        detail: t("cliData.db.databasePlaintext"),
+        fix: t("cliData.db.databasePlaintextFix"),
       });
     else
       checks.push({
@@ -293,55 +293,66 @@ export function dbDoctorChecks(status: DbStatus, acceptedFileVault?: AcceptedFil
         detail: db.detail ?? db.open,
         fix:
           db.open === DbOpenState.WrongKey
-            ? "The Keychain key does not open this file: restore the right key with `wa db key restore`."
-            : "Run `wa db status` and see docs/SECURITY-MODEL.md (encryption at rest).",
+            ? t("cliData.db.databaseWrongKeyFix")
+            : t("cliData.db.databaseOtherFix"),
       });
   }
   if (status.key.present) {
     checks.push(
       status.recovery.matchesKey
         ? {
-            name: "Recovery key",
+            name: t("cliData.db.labelRecoveryKey"),
             status: "ok",
-            detail: `saved by the owner on ${status.recovery.confirmedAt}`,
+            detail: t("cliData.db.recoverySaved", { date: String(status.recovery.confirmedAt) }),
           }
         : {
-            name: "Recovery key",
+            name: t("cliData.db.labelRecoveryKey"),
             status: "warn",
-            detail: "not confirmed as saved for the current key",
-            fix: "Run `wa db key recovery` in your own terminal and store the key in your password manager.",
+            detail: t("cliData.db.recoveryNotConfirmedDetail"),
+            fix: t("cliData.db.recoveryFix"),
           },
     );
   }
   const session = status.session;
   checks.push(
     session.storage === SessionStorage.EncryptedDb
-      ? { name: "WhatsApp session storage", status: "ok", detail: "encrypted database (auth.sqlite)" }
+      ? {
+          name: t("cliData.db.checkSessionStorage"),
+          status: "ok",
+          detail: t("cliData.db.sessionEncrypted"),
+        }
       : session.storage === SessionStorage.Both
         ? {
-            name: "WhatsApp session storage",
+            name: t("cliData.db.checkSessionStorage"),
             status: "warn",
-            detail: `auth.sqlite is used, but auth/ still has ${session.folderFiles} plain file(s)`,
-            fix: "Move auth/ away after checking the session works.",
+            detail: t("cliData.db.sessionBothDetail", { count: String(session.folderFiles) }),
+            fix: t("cliData.db.sessionBothFix"),
           }
         : session.storage === SessionStorage.Folder
           ? {
-              name: "WhatsApp session storage",
+              name: t("cliData.db.checkSessionStorage"),
               status: "warn",
-              detail: `plain-text folder auth/ (${session.folderFiles} files)`,
-              fix: "With the daemon stopped: `wa db auth encrypt --dry-run`, then `wa db auth encrypt`.",
+              detail: t("cliData.db.sessionPlainFolderDetail", { count: String(session.folderFiles) }),
+              fix: t("cliData.db.sessionPlainFolderFix"),
             }
-          : { name: "WhatsApp session storage", status: "ok", detail: "no session yet" },
+          : {
+              name: t("cliData.db.checkSessionStorage"),
+              status: "ok",
+              detail: t("cliData.db.sessionNone"),
+            },
   );
   checks.push(fileVaultCheck(status.fileVault, acceptedFileVault));
   checks.push(
     status.plaintextCopies.count === 0
-      ? { name: "Plain-text backups", status: "ok", detail: "none in backups/" }
+      ? { name: t("cliData.db.labelPlaintextBackups"), status: "ok", detail: t("cliData.db.backupsNone") }
       : {
-          name: "Plain-text backups",
+          name: t("cliData.db.labelPlaintextBackups"),
           status: "warn",
-          detail: `${status.plaintextCopies.count} SQLite file(s), ${mib(status.plaintextCopies.bytes)} in backups/`,
-          fix: "List them with `wa db status`; deleting them is up to you.",
+          detail: t("cliData.db.backupsDetail", {
+            count: String(status.plaintextCopies.count),
+            size: mib(status.plaintextCopies.bytes),
+          }),
+          fix: t("cliData.db.backupsFix"),
         },
   );
   return checks;
@@ -349,151 +360,128 @@ export function dbDoctorChecks(status: DbStatus, acceptedFileVault?: AcceptedFil
 
 function requireTty(ctx: CliContext, what: string): void {
   if (!ctx.deps.io.interactive) {
-    throw new UsageError(
-      `${what} needs an interactive terminal.`,
-      "Run it yourself in a terminal window: the key must never be printed where an agent or a log can read it.",
-    );
+    throw new UsageError(t("cliData.db.requireTty", { what }), t("cliData.db.requireTtyFix"));
   }
 }
 
 function renderReport(report: ConversionReport): string {
-  const lines = report.targets.map(
-    (t) =>
-      `${t.name}: ${t.outcome} (${t.before} -> ${t.after}; ${t.tables} tables, ${t.rows} rows, ${t.durationMs} ms)${
-        t.error ? ` error: ${t.error}` : ""
-      }`,
-  );
-  if (report.backupDir) lines.push(`Verified backup (kept until you delete it): ${report.backupDir}`);
-  if (report.dryRun)
-    lines.push("Dry run: nothing in place was changed and the temporary copies were deleted.");
+  const lines = report.targets.map((tg) => {
+    const base = t(tg.error ? "cliData.db.reportTargetError" : "cliData.db.reportTarget", {
+      name: tg.name,
+      outcome: String(tg.outcome),
+      before: String(tg.before),
+      after: String(tg.after),
+      tables: String(tg.tables),
+      rows: String(tg.rows),
+      durationMs: String(tg.durationMs),
+      ...(tg.error ? { error: tg.error } : {}),
+    });
+    return base;
+  });
+  if (report.backupDir) lines.push(t("cliData.db.verifiedBackup", { dir: report.backupDir }));
+  if (report.dryRun) lines.push(t("cliData.db.dryRunNothingChanged"));
   return lines.join("\n");
 }
 
 export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliContext) => void {
   return (program, ctx) => {
-    const db = program
-      .command("db")
-      .description("Encryption at rest of the local databases (SQLCipher 4, key in the macOS Keychain)");
+    const db = program.command("db").description(t("cliData.db.description"));
 
-    ctx.action(
-      db
-        .command("status")
-        .description(
-          "Show the driver, the key (presence only), each database, the recovery key and FileVault",
-        ),
-      async (call) => {
-        const status = await collectDbStatus(deps);
-        await ctx.emit(call, status, () => {
-          const pairs: [string, string | number | boolean | null][] = [
-            ["Driver", status.driver],
-            [
-              "Key",
-              status.key.error
-                ? `error: ${status.key.error}`
-                : status.key.present
-                  ? `present (fingerprint ${status.key.fingerprint})`
-                  : "absent",
-            ],
-            ...status.databases.map((d): [string, string] => [
-              `Database ${d.name}`,
-              `${d.open}${d.detail ? ` (${d.detail})` : ""}`,
-            ]),
-            [
-              "Recovery key",
-              status.recovery.matchesKey ? `confirmed ${status.recovery.confirmedAt}` : "not confirmed",
-            ],
-            [
-              "WhatsApp session",
-              status.session.storage === SessionStorage.Folder
-                ? `plain folder auth/ (${status.session.folderFiles} files)`
-                : status.session.storage,
-            ],
-            ["FileVault", status.fileVault],
-            ["Plain-text backups", `${status.plaintextCopies.count} (${mib(status.plaintextCopies.bytes)})`],
-          ];
-          const list = status.plaintextCopies.paths.map((p) => `  ${p}`);
-          return [renderKeyValues(pairs), ...(list.length > 0 ? ["Plain-text copies:", ...list] : [])].join(
-            "\n",
-          );
+    ctx.action(db.command("status").description(t("cliData.db.statusDescription")), async (call) => {
+      const status = await collectDbStatus(deps);
+      await ctx.emit(call, status, () => {
+        const pairs: [string, string | number | boolean | null][] = [
+          [t("cliData.db.labelDriver"), status.driver],
+          [
+            t("cliData.db.labelKey"),
+            status.key.error
+              ? t("cliData.db.keyError", { error: status.key.error })
+              : status.key.present
+                ? t("cliData.db.keyPresent", { fingerprint: String(status.key.fingerprint) })
+                : t("cliData.db.keyAbsent"),
+          ],
+          ...status.databases.map((d): [string, string] => [
+            t("cliData.db.labelDatabase", { name: d.name }),
+            `${d.open}${d.detail ? ` (${d.detail})` : ""}`,
+          ]),
+          [
+            t("cliData.db.labelRecoveryKey"),
+            status.recovery.matchesKey
+              ? t("cliData.db.recoveryConfirmed", { date: String(status.recovery.confirmedAt) })
+              : t("cliData.db.recoveryNotConfirmed"),
+          ],
+          [
+            t("cliData.db.labelWhatsappSession"),
+            status.session.storage === SessionStorage.Folder
+              ? t("cliData.db.sessionPlainFolder", { count: String(status.session.folderFiles) })
+              : status.session.storage,
+          ],
+          [t("cliData.db.labelFileVault"), status.fileVault],
+          [
+            t("cliData.db.labelPlaintextBackups"),
+            `${status.plaintextCopies.count} (${mib(status.plaintextCopies.bytes)})`,
+          ],
+        ];
+        const list = status.plaintextCopies.paths.map((p) => `  ${p}`);
+        return [
+          renderKeyValues(pairs),
+          ...(list.length > 0 ? [t("cliData.db.plaintextCopiesHeading"), ...list] : []),
+        ].join("\n");
+      });
+    });
+
+    const key = db.command("key").description(t("cliData.db.keyDescription"));
+
+    ctx.action(key.command("init").description(t("cliData.db.keyInitDescription")), async (call) => {
+      if (deps.keychain.exists())
+        throw new UsageError(t("cliData.db.keyAlreadyExists"), t("cliData.db.keyAlreadyExistsFix"));
+      const fresh = generateDbKey();
+      try {
+        deps.keychain.write(fresh);
+        const fingerprint = dbKeyFingerprint(fresh);
+        await deps.writeRecord({ recoveryConfirmedAt: null, keyFingerprint: null });
+        await ctx.emit(call, { created: true, fingerprint }, () =>
+          t("cliData.db.keyCreated", { fingerprint }),
+        );
+      } finally {
+        fresh.fill(0);
+      }
+    });
+
+    ctx.action(key.command("recovery").description(t("cliData.db.keyRecoveryDescription")), async () => {
+      requireTty(ctx, "wa db key recovery");
+      const master = deps.keychain.read();
+      if (!master) throw new UsageError(t("cliData.db.noKeyYet"), t("cliData.db.runKeyInitFirst"));
+      try {
+        const recovery = formatRecoveryKey(master);
+        const lastGroup = recovery.split("-").at(-1) ?? "";
+        ctx.print(t("cliData.db.recoveryIntro"));
+        ctx.print(`  ${recovery}\n`);
+        ctx.print(t("cliData.db.clearScrollback"));
+        const typed = (await deps.promptLine(t("cliData.db.confirmLastGroupPrompt"))).trim().toUpperCase();
+        if (typed !== lastGroup)
+          throw new CommandFailure(t("cliData.db.recoveryMismatch"), t("cliData.db.runItAgain"));
+        await deps.writeRecord({
+          recoveryConfirmedAt: new Date(ctx.now()).toISOString(),
+          keyFingerprint: dbKeyFingerprint(master),
         });
-      },
-    );
-
-    const key = db.command("key").description("Manage the database key in the macOS Keychain");
-
-    ctx.action(
-      key.command("init").description("Create the database key in the macOS Keychain (never printed)"),
-      async (call) => {
-        if (deps.keychain.exists())
-          throw new UsageError(
-            "A database key already exists in the Keychain.",
-            "Nothing was changed. Use `wa db key recovery` to save it, or `wa db key restore` to replace it.",
-          );
-        const fresh = generateDbKey();
-        try {
-          deps.keychain.write(fresh);
-          const fingerprint = dbKeyFingerprint(fresh);
-          await deps.writeRecord({ recoveryConfirmedAt: null, keyFingerprint: null });
-          await ctx.emit(
-            call,
-            { created: true, fingerprint },
-            () =>
-              `Database key created in the macOS Keychain (fingerprint ${fingerprint}).\nNext: run \`wa db key recovery\` in your own terminal and store the recovery key in your password manager.`,
-          );
-        } finally {
-          fresh.fill(0);
-        }
-      },
-    );
-
-    ctx.action(
-      key
-        .command("recovery")
-        .description("Show the recovery key once (interactive terminal only) and confirm you saved it"),
-      async () => {
-        requireTty(ctx, "wa db key recovery");
-        const master = deps.keychain.read();
-        if (!master) throw new UsageError("There is no database key yet.", "Run `wa db key init` first.");
-        try {
-          const recovery = formatRecoveryKey(master);
-          const lastGroup = recovery.split("-").at(-1) ?? "";
-          ctx.print(
-            'Recovery key of the local databases. Store it in your password manager (for example a Bitwarden\nsecure note named "wa-agent-assistant database recovery"). Anyone with it and a copy of the files can read them.\n',
-          );
-          ctx.print(`  ${recovery}\n`);
-          ctx.print("Clear the terminal scrollback after saving it.");
-          const typed = (
-            await deps.promptLine("Type the LAST group of 4 characters to confirm you saved it: ")
-          )
-            .trim()
-            .toUpperCase();
-          if (typed !== lastGroup)
-            throw new CommandFailure(
-              "That does not match: the recovery key is NOT marked as saved.",
-              "Run it again.",
-            );
-          await deps.writeRecord({
-            recoveryConfirmedAt: new Date(ctx.now()).toISOString(),
-            keyFingerprint: dbKeyFingerprint(master),
-          });
-          ctx.print("Recovery key marked as saved.");
-        } finally {
-          master.fill(0);
-        }
-      },
-    );
+        ctx.print(t("cliData.db.recoveryMarked"));
+      } finally {
+        master.fill(0);
+      }
+    });
 
     ctx.action(
       key
         .command("restore")
-        .description("Put the database key back in the Keychain from the recovery key (hidden input)")
-        .option("--force", "replace a different key that is already in the Keychain"),
+        .description(t("cliData.db.keyRestoreDescription"))
+        .option("--force", t("cliData.db.forceOption")),
       async (call) => {
         requireTty(ctx, "wa db key restore");
-        const typed = await deps.promptHidden("Recovery key (input hidden): ");
+        const typed = await deps.promptHidden(t("cliData.db.restorePrompt"));
         const restored = typed ? parseRecoveryKey(typed) : null;
         if (!restored)
-          throw new UsageError("That is not a valid recovery key.", "Check it in your password manager.");
+          throw new UsageError(t("cliData.db.invalidRecoveryKey"), t("cliData.db.checkPasswordManager"));
         try {
           const current = deps.keychain.read();
           const fingerprint = dbKeyFingerprint(restored);
@@ -501,23 +489,18 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
             const same = dbKeyFingerprint(current) === fingerprint;
             current.fill(0);
             if (same) {
-              ctx.print(
-                `The Keychain already holds this key (fingerprint ${fingerprint}). Nothing was changed.`,
-              );
+              ctx.print(t("cliData.db.keychainAlreadyHolds", { fingerprint }));
               return;
             }
             if (!call.opts.force)
-              throw new UsageError(
-                "A different database key is in the Keychain.",
-                "Re-run with --force only if you are sure the databases were encrypted with the recovery key.",
-              );
+              throw new UsageError(t("cliData.db.differentKeyInKeychain"), t("cliData.db.forceOnlyIfSure"));
           }
           deps.keychain.write(restored);
           await deps.writeRecord({
             recoveryConfirmedAt: new Date(ctx.now()).toISOString(),
             keyFingerprint: fingerprint,
           });
-          ctx.print(`Database key restored to the Keychain (fingerprint ${fingerprint}).`);
+          ctx.print(t("cliData.db.keyRestored", { fingerprint }));
         } finally {
           restored.fill(0);
         }
@@ -530,48 +513,33 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
         db
           .command(direction)
           .description(
-            encrypt
-              ? "Encrypt the databases from a verified backup (the daemon must be stopped)"
-              : "Turn encrypted databases back into plain text (rollback; the daemon must be stopped)",
+            encrypt ? t("cliData.db.convertEncryptDescription") : t("cliData.db.convertDecryptDescription"),
           )
-          .option("--dry-run", "do everything on temporary copies and change nothing in place")
-          .option("--only <name>", "only one database: messages or agent")
-          .option(
-            "--skip-recovery-check",
-            "encrypt even if the recovery key was not confirmed as saved (not recommended)",
-          )
-          .addHelpText(
-            "after",
-            `
-Steps per database: checkpoint, integrity check and row counts; verified backup in backups/pre-${direction}-<date>/;
-a converted copy made from that backup and checked again; atomic swap; check through the real open path,
-with automatic restore of the backup if it fails. The daemon must be stopped (\`wa daemon stop\`).
-
-Examples:
-  $ wa db ${direction} --dry-run
-  $ wa db ${direction}`,
-          ),
+          .option("--dry-run", t("cliData.db.dryRunOption"))
+          .option("--only <name>", t("cliData.db.onlyMessagesOrAgentOption"))
+          .option("--skip-recovery-check", t("cliData.db.skipRecoveryOption"))
+          .addHelpText("after", t("cliData.db.convertHelp", { direction })),
         async (call) => {
           if (resolveDbDriverName(deps.env ?? processEnv()) !== DbDriverName.Cipher)
-            throw new UsageError(
-              "WA_DB_DRIVER=node cannot encrypt or decrypt.",
-              "Unset WA_DB_DRIVER and retry.",
-            );
+            throw new UsageError(t("cliData.db.driverNodeCannotConvert"), t("cliData.db.unsetDriverRetry"));
           const only = call.opts.only as string | undefined;
           const all = targets(deps.paths());
-          const chosen = only ? all.filter((t) => t.name === only) : all;
+          const chosen = only ? all.filter((tg) => tg.name === only) : all;
           if (chosen.length === 0)
-            throw new UsageError(`Unknown database "${only}".`, "Use messages or agent.");
+            throw new UsageError(
+              t("cliData.db.unknownDatabase", { name: only ?? "" }),
+              t("cliData.db.useMessagesOrAgent"),
+            );
           const master = deps.keychain.read();
           if (!master)
-            throw new UsageError("There is no database key in the Keychain.", "Run `wa db key init` first.");
+            throw new UsageError(t("cliData.db.noDatabaseKeyInKeychain"), t("cliData.db.runKeyInitFirst"));
           try {
             if (encrypt && !call.opts.dryRun && !call.opts.skipRecoveryCheck) {
               const record = await deps.readRecord();
               if (record.keyFingerprint !== dbKeyFingerprint(master))
                 throw new UsageError(
-                  "The recovery key of the current key was not confirmed as saved.",
-                  "Run `wa db key recovery` in your own terminal first (or --skip-recovery-check).",
+                  t("cliData.db.recoveryNotConfirmedForKey"),
+                  t("cliData.db.recoveryFixSkipCheck"),
                 );
             }
             const report = await convertDatabases({
@@ -599,41 +567,30 @@ Examples:
     ctx.action(
       db
         .command("backup")
-        .description(
-          "Consistent, verified copy of the databases while the daemon runs (encrypted when a key exists)",
-        )
-        .option("--dest <dir>", "new or empty folder for the copy (default: <state>/backups/db-<date>)")
-        .option("--only <name>", "only one database: messages, agent or auth")
-        .option("--require-encrypted", "fail instead of writing a plain-text copy when there is no key")
-        .addHelpText(
-          "after",
-          `
-The copy is read inside one read transaction (VACUUM INTO): the daemon keeps running and is not blocked.
-Each file is reopened and checked (integrity_check, schema version, tables; exact row counts when the daemon
-is stopped) and listed in manifest.json with its SHA-256. Encrypted databases give copies encrypted with the
-same key; a plain-text database is encrypted in the copy when the Keychain has a key.
-Output: one line per database, then "backup_dir=<path>"; with --json, the full report.
-
-Examples:
-  $ wa db backup
-  $ wa --json db backup --dest ~/.wa-agent/backups/pre-restart-$(date +%Y%m%d-%H%M%S) --require-encrypted`,
-        ),
+        .description(t("cliData.db.backupDescription"))
+        .option("--dest <dir>", t("cliData.db.destOption"))
+        .option("--only <name>", t("cliData.db.onlyMessagesAgentOrAuthOption"))
+        .option("--require-encrypted", t("cliData.db.requireEncryptedOption"))
+        .addHelpText("after", t("cliData.db.backupHelp")),
       async (call) => {
         if (resolveDbDriverName(deps.env ?? processEnv()) !== DbDriverName.Cipher)
-          throw new UsageError(
-            "WA_DB_DRIVER=node cannot make encrypted backups.",
-            "Unset WA_DB_DRIVER and retry.",
-          );
+          throw new UsageError(t("cliData.db.driverNodeCannotBackup"), t("cliData.db.unsetDriverRetry"));
         const paths = deps.paths();
         const only = call.opts.only as string | undefined;
-        const chosen = backupTargets(paths).filter((t) => !only || t.name === only);
+        const chosen = backupTargets(paths).filter((tg) => !only || tg.name === only);
         if (chosen.length === 0)
-          throw new UsageError(`Unknown database "${only}".`, "Use messages, agent or auth.");
+          throw new UsageError(
+            t("cliData.db.unknownDatabase", { name: only ?? "" }),
+            t("cliData.db.useMessagesAgentOrAuth"),
+          );
         const stampText = new Date(ctx.now()).toISOString().replace(/[:.]/g, "-");
         const destDir = (call.opts.dest as string | undefined) ?? join(paths.backupsDir, `db-${stampText}`);
         const master = readKey(deps.keychain);
         if (master.error)
-          throw new CommandFailure(`Keychain: ${master.error}`, "Unlock the login Keychain and retry.");
+          throw new CommandFailure(
+            t("cliData.db.keychainError", { error: master.error }),
+            t("cliData.db.unlockKeychainRetry"),
+          );
         try {
           const report = backupDatabases({
             targets: chosen,
@@ -650,7 +607,7 @@ Examples:
                 (f) =>
                   `${f.name} ok encrypted=${f.encrypted ? "yes" : "no"} rows=${f.rows} bytes=${f.bytes} sha256=${f.sha256} path=${f.path}`,
               ),
-              ...report.skipped.map((s) => `${s.name} skipped (${s.reason})`),
+              ...report.skipped.map((s) => t("cliData.db.backupSkipped", { name: s.name, reason: s.reason })),
               `backup_dir=${report.dir}`,
             ].join("\n"),
           );
@@ -666,28 +623,22 @@ Examples:
     ctx.action(
       db
         .command("restore <dir>")
-        .description("Put a `wa db backup` folder back (the daemon must be stopped)")
-        .option("--only <name>", "only one database: messages, agent or auth")
-        .option("-y, --yes", "do not ask for confirmation")
-        .addHelpText(
-          "after",
-          `
-Checks every copy against manifest.json (SHA-256, integrity, row counts) before touching anything, moves the
-current files to backups/pre-restore-<date>/, swaps atomically and checks again; on failure the current
-files are put back. Messages received after the backup are lost from the local store.
-
-Example:
-  $ wa db restore ~/.wa-agent/backups/db-2026-11-23T20-00-00-000Z`,
-        ),
+        .description(t("cliData.db.restoreDescription"))
+        .option("--only <name>", t("cliData.db.onlyMessagesAgentOrAuthOption"))
+        .option("-y, --yes", t("cliData.db.yesOption"))
+        .addHelpText("after", t("cliData.db.restoreHelp")),
       async (call) => {
         const paths = deps.paths();
         const only = call.opts.only as string | undefined;
-        const chosen = backupTargets(paths).filter((t) => !only || t.name === only);
+        const chosen = backupTargets(paths).filter((tg) => !only || tg.name === only);
         if (chosen.length === 0)
-          throw new UsageError(`Unknown database "${only}".`, "Use messages, agent or auth.");
-        await ctx.confirmDestructive(call, "Replace the current databases with this backup?");
+          throw new UsageError(
+            t("cliData.db.unknownDatabase", { name: only ?? "" }),
+            t("cliData.db.useMessagesAgentOrAuth"),
+          );
+        await ctx.confirmDestructive(call, t("cliData.db.replaceConfirm"));
         const master = readKey(deps.keychain);
-        if (master.error) throw new CommandFailure(`Keychain: ${master.error}`);
+        if (master.error) throw new CommandFailure(t("cliData.db.keychainError", { error: master.error }));
         try {
           const report = await restoreDatabases({
             fromDir: call.args[0] as string,
@@ -715,53 +666,34 @@ Example:
       },
     );
 
-    const auth = db
-      .command("auth")
-      .description("Move the WhatsApp session (auth/) into the encrypted auth.sqlite, or back");
+    const auth = db.command("auth").description(t("cliData.db.authDescription"));
     for (const verb of ["encrypt", "rollback"] as const) {
       ctx.action(
         auth
           .command(verb)
           .description(
             verb === "encrypt"
-              ? "Import auth/ into an encrypted auth.sqlite, checked byte for byte (the daemon must be stopped)"
-              : "Write the current session from auth.sqlite back to auth/ (the daemon must be stopped)",
+              ? t("cliData.db.authEncryptDescription")
+              : t("cliData.db.authRollbackDescription"),
           )
-          .option("--dry-run", "do everything on a temporary copy and change nothing in place")
+          .option("--dry-run", t("cliData.db.authDryRunOption"))
           .addHelpText(
             "after",
-            verb === "encrypt"
-              ? `
-Every file of auth/ goes into auth.sqlite with its exact name and bytes; the copy is reopened and compared
-file by file (SHA-256) before anything moves. Then auth/ is renamed to auth.plain-pre-cripto (deleting it is
-the owner's decision) and an empty auth/ is left. Start the daemon and check it connects without a new QR.
-
-Examples:
-  $ wa db auth encrypt --dry-run
-  $ wa db auth encrypt`
-              : `
-Exports the CURRENT session from auth.sqlite (not the old plain folder, which may be stale) to auth/,
-compares it byte for byte, and keeps the encrypted database in backups/auth-sqlite-<date>/.
-
-Example:
-  $ wa db auth rollback`,
+            verb === "encrypt" ? t("cliData.db.authEncryptHelp") : t("cliData.db.authRollbackHelp"),
           ),
         async (call) => {
           if (resolveDbDriverName(deps.env ?? processEnv()) !== DbDriverName.Cipher)
-            throw new UsageError(
-              "WA_DB_DRIVER=node cannot open auth.sqlite.",
-              "Unset WA_DB_DRIVER and retry.",
-            );
+            throw new UsageError(t("cliData.db.driverNodeCannotOpenAuth"), t("cliData.db.unsetDriverRetry"));
           const master = deps.keychain.read();
           if (!master)
-            throw new UsageError("There is no database key in the Keychain.", "Run `wa db key init` first.");
+            throw new UsageError(t("cliData.db.noDatabaseKeyInKeychain"), t("cliData.db.runKeyInitFirst"));
           try {
             if (verb === "encrypt" && !call.opts.dryRun) {
               const record = await deps.readRecord();
               if (record.keyFingerprint !== dbKeyFingerprint(master))
                 throw new UsageError(
-                  "The recovery key of the current key was not confirmed as saved.",
-                  "Run `wa db key recovery` in your own terminal first.",
+                  t("cliData.db.recoveryNotConfirmedForKey"),
+                  t("cliData.db.recoveryFixPlain"),
                 );
             }
             const options = {

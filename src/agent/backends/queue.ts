@@ -5,8 +5,19 @@
 
 import { resolve } from "node:path";
 import type { BackendSkip, Clock, QueueTaskClass, TaskClass } from "../../core/agent-ports.js";
-import { accountOf, type BackendSpec, isClaudeCliBackend } from "../../policy/assistant-config-schema.js";
-import type { BackendAccountRef, BackendBlockReason, BackendStateStore } from "../store/agent-store.js";
+import {
+  accountOf,
+  type BackendSpec,
+  isClaudeCliBackend,
+  isLastResortBackend,
+} from "../../policy/assistant-config-schema.js";
+import type {
+  BackendAccountRef,
+  BackendBlockReason,
+  BackendStateRecord,
+  BackendStateStore,
+} from "../store/agent-store.js";
+import { type AccountAdvisor, advisedAccountOf } from "./account-advisor.js";
 import {
   type AccountIdentityProbe,
   type AccountRegistryReader,
@@ -69,6 +80,11 @@ export interface BackendQueueDeps {
   registry?: AccountRegistryReader;
   /** `accountHash` of each folder's account, read from `.claude.json` (the hash only). Absent: only the registry is used. */
   identity?: AccountIdentityProbe;
+  /**
+   * The account manager's own measurement of each account (`cca status --json`). Absent, or with no usable advice: the
+   * queue uses only the blocks the assistant recorded from the errors it got.
+   */
+  advisor?: AccountAdvisor;
 }
 
 /** Block reasons that apply to the whole real account (all its folders); login is per folder. */
@@ -99,9 +115,15 @@ export class BackendQueue {
     return this.deps.specs().find((spec) => accountOf(spec) === account) ?? null;
   }
 
-  /** End of a usage-limit block with a reset time (ms), or `null` when the account is not blocked. */
+  /**
+   * End of a usage-limit block with a reset time (ms), or `null` when the account is not blocked: the later of what the
+   * assistant recorded and what the account manager measured.
+   */
   usageBlockedUntil(spec: BackendSpec, now: number = this.deps.clock.now()): number | null {
-    return this.blockedUntil(spec, "usage_limit", now);
+    const recorded = this.blockedUntil(spec, "usage_limit", now);
+    const measured = this.measuredBlockUntil(spec, now);
+    if (recorded === null) return measured;
+    return measured === null ? recorded : Math.max(recorded, measured);
   }
 
   /** End of the re-check wait for a usage limit without a reset time (ms), or `null`. */
@@ -114,19 +136,68 @@ export class BackendQueue {
     return this.blockedUntil(spec, "needs_login", now);
   }
 
+  /** Asks the account manager for fresh advice (cheap and cached); the queue works without it. */
+  async refreshAdvice(): Promise<void> {
+    await this.deps.advisor?.refresh();
+  }
+
+  /** The real account (6-hex hash) behind the folder right now, or `null` when unknown or not a Claude account. */
+  identityOf(spec: BackendSpec): string | null {
+    return this.realAccountKey(spec);
+  }
+
   /**
    * A usage limit applies to the real account: a limit hit on one folder blocks the other folders of the same account
    * (same `accountHash`) until the same reset. Nothing leaves the queue; the group just counts as one account.
+   *
+   * A block belongs to the account it was recorded for (`blockIdentity`): when the account manager hot-swaps the
+   * `~/.claude` slot, the folder holds another account and the old block does not apply to it, nor spreads to the other
+   * folders of the account that moved in. A block with no recorded identity (older rows) only applies to its own
+   * folder, never spreads. And an account the account manager measured as free AFTER the block was recorded is free.
    */
   private blockedUntil(spec: BackendSpec, reason: BackendBlockReason, now: number): number | null {
-    const members = ACCOUNT_WIDE_BLOCKS.has(reason) ? this.groupOf(spec) : [spec];
+    const wide = ACCOUNT_WIDE_BLOCKS.has(reason);
+    const members = wide ? this.groupOf(spec) : [spec];
     let latest: number | null = null;
     for (const member of members) {
       const state = this.deps.state.get(accountOf(member));
       if (state?.blockReason !== reason || state.blockedUntil === null || state.blockedUntil <= now) continue;
+      if (wide && !this.blockApplies(state, member, spec)) continue;
       latest = latest === null ? state.blockedUntil : Math.max(latest, state.blockedUntil);
     }
     return latest;
+  }
+
+  private blockApplies(state: BackendStateRecord, member: BackendSpec, asked: BackendSpec): boolean {
+    const behind = this.realAccountKey(member);
+    if (state.blockIdentity !== null && behind !== null && state.blockIdentity !== behind) return false;
+    if (
+      accountOf(member) !== accountOf(asked) &&
+      (state.blockIdentity === null || state.blockIdentity !== this.realAccountKey(asked))
+    ) {
+      return false;
+    }
+    return !this.measuredFreeSince(asked, state.blockedAt);
+  }
+
+  /** The account manager measured the account as not blocked after `since`: an older block is stale. */
+  private measuredFreeSince(spec: BackendSpec, since: number | null): boolean {
+    const view = this.advised(spec);
+    if (!view?.measured || view.blocked || view.measuredAt === null || since === null) return false;
+    return since < view.measuredAt;
+  }
+
+  /** End of the block the account manager measures (a future time only), or `null`. */
+  private measuredBlockUntil(spec: BackendSpec, now: number): number | null {
+    const view = this.advised(spec);
+    if (view === null || !view.measured || !view.blocked || view.blockedUntil === null) return null;
+    return view.blockedUntil > now ? view.blockedUntil : null;
+  }
+
+  private advised(spec: BackendSpec) {
+    if (!isClaudeCliBackend(spec)) return null;
+    const advice = this.deps.advisor?.read() ?? null;
+    return advice === null ? null : advisedAccountOf(advice, spec.configDir);
   }
 
   /** Queue folders that are the same real account as `spec` (includes `spec`). With no known identity, only itself. */
@@ -181,6 +252,36 @@ export class BackendQueue {
   }
 
   /**
+   * May a last-resort entry answer now? Only when every other entry serving the class is out: blocked by a usage limit
+   * that returns at least `lastResortWaitMinutes` from now (or with no reset time given), or without a login, or
+   * already failed in this turn (`failedNow`, by id). A Claude account that is free, or that comes back sooner than
+   * the wait, keeps the entry idle. No other entry in the class means closed: the role never stands alone.
+   */
+  lastResortOpen(
+    spec: BackendSpec,
+    taskClass: QueueTaskClass,
+    failedNow: ReadonlySet<string> = new Set(),
+    now: number = this.deps.clock.now(),
+  ): boolean {
+    if (!isLastResortBackend(spec)) return true;
+    const waitMs = spec.lastResortWaitMinutes * 60 * 1000;
+    const others = this.eligible(taskClass).filter((other) => !isLastResortBackend(other));
+    if (others.length === 0) return false;
+    for (const other of others) {
+      if (failedNow.has(other.id)) continue;
+      const usage = this.usageBlockedUntil(other, now);
+      if (usage !== null) {
+        if (usage - now < waitMs) return false;
+        continue;
+      }
+      // A limit with no reset time or a missing login: nothing says it comes back soon.
+      if (this.usageRecheckUntil(other, now) !== null || this.needsLoginUntil(other, now) !== null) continue;
+      return false;
+    }
+    return true;
+  }
+
+  /**
    * When the class has an account to try again. `null` = some account is free now, or all the non-free ones are only
    * missing a login (so the run proceeds, fails on login and the user gets that notice). With some account at its
    * usage limit and the others at the limit or recently without login, none is tried until `retryAt`. A limit without a
@@ -189,7 +290,10 @@ export class BackendQueue {
    */
   classBlock(taskClass: QueueTaskClass): ClassBlock | null {
     const now = this.deps.clock.now();
-    const eligible = this.eligible(taskClass);
+    // A last-resort entry counts as free only while it is open; a closed one is not part of the class for the limiter.
+    const eligible = this.eligible(taskClass).filter(
+      (spec) => !isLastResortBackend(spec) || this.lastResortOpen(spec, taskClass, new Set(), now),
+    );
     const shared = this.distinctAccounts(eligible) > 1;
     let limited = false;
     let usageResetAt: number | null = null;

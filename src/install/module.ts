@@ -4,8 +4,10 @@
  * the `InstallEnv` ports. `--dry-run` only prints the plan (it calls no side-effect port).
  */
 import type { Command } from "commander";
-import type { CliContext } from "../cli/context.js";
+import { type CliContext, UsageError } from "../cli/context.js";
 import type { AssistantModuleDescriptor } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
+import { resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import { defaultInstallOptions, installStatus, planInstall, runInstall, runUninstall } from "./installer.js";
 import { DEFAULT_LABEL, type InstallEnv } from "./ports.js";
 import { createRealInstallEnv } from "./real.js";
@@ -24,14 +26,23 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
   const register: CliRegistrar = (program, ctx) => {
     const install = program
       .command("install")
-      .description("install the daemon as a LaunchAgent (login + KeepAlive) and register the MCP server")
-      .option("--with-assistant", "enable the assistant in config.json")
-      .option("--no-mcp", "do not register the MCP server in Claude Code")
-      .option("--label <label>", "launchd label", DEFAULT_LABEL)
-      .option("--dry-run", "print the plan without changing anything");
+      .description(t("installOps.installModule.installDescription"))
+      .option("--with-assistant", t("installOps.installModule.withAssistantOption"))
+      .option("--language <locale>", t("lang.cli.installOption"))
+      .option("--no-mcp", t("installOps.installModule.noMcpInstallOption"))
+      .option("--label <label>", t("installOps.installModule.labelOption"), DEFAULT_LABEL)
+      .option("--dry-run", t("installOps.installModule.dryRunOption"));
     ctx.action(install, async (call) => {
+      const wantedLanguage = call.opts.language === undefined ? null : String(call.opts.language);
+      const language = wantedLanguage === null ? null : resolveLocale(wantedLanguage);
+      if (wantedLanguage !== null && language === null) {
+        throw new UsageError(
+          t("lang.cli.unknown", { value: wantedLanguage, list: SUPPORTED_LOCALES.join(", ") }),
+        );
+      }
       const env = await resolveEnv(ctx);
       const options = defaultInstallOptions({
+        ...(language ? { language } : {}),
         withAssistant: Boolean(call.opts.withAssistant),
         registerMcp: call.opts.mcp !== false,
         label: String(call.opts.label ?? DEFAULT_LABEL),
@@ -40,7 +51,7 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         const steps = planInstall(env, options);
         await ctx.emit(call, { dryRun: true, steps }, () =>
           [
-            "Plan (dry run, nothing was changed):",
+            t("installOps.installModule.planHeader"),
             ...steps.map(
               (s, i) => `  ${i + 1}. ${s.description}${s.command ? `\n       $ ${s.command}` : ""}`,
             ),
@@ -53,25 +64,62 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         [
           ...report.actions.map((a) => `- ${a}`),
           ...report.warnings.map((w) => `warning: ${w}`),
-          "Run `wa doctor` to verify the setup.",
+          t("installOps.installModule.runDoctorHint"),
         ].join("\n"),
       );
     });
 
     ctx.action(
-      install
-        .command("status")
-        .description("show the LaunchAgent, daemon, MCP registration and assistant state"),
+      install.command("status").description(t("installOps.installModule.statusDescription")),
       async (call) => {
         const env = await resolveEnv(ctx);
         const status = await installStatus(env, String(call.opts.label ?? DEFAULT_LABEL));
         await ctx.emit(call, status, () =>
           [
-            `LaunchAgent plist: ${status.plistPresent ? (status.plistUpToDate ? "present, up to date" : "present, DIFFERS from expected") : "not installed"} (${status.plistPath})`,
-            `launchd: ${status.launchd.loaded ? `loaded${status.launchd.state ? ` (${status.launchd.state})` : ""}${status.launchd.pid ? `, pid ${status.launchd.pid}` : ""}` : "not loaded"}`,
-            `daemon: ${status.daemonHealthy ? "running" : "not running"}`,
-            `MCP: ${status.mcp === "unknown" ? "unknown (claude not found)" : status.mcp.registered ? (status.mcp.upToDate ? "registered" : "registered, DIFFERENT command") : "not registered"}`,
-            `assistant: ${status.assistantEnabled === "unknown" ? "unknown" : status.assistantEnabled ? "enabled" : "disabled"}`,
+            t("installOps.installModule.statusPlist", {
+              state: status.plistPresent
+                ? t(
+                    status.plistUpToDate
+                      ? "installOps.installModule.plistPresentUpToDate"
+                      : "installOps.installModule.plistPresentDiffers",
+                  )
+                : t("installOps.installModule.plistNotInstalled"),
+              path: status.plistPath,
+            }),
+            t("installOps.installModule.statusLaunchd", {
+              state: status.launchd.loaded
+                ? `${t("installOps.installModule.loaded")}${status.launchd.state ? ` (${status.launchd.state})` : ""}${status.launchd.pid ? `, pid ${status.launchd.pid}` : ""}`
+                : t("installOps.installModule.notLoaded"),
+            }),
+            t("installOps.installModule.statusDaemon", {
+              state: t(
+                status.daemonHealthy
+                  ? "installOps.installModule.running"
+                  : "installOps.installModule.notRunning",
+              ),
+            }),
+            t("installOps.installModule.statusMcp", {
+              state:
+                status.mcp === "unknown"
+                  ? t("installOps.installModule.mcpUnknown")
+                  : status.mcp.registered
+                    ? t(
+                        status.mcp.upToDate
+                          ? "installOps.installModule.mcpRegistered"
+                          : "installOps.installModule.mcpDifferentCommand",
+                      )
+                    : t("installOps.installModule.mcpNotRegistered"),
+            }),
+            t("installOps.installModule.statusAssistant", {
+              state:
+                status.assistantEnabled === "unknown"
+                  ? t("installOps.installModule.unknown")
+                  : t(
+                      status.assistantEnabled
+                        ? "installOps.installModule.enabled"
+                        : "installOps.installModule.disabled",
+                    ),
+            }),
           ].join("\n"),
         );
       },
@@ -79,14 +127,14 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
 
     const uninstall = program
       .command("uninstall")
-      .description("remove the LaunchAgent and the MCP registration (the WhatsApp session is kept)")
-      .option("--purge-config", "also delete config.json")
-      .option("--no-mcp", "leave the MCP registration alone")
-      .option("--label <label>", "launchd label", DEFAULT_LABEL)
-      .option("--yes", "do not ask for confirmation");
+      .description(t("installOps.installModule.uninstallDescription"))
+      .option("--purge-config", t("installOps.installModule.purgeConfigOption"))
+      .option("--no-mcp", t("installOps.installModule.noMcpUninstallOption"))
+      .option("--label <label>", t("installOps.installModule.labelOption"), DEFAULT_LABEL)
+      .option("--yes", t("installOps.installModule.yesOption"));
     ctx.action(uninstall, async (call) => {
       if (call.opts.purgeConfig)
-        await ctx.confirmDestructive(call, "Delete config.json (policy and assistant settings)?");
+        await ctx.confirmDestructive(call, t("installOps.installModule.confirmDeleteConfig"));
       const env = await resolveEnv(ctx);
       const report = await runUninstall(env, {
         label: String(call.opts.label ?? DEFAULT_LABEL),

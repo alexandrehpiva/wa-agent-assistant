@@ -88,8 +88,8 @@ describe("human gate for a command without a terminal", () => {
     const diff = await noTerminal(() => gate.requireForConfigChange("policy.update", before, after, "cli"));
 
     expect(diff.requiresGate).toBe(true);
-    expect(asks).toEqual([{ action: "policy.update", words: JAQUELINE, requester: NO_TERMINAL_REQUESTER }]);
-    expect(NO_TERMINAL_REQUESTER).toMatch(/command without a terminal.*agent session.*not from you/);
+    expect(asks).toEqual([{ action: "policy.update", words: JAQUELINE, requester: NO_TERMINAL_REQUESTER() }]);
+    expect(NO_TERMINAL_REQUESTER()).toMatch(/command without a terminal.*agent session.*not from you/);
     expect(audit.map((a) => a.outcome)).toEqual(["asked", "approved"]);
   });
 

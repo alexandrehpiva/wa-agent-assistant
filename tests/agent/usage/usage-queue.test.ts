@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AccountAdvice, AccountAdvisor } from "../../../src/agent/backends/account-advisor.js";
 import {
   createQueueUsageProbe,
   formatClaudeUsageSection,
@@ -160,6 +161,7 @@ describe("formatQueueUsage", () => {
             blockedUntil: null,
             blockReason: null,
             blockedAt: null,
+            blockIdentity: null,
             lastAnsweredAt: null,
             lastFailure: null,
             updatedAt: clock.now(),
@@ -170,6 +172,7 @@ describe("formatQueueUsage", () => {
             blockedUntil: until,
             blockReason: "usage_limit",
             blockedAt: clock.now(),
+            blockIdentity: null,
             lastAnsweredAt: null,
             lastFailure: "usage_limit",
             updatedAt: clock.now(),
@@ -226,5 +229,129 @@ describe("createQueueUsageProbe", () => {
     expect(text).toContain("login: ok");
     expect(text).toContain("available for the daemon to use");
     expect(text).not.toMatch(/% used/);
+  });
+
+  it("given no configured claude command and a resolver, when probed, then the usage is read with the resolved binary instead of saying it is not configured", async () => {
+    const commands: string[] = [];
+    const probe = createQueueUsageProbe({
+      backends: () => queue([{ id: "claude-1" }]),
+      command: null,
+      resolveCommand: async () => "/found/claude",
+      agentCommand: null,
+      home: "/home",
+      parentEnv: {},
+      stateDir,
+      clock,
+      backendStates: () => [],
+      exec: async (command) => {
+        commands.push(command);
+        return SAMPLE;
+      },
+    });
+
+    const text = await probe();
+
+    expect(text).not.toContain("not configured");
+    expect(commands).toContain("/found/claude");
+    expect(text).toContain("40%");
+  });
+
+  it("given no command and no resolver result, when probed, then it says the binary is not configured", async () => {
+    const probe = createQueueUsageProbe({
+      backends: () => queue([{ id: "claude-1" }]),
+      command: null,
+      resolveCommand: async () => null,
+      agentCommand: null,
+      home: "/home",
+      parentEnv: {},
+      stateDir,
+      clock,
+      backendStates: () => [],
+    });
+
+    expect(await probe()).toContain("not configured");
+  });
+
+  describe("account manager as a source", () => {
+    const NOW = 1_700_000_000_000;
+    const adviceOf = (measuredAt: number): AccountAdvice => ({
+      fetchedAt: NOW,
+      activeAccountId: "work",
+      accounts: [
+        {
+          id: "work",
+          configDir: "/acc2",
+          measured: true,
+          measuredAt,
+          blocked: false,
+          blockedUntil: null,
+          headroomPercent: 62,
+          fiveHourPercent: 33,
+          fiveHourResetsAt: NOW + 3_600_000,
+          weeklyPercent: 38,
+          weeklyResetsAt: NOW + 86_400_000,
+        },
+      ],
+    });
+    const advisorOf = (advice: AccountAdvice): AccountAdvisor => ({
+      read: () => advice,
+      refresh: async () => {},
+    });
+    const usageClock = new FakeClock(NOW);
+    const managerOptions = (backends: BackendSpec[]) => {
+      const { backends: _list, ...rest } = baseOptions(backends);
+      return { ...rest, backends: () => backends, clock: usageClock };
+    };
+
+    it("given the default slot measured recently by the account manager, when probed, then the manager's numbers are used and claude is not run", async () => {
+      const execs: string[] = [];
+      const probe = createQueueUsageProbe({
+        ...managerOptions(queue([{ id: "claude-1" }])),
+        advisor: advisorOf(adviceOf(NOW - 60_000)),
+        exec: async (_command, args) => {
+          execs.push(args.join(" "));
+          return SAMPLE;
+        },
+      });
+      const text = await probe();
+      expect(text).toContain("33% used");
+      expect(text).toContain("38% used");
+      expect(text).toContain("account manager 1 min ago");
+      expect(execs).not.toContain("-p /usage");
+    });
+
+    it("given the default slot measured long ago, when probed, then its own /usage is read instead", async () => {
+      const probe = createQueueUsageProbe({
+        ...managerOptions(queue([{ id: "claude-1" }])),
+        advisor: advisorOf(adviceOf(NOW - 3_600_000)),
+        exec: async () => SAMPLE,
+      });
+      expect(await probe()).toContain("40% used");
+    });
+
+    it("given an account whose /usage does not answer, when the manager measured it, then its numbers fill in with their age", async () => {
+      const probe = createQueueUsageProbe({
+        ...managerOptions(queue([{ id: "claude-1" }, { id: "claude-2", configDir: "/acc2" }])),
+        advisor: advisorOf(adviceOf(NOW - 3_600_000)),
+        exec: async () => {
+          throw new Error("timeout");
+        },
+      });
+      const text = await probe();
+      expect(text).toContain("33% used");
+      expect(text).toContain("60 min ago");
+      expect(text).not.toContain("did not answer");
+    });
+
+    it("given /usage does not answer and the manager has no measurement, when probed, then it says it could not read", async () => {
+      const probe = createQueueUsageProbe({
+        ...managerOptions(queue([{ id: "claude-1" }, { id: "claude-2", configDir: "/other" }])),
+        advisor: advisorOf(adviceOf(NOW)),
+        exec: async () => {
+          throw new Error("timeout");
+        },
+      });
+      expect(await probe()).toContain("did not answer");
+    });
   });
 });

@@ -8,12 +8,13 @@
  * {id, picks} and the daemon validates by structure (`answerCard`).
  */
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { computeEdit, type EditInput } from "./edit.js";
 import {
   buildProposal,
   type Candidate,
   checkPicks,
-  GIVE_UP,
+  giveUpText,
   LETTERS,
   PROPOSAL_TTL_MS,
   type ProposalAnswer,
@@ -27,7 +28,7 @@ import {
 } from "./proposal.js";
 import type { SqliteWatchStore } from "./store.js";
 import { teamsTargetLabel } from "./teams/mask.js";
-import { jobLine, safe } from "./text.js";
+import { jobLine, safe, watchHeader } from "./text.js";
 import type { FireOutcome, GroupMode, WatchCreator, WatchJob, WatchSpec, WatchTarget } from "./types.js";
 import { validateSpec } from "./validate.js";
 
@@ -74,7 +75,9 @@ type OpenCard =
   | { id: string; expiresAt: number; kind: "create"; proposal: ProposalSpec }
   | { id: string; expiresAt: number; kind: "edit"; edit: EditProposal };
 
-export const CARD_CLOSED_TEXT = "That watch card is no longer open.";
+export function cardClosedText(): string {
+  return t("watch.service.cardClosed");
+}
 
 export interface WatchServiceDeps {
   store: SqliteWatchStore;
@@ -89,7 +92,7 @@ export interface WatchServiceDeps {
 function masked(jid: string): string {
   const teams = teamsTargetLabel(jid);
   if (teams !== null) return teams;
-  if (jid.endsWith("@g.us")) return "group";
+  if (jid.endsWith("@g.us")) return t("watch.service.maskedGroup");
   const digits = jid.split("@")[0] ?? "";
   return digits.length >= 4 ? `****${digits.slice(-4)}` : "****";
 }
@@ -210,22 +213,27 @@ export class WatchService {
         ...(t.groupMode ? { groupMode: t.groupMode } : {}),
       })),
     );
-    const lines = [`[Watch "${safe(job.name)}"] Change it like this (check before I apply it):`];
-    for (const c of provisional.changes) if (!c.startsWith("add ")) lines.push(`- ${c}`);
-    targets.forEach((t, i) => {
+    const lines = [t("watch.service.editCardTitle", { header: watchHeader(job) })];
+    for (const c of provisional.changes) if (!provisional.addedChanges.includes(c)) lines.push(`- ${c}`);
+    targets.forEach((target, i) => {
       const options =
-        t.candidates.length === 0
-          ? `I found nobody for "${safe(t.query)}"`
-          : t.candidates.map((c, j) => `${j + 1}) ${c.display}`).join("  ");
-      lines.push(`- add ${LETTERS[i]}) ${safe(t.label)}: ${options}`);
+        target.candidates.length === 0
+          ? t("watch.proposal.nobodyFound", { query: safe(target.query) })
+          : target.candidates.map((c, j) => `${j + 1}) ${c.display}`).join("  ");
+      lines.push(
+        `- ${t("watch.service.editAddLine", { letter: LETTERS[i] ?? "", label: safe(target.label), options })}`,
+      );
     });
-    const ready = targets.every((t) => t.candidates.length > 0);
-    if (!ready)
-      lines.push("I cannot apply it like this: tell me again who to add, with another name or the number.");
-    else if (targets.every((t) => t.candidates.length === 1)) lines.push(`Reply 1 to apply. ${GIVE_UP}`);
+    const ready = targets.every((target) => target.candidates.length > 0);
+    if (!ready) lines.push(t("watch.service.editCannotApply"));
+    else if (targets.every((target) => target.candidates.length === 1))
+      lines.push(t("watch.service.editReplyOne", { giveUp: giveUpText() }));
     else
       lines.push(
-        `Reply with the number of each one, in order (e.g. "${targets.map(() => "1").join(", ")}"). ${GIVE_UP}`,
+        t("watch.service.editReplyNumbers", {
+          example: targets.map(() => "1").join(", "),
+          giveUp: giveUpText(),
+        }),
       );
     const card = lines.join("\n");
     if (ready) {
@@ -251,14 +259,12 @@ export class WatchService {
   /** Text of `/watches`. */
   listText(): string {
     const views = this.list();
-    if (views.length === 0) {
-      return 'No watches. To create one, ask me, for example: "monitor Bruno and group X; if I take more than 3 min to answer, suggest a reply".';
-    }
-    const lines = ["Watches:"];
+    if (views.length === 0) return t("watch.service.listEmpty");
+    const lines = [t("watch.service.listTitle")];
     views.forEach((v, i) => {
       lines.push(jobLine(v.job, this.deps.store.targets(v.job.id), i + 1));
     });
-    lines.push("Commands: /watch pause NAME, /watch resume NAME, /watch delete NAME.");
+    lines.push(t("watch.service.listCommands"));
     return lines.join("\n");
   }
 
@@ -349,11 +355,11 @@ export class WatchService {
    */
   answerCard(id: string, answer: WatchCardAnswer): { ok: boolean; text: string } {
     const card = this.openCard();
-    if (!card || card.id !== id) return { ok: false, text: CARD_CLOSED_TEXT };
+    if (!card || card.id !== id) return { ok: false, text: cardClosedText() };
     if (answer.kind === "cancel") return this.applyAnswer(card, answer);
     const picks = Array.isArray(answer.picks) ? answer.picks : [];
     const checked = checkPicks(picks, { targets: WatchService.targetsOf(card) });
-    if (checked.kind === "none") return { ok: false, text: CARD_CLOSED_TEXT };
+    if (checked.kind === "none") return { ok: false, text: cardClosedText() };
     return this.applyAnswer(card, checked);
   }
 
@@ -363,29 +369,25 @@ export class WatchService {
     answer: Exclude<ProposalAnswer, { kind: "none" }>,
   ): { ok: boolean; text: string } {
     if (answer.kind === "invalid")
-      return {
-        ok: false,
-        text: `I did not understand the choice: ${answer.reason}. Answer again with the numbers.`,
-      };
+      return { ok: false, text: t("watch.service.choiceNotUnderstood", { reason: answer.reason }) };
     if (card.kind === "edit") return this.applyEdit(card.id, card.edit, answer);
     const proposal = card.proposal;
     if (answer.kind === "cancel") {
       this.deps.store.setProposalState(card.id, "cancelled");
-      return { ok: true, text: `Cancelled the watch "${safe(proposal.base.name)}". Nothing was saved.` };
+      return { ok: true, text: t("watch.service.cancelledCreate", { name: safe(proposal.base.name) }) };
     }
     try {
       const view = this.create(specFromAnswer(proposal, answer.picks), "owner_chat");
       this.deps.store.setProposalState(card.id, "confirmed");
       const who = view.targets.map((t) => `${safe(t.label)} (${t.masked})`).join(", ");
-      return {
-        ok: true,
-        text: `Watch "${safe(view.job.name)}" is active: ${who}. To view, pause or delete it: /watches.`,
-      };
+      return { ok: true, text: t("watch.service.activated", { name: safe(view.job.name), who }) };
     } catch (error) {
       this.deps.store.setProposalState(card.id, "cancelled");
       return {
         ok: false,
-        text: `Could not activate it: ${error instanceof Error ? error.message : "error"}. Nothing was saved.`,
+        text: t("watch.service.activateFailed", {
+          error: error instanceof Error ? error.message : t("watch.service.unknownError"),
+        }),
       };
     }
   }
@@ -397,7 +399,7 @@ export class WatchService {
   ): { ok: boolean; text: string } {
     if (answer.kind === "cancel") {
       this.deps.store.setProposalState(proposalId, "cancelled");
-      return { ok: true, text: `Cancelled the change to the watch "${safe(p.jobName)}". Nothing changed.` };
+      return { ok: true, text: t("watch.service.cancelledEdit", { name: safe(p.jobName) }) };
     }
     try {
       const shape = { base: {} as ProposalSpec["base"], targets: p.targets };
@@ -406,13 +408,18 @@ export class WatchService {
       this.deps.store.setProposalState(proposalId, "confirmed");
       return {
         ok: true,
-        text: `Watch "${safe(view.job.name)}" updated: ${view.changes.map(safe).join("; ")}.`,
+        text: t("watch.service.updated", {
+          name: safe(view.job.name),
+          changes: view.changes.map(safe).join("; "),
+        }),
       };
     } catch (error) {
       this.deps.store.setProposalState(proposalId, "cancelled");
       return {
         ok: false,
-        text: `Could not apply it: ${error instanceof Error ? error.message : "error"}. Nothing changed.`,
+        text: t("watch.service.applyFailed", {
+          error: error instanceof Error ? error.message : t("watch.service.unknownError"),
+        }),
       };
     }
   }

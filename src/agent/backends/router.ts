@@ -9,12 +9,20 @@
  *   daemon and the others do not run. One account's `claude` history is never copied to another.
  * - It moves on to the next account only on a usage limit or a missing login, and only before any tool of the turn:
  *   after a `tool_use`, the whole turn (recoveries included, via the shared `turn`) stays on the account where it ran.
+ * - Each account's usage comes from the account manager (`cca status --json`, through the queue's advisor) when it is
+ *   installed: an account it measures as blocked is skipped until its reset, and one it measures as free after a block
+ *   was recorded is tried again. The assistant keeps no usage algorithm of its own; a block it records belongs to the
+ *   real account behind the folder at that moment, so a hot swap of the `~/.claude` slot does not carry it to another.
  * - An account blocked by a usage limit is skipped until its reset time; an account at the limit with no reset time or
  *   without a login goes to the end of the queue until the re-check. The block is re-read before each attempt (another
  *   parallel run may have written it).
  * - No account answered and some are at the usage limit: the failure is the usage limit (with the earliest reset, if
  *   any gave a time), never another account's last failure. With more than one account in the class it comes out as
  *   `usageLimitQueued`.
+ * - A last-resort entry (`lastResort`) goes after every other entry, pending ones included, and only runs while the
+ *   others are out for at least its wait (`BackendQueue.lastResortOpen`). It never keeps a resumed conversation: once an
+ *   account is back, the next turn of the main conversation goes back to it with the restart prompt. Its launch profile
+ *   is the request's, the same one the Claude accounts get.
  * - The returned cost sums all attempts of the request; the accumulated total is the one of the session that answered.
  */
 import { randomUUID } from "node:crypto";
@@ -27,7 +35,12 @@ import type {
   Clock,
   TaskClass,
 } from "../../core/agent-ports.js";
-import { accountOf, type BackendSpec, isClaudeCliBackend } from "../../policy/assistant-config-schema.js";
+import {
+  accountOf,
+  type BackendSpec,
+  isClaudeCliBackend,
+  isLastResortBackend,
+} from "../../policy/assistant-config-schema.js";
 import { describeBackend } from "../providers/provider-description.js";
 import type { RunnerRequest } from "../runner/claude-runner.js";
 import type { BackendStateStore } from "../store/agent-store.js";
@@ -99,6 +112,16 @@ function refusesImages(spec: BackendSpec, req: RunnerRequest): boolean {
   return describeBackend(spec).capabilities?.images === false;
 }
 
+/**
+ * Entries that already failed in this turn without leaving a block in the state (the provider did not respond). The
+ * usage limits and missing logins are already in the state, with their return time.
+ */
+function unavailableIds(skipped: ReadonlyMap<string, BackendSkip>): Set<string> {
+  return new Set(
+    [...skipped.values()].filter((skip) => skip.reason === "unavailable").map((skip) => skip.backendId),
+  );
+}
+
 /** Who answered the main conversation last time (identity and the id to tell the user). */
 interface LastAnswer {
   account: string;
@@ -118,6 +141,8 @@ export class BackendRouter implements ClaudeRunner {
   }
 
   private async route(req: RunnerRequest): Promise<ClaudeRunResult> {
+    // The account manager's measurement of each account (cached, cheap; none = only the recorded blocks count).
+    await this.deps.queue.refreshAdvice();
     const taskClass = taskClassOf(req);
     if (taskClass === "dev-session") {
       // Queue without an Anthropic account (gateways only): there is nowhere to run a dev session.
@@ -134,7 +159,14 @@ export class BackendRouter implements ClaudeRunner {
     const now = this.deps.clock.now();
     const owner = req.resume ? this.deps.state.ownerOf(req.sessionId) : null;
     const ownerSpec = owner === null ? null : (eligible.find((spec) => accountOf(spec) === owner) ?? null);
-    const preference = ownerSpec ? [ownerSpec, ...eligible.filter((spec) => spec !== ownerSpec)] : eligible;
+    // The main conversation does not stay on a last-resort entry: an account that is back takes it over.
+    const sticky = ownerSpec && isLastResortBackend(ownerSpec) && req.mainConversation ? null : ownerSpec;
+    // Last-resort entries always come last, whatever their position in the configuration.
+    const ranked = [
+      ...eligible.filter((spec) => !isLastResortBackend(spec)),
+      ...eligible.filter(isLastResortBackend),
+    ];
+    const preference = sticky ? [sticky, ...ranked.filter((spec) => spec !== sticky)] : ranked;
     const pending = new Map<string, BackendSkip>();
     for (const spec of preference) {
       if (this.deps.queue.usageRecheckUntil(spec, now) !== null)
@@ -146,22 +178,33 @@ export class BackendRouter implements ClaudeRunner {
     // non-urgent tasks; the owner of a resumed conversation stays where it was. Nobody leaves the queue.
     const reserved = (spec: BackendSpec): boolean =>
       req.urgency !== "interactive" && spec !== ownerSpec && this.deps.queue.reservedByOther(spec, now);
+    const regular = preference.filter((spec) => !isLastResortBackend(spec) || spec === sticky);
     const order = [
-      ...preference.filter((spec) => !pending.has(spec.id) && !reserved(spec)),
-      ...preference.filter((spec) => !pending.has(spec.id) && reserved(spec)),
-      ...preference.filter((spec) => pending.has(spec.id)),
+      ...regular.filter((spec) => !pending.has(spec.id) && !reserved(spec)),
+      ...regular.filter((spec) => !pending.has(spec.id) && reserved(spec)),
+      ...regular.filter((spec) => pending.has(spec.id)),
+      ...preference.filter((spec) => !regular.includes(spec)),
     ];
     const previous = req.mainConversation ? this.lastAnswer() : null;
     const skipped = new Map<string, BackendSkip>();
 
     let last: ClaudeRunResult | null = null;
     let spent = 0;
+    let lastResortSkip: BackendSkip | null = null;
     for (const spec of order) {
       if (req.signal.aborted) break;
       if (req.profile.kind === "group" && !servesGroup(spec)) continue;
       if (refusesImages(spec, req)) continue;
       const restarts = req.resume && spec !== ownerSpec;
       if (restarts && !req.mainConversation) continue;
+      // Idle while another entry is free or comes back soon. A resumed non-main conversation that lives on the entry has
+      // nowhere else to go, so it is not gated.
+      if (
+        isLastResortBackend(spec) &&
+        spec !== sticky &&
+        !this.deps.queue.lastResortOpen(spec, taskClass, unavailableIds(skipped))
+      )
+        continue;
       const until = this.deps.queue.usageBlockedUntil(spec);
       if (until !== null) {
         skipped.set(spec.id, skipFor(spec, "usage_limit", until));
@@ -169,7 +212,9 @@ export class BackendRouter implements ClaudeRunner {
       }
       if (this.backend(spec).needsLogin?.()) {
         this.markNeedsLogin(spec, "config_dir_missing");
-        skipped.set(spec.id, skipFor(spec, "needs_login", null));
+        const skip = skipFor(spec, "needs_login", null);
+        skipped.set(spec.id, skip);
+        if (isLastResortBackend(spec)) lastResortSkip = skip;
         continue;
       }
       const { result, ranTools } = await this.attempt(spec, restarts ? this.restartRequest(req) : req, req);
@@ -188,8 +233,11 @@ export class BackendRouter implements ClaudeRunner {
       const skip = skipOf(spec, result);
       if (!skip || ranTools || req.signal.aborted) return outcome;
       skipped.set(spec.id, skip);
+      if (isLastResortBackend(spec)) lastResortSkip = skip;
     }
-    return this.unavailable(req, last, skipped, spent);
+    const failed = this.unavailable(req, last, skipped, spent);
+    // The owner learns that the fallback was configured but could not answer (for example, no key in the Keychain).
+    return lastResortSkip === null ? failed : { ...failed, lastResortSkipped: lastResortSkip };
   }
 
   /**
@@ -230,6 +278,8 @@ export class BackendRouter implements ClaudeRunner {
     if (turn) turn.account = accountOf(spec);
     if (request !== original) original.mainConversation?.onRestart?.();
     const startedAt = this.deps.clock.now();
+    // The account the slot held when the attempt started: a hot swap during the run must not move its limit elsewhere.
+    const identityAtStart = this.deps.queue.identityOf(spec);
     const result = await this.backend(spec).run({
       ...request,
       onEvent: (event: ClaudeEvent) => {
@@ -240,7 +290,7 @@ export class BackendRouter implements ClaudeRunner {
         original.onEvent?.(event);
       },
     });
-    this.record(spec, original, result, startedAt);
+    this.record(spec, original, result, startedAt, identityAtStart);
     return { result, ranTools };
   }
 
@@ -267,7 +317,13 @@ export class BackendRouter implements ClaudeRunner {
     };
   }
 
-  private record(spec: BackendSpec, req: RunnerRequest, result: ClaudeRunResult, startedAt: number): void {
+  private record(
+    spec: BackendSpec,
+    req: RunnerRequest,
+    result: ClaudeRunResult,
+    startedAt: number,
+    identityAtStart: string | null,
+  ): void {
     const ref = refOf(spec);
     if (taskClassOf(req) !== "dev-session") this.deps.state.bindSession(result.sessionId, ref.account);
     if (result.ok) {
@@ -281,12 +337,23 @@ export class BackendRouter implements ClaudeRunner {
     if (result.failure === "usage_limit") {
       const now = this.deps.clock.now();
       const reset = result.usageLimitResetsAt ? toEpochMs(result.usageLimitResetsAt) : null;
+      // The real account behind the folder: the `~/.claude` slot can be hot-swapped later, and this block is the
+      // limit of the account that hit it, not of whoever the slot holds afterwards.
+      // When the slot changed account while the run was going, who hit the limit is unknown: no identity, which
+      // keeps the block on this folder only.
+      const identityNow = this.deps.queue.identityOf(spec);
+      const identity = identityNow === identityAtStart ? identityNow : null;
       // No reset time (or one already past): a short re-check, never an invented reset time.
       this.deps.state.recordBlock(
         ref,
         reset !== null && reset > now
-          ? { reason: "usage_limit", until: reset, failure: "usage_limit" }
-          : { reason: "usage_limit_no_reset", until: now + USAGE_LIMIT_RECHECK_MS, failure: "usage_limit" },
+          ? { reason: "usage_limit", until: reset, failure: "usage_limit", identity }
+          : {
+              reason: "usage_limit_no_reset",
+              until: now + USAGE_LIMIT_RECHECK_MS,
+              failure: "usage_limit",
+              identity,
+            },
       );
       return;
     }

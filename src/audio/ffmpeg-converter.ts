@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import type { AudioConverter } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { AudioError } from "./errors.js";
 import { minimalEnv } from "./run-process.js";
 
@@ -79,7 +80,7 @@ export class FfmpegConverter implements AudioConverter {
     const input = resolve(inputPath); // absolute: never starts with "-", so it cannot become an option
     const output = join(resolve(outDir), CONVERTED_FILE_NAME);
     if (!ALLOWED_AUDIO_EXTENSIONS.has(extname(input).toLowerCase())) {
-      throw new AudioError("unsupported_kind", "this audio format is not supported");
+      throw new AudioError("unsupported_kind", t("voice.ffmpegConverter.unsupportedFormat"));
     }
     signal.throwIfAborted();
     await new Promise<void>((done, fail) => {
@@ -91,17 +92,19 @@ export class FfmpegConverter implements AudioConverter {
           if (!error) return done();
           const err = error as NodeJS.ErrnoException & { killed?: boolean; name: string };
           if (err.name === "AbortError")
-            return fail(new AudioError("aborted", "audio conversion was cancelled"));
+            return fail(new AudioError("aborted", t("voice.ffmpegConverter.conversionCancelled")));
           if (err.code === "ENOENT")
-            return fail(new AudioError("unavailable", "ffmpeg is not installed or not on PATH"));
-          if (err.killed) return fail(new AudioError("timeout", "audio conversion timed out"));
+            return fail(new AudioError("unavailable", t("voice.ffmpegConverter.ffmpegNotInstalled")));
+          if (err.killed)
+            return fail(new AudioError("timeout", t("voice.ffmpegConverter.conversionTimedOut")));
           // ffmpeg stderr can cite paths and metadata: it is kept out of the message.
-          fail(new AudioError("conversion_failed", "could not decode the audio file"));
+          fail(new AudioError("conversion_failed", t("voice.ffmpegConverter.couldNotDecode")));
         },
       );
     });
     const info = await stat(output).catch(() => null);
-    if (!info || info.size === 0) throw new AudioError("conversion_failed", "conversion produced no audio");
+    if (!info || info.size === 0)
+      throw new AudioError("conversion_failed", t("voice.ffmpegConverter.producedNoAudio"));
     return output;
   }
 
@@ -109,8 +112,12 @@ export class FfmpegConverter implements AudioConverter {
   async available(): Promise<{ ok: boolean; detail: string }> {
     return new Promise((done) => {
       execFile(this.command, ["-version"], { timeout: 5000, env: this.env }, (error, stdout) => {
-        if (error) return done({ ok: false, detail: `ffmpeg not found (${this.command})` });
-        done({ ok: true, detail: stdout.split("\n")[0]?.trim() || "ffmpeg ok" });
+        if (error)
+          return done({
+            ok: false,
+            detail: t("voice.ffmpegConverter.ffmpegNotFound", { command: this.command }),
+          });
+        done({ ok: true, detail: stdout.split("\n")[0]?.trim() || t("voice.ffmpegConverter.ffmpegOk") });
       });
     });
   }

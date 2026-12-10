@@ -68,4 +68,27 @@ describe("human gate for single-harness providers", () => {
 
     expect(diffConfigs({ policy, assistant: before }, { policy, assistant: after }).requiresGate).toBe(false);
   });
+
+  it("Given a last-resort 9router already in the queue, When the entry stops being a last resort, Then it is looser (it would answer before Claude comes back)", () => {
+    const before = withBackends([
+      { id: "claude-1" },
+      { id: "nine", kind: "ninerouter", model: "m", lastResort: true },
+    ]);
+    const after = withBackends([{ id: "claude-1" }, { id: "nine", kind: "ninerouter", model: "m" }]);
+
+    const diff = diffConfigs({ policy, assistant: before }, { policy, assistant: after });
+
+    expect(diff.requiresGate).toBe(true);
+    expect(diff.looser.map((entry) => entry.path)).toEqual(["assistant.backends"]);
+  });
+
+  it("Given a 9router already in the queue, When the entry becomes a last resort or its wait changes, Then no code is asked (it only narrows when it runs)", () => {
+    const before = withBackends([{ id: "claude-1" }, { id: "nine", kind: "ninerouter", model: "m" }]);
+    const after = withBackends([
+      { id: "claude-1" },
+      { id: "nine", kind: "ninerouter", model: "m", lastResort: true, lastResortWaitMinutes: 30 },
+    ]);
+
+    expect(diffConfigs({ policy, assistant: before }, { policy, assistant: after }).requiresGate).toBe(false);
+  });
 });

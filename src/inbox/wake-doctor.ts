@@ -6,6 +6,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { DoctorCheck } from "../cli/doctor.js";
+import { t } from "../i18n/index.js";
 import { MIN_CLAUDE_MESSAGING_VERSION, SUPPORTED_PEER_PROTOCOL, WAKE_OUTCOMES } from "./session-wake.js";
 
 export interface WakeDoctorEnv {
@@ -57,9 +58,9 @@ export async function wakeDoctorChecks(env: WakeDoctorEnv): Promise<DoctorCheck[
   if (!env.wakeSessions)
     return [
       {
-        name: "Session doorbell",
+        name: t("inboxUnlock.wakeDoctor.doorbellName"),
         status: "ok",
-        detail: "off (assistant.inbox.wakeSessions is false): notes wait in the box until the session acts",
+        detail: t("inboxUnlock.wakeDoctor.doorbellOff"),
       },
     ];
   const versions = new Set<string>();
@@ -89,12 +90,12 @@ export async function wakeDoctorChecks(env: WakeDoctorEnv): Promise<DoctorCheck[
   } catch {
     // no registry: live = 0
   }
-  let last = "never rang yet";
+  let last = t("inboxUnlock.wakeDoctor.neverRang");
   try {
     const parsed = JSON.parse(await read(env.lastWakePath)) as { at?: unknown; outcome?: unknown };
     if (typeof parsed.at === "number" && WAKE_OUTCOMES.includes(parsed.outcome as never)) {
       const min = Math.max(0, Math.round((env.now() - parsed.at) / 60_000));
-      last = `last ring: ${String(parsed.outcome)} ${min} min ago`;
+      last = t("inboxUnlock.wakeDoctor.lastRing", { outcome: String(parsed.outcome), minutes: min });
     }
   } catch {
     // no ring yet
@@ -102,45 +103,60 @@ export async function wakeDoctorChecks(env: WakeDoctorEnv): Promise<DoctorCheck[
   const channel: DoctorCheck =
     live === 0
       ? {
-          name: "Session doorbell",
+          name: t("inboxUnlock.wakeDoctor.doorbellName"),
           status: "warn",
-          detail: `no open Claude Code session to check; ${last}`,
-          fix: "Open a session and run `wa doctor` again.",
+          detail: t("inboxUnlock.wakeDoctor.noSession", { last }),
+          fix: t("inboxUnlock.wakeDoctor.openSessionFix"),
         }
       : oldOrUnknown > 0
         ? {
-            name: "Session doorbell",
+            name: t("inboxUnlock.wakeDoctor.doorbellName"),
             status: "warn",
-            detail: `${ready}/${live} open sessions have the messaging socket (Claude Code ${[...versions].join(", ")}; needs >= ${MIN_CLAUDE_MESSAGING_VERSION} and peer protocol ${SUPPORTED_PEER_PROTOCOL}); ${last}`,
-            fix: "Update Claude Code; sessions without the socket only read the box at their next step.",
+            detail: t("inboxUnlock.wakeDoctor.someWithoutSocket", {
+              ready,
+              live,
+              versions: [...versions].join(", "),
+              minVersion: MIN_CLAUDE_MESSAGING_VERSION,
+              protocol: SUPPORTED_PEER_PROTOCOL,
+              last,
+            }),
+            fix: t("inboxUnlock.wakeDoctor.updateClaudeFix"),
           }
         : {
-            name: "Session doorbell",
+            name: t("inboxUnlock.wakeDoctor.doorbellName"),
             status: "ok",
-            detail: `${ready} open sessions can be rung (Claude Code ${[...versions].join(", ")}); ${last}`,
+            detail: t("inboxUnlock.wakeDoctor.canBeRung", {
+              ready,
+              versions: [...versions].join(", "),
+              last,
+            }),
           };
   const inbound = await inboundSetting(env, read);
-  const where = inbound.file ? ` (${inbound.scope}: ${inbound.file})` : "";
+  const where = inbound.file
+    ? ` ${t("inboxUnlock.wakeDoctor.where", { scope: inbound.scope ?? "", file: inbound.file })}`
+    : "";
   const accept: DoctorCheck =
     inbound.value === "accept"
       ? {
-          name: "Sessions accept the doorbell",
+          name: t("inboxUnlock.wakeDoctor.acceptName"),
           status: "ok",
-          detail: `crossSessionInbound is "accept"${where}: idle sessions wake without an approval`,
+          detail: t("inboxUnlock.wakeDoctor.acceptOk", { where }),
         }
       : inbound.value === null
         ? {
-            name: "Sessions accept the doorbell",
+            name: t("inboxUnlock.wakeDoctor.acceptName"),
             status: "warn",
-            detail:
-              "crossSessionInbound is not set: sessions in bypass mode hold the doorbell for an approval (the VS Code extension cannot show it and drops it after 5 minutes); other sessions accept it",
-            fix: 'Your decision: add "crossSessionInbound": "accept" to ~/.claude/settings.json (or pick it in /config, "Messages from your other sessions"). Effect: any local process of your user and any of your Claude Code sessions can start a turn in any of your sessions, bypass ones included.',
+            detail: t("inboxUnlock.wakeDoctor.acceptNotSet"),
+            fix: t("inboxUnlock.wakeDoctor.acceptNotSetFix"),
           }
         : {
-            name: "Sessions accept the doorbell",
+            name: t("inboxUnlock.wakeDoctor.acceptName"),
             status: "warn",
-            detail: `crossSessionInbound is "${inbound.value}"${where}: the doorbell is ${inbound.value === "refuse" ? "dropped" : "held"} in every session`,
-            fix: 'Set it to "accept" only if you want idle sessions to wake by themselves.',
+            detail:
+              inbound.value === "refuse"
+                ? t("inboxUnlock.wakeDoctor.droppedEverywhere", { value: inbound.value, where })
+                : t("inboxUnlock.wakeDoctor.heldEverywhere", { value: inbound.value, where }),
+            fix: t("inboxUnlock.wakeDoctor.acceptOnlyFix"),
           };
   return [channel, accept];
 }

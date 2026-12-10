@@ -6,6 +6,7 @@
  */
 import { join } from "node:path";
 import type { Clock } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import {
   accountOf,
   type BackendSpec,
@@ -17,11 +18,12 @@ import {
 } from "../policy/assistant-config-schema.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
 import { type BackendLoginProbe, probeBackendLogin } from "./backend-login-probe.js";
+import { type AccountAdvisor, type AdvisedAccount, advisedAccountOf } from "./backends/account-advisor.js";
 import { formatLocal } from "./daemon-state.js";
 import { capabilityWords, describeBackend } from "./providers/provider-description.js";
 import { buildChildEnv, withAccountConfigDir } from "./runner/launch-profile.js";
 import type { BackendStateRecord } from "./store/agent-store.js";
-import { createUsageProbe, type ExecText, formatUsage, parseUsage } from "./usage-probe.js";
+import { createUsageProbe, type ExecText, formatUsage, parseUsage, type UsageLine } from "./usage-probe.js";
 
 export interface QueueUsageProbeOptions {
   backends: readonly BackendSpec[];
@@ -36,6 +38,49 @@ export interface QueueUsageProbeOptions {
   nineRouterKeychain?: OpenAiKeyProbe;
   /** Replaces the `execFile` of each per-account `claude -p /usage` (tests). */
   exec?: ExecText;
+  /**
+   * The account manager (`cca status --json`). The default slot (`~/.claude`) is read from it when it measured the
+   * account recently (the `claude -p /usage` of that folder scans every session and takes 15 s or more), and any
+   * account falls back to it when its own `/usage` does not answer.
+   */
+  advisor?: AccountAdvisor;
+}
+
+/** A manager measurement is fresh enough to replace the slow probe of the default slot. */
+const MANAGER_USAGE_FRESH_MS = 10 * 60 * 1000;
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `Dec 10 at 1:30am` in the daemon's local time, the shape `formatResetTime` already understands. */
+function resetText(epochMs: number | null | undefined): string | null {
+  if (epochMs === null || epochMs === undefined) return null;
+  const d = new Date(epochMs);
+  const hour24 = d.getHours();
+  const hour = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const minutes = d.getMinutes() === 0 ? "" : `:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${EN_MONTHS[d.getMonth()]} ${d.getDate()} at ${hour}${minutes}${hour24 < 12 ? "am" : "pm"}`;
+}
+
+/** The usage lines the account manager measured, or `null` when it has no number to trust. */
+function managerUsage(account: AdvisedAccount | null): { lines: UsageLine[]; measuredAt: number } | null {
+  if (account === null || !account.measured || account.measuredAt === null) return null;
+  const lines: UsageLine[] = [];
+  if (account.fiveHourPercent !== null && account.fiveHourPercent !== undefined) {
+    lines.push({
+      kind: "session",
+      label: "",
+      usedPct: Math.min(100, account.fiveHourPercent),
+      resets: resetText(account.fiveHourResetsAt),
+    });
+  }
+  if (account.weeklyPercent !== null && account.weeklyPercent !== undefined) {
+    lines.push({
+      kind: "week",
+      label: "",
+      usedPct: Math.min(100, account.weeklyPercent),
+      resets: resetText(account.weeklyResetsAt),
+    });
+  }
+  return lines.length === 0 ? null : { lines, measuredAt: account.measuredAt };
 }
 
 function stateFor(spec: BackendSpec, states: readonly BackendStateRecord[]): BackendStateRecord | null {
@@ -47,27 +92,36 @@ function blockLine(spec: BackendSpec, state: BackendStateRecord, now: number): s
   const at = formatLocal(state.blockedUntil, now);
   if (state.blockReason === "needs_login") {
     return isClaudeCliBackend(spec)
-      ? `blocked until ${at} (not logged in on this account)`
-      : `blocked until ${at} (not logged in to ${describeBackend(spec).displayName})`;
+      ? t("agentRuntime.usageQueue.blockedNoLoginAccount", { at })
+      : t("agentRuntime.usageQueue.blockedNoLoginProvider", {
+          at,
+          provider: describeBackend(spec).displayName,
+        });
   }
   if (state.blockReason === "usage_limit_no_reset") {
-    return `at the plan usage limit; the daemon tries again after ${at} (the provider gave no return time)`;
+    return t("agentRuntime.usageQueue.blockedNoReset", { at });
   }
-  return `blocked until ${at} (plan usage limit)`;
+  return t("agentRuntime.usageQueue.blockedPlanLimit", { at });
 }
 
 function loginLine(spec: BackendSpec, probe: BackendLoginProbe | null): string {
-  if (probe === null) return "login: not checked right now";
-  if (probe.loggedIn) return "login: ok";
+  if (probe === null) return t("agentRuntime.usageQueue.loginNotChecked");
+  if (probe.loggedIn) return t("agentRuntime.usageQueue.loginOk");
   if (isOpenAiHttpBackend(spec) || isNineRouterBackend(spec))
-    return "login: 9router key missing (run `wa 9router key set`)";
-  if (isAgentCliBackend(spec)) return "login: needs `agent login`";
-  if (!isClaudeCliBackend(spec)) return `login: ${describeBackend(spec).loginWords}`;
-  return "login: needs a login on the Mac (`claude auth login` on this account)";
+    return t("agentRuntime.usageQueue.loginNineRouterKey");
+  if (isAgentCliBackend(spec)) return t("agentRuntime.usageQueue.loginAgent");
+  if (!isClaudeCliBackend(spec))
+    return t("agentRuntime.usageQueue.loginWords", { words: describeBackend(spec).loginWords });
+  return t("agentRuntime.usageQueue.loginClaude");
 }
 
 function kindTitle(spec: BackendSpec): string {
   return describeBackend(spec).displayName;
+}
+
+/** First line of a backend section: the id in bold and its kind. */
+function headerLine(spec: BackendSpec): string {
+  return t("agentRuntime.usageQueue.header", { id: spec.id, kind: kindTitle(spec) });
 }
 
 function claudeProbeEnv(
@@ -84,20 +138,23 @@ async function nonClaudeSection(
   now: number,
 ): Promise<string> {
   const description = describeBackend(spec);
-  const lines = [`*${spec.id}* (${kindTitle(spec)})`];
+  const lines = [headerLine(spec)];
   if (isGatewayBackend(spec)) {
-    lines.push(`model: ${spec.model}`);
-    if (description.capabilities) lines.push(`capabilities: ${capabilityWords(description.capabilities)}`);
+    lines.push(t("agentRuntime.usageQueue.model", { model: spec.model }));
+    if (description.capabilities) {
+      lines.push(
+        t("agentRuntime.usageQueue.capabilities", { words: capabilityWords(description.capabilities) }),
+      );
+    }
   }
   lines.push(loginLine(spec, login));
   const block = state ? blockLine(spec, state, now) : null;
-  if (block) lines.push(`state: ${block}`);
-  else if (login?.loggedIn) lines.push("state: available for the daemon to use");
-  else lines.push("state: skipped until there is a login");
-  lines.push(
-    "Provider quota: the daemon does not read this backend's balance; only what appears above and the assistant's local spend.",
-  );
-  if (state?.lastFailure) lines.push(`last recorded failure: ${state.lastFailure}`);
+  if (block) lines.push(t("agentRuntime.usageQueue.state", { state: block }));
+  else if (login?.loggedIn) lines.push(t("agentRuntime.usageQueue.stateAvailable"));
+  else lines.push(t("agentRuntime.usageQueue.stateSkipped"));
+  lines.push(t("agentRuntime.usageQueue.providerQuota"));
+  if (state?.lastFailure)
+    lines.push(t("agentRuntime.usageQueue.lastFailure", { failure: state.lastFailure }));
   return lines.join("\n");
 }
 
@@ -114,7 +171,33 @@ export async function formatQueueUsage(
   const readClaude =
     claudeUsage ??
     (async (spec: Extract<BackendSpec, { kind: "claude-cli" }>) => {
-      if (command === null) return "I could not read the usage: the Claude binary is not configured.";
+      if (command === null) return t("agentRuntime.usageQueue.binaryMissing");
+      const advised = options.advisor
+        ? await options.advisor.refresh().then(
+            () => {
+              const advice = options.advisor?.read() ?? null;
+              return advice === null ? null : advisedAccountOf(advice, spec.configDir);
+            },
+            () => null,
+          )
+        : null;
+      const measured = managerUsage(advised);
+      const fromManager = (): string | null => {
+        if (measured === null) return null;
+        const age = Math.max(0, Math.round((now - measured.measuredAt) / 60_000));
+        return [
+          formatUsage(measured.lines, { accountLabel: spec.id }),
+          t("agentRuntime.usageProbe.fromManager", { minutes: age }),
+        ].join("\n");
+      };
+      if (
+        spec.configDir === null &&
+        measured !== null &&
+        now - measured.measuredAt <= MANAGER_USAGE_FRESH_MS
+      ) {
+        const text = fromManager();
+        if (text !== null) return text;
+      }
       const probe = createUsageProbe({
         command,
         cwd: join(options.stateDir, "usage-probe", spec.id),
@@ -122,19 +205,24 @@ export async function formatQueueUsage(
         accountLabel: spec.id,
         ...(options.exec ? { exec: options.exec } : {}),
       });
-      return probe();
+      const answer = await probe();
+      return answer === t("agentRuntime.usageProbe.noAnswer") ? (fromManager() ?? answer) : answer;
     });
 
   for (const spec of options.backends) {
     if (isClaudeCliBackend(spec)) {
       if (options.command === null) {
         sections.push(
-          `*${spec.id}* (${kindTitle(spec)})\n${loginLine(spec, await loginOf(spec))}\nI could not read the usage: the Claude binary is not configured.`,
+          [
+            headerLine(spec),
+            loginLine(spec, await loginOf(spec)),
+            t("agentRuntime.usageQueue.binaryMissing"),
+          ].join("\n"),
         );
         continue;
       }
       const login = await loginOf(spec);
-      const header = `*${spec.id}* (${kindTitle(spec)})`;
+      const header = headerLine(spec);
       const loginHint = login !== null && !login.loggedIn ? loginLine(spec, login) : null;
       const usage = await readClaude(spec);
       const state = stateFor(spec, states);
@@ -143,7 +231,7 @@ export async function formatQueueUsage(
         header,
         ...(loginHint ? [loginHint] : []),
         usage,
-        ...(stateNote ? [`State in the daemon: ${stateNote}`] : []),
+        ...(stateNote ? [t("agentRuntime.usageQueue.stateInDaemon", { state: stateNote })] : []),
       ].join("\n");
       sections.push(body);
     } else {
@@ -152,14 +240,14 @@ export async function formatQueueUsage(
   }
 
   if (sections.length === 0) {
-    return "There are no backends in the assistant queue to report usage for.";
+    return t("agentRuntime.usageQueue.noBackends");
   }
 
-  const head = ["Assistant backend usage (without running the model):"];
+  const head = [t("agentRuntime.usageQueue.head")];
   const usage = options.assistantUsage?.();
   if (usage !== undefined) {
     head.push(
-      `Assistant local spend (last 24 h): US$ ${usage.spentUsd.toFixed(2)}; ${usage.runsLastHour} run(s) in the last hour (daemon limits, not the provider quota).`,
+      t("agentRuntime.usageQueue.localSpend", { spent: usage.spentUsd.toFixed(2), runs: usage.runsLastHour }),
     );
   }
   return [...head, "", ...sections].join("\n");
@@ -174,6 +262,11 @@ export function formatClaudeUsageSection(specId: string, output: string): string
 export function createQueueUsageProbe(input: {
   backends: () => readonly BackendSpec[];
   command: string | null;
+  /**
+   * Finds `claude` when `command` is not configured, the same way the runner does (PATH and `~/.local/bin`). Without
+   * it, a queue run by detection would report that the binary is not configured.
+   */
+  resolveCommand?: () => Promise<string | null>;
   agentCommand: string | null;
   home: string;
   parentEnv: NodeJS.ProcessEnv;
@@ -183,27 +276,32 @@ export function createQueueUsageProbe(input: {
   assistantUsage?: () => { spentUsd: number; runsLastHour: number };
   nineRouterKeychain?: OpenAiKeyProbe;
   exec?: ExecText;
+  advisor?: AccountAdvisor;
 }): () => Promise<string> {
   const keychain: OpenAiKeyProbe = input.nineRouterKeychain ?? { exists: () => false };
-  const loginOf = async (spec: BackendSpec): Promise<BackendLoginProbe | null> =>
-    probeBackendLogin(spec, {
-      command: input.command,
-      agentCommand: input.agentCommand,
-      home: input.home,
-      parentEnv: input.parentEnv,
-      nineRouterKeychain: keychain,
-      ...(input.exec ? { exec: input.exec } : {}),
-    });
+  const loginOf =
+    (command: string | null) =>
+    async (spec: BackendSpec): Promise<BackendLoginProbe | null> =>
+      probeBackendLogin(spec, {
+        command,
+        agentCommand: input.agentCommand,
+        home: input.home,
+        parentEnv: input.parentEnv,
+        nineRouterKeychain: keychain,
+        ...(input.exec ? { exec: input.exec } : {}),
+      });
   return async () => {
     try {
-      const { backends, ...rest } = input;
+      const { backends, resolveCommand: _resolve, ...rest } = input;
+      const command = input.command ?? (await input.resolveCommand?.().catch(() => null)) ?? null;
       const options: QueueUsageProbeOptions = {
         ...rest,
+        command,
         backends: backends(),
       };
-      return await formatQueueUsage(options, loginOf);
+      return await formatQueueUsage(options, loginOf(command));
     } catch {
-      return "I could not build the backend usage right now. Send /usage again in a moment.";
+      return t("agentRuntime.usageQueue.buildFailed");
     }
   };
 }

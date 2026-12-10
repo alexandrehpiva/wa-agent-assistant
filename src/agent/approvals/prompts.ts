@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import { displayTimeZone } from "../../core/text.js";
+import { DEFAULT_LOCALE, getLocale, type MessageKey, rawTemplate, t } from "../../i18n/index.js";
 
 export enum PromptSituation {
   ApprovalRequest = "approval_request",
@@ -57,150 +58,193 @@ export const PROMPT_PARAMS: Readonly<Record<PromptSituation, readonly string[]>>
   [PromptSituation.CodeReplayed]: [],
 };
 
-/** Templates per situation. `{action}` is a bare verb phrase ("send "hi" to Paula"); `{elapsed}` goes inside parentheses. */
+/**
+ * Templates per situation. `{action}` is a bare verb phrase ("send "hi" to Paula"); `{elapsed}` goes inside
+ * parentheses. Read per access, so each text follows the owner's language.
+ */
 export const PROMPT_TEMPLATES: Readonly<Record<PromptSituation, readonly string[]>> = {
-  [PromptSituation.ApprovalRequest]: [
-    "Can I {action}? You can answer right here.",
-    "Do you want me to do this: {action}? Let me know.",
-    "Quick one: can I {action}?",
-    "I'm about to {action}. Should I go ahead?",
-    "Before I go on: can I {action}? Just reply.",
-    "Can I really {action}? Reply here and I'll do it.",
-  ],
-  [PromptSituation.SessionQuestionRelay]: [
-    "Session {session} is asking: {question} Answer by quoting this message.",
-    "Heads up, session {session} wants to know: {question} Quote this message to answer.",
-    "Question from session {session}: {question} Answer me by quoting this one.",
-    "{session} needs an answer: {question} Answer by quoting this message.",
-    "A question came in from session {session}: {question} Quote this message and tell me.",
-  ],
-  [PromptSituation.RevivalAsk]: [
-    "Wow, it has been a while since you asked me to {action} ({elapsed}). Are you sure you still want that?",
-    "Hey, you asked me to {action} and it sat idle ({elapsed}). Do you still want me to do it now?",
-    "Do you still want to {action}? You asked for this a while back ({elapsed}) and I want to be sure.",
-    "Hmm, quite some time has passed since you asked me to {action} ({elapsed}). Are you sure you want that now?",
-    "Hold on, this one is old: you asked me to {action} ({elapsed}). Do you really want me to do it now?",
-    "Just confirming: it has been a while since you asked me to {action} ({elapsed}). Is that still what you want?",
-  ],
-  [PromptSituation.RevivalSensitive]: [
-    "That one is sensitive and too much time has passed, so I won't redo it on my own. If you still want it, ask me again.",
-    "Since this is sensitive and sat idle for a long time, I'd rather not resume it on my own. Ask me again if you still want it.",
-    "That one is delicate and has gone cold, so I won't redo it by myself. If you still want it, just ask me again.",
-    "Because it is a sensitive and old matter, I won't resume it on my own. Ask me again if it still makes sense.",
-    "This is sensitive and already left behind, so I won't do it unless you ask again. Go ahead and ask if you still want it.",
-  ],
-  [PromptSituation.AckYes]: [
-    "Great, doing it now.",
-    "Done deal, I'm on it.",
-    "Agreed, going ahead.",
-    "Okay, doing it now.",
-    "Okay, leave it to me.",
-  ],
-  [PromptSituation.AckNo]: [
-    "Alright, I dropped it.",
-    "Okay, I won't do it then.",
-    "Done, forget about it.",
-    "Okay, I set it aside.",
-    "No problem, I won't do it.",
-  ],
-  [PromptSituation.SessionAnswerAck]: [
-    "Sent it to {session}.",
-    "Done, I passed your answer on to {session}.",
-    "I let {session} know.",
-    "Answer delivered to {session}.",
-    "Done, {session} has received it.",
-  ],
-  [PromptSituation.AmbiguousTargetQuestion]: [
-    "Is it {first} or {second}? Answer by quoting the right message.",
-    "I have two waiting: {first} and {second}. Quote the message of the one you mean.",
-    "I'm unsure here: is it {first} or {second}? Quote the message so I know.",
-    "Which one? {first} or {second}. Answer by quoting the message.",
-    "Help me out: do you mean {first} or {second}? Quote the right message.",
-  ],
-  [PromptSituation.NothingToConfirm]: [
-    "Nothing is waiting for an answer right now.",
-    "At the moment I'm not waiting on anything from you.",
-    "Nothing pending here.",
-    "I have nothing for you to confirm right now.",
-    "Everything is up to date, nothing waiting for an answer.",
-  ],
-  [PromptSituation.UnreadReply]: [
-    "I did not understand that as a yes or a no, so I left things as they were.",
-    "I could not tell whether that was a yes or a no, so I changed nothing.",
-    "I'm not sure whether that was a yes or a no. I left everything as it was.",
-    "That did not look like a yes or a no, so I did nothing.",
-    "It wasn't clear, yes or no? For now I changed nothing.",
-  ],
-  [PromptSituation.CodeBelongsElsewhere]: [
-    "That code is for something else, not for the message you quoted.",
-    "That code does not match the quoted message, it belongs to another matter.",
-    "The code you sent is for something else. I did nothing.",
-    "That code belongs to another matter, so I left things as they were.",
-    "Hey, that code is not for this message. I changed nothing.",
-  ],
-  [PromptSituation.NeedsQuote]: [
-    "For this one I need you to answer by quoting my message, a loose yes is not enough.",
-    "This one is more delicate: answer by quoting its message, then I'll go ahead.",
-    "This time quote my message when you answer, so I'm sure which one it is.",
-    "A loose yes does not count for this one. Answer by quoting the message I sent you.",
-    "I want to be sure which one it is: answer me by quoting the message of this request.",
-  ],
-  [PromptSituation.TooLateToAnswer]: [
-    "That one is past its deadline, so I did nothing. Ask me again if you still want it.",
-    "It arrived too late for that one, I did not run anything. If you still want it, ask me again.",
-    "That one is already past its deadline and I did nothing. Just ask me again.",
-    "It was already too late for that one, so it stayed on hold. Ask me again if you want.",
-    "That one is past its time, I ran nothing. You can ask me again.",
-  ],
-  [PromptSituation.CodeAsk]: [
-    "To unlock {unlocks} I need the confirmation code from your authenticator app, the 6-digit one. Can you tell me?",
-    "For {unlocks}, can you send me the confirmation code from your authenticator app, the 6-digit one?",
-    "I need the confirmation code from your authenticator app, the 6-digit one, to unlock {unlocks}. Can you send it here?",
-    "For me to unlock {unlocks}, what is the confirmation code from your authenticator app? The 6-digit one.",
-    "Tell me the confirmation code from the authenticator app, the 6-digit one, and I'll unlock {unlocks}.",
-  ],
-  [PromptSituation.CodeAccepted]: [
-    "Thanks, I deleted your message. {unlocks} is unlocked.",
-    "Nice, I deleted the code from the chat and unlocked {unlocks}.",
-    "Done, I deleted your message and unlocked {unlocks}.",
-    "Thank you! I deleted the code and {unlocks} is already unlocked.",
-    "All good: I deleted your message and unlocked {unlocks}.",
-  ],
-  [PromptSituation.CodeAcceptedDeleteFailed]: [
-    "Thanks, I unlocked {unlocks}, but I could not delete your message, so the digits are still in the chat. They only work once, though.",
-    "I unlocked {unlocks}. I just could not delete your message: the digits are still there, but they are valid only once.",
-    "Done, {unlocks} is unlocked. I could not delete the code from the chat, delete it yourself if you can; either way it won't work again.",
-    "{unlocks} is unlocked, but the message with the code stayed in the chat because I could not delete it. It only works once.",
-    "I unlocked {unlocks}. Heads up: I could not delete your message, the digits are still there, but they are no longer valid.",
-  ],
-  [PromptSituation.CodeWrong]: [
-    "That code did not match. Check the app and send it again.",
-    "Hmm, that code did not work. Look at the app again and send it to me.",
-    "It was not that one, the code did not match. Check the app and try again.",
-    "That code did not go through. Take a look at the app and send it again.",
-    "It did not match here. Check the code in the app and send it again.",
-  ],
-  [PromptSituation.CodeWindowPassed]: [
-    "That code is out of date, the app changes it from time to time. Send me the new one that shows up there.",
-    "That arrived late: the code already changed in the app. Send me the one showing now.",
-    "The app already showed another code after that one. Send me the new one.",
-    "That code got stale, the app already renewed it. Send the current one.",
-    "That code ran out of time, the app changes it by itself. Send me the new one.",
-  ],
-  [PromptSituation.CodeLockedOut]: [
-    "That was a few wrong tries in a row, so I'll pause for a bit for safety. Try again shortly.",
-    "There were several wrong codes, I'll take a pause for safety. Try later.",
-    "To protect you, I stopped accepting codes for a while after so many mistakes. Try again shortly.",
-    "Too many errors in a row, so I paused for safety. Try again in a little while.",
-    "I'll hold off for a bit for safety, there were several wrong tries. Try again later.",
-  ],
-  [PromptSituation.CodeReplayed]: [
-    "I already used that code. Wait for the app to show a new one and send it to me.",
-    "That one was already used. When the app changes it, send me the new one.",
-    "I already used that code before, it only works once. Send me the next one from the app.",
-    "That code was already spent. Wait for the app to change and send me another.",
-    "I already received that one. Get the next code from the app and send it to me.",
-  ],
+  get [PromptSituation.ApprovalRequest]() {
+    return [
+      tpl("approvalsCards.prompts.approvalRequest.variant1"),
+      tpl("approvalsCards.prompts.approvalRequest.variant2"),
+      tpl("approvalsCards.prompts.approvalRequest.variant3"),
+      tpl("approvalsCards.prompts.approvalRequest.variant4"),
+      tpl("approvalsCards.prompts.approvalRequest.variant5"),
+      tpl("approvalsCards.prompts.approvalRequest.variant6"),
+    ];
+  },
+  get [PromptSituation.SessionQuestionRelay]() {
+    return [
+      tpl("approvalsCards.prompts.sessionQuestionRelay.variant1"),
+      tpl("approvalsCards.prompts.sessionQuestionRelay.variant2"),
+      tpl("approvalsCards.prompts.sessionQuestionRelay.variant3"),
+      tpl("approvalsCards.prompts.sessionQuestionRelay.variant4"),
+      tpl("approvalsCards.prompts.sessionQuestionRelay.variant5"),
+    ];
+  },
+  get [PromptSituation.RevivalAsk]() {
+    return [
+      tpl("approvalsCards.prompts.revivalAsk.variant1"),
+      tpl("approvalsCards.prompts.revivalAsk.variant2"),
+      tpl("approvalsCards.prompts.revivalAsk.variant3"),
+      tpl("approvalsCards.prompts.revivalAsk.variant4"),
+      tpl("approvalsCards.prompts.revivalAsk.variant5"),
+      tpl("approvalsCards.prompts.revivalAsk.variant6"),
+    ];
+  },
+  get [PromptSituation.RevivalSensitive]() {
+    return [
+      tpl("approvalsCards.prompts.revivalSensitive.variant1"),
+      tpl("approvalsCards.prompts.revivalSensitive.variant2"),
+      tpl("approvalsCards.prompts.revivalSensitive.variant3"),
+      tpl("approvalsCards.prompts.revivalSensitive.variant4"),
+      tpl("approvalsCards.prompts.revivalSensitive.variant5"),
+    ];
+  },
+  get [PromptSituation.AckYes]() {
+    return [
+      tpl("approvalsCards.prompts.ackYes.variant1"),
+      tpl("approvalsCards.prompts.ackYes.variant2"),
+      tpl("approvalsCards.prompts.ackYes.variant3"),
+      tpl("approvalsCards.prompts.ackYes.variant4"),
+      tpl("approvalsCards.prompts.ackYes.variant5"),
+    ];
+  },
+  get [PromptSituation.AckNo]() {
+    return [
+      tpl("approvalsCards.prompts.ackNo.variant1"),
+      tpl("approvalsCards.prompts.ackNo.variant2"),
+      tpl("approvalsCards.prompts.ackNo.variant3"),
+      tpl("approvalsCards.prompts.ackNo.variant4"),
+      tpl("approvalsCards.prompts.ackNo.variant5"),
+    ];
+  },
+  get [PromptSituation.SessionAnswerAck]() {
+    return [
+      tpl("approvalsCards.prompts.sessionAnswerAck.variant1"),
+      tpl("approvalsCards.prompts.sessionAnswerAck.variant2"),
+      tpl("approvalsCards.prompts.sessionAnswerAck.variant3"),
+      tpl("approvalsCards.prompts.sessionAnswerAck.variant4"),
+      tpl("approvalsCards.prompts.sessionAnswerAck.variant5"),
+    ];
+  },
+  get [PromptSituation.AmbiguousTargetQuestion]() {
+    return [
+      tpl("approvalsCards.prompts.ambiguousTargetQuestion.variant1"),
+      tpl("approvalsCards.prompts.ambiguousTargetQuestion.variant2"),
+      tpl("approvalsCards.prompts.ambiguousTargetQuestion.variant3"),
+      tpl("approvalsCards.prompts.ambiguousTargetQuestion.variant4"),
+      tpl("approvalsCards.prompts.ambiguousTargetQuestion.variant5"),
+    ];
+  },
+  get [PromptSituation.NothingToConfirm]() {
+    return [
+      tpl("approvalsCards.prompts.nothingToConfirm.variant1"),
+      tpl("approvalsCards.prompts.nothingToConfirm.variant2"),
+      tpl("approvalsCards.prompts.nothingToConfirm.variant3"),
+      tpl("approvalsCards.prompts.nothingToConfirm.variant4"),
+      tpl("approvalsCards.prompts.nothingToConfirm.variant5"),
+    ];
+  },
+  get [PromptSituation.UnreadReply]() {
+    return [
+      tpl("approvalsCards.prompts.unreadReply.variant1"),
+      tpl("approvalsCards.prompts.unreadReply.variant2"),
+      tpl("approvalsCards.prompts.unreadReply.variant3"),
+      tpl("approvalsCards.prompts.unreadReply.variant4"),
+      tpl("approvalsCards.prompts.unreadReply.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeBelongsElsewhere]() {
+    return [
+      tpl("approvalsCards.prompts.codeBelongsElsewhere.variant1"),
+      tpl("approvalsCards.prompts.codeBelongsElsewhere.variant2"),
+      tpl("approvalsCards.prompts.codeBelongsElsewhere.variant3"),
+      tpl("approvalsCards.prompts.codeBelongsElsewhere.variant4"),
+      tpl("approvalsCards.prompts.codeBelongsElsewhere.variant5"),
+    ];
+  },
+  get [PromptSituation.NeedsQuote]() {
+    return [
+      tpl("approvalsCards.prompts.needsQuote.variant1"),
+      tpl("approvalsCards.prompts.needsQuote.variant2"),
+      tpl("approvalsCards.prompts.needsQuote.variant3"),
+      tpl("approvalsCards.prompts.needsQuote.variant4"),
+      tpl("approvalsCards.prompts.needsQuote.variant5"),
+    ];
+  },
+  get [PromptSituation.TooLateToAnswer]() {
+    return [
+      tpl("approvalsCards.prompts.tooLateToAnswer.variant1"),
+      tpl("approvalsCards.prompts.tooLateToAnswer.variant2"),
+      tpl("approvalsCards.prompts.tooLateToAnswer.variant3"),
+      tpl("approvalsCards.prompts.tooLateToAnswer.variant4"),
+      tpl("approvalsCards.prompts.tooLateToAnswer.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeAsk]() {
+    return [
+      tpl("approvalsCards.prompts.codeAsk.variant1"),
+      tpl("approvalsCards.prompts.codeAsk.variant2"),
+      tpl("approvalsCards.prompts.codeAsk.variant3"),
+      tpl("approvalsCards.prompts.codeAsk.variant4"),
+      tpl("approvalsCards.prompts.codeAsk.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeAccepted]() {
+    return [
+      tpl("approvalsCards.prompts.codeAccepted.variant1"),
+      tpl("approvalsCards.prompts.codeAccepted.variant2"),
+      tpl("approvalsCards.prompts.codeAccepted.variant3"),
+      tpl("approvalsCards.prompts.codeAccepted.variant4"),
+      tpl("approvalsCards.prompts.codeAccepted.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeAcceptedDeleteFailed]() {
+    return [
+      tpl("approvalsCards.prompts.codeAcceptedDeleteFailed.variant1"),
+      tpl("approvalsCards.prompts.codeAcceptedDeleteFailed.variant2"),
+      tpl("approvalsCards.prompts.codeAcceptedDeleteFailed.variant3"),
+      tpl("approvalsCards.prompts.codeAcceptedDeleteFailed.variant4"),
+      tpl("approvalsCards.prompts.codeAcceptedDeleteFailed.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeWrong]() {
+    return [
+      tpl("approvalsCards.prompts.codeWrong.variant1"),
+      tpl("approvalsCards.prompts.codeWrong.variant2"),
+      tpl("approvalsCards.prompts.codeWrong.variant3"),
+      tpl("approvalsCards.prompts.codeWrong.variant4"),
+      tpl("approvalsCards.prompts.codeWrong.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeWindowPassed]() {
+    return [
+      tpl("approvalsCards.prompts.codeWindowPassed.variant1"),
+      tpl("approvalsCards.prompts.codeWindowPassed.variant2"),
+      tpl("approvalsCards.prompts.codeWindowPassed.variant3"),
+      tpl("approvalsCards.prompts.codeWindowPassed.variant4"),
+      tpl("approvalsCards.prompts.codeWindowPassed.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeLockedOut]() {
+    return [
+      tpl("approvalsCards.prompts.codeLockedOut.variant1"),
+      tpl("approvalsCards.prompts.codeLockedOut.variant2"),
+      tpl("approvalsCards.prompts.codeLockedOut.variant3"),
+      tpl("approvalsCards.prompts.codeLockedOut.variant4"),
+      tpl("approvalsCards.prompts.codeLockedOut.variant5"),
+    ];
+  },
+  get [PromptSituation.CodeReplayed]() {
+    return [
+      tpl("approvalsCards.prompts.codeReplayed.variant1"),
+      tpl("approvalsCards.prompts.codeReplayed.variant2"),
+      tpl("approvalsCards.prompts.codeReplayed.variant3"),
+      tpl("approvalsCards.prompts.codeReplayed.variant4"),
+      tpl("approvalsCards.prompts.codeReplayed.variant5"),
+    ];
+  },
 };
 
 /** Words the owner must never read (compared without accents or case; `otp` and `grant` only as whole words). */
@@ -221,14 +265,14 @@ export function hasBannedOwnerWord(text: string): boolean {
 }
 
 /** Optional suffix with the short code, only when 2 or more items are pending (same index as the template). */
-export const APPROVAL_CODE_SUFFIXES: readonly string[] = [
-  " (if you need it, the code is {code})",
-  " (code {code})",
-  " (this one's code is {code})",
-  " (to type: {code})",
-  " (code: {code})",
-  " (this is {code})",
-];
+export const APPROVAL_CODE_SUFFIXES: readonly string[] = lazyArray(() => [
+  tpl("approvalsCards.prompts.codeSuffix.variant1"),
+  tpl("approvalsCards.prompts.codeSuffix.variant2"),
+  tpl("approvalsCards.prompts.codeSuffix.variant3"),
+  tpl("approvalsCards.prompts.codeSuffix.variant4"),
+  tpl("approvalsCards.prompts.codeSuffix.variant5"),
+  tpl("approvalsCards.prompts.codeSuffix.variant6"),
+]);
 
 /** Deterministic index derived from the id (sha256), avoiding the last used index when `avoid` is given. */
 export function selectVariantIndex(requestId: string, count: number, avoid?: number): number {
@@ -345,19 +389,20 @@ export function humanizeElapsed(input: ElapsedInput): string {
   const timeZone = displayTimeZone(input.timeZone);
   const elapsed = Math.max(0, input.nowMs - input.askedAtMs);
   const minutes = Math.floor(elapsed / MINUTE_MS);
-  if (minutes < 1) return "just now";
-  if (minutes === 1) return "about a minute ago";
-  if (minutes < 10) return `about ${minutes} minutes ago`;
-  if (minutes < 50) return `about ${Math.round(minutes / 5) * 5} minutes ago`;
-  if (minutes < 60) return "almost an hour ago";
-  if (minutes < 90) return "about an hour ago";
+  if (minutes < 1) return t("approvalsCards.prompts.elapsed.justNow");
+  if (minutes === 1) return t("approvalsCards.prompts.elapsed.aboutAMinuteAgo");
+  if (minutes < 10) return t("approvalsCards.prompts.elapsed.aboutMinutesAgo", { minutes });
+  if (minutes < 50)
+    return t("approvalsCards.prompts.elapsed.aboutMinutesAgo", { minutes: Math.round(minutes / 5) * 5 });
+  if (minutes < 60) return t("approvalsCards.prompts.elapsed.almostAnHourAgo");
+  if (minutes < 90) return t("approvalsCards.prompts.elapsed.anHourAgo");
   if (elapsed >= 6 * HOUR_MS) {
     const days = localDayNumber(input.nowMs, timeZone) - localDayNumber(input.askedAtMs, timeZone);
-    if (days === 1) return "yesterday";
-    if (days === 2) return "the day before yesterday";
-    if (days >= 3) return `about ${days} days ago`;
+    if (days === 1) return t("approvalsCards.prompts.elapsed.yesterday");
+    if (days === 2) return t("approvalsCards.prompts.elapsed.dayBeforeYesterday");
+    if (days >= 3) return t("approvalsCards.prompts.elapsed.aboutDaysAgo", { days });
   }
-  return `about ${Math.round(elapsed / HOUR_MS)} hours ago`;
+  return t("approvalsCards.prompts.elapsed.aboutHoursAgo", { hours: Math.round(elapsed / HOUR_MS) });
 }
 
 // ---- safe truncation of the action summary -----------------------------------------------------------
@@ -398,10 +443,33 @@ export function truncateActionSummary(summary: string, maxChars: number = ACTION
 }
 
 /** When the revived run could not be started (the pre-authorization is invalidated). Human voice, five phrasings. */
-export const REVIVAL_LAUNCH_FAILED_TEXTS: readonly string[] = [
-  "I could not resume that right now. If you still want it, ask me again.",
-  "I tried, but I could not start it right now. Ask me again if you still want it.",
-  "I could not go through with it this time, so I did nothing. Just ask me again.",
-  "Something went wrong resuming it, and I did nothing. Ask me again when you can.",
-  "It did not move on my side, nothing was done. Ask me again if it still makes sense.",
-];
+export const REVIVAL_LAUNCH_FAILED_TEXTS: readonly string[] = lazyArray(() => [
+  tpl("approvalsCards.prompts.revivalLaunchFailed.variant1"),
+  tpl("approvalsCards.prompts.revivalLaunchFailed.variant2"),
+  tpl("approvalsCards.prompts.revivalLaunchFailed.variant3"),
+  tpl("approvalsCards.prompts.revivalLaunchFailed.variant4"),
+  tpl("approvalsCards.prompts.revivalLaunchFailed.variant5"),
+]);
+
+/**
+ * Raw template of a message in the current language, with its {placeholders} left for `fill` (a `t()` call would
+ * fill them). Same fallback to en-US as `t()`.
+ */
+function tpl(key: MessageKey): string {
+  return rawTemplate(getLocale(), key) ?? rawTemplate(DEFAULT_LOCALE, key) ?? key;
+}
+
+/**
+ * Array whose content follows the current language: every access reads the current texts, so the module can keep
+ * its exported names without being evaluated before the language is known.
+ */
+function lazyArray(read: () => readonly string[]): readonly string[] {
+  return new Proxy([] as string[], {
+    get: (_target, prop) => {
+      const current = read();
+      const value = Reflect.get(current, prop);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+    has: (_target, prop) => Reflect.has(read(), prop),
+  });
+}

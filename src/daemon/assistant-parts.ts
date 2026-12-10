@@ -33,6 +33,7 @@ import { sweepPendingAtBoot } from "../agent/approvals/restart-notice.js";
 import { createRevival, createSqliteRevivalStore } from "../agent/approvals/revival.js";
 import type { LaunchInfo } from "../agent/approvals/summary.js";
 import { createTierPolicy, TIER_TABLE, WA_TOOL_PREFIX } from "../agent/approvals/tiers.js";
+import { CcaCliAdvisor } from "../agent/backends/account-advisor.js";
 import {
   defaultAccountRegistryFiles,
   FileAccountIdentityProbe,
@@ -114,10 +115,12 @@ import { type DiaryKind, type DiaryTier, diaryMigration, SqliteDiaryStore } from
 import { pruneDiary } from "../diary/summary.js";
 import { bindEditorQuit } from "../editor-control/descriptor.js";
 import { groupAssistantMigration } from "../group-assistant/index.js";
+import { t } from "../i18n/index.js";
 import { attachmentsContextText, type SavedAttachment, saveOwnerImage } from "../inbox/attachments.js";
 import { planBoxWake } from "../inbox/box-wake-plan.js";
 import { commandRequestContext } from "../inbox/command-request.js";
 import {
+  assistantQuestionContext,
   mergeDaemonContexts,
   modelContext,
   noticeContext,
@@ -250,6 +253,7 @@ import {
   createGroupAssistantParts,
   type GroupAssistantParts,
 } from "./group-assistant-parts.js";
+import { currentLanguage, readLanguage, saveLanguage } from "./language-config.js";
 import type { VaultBridge } from "./vault-bridge.js";
 import { createWatchForwardDelivery, type WatchForwardDelivery } from "./watch-forward.js";
 import { createWatchParts, type WatchParts } from "./watch-parts.js";
@@ -444,10 +448,22 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     logger: accountRegistryLogger,
   });
 
+  // The account manager measures plan usage and swaps the slot; the assistant only asks it (`cca status --json`).
+  const accountAdvisor = new CcaCliAdvisor({
+    command: () => findExecutable("cca", parentEnv, [join(home, ".local", "bin")]),
+    clock: systemClock,
+    logger: accountRegistryLogger,
+  });
+
+  const claudeCommandOf = (configured: string | null): Promise<string | null> =>
+    configured !== null
+      ? Promise.resolve(configured)
+      : findExecutable("claude", parentEnv, [join(home, ".local", "bin")]);
+
   const runnerOf = async (ctx: PartsContext): Promise<ClaudeRunner> => {
     if (runner) return runner;
     const configured = ctx.config.runner.command;
-    const command = configured ?? (await findExecutable("claude", parentEnv, [join(home, ".local", "bin")]));
+    const command = await claudeCommandOf(configured);
     if (command === null) {
       throw new WaError(
         "INVALID_INPUT",
@@ -468,6 +484,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       agentCommand,
       registry: accountRegistry,
       identity: accountIdentity,
+      advisor: accountAdvisor,
       // Claude Code settings for each 9router, with no login at all.
       providersDir: join(stateDir, "providers"),
     });
@@ -554,7 +571,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   };
   /** Undoes the schedule change of the card (the engine returns the sentence for the owner). */
   const answerScheduleUndo = async (id: string): Promise<string> =>
-    groupParts ? groupParts.engine.undoSchedule(id) : "That card is no longer open.";
+    groupParts ? groupParts.engine.undoSchedule(id) : t("daemon.assistantParts.cards.noLongerOpen");
   /**
    * Applies the owner's choice on the late-messages card: 1 runs all of them (recovery turn), 2 only lists them
    * and asks which, 3 discards. What runs are the owner's own stored messages, never text from the card.
@@ -562,18 +579,20 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   const answerLateCard = async (id: string, option: number): Promise<string> => {
     const taken = lateCards.take(id, option);
     const pipeline = pipelineOf?.() ?? null;
-    if (!taken || !pipeline) return "That card is no longer open.";
+    if (!taken || !pipeline) return t("daemon.assistantParts.cards.noLongerOpen");
     if (taken.choice === LateChoice.Discard) {
       const count = pipeline.discardLate(taken.ids);
-      return count > 0 ? "Okay, I discarded the late messages." : "There was nothing left to discard.";
+      return count > 0
+        ? t("daemon.assistantParts.cards.lateDiscarded")
+        : t("daemon.assistantParts.cards.lateNothingLeft");
     }
     const choose = taken.choice === LateChoice.Choose;
     void pipeline.recoverLate({ ids: taken.ids, choose }).catch((error) => {
       logger.warn({ err: String(error) }, "late message recovery failed");
     });
     return choose
-      ? "Okay, I'll list what I would do with each one so you can choose."
-      : "Okay, I'll handle the late messages now.";
+      ? t("daemon.assistantParts.cards.lateListing")
+      : t("daemon.assistantParts.cards.lateHandling");
   };
   /** Applies the interpreted owner choice to each card, with that card's guards. */
   const applyCardAnswer = async (
@@ -633,7 +652,9 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       const kept = groupParts?.undoCards.take(card.id);
       return {
         handled: true,
-        reply: kept ? "Okay, I kept the new schedule." : "That card is no longer open.",
+        reply: kept
+          ? t("daemon.assistantParts.cards.keptSchedule")
+          : t("daemon.assistantParts.cards.noLongerOpen"),
       };
     }
     if (card.kind === "late_messages") {
@@ -643,15 +664,15 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     }
     if (card.kind === "resend") {
       const cards = resendCardsRef;
-      if (!cards) return { handled: true, reply: "That card is no longer open." };
+      if (!cards) return { handled: true, reply: t("daemon.assistantParts.cards.noLongerOpen") };
       if (choice.kind === "no") {
         cards.drop(card.id);
-        return { handled: true, reply: "Okay, I did not resend anything." };
+        return { handled: true, reply: t("daemon.assistantParts.cards.notResent") };
       }
       const option = choice.kind === "picks" ? (choice.picks[0] ?? 0) : 0;
       const picked = cards.takeOption(card.id, option);
       const resend = resendByKeyRef;
-      if (!picked || !resend) return { handled: true, reply: "That card is no longer open." };
+      if (!picked || !resend) return { handled: true, reply: t("daemon.assistantParts.cards.noLongerOpen") };
       return { handled: true, reply: await resend(picked.key, input.messageId) };
     }
     if (!chatGrantRef || choice.kind === "picks") return { handled: false, reply: null };
@@ -667,8 +688,22 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       if (self) await driver.setTyping(self, state);
     },
     nineRouterKeychain: new MacNineRouterKeychain(),
+    language: {
+      current: async () => {
+        const picked = currentLanguage(await readLanguage({ configPath: join(stateDir, "config.json") }));
+        return { locale: picked.locale, from: picked.from };
+      },
+      save: async (locale) => {
+        const configPath = join(stateDir, "config.json");
+        await saveLanguage({ configPath }, locale);
+        const picked = currentLanguage(await readLanguage({ configPath }));
+        return { locale: picked.locale, from: picked.from };
+      },
+    },
     accountRegistry,
     accountIdentity,
+    accountAdvisor,
+    claudeCommand: () => claudeCommandOf(null),
     lateCards,
     mcpServer: { command: mcpLaunch.command, args: mcpLaunch.args },
     permissionServer,
@@ -1517,9 +1552,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         const droppedRestart = restartForSuperseded?.dropSuperseded(supersededId) ?? false;
         const droppedGate = options.gateCode?.dropSuperseded(supersededId) ?? false;
         if (!droppedUnlock && !droppedRestart && !droppedGate) return;
-        void hostSend(
-          "The code request I made earlier was replaced by this new one. Only the code from the most recent request is valid.",
-        ).catch(() => undefined);
+        void hostSend(t("daemon.assistantParts.codeRequestReplaced")).catch(() => undefined);
       };
       totpGateRef = totpGate;
       const chatGrant = createChatGrantService({
@@ -1749,7 +1782,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           });
           if (!watched) return "";
           const minutes = config.inbox.readCheckMinutes * (busy ? 2 : 1);
-          return `If it doesn't read the note within ${minutes} min, I'll try to wake it again and, if it still doesn't, I'll let you know.`;
+          return t("daemon.assistantParts.watchRead", { minutes });
         };
         watchReadRef = watchRead;
         // The note lifetime is a single value; the hook reads it from this file on every call (no reinstall needed).
@@ -2004,8 +2037,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         // so it can read the note. In the background: the code request waits up to 10 minutes.
         openAddByCardRef = (offer) => {
           const add = options.openList?.add;
-          if (!add)
-            return "I cannot change the list from here right now. Ask through the maintenance session.";
+          if (!add) return t("daemon.assistantParts.openList.cannotChange");
           add(offer.sessionId)
             .then(() => {
               deps.logger.info(
@@ -2025,7 +2057,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               ),
             );
           const shown = offer.sessionName.replace(/[<>"]/g, " ").trim();
-          return `I will ask for the authenticator code to add the session "${shown}" to the list. With the code, I will open it in VS Code so it can read the note.`;
+          return t("daemon.assistantParts.openList.askCode", { session: shown });
         };
         // The DAEMON reads the owner's messages from its own database (own chat, own account, not forwarded) and
         // delivers their text as is. No model text and no third-party text goes in, so the taint of the requesting
@@ -2044,6 +2076,19 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             defaultRedactor.redact(found.text).text,
             found.receivedAt,
             NOTICE_KIND_LABEL[found.kind] ?? "notice",
+          );
+        };
+        // The assistant's own last message to the owner, when it ended with a question still unanswered as this run
+        // began (the daemon's record, not the model's memory): goes with the relayed message so a short answer
+        // ("a", "yes", "option 3") reaches the session with the question and the options it answers. No word list
+        // decides that it is an answer; the daemon states the fact and the session reads both blocks.
+        const pendingAssistantQuestionContext = (runId: string | null | undefined): RelayContext | null => {
+          const pending = runId ? ctx.pipeline()?.runPendingReply(runId) : null;
+          if (!pending) return null;
+          return assistantQuestionContext(
+            defaultRedactor.redact(pending.text).text,
+            pending.askedAt,
+            pending.fromTaintedTurn,
           );
         };
         // The text of the messages the owner quoted (with the voice transcripts) goes to the session in a daemon
@@ -2173,8 +2218,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             // The command or skill marker comes first so the hook recognizes it.
             commandRequest ? commandRequestContext() : null,
             mergeDaemonContexts(
-              await ownerQuoteContext(carriedIds),
-              daemonContext ?? latestNoticeContext(sessionId),
+              pendingAssistantQuestionContext(runId),
+              mergeDaemonContexts(
+                await ownerQuoteContext(carriedIds),
+                daemonContext ?? latestNoticeContext(sessionId),
+              ),
             ),
           );
           // Owner images in the request become private copies and the path goes in the daemon block.
@@ -2278,13 +2326,12 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         });
         const resendRefusalText = (reason: string): string =>
           ({
-            not_found: "I could not find that note among the rejected ones.",
-            ambiguous: "More than one note starts with that id; use the full id (wa inbox rejected).",
-            not_verifiable:
-              "That note cannot be resent: the daemon signature does not match, so it cannot be confirmed that it came from you.",
-            already_resent: "That note was already resent.",
-            rate_limited: "That session's box reached its hourly note limit; try again in a little while.",
-          })[reason] ?? `I could not resend that note (${reason}).`;
+            not_found: t("daemon.assistantParts.resend.notFound"),
+            ambiguous: t("daemon.assistantParts.resend.ambiguous"),
+            not_verifiable: t("daemon.assistantParts.resend.notVerifiable"),
+            already_resent: t("daemon.assistantParts.resend.alreadyResent"),
+            rate_limited: t("daemon.assistantParts.resend.rateLimited"),
+          })[reason] ?? t("daemon.assistantParts.resend.couldNotResend", { reason });
         /** Resends and rings the doorbell if the session is idle; returns the delivery sentence. */
         const resendNote = async (
           note: RejectedNote,
@@ -2338,7 +2385,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           });
           const done = await resendNote(note, proof);
           if (!done.ok) return resendRefusalText(done.reason);
-          return `I resent the note from ${whenText(done.out.original.createdAt)}. ${done.deliveryNote}`;
+          return t("daemon.assistantParts.resend.resent", {
+            when: whenText(done.out.original.createdAt),
+            note: done.deliveryNote,
+          });
         };
         const noticeTracker = new RejectedNoticeTracker({
           statePath: join(deps.stateDir, "inbox-rejected-seen.json"),
@@ -2549,7 +2599,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               message: duplicateRelayNote(out.sessionName, formatLocal(duplicateOf, deps.clock.now())),
             };
           }
-          const text = [out.deliveryNote, ownerNote, chosenByModel ? CORRECTION_HINT : ""]
+          const text = [
+            out.deliveryNote,
+            ownerNote,
+            chosenByModel ? t("daemon.assistantParts.correctionHint") : "",
+          ]
             .filter((part) => part !== "")
             .join(" ");
           let notified = false;
@@ -2763,8 +2817,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 noteContext,
                 // The text of the messages the owner quoted in this turn goes along, read by the daemon.
                 mergeDaemonContexts(
-                  await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []),
-                  latestNoticeContext(targetId),
+                  pendingAssistantQuestionContext(runId),
+                  mergeDaemonContexts(
+                    await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []),
+                    latestNoticeContext(targetId),
+                  ),
                 ),
               ],
             });
@@ -2885,8 +2942,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             const base = inboxDeliveryNote({ sessionName: shown, activity, hookOk, wake });
             const text =
               moved.mode === "moved"
-                ? `I took the note out of the session "${fromName}" before it read it. ${base}`
-                : `The session "${fromName}" had already read the note, so I sent a copy. ${base}`;
+                ? t("daemon.assistantParts.move.tookOut", { session: fromName, base })
+                : t("daemon.assistantParts.move.alreadyRead", { session: fromName, base });
             ctx.conversation.store.setDeliveryState(note.id, moved.mode === "moved" ? "moved" : "done");
             ctx.conversation.addTarget(
               runId,
@@ -4030,10 +4087,6 @@ const MOVE_NOT_FOUND =
   "not_found: nothing was moved. There is no note left by you in the last 24 hours with that id (or it was rejected; then wa_sessions_inbox_status says why). Tell the owner plainly.";
 const MOVE_SAME_SESSION =
   "same_session: nothing was moved. The note is already in that session's box. Tell the owner plainly.";
-
-/** Fixed hint to the owner when the target was the assistant's choice. */
-const CORRECTION_HINT =
-  "If that was not the right session, tell me which one and I will pass the note to it.";
 
 /** To the model, after the daemon sent the confirmation to the owner. */
 const OWNER_NOTIFIED_NOTE =

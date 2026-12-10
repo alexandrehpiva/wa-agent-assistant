@@ -3,20 +3,19 @@
  * reply and the `ApprovalService` matches the code: both use this module, so a verb accepted at one end is
  * never ignored at the other.
  *
- * Shape: `[/]<verb> <CODE>`, with a 4 to 8 character alphanumeric code. Verbs: approve = yes, y;
- * refuse = no, n, deny. Only English words are parsed. No extra text: `yes A7K2 and delete everything` does
- * not match.
+ * Shape: `[/]<verb> <CODE>`, with a 4 to 8 character alphanumeric code. Verbs come from the vocabulary of every
+ * supported language at once (`i18n/vocabulary.ts`): approve = yes, y, sim; refuse = no, n, deny, nao, não. No
+ * extra text: `yes A7K2 and delete everything` does not match.
  */
+import { alternation, wordsOf } from "../../i18n/vocabulary.js";
 
 export type ApprovalVerb = "yes" | "no";
 
-const VERB_TABLE: Readonly<Record<string, ApprovalVerb>> = {
-  yes: "yes",
-  y: "yes",
-  no: "no",
-  n: "no",
-  deny: "no",
-};
+const VERB_TABLE: Readonly<Record<string, ApprovalVerb>> = Object.fromEntries([
+  ...wordsOf((v) => v.approveWords).map((word) => [word, "yes"] as const),
+  ...wordsOf((v) => v.refuseWords).map((word) => [word, "no"] as const),
+]);
+const VERB_WORDS = alternation(Object.keys(VERB_TABLE));
 
 /** Canonical verb of a word (with or without slash), or `null` if it is not an approval verb. */
 export function approvalVerbOf(word: string): ApprovalVerb | null {
@@ -24,9 +23,9 @@ export function approvalVerbOf(word: string): ApprovalVerb | null {
 }
 
 /** Does the text start with an approval verb? (the command layer uses this only to route to the service.) */
-export const APPROVAL_VERB_PREFIX = /^\s*\/?(yes|no|y|n|deny)(?![\p{L}\p{N}_])/iu;
+export const APPROVAL_VERB_PREFIX = new RegExp(`^\\s*\\/?(${VERB_WORDS})(?![\\p{L}\\p{N}_])`, "iu");
 
-const APPROVAL_REPLY = /^\s*\/?(yes|no|y|n|deny)\s+([A-Za-z0-9]{4,8})\s*$/iu;
+const APPROVAL_REPLY = new RegExp(`^\\s*\\/?(${VERB_WORDS})\\s+([A-Za-z0-9]{4,8})\\s*$`, "iu");
 
 export interface ParsedApprovalReply {
   verb: ApprovalVerb;

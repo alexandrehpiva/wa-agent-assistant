@@ -4,6 +4,7 @@
  * NOT fall back: `small` would take even longer and give the same result for silence.
  */
 import type { Transcriber, TranscriberResult } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { AudioError, type AudioFailureReason } from "./errors.js";
 
 const FALLBACK_REASONS: ReadonlySet<AudioFailureReason> = new Set(["unavailable", "transcription_failed"]);
@@ -45,9 +46,16 @@ export class FallbackTranscriber implements Transcriber {
   async available(): Promise<{ ok: boolean; detail: string }> {
     const primary = await this.primary.available();
     const fallback = await this.fallback.available();
-    const tail = fallback.ok ? `fallback ${fallback.detail}` : `fallback unavailable: ${fallback.detail}`;
-    if (primary.ok) return { ok: true, detail: `${primary.detail}; ${tail}` };
-    return { ok: false, detail: `${primary.detail}; voice notes will use the ${tail}` };
+    if (primary.ok) {
+      const tail = fallback.ok
+        ? t("voice.fallbackTranscriber.fallbackReady", { detail: fallback.detail })
+        : t("voice.fallbackTranscriber.fallbackUnavailable", { detail: fallback.detail });
+      return { ok: true, detail: `${primary.detail}; ${tail}` };
+    }
+    const notice = fallback.ok
+      ? t("voice.fallbackTranscriber.voiceNotesWillUseFallback", { detail: fallback.detail })
+      : t("voice.fallbackTranscriber.voiceNotesWillUseFallbackUnavailable", { detail: fallback.detail });
+    return { ok: false, detail: `${primary.detail}; ${notice}` };
   }
 }
 
@@ -58,7 +66,7 @@ export class UnavailableTranscriber implements Transcriber {
     private readonly detail: string,
   ) {}
   async transcribe(): Promise<TranscriberResult> {
-    throw new AudioError("unavailable", `${this.name} is not installed`);
+    throw new AudioError("unavailable", t("voice.fallbackTranscriber.notInstalled", { name: this.name }));
   }
   async available(): Promise<{ ok: boolean; detail: string }> {
     return { ok: false, detail: this.detail };
