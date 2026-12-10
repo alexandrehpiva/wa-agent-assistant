@@ -1308,6 +1308,9 @@ export class AgentPipeline {
     };
 
     const park = (retryAt?: number, runId?: string) => this.parkOwnerBatch(batch, retryAt, runId);
+    // A batch the resumer brought back (late recovery) that is parked again: the owner already got the notice that it
+    // was kept, and the resumer says when it comes back; a second notice for the same request would only repeat it.
+    const reparked = batch.every((item) => item.late === true);
 
     try {
       if (signal.aborted) {
@@ -1325,6 +1328,7 @@ export class AgentPipeline {
         const relayed = await this.relayWhileLimited(batch);
         // Every account at its plan limit: a request that was not relayed is kept and resumed when one comes back.
         const parked = verdict.reason === "blocked" && relayed === null && park(verdict.retryAt);
+        if (parked && reparked && relayed === null) return;
         const notice = parked ? usageWaitNotice(verdict.retryAt, this.deps.clock.now()) : verdict.message;
         await sink(relayed === null ? notice : `${notice}\n\n${relayed}`, "notice", null);
         return;
@@ -1631,6 +1635,7 @@ export class AgentPipeline {
         autoRetry,
         calls: callsOfRun,
         park,
+        reparked,
       });
     } finally {
       settleAll();
@@ -1650,6 +1655,8 @@ export class AgentPipeline {
       calls: readonly ToolCallRecord[];
       /** Parks the batch's requests until an account comes back; `false` = it cannot be parked. */
       park?: (retryAt: number | undefined, runId: string) => boolean;
+      /** The batch was already parked once and brought back: no second "kept it" notice. */
+      reparked?: boolean;
     } = {
       markupFallback: false,
       autoRetry: "none",
@@ -1707,7 +1714,8 @@ export class AgentPipeline {
         ? wait
         : null;
     if (parkedAt !== null) {
-      await sink(usageWaitNotice(parkedAt.retryAt, now), "notice", record.runId);
+      if (outcome.reparked !== true)
+        await sink(usageWaitNotice(parkedAt.retryAt, now), "notice", record.runId);
     } else {
       finishAll("failed", null, record.runId);
       await sink(

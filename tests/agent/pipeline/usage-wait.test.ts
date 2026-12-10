@@ -34,10 +34,11 @@ function stored(c: InboundCandidate): Message {
 }
 
 /** Harness with the resumer wired as in the runtime (the pipeline exists only after the resumer). */
-function rig() {
+function rig(extraDeps: Record<string, unknown> = {}) {
   let resumer: UsageWaitResumer | null = null;
   const h: Harness = createHarness({
     deps: {
+      ...extraDeps,
       usageWait: {
         park: (ids, retryAt) => resumer?.park(ids, retryAt),
         poke: () => resumer?.poke(),
@@ -145,6 +146,25 @@ describe("usage limit on every account: park and resume", () => {
     expect(h.runner.requests).toHaveLength(0);
     expect(h.store.inbox.get(SELF_JID, c.messageId)?.reason).toBe("usage_wait");
     expect(resumer.count).toBe(1);
+  });
+
+  it("Given a resumed request that finds the accounts blocked again, When it is parked once more, Then the owner is not told a second time that it was kept", async () => {
+    let reblock: (() => void) | null = null;
+    const { h, block, ask, settle, resumer } = rig({ refreshAdvice: async () => reblock?.() });
+    block(NOW + HOUR);
+    const c = await ask("anything");
+    reblock = () => {
+      reblock = null;
+      block(NOW + 3 * HOUR);
+    };
+
+    h.clock.advance(HOUR + 1000);
+    await settle();
+
+    expect(h.runner.requests).toHaveLength(0);
+    expect(h.store.inbox.get(SELF_JID, c.messageId)?.reason).toBe("usage_wait");
+    expect(resumer.count).toBe(1);
+    expect(h.reply.texts().filter((t) => t.includes("I kept it and I will resume it"))).toHaveLength(1);
   });
 
   it("Given the assistant is paused while a request waits, When the account is back, Then it stays parked and /resume resumes it", async () => {
