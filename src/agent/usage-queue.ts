@@ -18,11 +18,12 @@ import {
 } from "../policy/assistant-config-schema.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
 import { type BackendLoginProbe, probeBackendLogin } from "./backend-login-probe.js";
+import { type AccountAdvisor, type AdvisedAccount, advisedAccountOf } from "./backends/account-advisor.js";
 import { formatLocal } from "./daemon-state.js";
 import { capabilityWords, describeBackend } from "./providers/provider-description.js";
 import { buildChildEnv, withAccountConfigDir } from "./runner/launch-profile.js";
 import type { BackendStateRecord } from "./store/agent-store.js";
-import { createUsageProbe, type ExecText, formatUsage, parseUsage } from "./usage-probe.js";
+import { createUsageProbe, type ExecText, formatUsage, parseUsage, type UsageLine } from "./usage-probe.js";
 
 export interface QueueUsageProbeOptions {
   backends: readonly BackendSpec[];
@@ -37,6 +38,49 @@ export interface QueueUsageProbeOptions {
   nineRouterKeychain?: OpenAiKeyProbe;
   /** Replaces the `execFile` of each per-account `claude -p /usage` (tests). */
   exec?: ExecText;
+  /**
+   * The account manager (`cca status --json`). The default slot (`~/.claude`) is read from it when it measured the
+   * account recently (the `claude -p /usage` of that folder scans every session and takes 15 s or more), and any
+   * account falls back to it when its own `/usage` does not answer.
+   */
+  advisor?: AccountAdvisor;
+}
+
+/** A manager measurement is fresh enough to replace the slow probe of the default slot. */
+const MANAGER_USAGE_FRESH_MS = 10 * 60 * 1000;
+const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `Dec 10 at 1:30am` in the daemon's local time, the shape `formatResetTime` already understands. */
+function resetText(epochMs: number | null | undefined): string | null {
+  if (epochMs === null || epochMs === undefined) return null;
+  const d = new Date(epochMs);
+  const hour24 = d.getHours();
+  const hour = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const minutes = d.getMinutes() === 0 ? "" : `:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${EN_MONTHS[d.getMonth()]} ${d.getDate()} at ${hour}${minutes}${hour24 < 12 ? "am" : "pm"}`;
+}
+
+/** The usage lines the account manager measured, or `null` when it has no number to trust. */
+function managerUsage(account: AdvisedAccount | null): { lines: UsageLine[]; measuredAt: number } | null {
+  if (account === null || !account.measured || account.measuredAt === null) return null;
+  const lines: UsageLine[] = [];
+  if (account.fiveHourPercent !== null && account.fiveHourPercent !== undefined) {
+    lines.push({
+      kind: "session",
+      label: "",
+      usedPct: Math.min(100, account.fiveHourPercent),
+      resets: resetText(account.fiveHourResetsAt),
+    });
+  }
+  if (account.weeklyPercent !== null && account.weeklyPercent !== undefined) {
+    lines.push({
+      kind: "week",
+      label: "",
+      usedPct: Math.min(100, account.weeklyPercent),
+      resets: resetText(account.weeklyResetsAt),
+    });
+  }
+  return lines.length === 0 ? null : { lines, measuredAt: account.measuredAt };
 }
 
 function stateFor(spec: BackendSpec, states: readonly BackendStateRecord[]): BackendStateRecord | null {
@@ -128,6 +172,32 @@ export async function formatQueueUsage(
     claudeUsage ??
     (async (spec: Extract<BackendSpec, { kind: "claude-cli" }>) => {
       if (command === null) return t("agentRuntime.usageQueue.binaryMissing");
+      const advised = options.advisor
+        ? await options.advisor.refresh().then(
+            () => {
+              const advice = options.advisor?.read() ?? null;
+              return advice === null ? null : advisedAccountOf(advice, spec.configDir);
+            },
+            () => null,
+          )
+        : null;
+      const measured = managerUsage(advised);
+      const fromManager = (): string | null => {
+        if (measured === null) return null;
+        const age = Math.max(0, Math.round((now - measured.measuredAt) / 60_000));
+        return [
+          formatUsage(measured.lines, { accountLabel: spec.id }),
+          t("agentRuntime.usageProbe.fromManager", { minutes: age }),
+        ].join("\n");
+      };
+      if (
+        spec.configDir === null &&
+        measured !== null &&
+        now - measured.measuredAt <= MANAGER_USAGE_FRESH_MS
+      ) {
+        const text = fromManager();
+        if (text !== null) return text;
+      }
       const probe = createUsageProbe({
         command,
         cwd: join(options.stateDir, "usage-probe", spec.id),
@@ -135,7 +205,8 @@ export async function formatQueueUsage(
         accountLabel: spec.id,
         ...(options.exec ? { exec: options.exec } : {}),
       });
-      return probe();
+      const answer = await probe();
+      return answer === t("agentRuntime.usageProbe.noAnswer") ? (fromManager() ?? answer) : answer;
     });
 
   for (const spec of options.backends) {
@@ -205,6 +276,7 @@ export function createQueueUsageProbe(input: {
   assistantUsage?: () => { spentUsd: number; runsLastHour: number };
   nineRouterKeychain?: OpenAiKeyProbe;
   exec?: ExecText;
+  advisor?: AccountAdvisor;
 }): () => Promise<string> {
   const keychain: OpenAiKeyProbe = input.nineRouterKeychain ?? { exists: () => false };
   const loginOf =

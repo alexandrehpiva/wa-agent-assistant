@@ -448,6 +448,7 @@ class AgentRuntime implements AssistantRuntime {
         clock: deps.clock,
         backendStates: () => store.backends.list(),
         assistantUsage: () => limiter.usage(),
+        ...(parts.accountAdvisor ? { advisor: parts.accountAdvisor } : {}),
         ...(parts.nineRouterKeychain ? { nineRouterKeychain: parts.nineRouterKeychain } : {}),
       });
     // Requests wait here while every account is at its usage limit; the pipeline exists only after this.

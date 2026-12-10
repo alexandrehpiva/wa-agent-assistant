@@ -31,6 +31,11 @@ export interface AdvisedAccount {
   /** When a block ends (epoch ms), or `null`. */
   readonly blockedUntil: number | null;
   readonly headroomPercent: number | null;
+  /** Measured 5-hour and weekly use in percent, with the reset instants (epoch ms); absent when not measured. */
+  readonly fiveHourPercent?: number | null;
+  readonly fiveHourResetsAt?: number | null;
+  readonly weeklyPercent?: number | null;
+  readonly weeklyResetsAt?: number | null;
 }
 
 export interface AccountAdvice {
@@ -71,6 +76,10 @@ const accountSchema = z.looseObject({
       blocked: z.boolean().optional(),
       blockedUntil: timeSchema,
       headroomPercent: z.number().nullable().optional(),
+      fiveHourPercent: z.number().nullable().optional(),
+      fiveHourResetsAt: timeSchema,
+      weeklyPercent: z.number().nullable().optional(),
+      weeklyResetsAt: timeSchema,
     })
     .optional(),
 });
@@ -107,6 +116,10 @@ export function parseAccountStatus(text: string, fetchedAt: number): AccountAdvi
       blocked: account.usage?.blocked === true,
       blockedUntil: toMs(account.usage?.blockedUntil),
       headroomPercent: account.usage?.headroomPercent ?? null,
+      fiveHourPercent: account.usage?.fiveHourPercent ?? null,
+      fiveHourResetsAt: toMs(account.usage?.fiveHourResetsAt),
+      weeklyPercent: account.usage?.weeklyPercent ?? null,
+      weeklyResetsAt: toMs(account.usage?.weeklyResetsAt),
     })),
   };
 }

@@ -205,6 +205,7 @@ const ptBR: Shape<typeof en> = {
     weekModel: "Semana ({model})",
     line: "- {name}: {percent}% usado{resets}",
     resets: ", renova {time}",
+    fromManager: "(medido pelo gerenciador de contas há {minutes} min)",
     noAnswer:
       "Não consegui ler o uso agora: o claude não respondeu ao /usage. Tento de novo se você mandar /usage outra vez.",
   },

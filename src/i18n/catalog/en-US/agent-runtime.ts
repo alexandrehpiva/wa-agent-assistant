@@ -201,6 +201,7 @@ export default {
     weekModel: "Week ({model})",
     line: "- {name}: {percent}% used{resets}",
     resets: ", resets {time}",
+    fromManager: "(measured by the account manager {minutes} min ago)",
     noAnswer:
       "I could not read the usage right now: claude did not answer /usage. I will try again if you send /usage once more.",
   },
