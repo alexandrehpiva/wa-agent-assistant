@@ -1676,6 +1676,77 @@ describe("context of a message passed on to a session (in process, fakes only)",
     expect(shown.indexOf("<<<MESSAGE")).toBeLessThan(shown.indexOf("<<<CONTEXT"));
   });
 
+  const ASSISTANT_QUESTION =
+    "Found two ways to organize the cloud inventory.\na) one skill per provider\nb) one single skill for all of them\nWhich one do you want?";
+
+  /** The assistant answers the owner with `text` (a reply the daemon records as its own) and the turn ends. */
+  async function assistantSays(e: Env, text: string): Promise<void> {
+    let done = false;
+    e.runner.handlers.push(async () => {
+      done = true;
+      return { text };
+    });
+    deliver(e, phoneMessage("organize the inventory"));
+    await waitFor(() => done && sentTexts(e).some((m) => m.text.includes(text.slice(0, 20))), "the reply");
+    await waitForRunsEnded(e, 1);
+  }
+
+  it("Given the assistant asked the owner a question with options, when the owner answers just 'a' and the model passes it to a session without any context, then the session gets 'a' together with the question and the options from the daemon record", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    await assistantSays(e, ASSISTANT_QUESTION);
+
+    const seen = await passOn(e, "a", {});
+
+    expect(seen.sent).toMatchObject({ ok: true, origin: "owner_chat" });
+    const [envelope] = pendingOf(e);
+    expect(envelope).toMatchObject({ origin: "owner_chat", body: "a" });
+    expect(modelBlock(envelope)).toBeUndefined();
+    const block = daemonBlock(envelope)?.text ?? "";
+    expect(block).toMatch(
+      /^The owner may be answering this question, which the assistant asked them just before/,
+    );
+    expect(block).toContain("a) one skill per provider");
+    expect(block).toContain("b) one single skill for all of them");
+    expect(block).toContain("Which one do you want?");
+    // What the session sees: the owner's word as it is, and the question in its own labeled block.
+    const shown = hookText(e);
+    expect(shown).toMatch(/<<<MESSAGE \S+ \(owner text, unaltered\)>>>\na\n<<<END \S+>>>/);
+    expect(shown).toContain("a) one skill per provider");
+    expect(shown).toContain("context attached by the daemon");
+  });
+
+  it("Given the same pending question, when the model also writes what option 'a' means, then both blocks reach the session: the model meaning and the daemon question", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    await assistantSays(e, ASSISTANT_QUESTION);
+
+    await passOn(e, "a", { context: "The owner chose a) one skill per provider." });
+
+    const [envelope] = pendingOf(e);
+    expect(modelBlock(envelope)?.text).toBe("The owner chose a) one skill per provider.");
+    expect(daemonBlock(envelope)?.text).toContain("Which one do you want?");
+  });
+
+  it("Given a normal long message and no pending question, when it is passed to the session, then it goes exactly as before: no daemon block", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    const long =
+      "Please review the retry policy of the billing worker and tell me which jobs can be replayed safely after a crash, with the reasons for each one.";
+
+    await passOn(e, long, {});
+
+    const [envelope] = pendingOf(e);
+    expect(envelope).toMatchObject({ origin: "owner_chat", body: long });
+    expect(envelope?.contexts).toEqual([]);
+  });
+
+  it("Given the assistant's last reply was a statement and not a question, when the owner's next message is passed to a session, then no assistant question is attached", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    await assistantSays(e, "Done, the inventory was organized by provider.");
+
+    await passOn(e, "a", {});
+
+    expect(daemonBlock(pendingOf(e)[0])).toBeUndefined();
+  });
+
   it("Given a notice of the target older than one hour, when the owner sends a short message to it, then no daemon context is attached", async () => {
     const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
     insertNotice(e, { sessionId: SESSION_ID, text: "aviso velho", receivedAt: Date.now() - 61 * 60_000 });
