@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type DaemonHandle, reloadOnSighup, startDaemon } from "../../src/daemon/main.js";
 import { noopLogger } from "../../src/service/ports.js";
+import { VERSION } from "../../src/service/version.js";
 import { SqliteStore } from "../../src/store/sqlite-store.js";
 import { FakeDriver } from "../helpers/fake-driver.js";
 import { approvingPresence } from "../helpers/presence.js";
@@ -72,7 +73,7 @@ describe("daemon server over a unix socket", () => {
     const { daemon: d } = await boot();
     const res = await raw(d.paths.socketPath, "GET", "/health");
     expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ ok: true, version: "0.1.0" });
+    expect(res.json).toMatchObject({ ok: true, version: VERSION });
     expect(typeof res.json.state).toBe("string");
     // pid, process start and the loaded build, so `wa doctor` can flag a stale build.
     expect(res.json.pid).toBe(process.pid);
