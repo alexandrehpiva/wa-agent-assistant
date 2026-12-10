@@ -7,9 +7,11 @@
  * Each request has a 0700 folder `<tmpRoot>/<uuid>/`, removed in `finally` (success, failure, cancellation or the
  * consumer giving up). One request at a time; up to `maxQueued` waiting, then `busy`.
  */
+
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, rm, stat, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { t } from "../i18n/index.js";
 import { type PlannedPart, planParts } from "./chunker.js";
 import { TtsError } from "./errors.js";
 import { normalizePtBr } from "./normalize-ptbr.js";
@@ -81,7 +83,7 @@ function cutAt(text: string, max: number): string {
 }
 
 function aborted(): TtsError {
-  return new TtsError("aborted", "speech synthesis was cancelled");
+  return new TtsError("aborted", t("voice.ttsPipeline.speechSynthesisCancelled"));
 }
 
 export class TtsPipeline {
@@ -123,7 +125,7 @@ export class TtsPipeline {
       maxTotalSeconds: this.options.maxTotalSeconds,
       truncated: cut.length < redacted.length,
     });
-    if (plan.parts.length === 0) throw new TtsError("empty_text", "there is no text to read aloud");
+    if (plan.parts.length === 0) throw new TtsError("empty_text", t("voice.ttsPipeline.noTextToRead"));
     return { ...plan, chars: normalized.length };
   }
 
@@ -153,7 +155,7 @@ export class TtsPipeline {
       try {
         for await (const part of this.options.synthesizer.synthesize(request, signal)) {
           if (resolve(dirname(part.path)) !== workDir)
-            throw new TtsError("synthesis_failed", "the speech engine wrote outside the request folder");
+            throw new TtsError("synthesis_failed", t("voice.ttsPipeline.wroteOutsideFolder"));
           if (signal.aborted) throw aborted();
           const ogg = join(workDir, partFileName(part.index, "ogg"));
           const encoded = await this.options.encoder.encode(part.path, ogg, signal);
@@ -163,7 +165,7 @@ export class TtsPipeline {
       } catch (error) {
         if (error instanceof TtsError) throw error;
         if (signal.aborted) throw aborted();
-        throw new TtsError("synthesis_failed", "speech synthesis failed");
+        throw new TtsError("synthesis_failed", t("voice.ttsPipeline.synthesisFailed"));
       }
     } finally {
       if (workDir) await rm(workDir, { recursive: true, force: true });
@@ -191,7 +193,7 @@ export class TtsPipeline {
 
   private async acquire(signal: AbortSignal): Promise<() => void> {
     if (signal.aborted) throw aborted();
-    if (this.isBusy()) throw new TtsError("busy", "another voice reply is being generated; try again later");
+    if (this.isBusy()) throw new TtsError("busy", t("voice.ttsPipeline.anotherReplyBeingGenerated"));
     let released = false;
     const release = () => {
       if (released) return;

@@ -20,6 +20,7 @@ import type {
 } from "../core/agent-ports.js";
 import { processEnv } from "../core/env.js";
 import { truncationMarker } from "../core/text.js";
+import { t } from "../i18n/index.js";
 import type { AssistantConfig } from "../policy/assistant-config-schema.js";
 import { assertSessionId, SessionCatalog } from "./catalog.js";
 import {
@@ -582,7 +583,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
       const clean = sanitizeText(redact(turn.text).text);
       const cut = truncateChars(clean, room);
       const shown = cut.truncated
-        ? `${cut.text}\n${truncationMarker([...cut.text].length, [...clean].length, `call wa_sessions_read again with a larger maxChars (up to ${MAX_READ_CHARS})`)}`
+        ? `${cut.text}\n${truncationMarker([...cut.text].length, [...clean].length, t("sessions.service.readAgainLargerMax", { max: MAX_READ_CHARS }))}`
         : cut.text;
       picked.push({ role: turn.role, at: turn.at, text: wrapUntrusted(shown, { sessionId: rec.sessionId }) });
       room -= cut.text.length;
@@ -616,7 +617,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
       if (cut.text.length > 0) {
         // A turn cut by the budget carries an explicit marker, in addition to the result's `truncated`.
         const shown = cut.truncated
-          ? `${cut.text}\n${truncationMarker([...cut.text].length, [...clean].length, `call wa_sessions_read again with fromTurn ${i} and a larger maxChars (up to ${MAX_READ_CHARS})`)}`
+          ? `${cut.text}\n${truncationMarker([...cut.text].length, [...clean].length, t("sessions.service.readAgainFromTurn", { turn: i, max: MAX_READ_CHARS }))}`
           : cut.text;
         turns.push({
           role: turn.role,
@@ -899,7 +900,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
   const asyncLimits: DelegationLimits = { ...limits, wallClockMs: 0, idleMs: 0 };
 
   const displayName = (rec: SessionIndexRecord): string =>
-    sanitizeInline(redact(rec.title ?? rec.aiTitle ?? "").text, 60) || "unnamed";
+    sanitizeInline(redact(rec.title ?? rec.aiTitle ?? "").text, 60) || t("sessions.service.unnamed");
 
   async function prepareDelegation(req: AcceptRequest): Promise<PreparedDelegation> {
     const text = req.text;
@@ -941,7 +942,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
     assertSessionId(sessionId);
     // Enters the registry before the run, so the transcript is never classified as the assistant's own.
     registerCreated(sessionId);
-    const label = sanitizeInline(redact(name).text, 60) || "new session";
+    const label = sanitizeInline(redact(name).text, 60) || t("sessions.service.newSession");
     sessionNames.set(sessionId, label);
     return {
       kind: "create",
@@ -1048,7 +1049,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
         const { record } = await catalog.locate(sessionId);
         return { name: displayName(record), path: record.path };
       } catch {
-        return { name: sessionNames.get(sessionId) ?? "unnamed", path: null };
+        return { name: sessionNames.get(sessionId) ?? t("sessions.service.unnamed"), path: null };
       }
     },
     activity: async (file) => {

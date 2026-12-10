@@ -23,6 +23,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { truncationMarker } from "../core/text.js";
+import { t } from "../i18n/index.js";
 import { SessionsError } from "./errors.js";
 import type { SessionIndexRecord } from "./index-store.js";
 import { type JsonlEntry, scanJsonl } from "./jsonl-reader.js";
@@ -83,8 +84,9 @@ export interface StatusLimits {
 }
 
 /** How to read the whole text of a truncated session status. */
-export const STATUS_READ_REST =
-  "read the full turns with wa_sessions_read (lastTurns: 1 brings the latest report whole)";
+export function statusReadRest(): string {
+  return t("sessions.status.readRest");
+}
 
 export const DEFAULT_STATUS_LIMITS: StatusLimits = {
   mainTailBytes: 512 * 1024,
@@ -359,7 +361,7 @@ export async function getSessionStatus(input: GetSessionStatusInput): Promise<Se
     const cut = truncateChars(clean, maxChars);
     // A truncated excerpt carries an explicit marker with its size and the way to read everything.
     const body = cut.truncated
-      ? `${cut.text}\n${truncationMarker([...cut.text].length, [...clean].length, STATUS_READ_REST)}`
+      ? `${cut.text}\n${truncationMarker([...cut.text].length, [...clean].length, statusReadRest())}`
       : cut.text;
     return wrapUntrusted(body, { sessionId });
   };

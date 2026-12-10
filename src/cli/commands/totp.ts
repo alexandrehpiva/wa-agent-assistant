@@ -6,6 +6,7 @@
  * integrator wires the real Keychain, the state store (`agent_totp_state`) and the line prompt.
  */
 import type { Command } from "commander";
+import { t } from "../../i18n/index.js";
 import type { SeedKeychain } from "../../secrets/keychain.js";
 import { base32Encode, buildOtpauthUri, generateSeed, matchTotp } from "../../secrets/totp.js";
 import { TotpGate, type TotpStateStore } from "../../secrets/totp-gate.js";
@@ -29,148 +30,109 @@ async function renderTerminalQr(uri: string): Promise<string> {
 
 export function createTotpRegistrar(deps: TotpCliDeps): (program: Command, ctx: CliContext) => void {
   return (program, ctx) => {
-    const totp = program
-      .command("totp")
-      .description(
-        "Set up and inspect the confirmation code (authenticator app) used to approve sensitive actions",
-      );
+    const totp = program.command("totp").description(t("cliCore.totp.totpDesc"));
 
     ctx.action(
       totp
         .command("setup")
-        .description(
-          "Enroll an authenticator app: shows a QR code once, stores the seed only in the macOS Keychain",
-        )
-        .option("--force", "replace an existing enrollment (asks for confirmation)")
-        .addHelpText(
-          "after",
-          `
-Run it in your own terminal (it refuses when output is captured). Scan the QR code with any standard
-authenticator app (SHA-1, 6 digits, 30 seconds). Prefer a device other than the phone that has WhatsApp:
-then a stolen phone alone is not enough. The seed is shown only once: terminal scrollback keeps it.
-
-Example:
-  $ wa totp setup`,
-        ),
+        .description(t("cliCore.totp.setupDesc"))
+        .option("--force", t("cliCore.totp.setupForceOpt"))
+        .addHelpText("after", t("cliCore.totp.setupHelp")),
       async (call) => {
         if (!ctx.deps.io.interactive) {
-          throw new UsageError(
-            "wa totp setup needs an interactive terminal.",
-            "Run it yourself in a terminal window: the seed must never be printed where an agent or a log can read it.",
-          );
+          throw new UsageError(t("cliCore.totp.setupNeedsTerminal"), t("cliCore.totp.setupRunYourself"));
         }
         const store = deps.stateStore();
         const gate = new TotpGate({ keychain: deps.keychain, store, clock: () => ctx.now() });
         const enrolled = store.load().enrolledAt !== null || deps.keychain.exists();
         if (enrolled) {
           if (!call.opts.force) {
-            throw new UsageError(
-              "An authenticator is already enrolled.",
-              "Use --force to replace it (the old authenticator entry stops working).",
-            );
+            throw new UsageError(t("cliCore.totp.alreadyEnrolled"), t("cliCore.totp.useForce"));
           }
-          if (!(await ctx.deps.io.confirm("Replace the existing authenticator enrollment?")))
-            throw new UsageError("Aborted: nothing was changed.");
+          if (!(await ctx.deps.io.confirm(t("cliCore.totp.replaceConfirm"))))
+            throw new UsageError(t("cliCore.totp.aborted"));
         }
         const seed = generateSeed();
         try {
           const uri = buildOtpauthUri(seed);
-          ctx.print("Scan this QR code with your authenticator app:\n");
+          ctx.print(t("cliCore.totp.scanQr"));
           ctx.print(await renderTerminalQr(uri));
-          ctx.print(`Or type the key by hand: ${base32Encode(seed)}`);
-          ctx.print(`otpauth URI: ${uri}`);
-          ctx.print(
-            "\nThis is shown only once, and your terminal scrollback keeps it: clear it when you are done.\nBest practice: use a device other than the phone that has WhatsApp.\n",
-          );
+          ctx.print(t("cliCore.totp.typeKey", { key: base32Encode(seed) }));
+          ctx.print(t("cliCore.totp.otpauthUri", { uri }));
+          ctx.print(t("cliCore.totp.shownOnce"));
           let confirmed: { counter: number } | null = null;
           for (let attempt = 1; attempt <= SETUP_ATTEMPTS && !confirmed; attempt++) {
-            const typed = await deps.prompt("Type the 6-digit code now shown by the app: ");
+            const typed = await deps.prompt(t("cliCore.totp.typeCode"));
             confirmed = matchTotp(seed, typed, ctx.now());
-            if (!confirmed)
-              ctx.warn("That code does not match. Check the clock on both devices and try again.");
+            if (!confirmed) ctx.warn(t("cliCore.totp.codeNoMatch"));
           }
           if (!confirmed) {
-            throw new CommandFailure(
-              "The confirmation code did not match; nothing was stored.",
-              "Run `wa totp setup` again.",
-            );
+            throw new CommandFailure(t("cliCore.totp.notStoredMismatch"), t("cliCore.totp.rerunSetup"));
           }
           try {
             deps.keychain.write(seed);
           } catch {
-            throw new CommandFailure(
-              "Could not store the seed in the macOS Keychain; nothing was enrolled.",
-              "Run `wa totp setup` again to get a new QR code.",
-            );
+            throw new CommandFailure(t("cliCore.totp.keychainFailed"), t("cliCore.totp.rerunSetupNewQr"));
           }
           gate.markEnrolled(ctx.now(), confirmed.counter);
-          ctx.print("Done: the authenticator is enrolled. The seed lives only in the macOS Keychain.");
+          ctx.print(t("cliCore.totp.enrolled"));
         } finally {
           seed.fill(0);
         }
       },
     );
 
-    ctx.action(
-      totp
-        .command("unlock")
-        .description("Clear the lockout after too many wrong codes (run it yourself, in this terminal)"),
-      async () => {
-        const gate = new TotpGate({
-          keychain: deps.keychain,
-          store: deps.stateStore(),
-          clock: () => ctx.now(),
-        });
-        gate.unlock();
-        ctx.print("The confirmation code is unlocked; the wrong-code counter was cleared.");
-      },
-    );
+    ctx.action(totp.command("unlock").description(t("cliCore.totp.unlockDesc")), async () => {
+      const gate = new TotpGate({
+        keychain: deps.keychain,
+        store: deps.stateStore(),
+        clock: () => ctx.now(),
+      });
+      gate.unlock();
+      ctx.print(t("cliCore.totp.unlocked"));
+    });
 
-    ctx.action(
-      totp
-        .command("reset")
-        .description(
-          "Forget the enrolled authenticator (removes the seed from the Keychain; asks to confirm)",
-        ),
-      async () => {
-        if (!ctx.deps.io.interactive) {
-          throw new UsageError("wa totp reset needs an interactive terminal.");
-        }
-        if (!(await ctx.deps.io.confirm("Remove the authenticator enrollment? Phone grants stop working.")))
-          throw new UsageError("Aborted: nothing was changed.");
-        deps.keychain.remove();
-        new TotpGate({ keychain: deps.keychain, store: deps.stateStore(), clock: () => ctx.now() }).reset();
-        ctx.print("Done: the authenticator was removed. Run `wa totp setup` to enroll again.");
-      },
-    );
+    ctx.action(totp.command("reset").description(t("cliCore.totp.resetDesc")), async () => {
+      if (!ctx.deps.io.interactive) {
+        throw new UsageError(t("cliCore.totp.resetNeedsTerminal"));
+      }
+      if (!(await ctx.deps.io.confirm(t("cliCore.totp.resetConfirm"))))
+        throw new UsageError(t("cliCore.totp.aborted"));
+      deps.keychain.remove();
+      new TotpGate({ keychain: deps.keychain, store: deps.stateStore(), clock: () => ctx.now() }).reset();
+      ctx.print(t("cliCore.totp.resetDone"));
+    });
 
-    ctx.action(
-      totp
-        .command("status")
-        .description("Show whether the authenticator is enrolled and whether it is locked"),
-      async (call) => {
-        const store = deps.stateStore();
-        const gate = new TotpGate({ keychain: deps.keychain, store, clock: () => ctx.now() });
-        const status = gate.status();
-        const data = {
-          enrolled: status.enrolled,
-          lastAcceptedAt: status.lastOkAt,
-          locked: status.lockedUntil !== null,
-          lockedUntil: status.lockedUntil,
-          failedAttempts: status.failedCount,
-        };
-        await ctx.emit(call, data, () =>
-          renderKeyValues([
-            ["Enrolled", status.enrolled ? "yes" : "no (run `wa totp setup`)"],
-            ["Last accepted", status.lastOkAt ? new Date(status.lastOkAt).toISOString() : null],
-            [
-              "Locked",
-              status.lockedUntil === null ? "no" : `until ${new Date(status.lockedUntil).toISOString()}`,
-            ],
-            ["Wrong codes in a row", status.failedCount],
-          ]),
-        );
-      },
-    );
+    ctx.action(totp.command("status").description(t("cliCore.totp.statusDesc")), async (call) => {
+      const store = deps.stateStore();
+      const gate = new TotpGate({ keychain: deps.keychain, store, clock: () => ctx.now() });
+      const status = gate.status();
+      const data = {
+        enrolled: status.enrolled,
+        lastAcceptedAt: status.lastOkAt,
+        locked: status.lockedUntil !== null,
+        lockedUntil: status.lockedUntil,
+        failedAttempts: status.failedCount,
+      };
+      await ctx.emit(call, data, () =>
+        renderKeyValues([
+          [
+            t("cliCore.totp.enrolledLabel"),
+            status.enrolled ? t("cliCore.totp.yes") : t("cliCore.totp.enrolledNo"),
+          ],
+          [
+            t("cliCore.totp.lastAcceptedLabel"),
+            status.lastOkAt ? new Date(status.lastOkAt).toISOString() : null,
+          ],
+          [
+            t("cliCore.totp.lockedLabel"),
+            status.lockedUntil === null
+              ? t("cliCore.totp.lockedNo")
+              : t("cliCore.totp.lockedUntil", { time: new Date(status.lockedUntil).toISOString() }),
+          ],
+          [t("cliCore.totp.wrongCodesLabel"), status.failedCount],
+        ]),
+      );
+    });
   };
 }

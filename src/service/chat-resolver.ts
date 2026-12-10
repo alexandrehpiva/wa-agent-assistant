@@ -14,6 +14,7 @@ import {
 import type { Store } from "../core/store.js";
 import { normalizeSearchText } from "../core/text.js";
 import { type Chat, type Contact, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 const MAX_CANDIDATES = 5;
 
@@ -39,8 +40,7 @@ export class ChatResolver {
    */
   async resolve(input: string, options: { aliases?: boolean } = {}): Promise<ResolvedChat> {
     const text = input.trim();
-    if (text === "")
-      throw new WaError("INVALID_INPUT", "`chat` is empty. Pass a JID, a phone number or a chat name.");
+    if (text === "") throw new WaError("INVALID_INPUT", t("misc.chatResolver.emptyChat"));
     if (isJid(text)) {
       const jid = stripDevice(text);
       return { jid, name: this.store.getChat(jid)?.name ?? null };
@@ -71,7 +71,7 @@ export class ChatResolver {
     if (found?.jid) return { jid: stripDevice(found.jid), name: null };
     throw new WaError(
       "NOT_FOUND",
-      `No WhatsApp account found for phone ${digits}. Check the country code and number (tried: ${variants.join(", ")}).`,
+      t("misc.chatResolver.phoneNotFound", { digits, tried: variants.join(", ") }),
       { tried: variants },
     );
   }
@@ -94,10 +94,7 @@ export class ChatResolver {
     }
     const candidates = this.store.findChatCandidates(text, MAX_CANDIDATES + 1, { aliases: useAliases });
     if (candidates.length === 0) {
-      throw new WaError(
-        "NOT_FOUND",
-        `No chat matches "${text}". Use a JID or a phone number with country code, or search with the chat/contact listing tools.`,
-      );
+      throw new WaError("NOT_FOUND", t("misc.chatResolver.noChatMatch", { text }));
     }
     const first = candidates[0];
     if (candidates.length === 1 && first) return { jid: first.jid, name: first.name };
@@ -106,9 +103,12 @@ export class ChatResolver {
     const onlyExact = exact[0];
     if (exact.length === 1 && onlyExact) return { jid: onlyExact.jid, name: onlyExact.name };
     const listed = candidates.slice(0, MAX_CANDIDATES).map((c) => ({ jid: c.jid, name: c.name }));
+    const list = listed.map((c) => `${c.name ?? t("misc.chatResolver.noName")} <${c.jid}>`).join("; ");
     throw new WaError(
       "AMBIGUOUS_CHAT",
-      `"${text}" matches several chats: ${listed.map((c) => `${c.name ?? "(no name)"} <${c.jid}>`).join("; ")}${candidates.length > MAX_CANDIDATES ? "; ..." : ""}. Retry with the exact JID.`,
+      candidates.length > MAX_CANDIDATES
+        ? t("misc.chatResolver.ambiguousMore", { text, list })
+        : t("misc.chatResolver.ambiguous", { text, list }),
       { candidates: listed },
     );
   }

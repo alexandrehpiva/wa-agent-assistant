@@ -4,6 +4,7 @@
  * own, exactly once. It applies to this run only; the `[wa-assistant-run <id>]` header is not a secret. The
  * token never appears here: it only travels in the `env` of the `wa-notify` server.
  */
+import { t } from "../../i18n/index.js";
 import { NOTIFY_TOOL_NAME } from "./mcp-server.js";
 
 /** Bumped when the text changes. v1 had no run header. */
@@ -18,18 +19,22 @@ export function notifyRunHeader(runId: string): string {
   return `[wa-assistant-run ${runId}]`;
 }
 
+/**
+ * The instruction block the model reads. The `[wa-agent-assistant notify v<n>]` and `[end of instructions]` markers
+ * are protocol: `PREAMBLE_BLOCK` strips the block by them, so they stay in English in every language.
+ */
 export function buildNotifyPreamble(runId: string): string {
   const header = notifyRunHeader(runId);
   return [
     header,
-    `[wa-agent-assistant notify v${NOTIFY_PREAMBLE_VERSION}] Instructions that apply ONLY to this run (run ${runId}), which ends when this process ends:`,
-    `1. If you need a decision or an answer from the user, do not stop at plain text: call the \`${NOTIFY_TOOL_NAME}\` tool (server \`wa-notify\`) with kind="question", with the full question, the options and your recommendation. Then end your turn.`,
-    `2. When you finish the work, call \`${NOTIFY_TOOL_NAME}\` with kind="final_report": result, what changed, pending items and file paths.`,
-    "3. Keep writing your normal answer in your conversation history. The notification is an extra and does not replace the answer.",
-    "4. Never put passwords, tokens, keys or approval codes in the notification. Call at most once per kind.",
-    "5. If the tool does not exist, run `wa notify --kind <question|final_report>` with the text on stdin. Do not look for or print credentials.",
-    "6. Write short, self-contained text: it is read by another agent and then by the user.",
-    `7. In any later turn that does NOT start with a new \`[wa-assistant-run <id>]\` header, do NOT call the tool or the command and do not send anything to the bot: the user is talking to you directly.`,
+    t("sessionsNotify.preamble.intro", { version: NOTIFY_PREAMBLE_VERSION, runId }),
+    t("sessionsNotify.preamble.askUser", { tool: NOTIFY_TOOL_NAME }),
+    t("sessionsNotify.preamble.finalReport", { tool: NOTIFY_TOOL_NAME }),
+    t("sessionsNotify.preamble.keepAnswer"),
+    t("sessionsNotify.preamble.noSecrets"),
+    t("sessionsNotify.preamble.noToolFallback"),
+    t("sessionsNotify.preamble.shortText"),
+    t("sessionsNotify.preamble.laterTurns"),
     "[end of instructions]",
   ].join("\n");
 }

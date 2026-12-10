@@ -6,6 +6,7 @@
  */
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
+import { t } from "../i18n/index.js";
 
 /** Runs a binary and returns its standard output; fails with the process error. */
 export type ExecText = (
@@ -62,7 +63,37 @@ export function parseUsage(output: string): UsageLine[] {
   return lines;
 }
 
-const MONTHS = new Set(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]);
+/** The month abbreviation in the current language, or `undefined` when the month is unknown. */
+function monthName(abbreviation: string): string | undefined {
+  switch (abbreviation) {
+    case "jan":
+      return t("agentRuntime.usageProbe.months.jan");
+    case "feb":
+      return t("agentRuntime.usageProbe.months.feb");
+    case "mar":
+      return t("agentRuntime.usageProbe.months.mar");
+    case "apr":
+      return t("agentRuntime.usageProbe.months.apr");
+    case "may":
+      return t("agentRuntime.usageProbe.months.may");
+    case "jun":
+      return t("agentRuntime.usageProbe.months.jun");
+    case "jul":
+      return t("agentRuntime.usageProbe.months.jul");
+    case "aug":
+      return t("agentRuntime.usageProbe.months.aug");
+    case "sep":
+      return t("agentRuntime.usageProbe.months.sep");
+    case "oct":
+      return t("agentRuntime.usageProbe.months.oct");
+    case "nov":
+      return t("agentRuntime.usageProbe.months.nov");
+    case "dec":
+      return t("agentRuntime.usageProbe.months.dec");
+    default:
+      return undefined;
+  }
+}
 
 /** `Dec 3 at 9:30am` becomes `Dec 3, 9:30am` (`:00` minutes dropped); an unknown format passes through as it came. */
 export function formatResetTime(text: string): string {
@@ -70,9 +101,9 @@ export function formatResetTime(text: string): string {
     text.trim(),
   );
   if (!m) return text;
-  const abbreviation = (m[1] ?? "").toLowerCase();
-  if (!MONTHS.has(abbreviation)) return text;
-  const day = `${abbreviation.charAt(0).toUpperCase()}${abbreviation.slice(1)} ${Number(m[2])}`;
+  const month = monthName((m[1] ?? "").toLowerCase());
+  if (month === undefined) return text;
+  const day = t("agentRuntime.usageProbe.resetDay", { month, day: Number(m[2]) });
   if (!m[3]) return day;
   const minutes = m[4] && m[4] !== "00" ? `:${m[4]}` : "";
   return `${day}, ${Number(m[3])}${minutes}${(m[5] ?? "").toLowerCase()}`;
@@ -85,19 +116,28 @@ export interface FormatUsageOptions {
 
 /** Short text for the owner. With no recognized line it says so instead of passing the raw output along. */
 export function formatUsage(lines: readonly UsageLine[], options?: FormatUsageOptions): string {
-  if (lines.length === 0)
-    return "I could not read the usage right now: the Claude Code /usage answered in a format I do not recognize.";
+  if (lines.length === 0) return t("agentRuntime.usageProbe.unrecognizedFormat");
   const label = options?.accountLabel;
   const out = [
     label
-      ? `Account ${label} (Claude Code; all sessions on this account draw from the same balance):`
-      : "Claude Code account usage (all sessions draw from the same balance):",
+      ? t("agentRuntime.usageProbe.accountHeader", { label })
+      : t("agentRuntime.usageProbe.accountHeaderDefault"),
   ];
   for (const line of lines) {
     const name =
-      line.kind === "session" ? "5-hour window" : line.kind === "week" ? "Week" : `Week (${line.label})`;
+      line.kind === "session"
+        ? t("agentRuntime.usageProbe.session")
+        : line.kind === "week"
+          ? t("agentRuntime.usageProbe.week")
+          : t("agentRuntime.usageProbe.weekModel", { model: line.label });
     out.push(
-      `- ${name}: ${line.usedPct}% used${line.resets ? `, resets ${formatResetTime(line.resets)}` : ""}`,
+      t("agentRuntime.usageProbe.line", {
+        name,
+        percent: line.usedPct,
+        resets: line.resets
+          ? t("agentRuntime.usageProbe.resets", { time: formatResetTime(line.resets) })
+          : "",
+      }),
     );
   }
   return out.join("\n");
@@ -128,7 +168,7 @@ export function createUsageProbe(options: UsageProbeOptions): () => Promise<stri
       });
       return formatUsage(parseUsage(output), { accountLabel: options.accountLabel });
     } catch {
-      return "I could not read the usage right now: claude did not answer /usage. I will try again if you send /usage once more.";
+      return t("agentRuntime.usageProbe.noAnswer");
     }
   };
 }

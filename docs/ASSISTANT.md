@@ -398,7 +398,7 @@ wa agent group trace list|show [run]
 - `claude-cli` with a `configDir`: another Claude Code account (adding one is a loosening). Exactly one `claude-cli` entry must have `configDir: null`.
 - `agent-cli`: a Cursor Agent account in an isolated `workDir`; no WhatsApp tools on the child (text only through the daemon). Login: `agent login`.
 - `openai-http`: a local OpenAI-compatible gateway on loopback, text only; the API key is stored with `wa 9router key set` (Keychain, never in config).
-- `ninerouter`: the same gateway as a provider of the main harness (`baseUrl` over https, or http only on loopback or a private tailnet), with optional `capabilities` overrides.
+- `ninerouter`: the same gateway as a provider of the main harness (`baseUrl` over https, or http only on loopback or a private tailnet), with optional `capabilities` overrides. With `lastResort: true` the entry only answers while every other entry of the class is out for at least `lastResortWaitMinutes`; see [GROK-FALLBACK.md](GROK-FALLBACK.md).
 
 `/usage` in your chat, and `wa doctor`, report each backend: Claude accounts through `claude -p /usage`, others by login and block state. When the plan limit is reached, the assistant says when it can run again and stops launching runs until then. `wa doctor` shows the running, approved and proposed queues with the login command for each kind.
 

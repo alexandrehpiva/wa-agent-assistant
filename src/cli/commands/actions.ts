@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { t } from "../../i18n/index.js";
 import type { CliContext } from "../context.js";
 import { UsageError } from "../context.js";
 import { parseDuration } from "../parse.js";
@@ -9,74 +10,79 @@ export function registerActions(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("read")
-      .description("Mark a chat (or specific messages) as read; the sender may see blue ticks")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("[messageIds...]", "specific message ids; omit to mark the latest incoming ones")
-      .addHelpText("after", "\nNeeds policy mode interact or higher.\n\nExample:\n  $ wa read Maria"),
+      .description(t("cliData.actions.readDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
+      .argument("[messageIds...]", t("cliData.actions.readMessageIds"))
+      .addHelpText("after", t("cliData.actions.readHelp")),
     async (call) => {
       const [chat = "", ...messageIds] = call.args;
       const result = await (await ctx.api()).markRead({ chat, ...(messageIds.length ? { messageIds } : {}) });
-      await ctx.emit(call, result, () => "Marked as read.");
+      await ctx.emit(call, result, () => t("cliData.actions.readDone"));
     },
   );
 
   ctx.action(
     program
       .command("react")
-      .description("React to a message with an emoji (empty string removes your reaction)")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("<messageId>", "message id")
-      .argument("<emoji>", 'emoji, or "" to remove')
-      .addHelpText(
-        "after",
-        '\nNeeds policy mode interact or higher.\n\nExamples:\n  $ wa react Maria 3EB0A1B2C3 "👍"\n  $ wa react Maria 3EB0A1B2C3 ""',
-      ),
+      .description(t("cliData.actions.reactDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
+      .argument("<messageId>", t("cliData.actions.messageId"))
+      .argument("<emoji>", t("cliData.actions.reactEmojiArg"))
+      .addHelpText("after", t("cliData.actions.reactHelp")),
     async (call) => {
       const [chat = "", messageId = "", emoji = ""] = call.args;
       const result = await (await ctx.api()).react({ chat, messageId, emoji });
-      await ctx.emit(call, result, () => (emoji ? `Reacted ${emoji}.` : "Reaction removed."));
+      await ctx.emit(call, result, () =>
+        emoji ? t("cliData.actions.reacted", { emoji }) : t("cliData.actions.reactionRemoved"),
+      );
     },
   );
 
   ctx.action(
     program
       .command("star")
-      .description("Star a message (use --off to unstar)")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("<messageId>", "message id")
-      .option("--off", "unstar instead"),
+      .description(t("cliData.actions.starDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
+      .argument("<messageId>", t("cliData.actions.messageId"))
+      .option("--off", t("cliData.actions.unstarOption")),
     async (call) => {
       const [chat = "", messageId = ""] = call.args;
       const result = await (await ctx.api()).star({ chat, messageId, starred: !call.opts.off });
-      await ctx.emit(call, result, () => (call.opts.off ? "Unstarred." : "Starred."));
+      await ctx.emit(call, result, () =>
+        call.opts.off ? t("cliData.actions.unstarred") : t("cliData.actions.starred"),
+      );
     },
   );
 
   ctx.action(
     program
       .command("pin")
-      .description("Pin a chat to the top (use --off to unpin)")
-      .argument("<chat>", "JID, phone number or name")
-      .option("--off", "unpin instead"),
+      .description(t("cliData.actions.pinDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
+      .option("--off", t("cliData.actions.unpinOption")),
     async (call) => {
       const result = await (await ctx.api()).pinChat({ chat: call.args[0] ?? "", pinned: !call.opts.off });
-      await ctx.emit(call, result, () => (call.opts.off ? "Unpinned." : "Pinned."));
+      await ctx.emit(call, result, () =>
+        call.opts.off ? t("cliData.actions.unpinned") : t("cliData.actions.pinned"),
+      );
     },
   );
 
   ctx.action(
     program
       .command("mute")
-      .description("Mute a chat for a duration, or unmute it with --off")
-      .argument("<chat>", "JID, phone number or name")
-      .option("--for <duration>", '30m, 8h, 1d, 1w or "forever"', "8h")
-      .option("--off", "unmute instead")
-      .addHelpText("after", "\nExamples:\n  $ wa mute Family --for 1d\n  $ wa mute Family --off"),
+      .description(t("cliData.actions.muteDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
+      .option("--for <duration>", t("cliData.actions.muteForOption"), "8h")
+      .option("--off", t("cliData.actions.unmuteOption"))
+      .addHelpText("after", t("cliData.actions.muteHelp")),
     async (call) => {
       const durationMs = call.opts.off ? null : parseDuration(String(call.opts.for), "--for");
       const result = await (await ctx.api()).muteChat({ chat: call.args[0] ?? "", durationMs });
       await ctx.emit(call, result, () =>
-        durationMs === null ? "Unmuted." : `Muted for ${String(call.opts.for)}.`,
+        durationMs === null
+          ? t("cliData.actions.unmuted")
+          : t("cliData.actions.muted", { duration: String(call.opts.for) }),
       );
     },
   );
@@ -84,34 +90,36 @@ export function registerActions(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("archive")
-      .description("Archive a chat (use --off to unarchive)")
-      .argument("<chat>", "JID, phone number or name")
-      .option("--off", "unarchive instead"),
+      .description(t("cliData.actions.archiveDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
+      .option("--off", t("cliData.actions.unarchiveOption")),
     async (call) => {
       const result = await (await ctx.api()).archiveChat({
         chat: call.args[0] ?? "",
         archived: !call.opts.off,
       });
-      await ctx.emit(call, result, () => (call.opts.off ? "Unarchived." : "Archived."));
+      await ctx.emit(call, result, () =>
+        call.opts.off ? t("cliData.actions.unarchived") : t("cliData.actions.archived"),
+      );
     },
   );
 
   ctx.action(
     program
       .command("typing")
-      .description('Show "typing..." (or "recording...") in a chat; the other person sees it')
-      .argument("<chat>", "JID, phone number or name")
+      .description(t("cliData.actions.typingDescription"))
+      .argument("<chat>", t("cliData.actions.chatArg"))
       .argument("[state]", `${TYPING_STATES.join(" | ")}`, "composing"),
     async (call) => {
       const state = call.args[1] ?? "composing";
       if (!TYPING_STATES.includes(state as (typeof TYPING_STATES)[number])) {
-        throw new UsageError(`state must be one of ${TYPING_STATES.join(", ")}`);
+        throw new UsageError(t("cliData.actions.typingStateInvalid", { states: TYPING_STATES.join(", ") }));
       }
       const result = await (await ctx.api()).setTyping({
         chat: call.args[0] ?? "",
         state: state as (typeof TYPING_STATES)[number],
       });
-      await ctx.emit(call, result, () => `Typing state: ${state}.`);
+      await ctx.emit(call, result, () => t("cliData.actions.typingState", { state }));
     },
   );
 }

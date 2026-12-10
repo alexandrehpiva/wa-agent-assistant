@@ -191,11 +191,12 @@ function request(over: Partial<RunnerRequest> = {}): RunnerRequest {
 /** Which folders the fake `claude` was launched with, in order (`null` = `~/.claude`). */
 const spawnedDirs = () => fake.spawns().map((spawn) => spawn.configDir);
 
-function usageBlock(id: string, until: number): void {
+/** `identity`: the real account behind the folder when the router recorded the block (`null` = an older row). */
+function usageBlock(id: string, until: number, identity: string | null = null): void {
   const spec = specById(id);
   store.backends.recordBlock(
     { account: accountOf(spec), backendId: id },
-    { reason: "usage_limit", until, failure: "usage_limit" },
+    { reason: "usage_limit", until, failure: "usage_limit", identity },
   );
 }
 
@@ -233,7 +234,7 @@ describe("duplicate accounts count as one", () => {
     const queue = queueWith({ identity: true });
     const reset = clock.now() + HOUR_MS;
 
-    usageBlock("claude-1", reset);
+    usageBlock("claude-1", reset, HASH_A);
 
     expect(queue.usageBlockedUntil(specById("claude-3"))).toBe(reset);
     expect(queue.usageBlockedUntil(specById("claude-2"))).toBeNull();
@@ -277,7 +278,7 @@ describe("duplicate accounts count as one", () => {
     const queue = queueWith({ registry: true });
     const reset = clock.now() + HOUR_MS;
 
-    usageBlock("claude-3", reset);
+    usageBlock("claude-3", reset, HASH_A);
 
     expect(queue.usageBlockedUntil(specById("claude-1"))).toBe(reset);
     expect(queue.usageBlockedUntil(specById("claude-2"))).toBeNull();

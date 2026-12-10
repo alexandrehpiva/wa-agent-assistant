@@ -1,5 +1,6 @@
 /** `wa doctor` lines for the session browser: name and path, resolvable server, enabled or not. */
 import { PLAYWRIGHT_MCP_PACKAGE } from "../core/browser-tools.js";
+import { t } from "../i18n/index.js";
 import type { BrowserSetup } from "./setup.js";
 
 export interface BrowserDoctorLine {
@@ -13,50 +14,54 @@ export function browserDoctorChecks(setup: BrowserSetup): BrowserDoctorLine[] {
   if (!setup.enabled) {
     return [
       {
-        name: "Session browser",
+        name: t("installOps.doctor.sessionBrowser"),
         status: "ok",
-        detail: "disabled (assistant.sessions.browser.enabled is false); sessions have no browser",
+        detail: t("installOps.doctor.disabled"),
       },
     ];
   }
   const lines: BrowserDoctorLine[] = [];
   if (setup.browser) {
     lines.push({
-      name: "Session browser executable",
+      name: t("installOps.doctor.executableName"),
       status: "ok",
       detail: `${setup.browser.name}: ${setup.browser.executablePath}`,
     });
   } else {
     lines.push({
-      name: "Session browser executable",
+      name: t("installOps.doctor.executableName"),
       status: "warn",
-      detail: `not detected: ${setup.reason ?? "unknown reason"}`,
-      fix: "Set assistant.sessions.browser.executablePath to the path of a Chromium browser.",
+      detail: t("installOps.doctor.executableNotDetected", {
+        reason: setup.reason ?? t("installOps.doctor.unknownReason"),
+      }),
+      fix: t("installOps.doctor.setExecutablePath"),
     });
   }
   if (setup.server) {
     lines.push({
-      name: "Session browser MCP server",
+      name: t("installOps.doctor.mcpServerName"),
       status: "ok",
       detail:
         setup.mcpSource === "local"
-          ? `local install of ${PLAYWRIGHT_MCP_PACKAGE} in ${setup.paths.dir}`
-          : `${PLAYWRIGHT_MCP_PACKAGE} via npx (downloaded on first run)`,
+          ? t("installOps.doctor.localInstall", { package: PLAYWRIGHT_MCP_PACKAGE, dir: setup.paths.dir })
+          : t("installOps.doctor.npxInstall", { package: PLAYWRIGHT_MCP_PACKAGE }),
     });
   } else if (setup.browser) {
     lines.push({
-      name: "Session browser MCP server",
+      name: t("installOps.doctor.mcpServerName"),
       status: "warn",
-      detail: setup.reason ?? "not resolvable",
-      fix: "Install Node with npx on the daemon PATH, or the package in ~/.wa-agent/browser/node_modules.",
+      detail: setup.reason ?? t("installOps.doctor.notResolvable"),
+      fix: t("installOps.doctor.installNodeForNpx"),
     });
   }
   lines.push({
-    name: "Session browser",
+    name: t("installOps.doctor.sessionBrowser"),
     status: setup.available ? "ok" : "warn",
     detail: setup.available
-      ? "enabled: sessions in auto mode get the isolated browser (headless, no login, no stored profile)"
-      : `enabled in the configuration, but unavailable: ${setup.reason ?? "unknown reason"}`,
+      ? t("installOps.doctor.enabledAuto")
+      : t("installOps.doctor.enabledUnavailable", {
+          reason: setup.reason ?? t("installOps.doctor.unknownReason"),
+        }),
   });
   return lines;
 }

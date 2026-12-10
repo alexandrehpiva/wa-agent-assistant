@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Configurable communication language (`en-US` default, `pt-BR`): `language` key in `config.json`, `WA_AGENT_LANG` environment variable, `wa lang` and `wa lang set`, the `/lang` chat command, a "Language" line in `wa doctor` and `wa install --language`. Chat commands and answers are accepted in both languages.
+- Account usage read from the Claude account manager (`cca status --json`): `/usage` shows every account, including the one in the active slot, and falls back to the last measurement with its age.
+- Owner messages are kept while every Claude account is at its limit and resumed at the earliest reset, with one notice to the owner.
+- Last-resort role for gateway backends (for example a Grok model through an OpenAI-compatible gateway), used only after every Claude account has been out for a while; off by default, reported by `wa doctor`.
+- When a short answer (such as "a") is relayed to a session, the question the assistant had asked is attached as context, and the assistant is told to say what the chosen option means.
+
+### Fixed
+
+- A usage block stays with the account that hit it instead of following the slot after an account swap.
+- `/usage` finds the `claude` binary the same way the runner does.
+- Two races in the assistant chain integration tests.
+
 ## [0.1.0] - 2026-12-09
 
 Initial public release.
@@ -47,5 +63,6 @@ Initial public release.
 - TypeScript (strict, ESM) on Node 24 or newer, layered modules that talk through `src/core` contracts with the rule enforced by a test, Biome, Vitest with fakes (no live WhatsApp), madge cycle check, lefthook hooks, Conventional Commits enforced by commitlint, and CI.
 - Documentation: README, MCP reference, assistant guide, configuration reference, troubleshooting, development guide, architecture, security model and encryption runbook.
 
-[Unreleased]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/alexandrehpiva/wa-agent-assistant/releases/tag/v0.1.0

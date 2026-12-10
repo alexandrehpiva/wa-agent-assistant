@@ -34,6 +34,7 @@ import { EnvKey, processEnv, readEnv } from "../core/env.js";
 import { maskJid } from "../core/log-redaction.js";
 import type { Store } from "../core/store.js";
 import { type ActorKind, type PolicyConfig, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { DAEMON_MODULES } from "../modules.js";
 import { OwnerChannel } from "../owner-channel/channel.js";
 import {
@@ -75,6 +76,7 @@ import {
 import { createEnginePolicy } from "./engine-policy.js";
 import { createGateAuthenticator, GateCodeBridge } from "./gate-code.js";
 import { createDeniedRequestMemory } from "./gate-denied-requests.js";
+import { applyLanguage } from "./language-config.js";
 import { acquireDaemonLock } from "./lock.js";
 import { createDaemonLogger } from "./logging.js";
 import { notifyMac } from "./mac-notify.js";
@@ -228,6 +230,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   let assistant: AssistantRuntime | null = null;
   try {
     const loaded = await loadDaemonConfig(paths);
+    applyLanguage(loaded.language);
     const initial = loaded.policy;
     let assistantConfig = loaded.assistant;
     store =
@@ -418,7 +421,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
           runWithGateCode(
             null,
             () => updateOpenList([...assistantConfig.inbox.openSessions, sessionId]).then(() => undefined),
-            { noTerminal: true, requester: OPEN_CARD_REQUESTER },
+            { noTerminal: true, requester: OPEN_CARD_REQUESTER() },
           ),
       },
       ...(options.keychain ? { keychain: options.keychain } : {}),
@@ -486,7 +489,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       return run;
     };
 
-    const adopt = async (next: DaemonConfig): Promise<void> => {
+    const adopt = async (next: EffectiveConfig): Promise<void> => {
       currentPolicy = next.policy;
       policy.replace(next.policy);
       candidate = { policy: next.policy, assistant: next.assistant };
@@ -498,6 +501,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       serialized(async () => {
         const reloaded = await loadDaemonConfig(paths);
         const next: EffectiveConfig = { policy: reloaded.policy, assistant: reloaded.assistant };
+        // The language is outside the approved configuration (never looser): it applies on its own, no dialog.
+        applyLanguage(reloaded.language);
         // Looser than the approved one requires the dialog; if denied it throws and the previous policy stays in force.
         await gate.requireForConfigChange(
           "admin.reload.escalation",
@@ -547,7 +552,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         if (!unchanged) {
           if (askedOnWhatsApp) {
             wa?.sendSelfText({
-              text: "The configuration changed while I was waiting for the code, so I did not change the list of sessions I can open. If you still want to, ask again.",
+              text: t("daemon.main.inboxListChangedWhileWaiting"),
               messageId: newSelfMessageId(),
               purpose: "notice",
             }).catch(() => logger.warn({}, "could not deliver the stale open-list notice to the self chat"));
@@ -587,7 +592,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         if (!unchanged) {
           if (askedOnWhatsApp) {
             wa?.sendSelfText({
-              text: "The configuration changed while I was waiting for the code, so I did not change the assistant groups. If you still want to, ask again.",
+              text: t("daemon.main.groupsChangedWhileWaiting"),
               messageId: newSelfMessageId(),
               purpose: "notice",
             }).catch(() => logger.warn({}, "could not deliver the stale groups notice to the self chat"));
@@ -658,7 +663,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
           if (!unchanged) {
             if (askedOnWhatsApp) {
               wa?.sendSelfText({
-                text: "The configuration changed while I was waiting for the code, so I did not apply the change you confirmed. If you still want it, ask again.",
+                text: t("daemon.main.policyChangedWhileWaiting"),
                 messageId: newSelfMessageId(),
                 purpose: "notice",
               }).catch(() => logger.warn({}, "could not deliver the stale policy notice to the self chat"));

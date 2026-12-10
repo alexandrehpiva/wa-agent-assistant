@@ -7,6 +7,7 @@
 import { formatLocal } from "../agent/daemon-state.js";
 import type { DoctorCheck } from "../cli/doctor.js";
 import type { SqlDatabase } from "../core/sql.js";
+import { t } from "../i18n/index.js";
 import { SqliteWatchStore } from "./store.js";
 import { parseTeamsChatRef } from "./teams/contract.js";
 import { ruleText, safe } from "./text.js";
@@ -36,15 +37,15 @@ function hasTable(db: SqlDatabase, name: string): boolean {
 export function watchDoctorChecks(input: WatchDoctorInput): DoctorCheck[] {
   const { agentDb: db, now } = input;
   if (!db || !hasTable(db, "watch_jobs")) {
-    return [{ name: "Watches", status: "ok", detail: "none yet (tables not created)" }];
+    return [{ name: t("watch.doctor.name"), status: "ok", detail: t("watch.doctor.noneYet") }];
   }
   if (!hasTable(db, "watch_schedule")) {
     return [
       {
-        name: "Watches",
+        name: t("watch.doctor.name"),
         status: "warn",
-        detail: "tables are from version 1",
-        fix: "Restart the daemon once: it upgrades the watch tables.",
+        detail: t("watch.doctor.tablesV1"),
+        fix: t("watch.doctor.restartUpgrade"),
       },
     ];
   }
@@ -54,53 +55,58 @@ export function watchDoctorChecks(input: WatchDoctorInput): DoctorCheck[] {
   const paused = jobs.filter((j) => j.state === "paused");
   const checks: DoctorCheck[] = [
     {
-      name: "Watches",
+      name: t("watch.doctor.name"),
       status: "ok",
-      detail: `${active.length} active, ${paused.length} paused`,
+      detail: t("watch.doctor.counts", { active: active.length, paused: paused.length }),
     },
   ];
   for (const job of paused) {
     if (job.pausedReason === "failures") {
       checks.push({
-        name: `Watch "${safe(job.name)}"`,
+        name: t("watch.doctor.watchName", { name: safe(job.name) }),
         status: "warn",
-        detail: "paused after consecutive failures",
-        fix: `See \`wa watch fires "${job.name}"\` and \`wa agent runs\`; then \`wa watch resume "${job.name}"\`.`,
+        detail: t("watch.doctor.pausedFailures"),
+        fix: t("watch.doctor.fixResume", { name: job.name }),
       });
     }
   }
   for (const job of active) {
     const last = store.lastFire(job.id);
-    const lastText = last ? `last ${last.outcome} at ${formatLocal(last.decidedAt, now)}` : "never fired";
+    const lastText = last
+      ? t("watch.doctor.lastFired", { outcome: last.outcome, time: formatLocal(last.decidedAt, now) })
+      : t("watch.doctor.neverFired");
     const hours =
       job.trigger === "schedule"
         ? ""
-        : `; ${inWindow(job.activeWindow, now) ? "inside" : "outside"} its hours`;
+        : inWindow(job.activeWindow, now)
+          ? t("watch.doctor.insideHours")
+          : t("watch.doctor.outsideHours");
     const parts = [`${job.trigger}/${job.action}`, lastText, ruleText(job) + hours];
     let status: DoctorCheck["status"] = "ok";
     let fix: string | undefined;
     if (job.consecutiveFailures > 0) {
       status = "warn";
-      parts.push(`${job.consecutiveFailures} failure(s) in a row`);
-      fix = `See \`wa watch fires "${job.name}"\` and \`wa agent runs\`.`;
+      parts.push(t("watch.doctor.failuresInRow", { count: job.consecutiveFailures }));
+      fix = t("watch.doctor.seeFires", { name: job.name });
     }
     const stuck = store.openBursts(job.id).filter((b) => b.dueAt < now - STUCK_MS);
     if (stuck.length > 0 && input.daemonRunning) {
       status = "warn";
-      parts.push(`${stuck.length} burst(s) overdue and not handled`);
-      fix = "The watch engine may be stuck: check the daemon log and restart the daemon.";
+      parts.push(t("watch.doctor.stuckBursts", { count: stuck.length }));
+      fix = t("watch.doctor.mayBeStuck");
     }
     const schedule = store.schedule(job.id);
     if (job.trigger === "schedule") {
-      if (schedule?.nextAt) parts.push(`next summary at ${formatLocal(schedule.nextAt, now)}`);
+      if (schedule?.nextAt)
+        parts.push(t("watch.doctor.nextSummary", { time: formatLocal(schedule.nextAt, now) }));
       if (schedule?.nextAt && schedule.nextAt < now - STUCK_MS && input.daemonRunning) {
         status = "warn";
-        parts.push("summary overdue");
-        fix = "The watch engine may be stuck: check the daemon log and restart the daemon.";
+        parts.push(t("watch.doctor.summaryOverdue"));
+        fix = t("watch.doctor.mayBeStuck");
       }
     }
     checks.push({
-      name: `Watch "${safe(job.name)}"`,
+      name: t("watch.doctor.watchName", { name: safe(job.name) }),
       status,
       detail: parts.join("; "),
       ...(fix ? { fix } : {}),
@@ -118,12 +124,16 @@ export function watchDoctorChecks(input: WatchDoctorInput): DoctorCheck[] {
       .get(cursor, now - CURSOR_LAG_MS) as { n: number };
     checks.push(
       Number(row.n) === 0
-        ? { name: "Watch cursor", status: "ok", detail: `up to date (seq ${cursor})` }
+        ? {
+            name: t("watch.doctor.cursorName"),
+            status: "ok",
+            detail: t("watch.doctor.cursorUpToDate", { seq: cursor }),
+          }
         : {
-            name: "Watch cursor",
+            name: t("watch.doctor.cursorName"),
             status: "warn",
-            detail: `${row.n} message(s) older than 10 min are past the cursor (seq ${cursor})`,
-            fix: "The watch engine is not reading new messages: check the daemon log and restart the daemon.",
+            detail: t("watch.doctor.cursorLag", { count: Number(row.n), seq: cursor }),
+            fix: t("watch.doctor.cursorHint"),
           },
     );
   }
@@ -156,31 +166,30 @@ function teamsSourceChecks(
     const info = store.teamsSourceInfo(account);
     const parts = [
       info.lastBatchAt === null
-        ? "no batch received yet"
-        : `last batch at ${formatLocal(info.lastBatchAt, now)}`,
-      `${info.eventsSeen} event(s) seen`,
+        ? t("watch.doctor.noBatchYet")
+        : t("watch.doctor.lastBatch", { time: formatLocal(info.lastBatchAt, now) }),
+      t("watch.doctor.eventsSeen", { count: info.eventsSeen }),
     ];
     let fix: string | undefined;
     if (info.notices.includes("login_expired")) {
-      parts.push("login expired");
-      fix = `Only you can sign in again: run \`teams login ${account} --reauth\`; the watch resumes by itself.`;
+      parts.push(t("watch.doctor.loginExpired"));
+      fix = t("watch.doctor.loginFix", { account });
     }
     if (info.notices.includes("start_failed")) {
-      parts.push("the reader could not start");
-      fix ??= `Check that \`teams\` is installed and runs (\`teams status --account ${account}\`); if it is not on the daemon's PATH, set assistant.watch.teamsCommand to its absolute path.`;
+      parts.push(t("watch.doctor.startFailed"));
+      fix ??= t("watch.doctor.startFailedFix", { account });
     }
     if (info.notices.includes("contract_changed")) {
-      parts.push("the reader speaks an unknown contract version");
-      fix ??=
-        "Update the Teams CLI (`teams`) and wa-agent-assistant to compatible versions, then restart the daemon.";
+      parts.push(t("watch.doctor.contractChanged"));
+      fix ??= t("watch.doctor.contractFix");
     }
     const silentSince = info.lastBatchAt ?? activeSince;
     if (daemonRunning && now - silentSince > TEAMS_SILENT_MS) {
-      parts.push("no batch for more than 5 min");
-      fix ??= "The Teams reader may be stuck: check the daemon log and restart the daemon.";
+      parts.push(t("watch.doctor.silentBatch"));
+      fix ??= t("watch.doctor.readerMayBeStuck");
     }
     checks.push({
-      name: `Teams source ${account}`,
+      name: t("watch.doctor.teamsSourceName", { account }),
       status: fix ? "warn" : "ok",
       detail: parts.join("; "),
       ...(fix ? { fix } : {}),

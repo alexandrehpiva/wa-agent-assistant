@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PROMPT_TEMPLATES, PromptSituation } from "../../src/agent/approvals/prompts.js";
 import { SqliteAgentStore } from "../../src/agent/store/agent-store.js";
-import { TAINTED_ASSISTANT_LABEL } from "../../src/agent/trusted-history.js";
+import { taintedAssistantLabel } from "../../src/agent/trusted-history.js";
 import { AudioPipeline } from "../../src/audio/pipeline.js";
 import { DaemonClient } from "../../src/client/daemon-client.js";
 import type {
@@ -37,6 +37,7 @@ import { approvedConfigPath, saveApprovedConfig } from "../../src/daemon/approve
 import { loadDaemonConfig } from "../../src/daemon/config.js";
 import { type DaemonHandle, type StartDaemonOptions, startDaemon } from "../../src/daemon/main.js";
 import { resolveDaemonPaths } from "../../src/daemon/paths.js";
+import cards from "../../src/i18n/catalog/en-US/approvals-cards.js";
 import { ensureKeyFile, signEnvelope } from "../../src/inbox/envelope.js";
 import { runHook } from "../../src/inbox/hook-cli.js";
 import { counterAt, hotp } from "../../src/secrets/totp.js";
@@ -55,6 +56,8 @@ import { approvingPresence, denyingPresence } from "../helpers/presence.js";
 const SELF_JID = "5511900000000@s.whatsapp.net";
 /** Guard for fact waits (see `waitFor`). */
 const WAIT_GUARD_MS = 10_000;
+/** The daemon picks one of several wordings for the "sensitive, too old" notice; any of them is the right answer. */
+const SENSITIVE_REVIVAL_NOTICES: ReadonlySet<string> = new Set(Object.values(cards.prompts.revivalSensitive));
 const OTHER_JID = "5511911111111@s.whatsapp.net";
 
 type Handler = (req: ClaudeRunRequest, ctx: RunContext) => Promise<Partial<ClaudeRunResult>>;
@@ -1034,6 +1037,8 @@ describe("delegation, unlock and notice wiring (in process, fakes only)", () => 
       delegated: "readonly",
     });
     await waitFor(() => e.runner.requests.length >= 2, "the wake run");
+    // The wake run starts while the notify call is still returning to the first run: wait for its answer, a fact.
+    await waitFor(() => first, "the first run to get the notify answer");
     expect(first).toMatchObject({ accepted: true });
 
     const wake = e.runner.requests[1] as ClaudeRunRequest;
@@ -1135,7 +1140,7 @@ describe("approval revival (in process, fakes only)", () => {
       () =>
         sentTexts(e)
           .slice(sentBefore)
-          .find((m) => /sensitive/.test(m.text)),
+          .find((m) => SENSITIVE_REVIVAL_NOTICES.has(m.text)),
       "the sensitive notice",
     );
     expect(notice.text).toMatch(/ask/i);
@@ -1671,6 +1676,77 @@ describe("context of a message passed on to a session (in process, fakes only)",
     expect(shown.indexOf("<<<MESSAGE")).toBeLessThan(shown.indexOf("<<<CONTEXT"));
   });
 
+  const ASSISTANT_QUESTION =
+    "Found two ways to organize the cloud inventory.\na) one skill per provider\nb) one single skill for all of them\nWhich one do you want?";
+
+  /** The assistant answers the owner with `text` (a reply the daemon records as its own) and the turn ends. */
+  async function assistantSays(e: Env, text: string): Promise<void> {
+    let done = false;
+    e.runner.handlers.push(async () => {
+      done = true;
+      return { text };
+    });
+    deliver(e, phoneMessage("organize the inventory"));
+    await waitFor(() => done && sentTexts(e).some((m) => m.text.includes(text.slice(0, 20))), "the reply");
+    await waitForRunsEnded(e, 1);
+  }
+
+  it("Given the assistant asked the owner a question with options, when the owner answers just 'a' and the model passes it to a session without any context, then the session gets 'a' together with the question and the options from the daemon record", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    await assistantSays(e, ASSISTANT_QUESTION);
+
+    const seen = await passOn(e, "a", {});
+
+    expect(seen.sent).toMatchObject({ ok: true, origin: "owner_chat" });
+    const [envelope] = pendingOf(e);
+    expect(envelope).toMatchObject({ origin: "owner_chat", body: "a" });
+    expect(modelBlock(envelope)).toBeUndefined();
+    const block = daemonBlock(envelope)?.text ?? "";
+    expect(block).toMatch(
+      /^The owner may be answering this question, which the assistant asked them just before/,
+    );
+    expect(block).toContain("a) one skill per provider");
+    expect(block).toContain("b) one single skill for all of them");
+    expect(block).toContain("Which one do you want?");
+    // What the session sees: the owner's word as it is, and the question in its own labeled block.
+    const shown = hookText(e);
+    expect(shown).toMatch(/<<<MESSAGE \S+ \(owner text, unaltered\)>>>\na\n<<<END \S+>>>/);
+    expect(shown).toContain("a) one skill per provider");
+    expect(shown).toContain("context attached by the daemon");
+  });
+
+  it("Given the same pending question, when the model also writes what option 'a' means, then both blocks reach the session: the model meaning and the daemon question", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    await assistantSays(e, ASSISTANT_QUESTION);
+
+    await passOn(e, "a", { context: "The owner chose a) one skill per provider." });
+
+    const [envelope] = pendingOf(e);
+    expect(modelBlock(envelope)?.text).toBe("The owner chose a) one skill per provider.");
+    expect(daemonBlock(envelope)?.text).toContain("Which one do you want?");
+  });
+
+  it("Given a normal long message and no pending question, when it is passed to the session, then it goes exactly as before: no daemon block", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    const long =
+      "Please review the retry policy of the billing worker and tell me which jobs can be replayed safely after a crash, with the reasons for each one.";
+
+    await passOn(e, long, {});
+
+    const [envelope] = pendingOf(e);
+    expect(envelope).toMatchObject({ origin: "owner_chat", body: long });
+    expect(envelope?.contexts).toEqual([]);
+  });
+
+  it("Given the assistant's last reply was a statement and not a question, when the owner's next message is passed to a session, then no assistant question is attached", async () => {
+    const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
+    await assistantSays(e, "Done, the inventory was organized by provider.");
+
+    await passOn(e, "a", {});
+
+    expect(daemonBlock(pendingOf(e)[0])).toBeUndefined();
+  });
+
   it("Given a notice of the target older than one hour, when the owner sends a short message to it, then no daemon context is attached", async () => {
     const e = await boot(approvingPresence(), contextConfig, {}, (home) => addSession(home, "railway"));
     insertNotice(e, { sessionId: SESSION_ID, text: "aviso velho", receivedAt: Date.now() - 61 * 60_000 });
@@ -2077,7 +2153,7 @@ describe("rotation of a tainted main conversation (in process, fakes only)", () 
     expect(e.runner.requests[1]?.prompt).toContain("<recent_history>");
     expect(e.runner.requests[1]?.prompt).toContain("list my sessions");
     // The "listed" reply of the tainted turn comes back as data; the turn that receives it becomes tainted.
-    expect(e.runner.requests[1]?.prompt).toContain(TAINTED_ASSISTANT_LABEL);
+    expect(e.runner.requests[1]?.prompt).toContain(taintedAssistantLabel());
     expect(second.inbox).toMatchObject({ ok: true, origin: "owner_chat" });
     // The first code request (id proposed by the model) is already waiting for the owner's code; the second
     // does not open another request on top, and the owner was told only once, with the real session name.
@@ -2118,7 +2194,7 @@ describe("rotation of a tainted main conversation (in process, fakes only)", () 
     await waitForRunsEnded(e, 2);
 
     const prompt = e.runner.requests[1]?.prompt ?? "";
-    expect(prompt).toContain(TAINTED_ASSISTANT_LABEL);
+    expect(prompt).toContain(taintedAssistantLabel());
     expect(asked).toMatchObject({ target: { name: "railway" } });
     const after = sentTexts(e).slice(before);
     expect(after).toHaveLength(1);
@@ -2534,9 +2610,14 @@ describe("rotation of a tainted main conversation (in process, fakes only)", () 
         },
       }),
     );
-    await waitForRunsEnded(e, 2);
+    // The voice note makes three runs in all: the tainted first turn, the transcript fix and the voice turn. Counting
+    // only two returned once the fix ended, and the next message then joined the voice turn's batch under load.
+    const assistantReply = await waitFor(
+      () => sentTexts(e).find((m) => m.text.includes("Vou mandar.")),
+      "the voice turn's reply",
+    );
+    await waitForRunsEnded(e, 3);
     expect(boxBodies(e)).toEqual([]);
-    const assistantReply = sentTexts(e).find((m) => m.text.includes("Vou mandar."));
 
     let prompt = "";
     let laundered: unknown;
@@ -3312,7 +3393,7 @@ describe("the thread of the conversation survives rotation", () => {
     expect(prompt2).toContain(`owner: How is the ${ACME_NAME} session going?`);
     expect(prompt2).toContain("answered the owner in a turn that read third-party content");
     // The reply of the tainted turn comes back, but marked as data, and taints the turn that receives it.
-    expect(prompt2).toContain(`${TAINTED_ASSISTANT_LABEL}: TAINTED-RUN-TEXT`);
+    expect(prompt2).toContain(`${taintedAssistantLabel()}: TAINTED-RUN-TEXT`);
     // A direct send asks for the box by default (without the owner's request declared).
     expect(JSON.stringify(second.mcpDirect)).toContain("inbox_by_default");
     expect(JSON.stringify(second.acmeDirect)).toContain("inbox_by_default");

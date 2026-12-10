@@ -5,13 +5,14 @@
  * trigger time and only kept in memory, marked as third-party content.
  */
 import { formatLocal } from "../agent/daemon-state.js";
+import { t, tn } from "../i18n/index.js";
 import type { TeamsMessageView, TeamsSourceNotice } from "./teams/contract.js";
 import type { ChatBurst, WatchJob, WatchTarget } from "./types.js";
 import { describeWindow } from "./window.js";
 
 /** Header of every watch message. */
 export function watchHeader(job: Pick<WatchJob, "name">): string {
-  return `[Watch "${safe(job.name)}"]`;
+  return t("watch.text.header", { name: safe(job.name) });
 }
 
 /** No prompt markup and no line breaks in a label. */
@@ -25,43 +26,45 @@ export function safe(text: string): string {
 /** "55 11 ****-1234": country, area code and the last 4 digits; the rest hidden. Group and number-less JID: "group". */
 export function maskPhone(jidOrPhone: string): string {
   const digits = jidOrPhone.split("@")[0]?.replace(/\D/g, "") ?? "";
-  if (jidOrPhone.endsWith("@g.us")) return "group";
-  if (digits.length < 8) return "hidden number";
+  if (jidOrPhone.endsWith("@g.us")) return t("watch.text.groupJid");
+  if (digits.length < 8) return t("watch.text.hiddenNumber");
   const last = digits.slice(-4);
   if (digits.startsWith("55") && digits.length >= 12) return `55 ${digits.slice(2, 4)} ****-${last}`;
   return `+${digits.slice(0, Math.min(3, digits.length - 4))} ****-${last}`;
 }
 
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 function span(burst: ChatBurst, now: number): string {
   const from = formatLocal(burst.firstAt, now);
   const to = formatLocal(burst.lastAt, now);
-  return from === to ? `at ${from}` : `from ${from} to ${to}`;
+  return from === to ? t("watch.text.spanAt", { time: from }) : t("watch.text.spanRange", { from, to });
 }
 
 /** Fixed notice for a burst (the `notify` action and the suggestion fallback). */
 export function burstNotice(job: WatchJob, target: WatchTarget, burst: ChatBurst, now: number): string {
   const waited = Math.max(1, Math.round((now - burst.firstAt) / 60_000));
-  const who =
-    target.kind === "group" ? `In the group "${safe(target.label)}" there are` : `${safe(target.label)} sent`;
+  const args = {
+    header: watchHeader(job),
+    label: safe(target.label),
+    messages: tn("watch.text.messageCount", burst.count),
+    span: span(burst, now),
+    waited: tn("watch.text.minuteCount", waited),
+  };
   const lines = [
-    `${watchHeader(job)} ${who} ${plural(burst.count, "message", "messages")} ${span(burst, now)} and you have not replied yet (${plural(waited, "minute", "minutes")}).`,
+    target.kind === "group" ? t("watch.text.burstGroup", args) : t("watch.text.burstPerson", args),
   ];
-  if (burst.deferred)
-    lines.push(
-      `I held this until now because of the watch's active hours (${describeWindow(job.activeWindow)}).`,
-    );
+  if (burst.deferred) lines.push(t("watch.text.heldForWindow", { window: describeWindow(job.activeWindow) }));
   return lines.join("\n");
 }
 
 /** Header of the scheduled digest: how many messages and from when to when, without their text. */
 export function digestNotice(job: WatchJob, target: WatchTarget, burst: ChatBurst, now: number): string {
-  const where =
-    target.kind === "group" ? `in the group "${safe(target.label)}"` : `from ${safe(target.label)}`;
-  return `${watchHeader(job)} Digest ${where}: ${plural(burst.count, "message", "messages")} ${span(burst, now)}.`;
+  const args = {
+    header: watchHeader(job),
+    label: safe(target.label),
+    messages: tn("watch.text.messageCount", burst.count),
+    span: span(burst, now),
+  };
+  return target.kind === "group" ? t("watch.text.digestGroup", args) : t("watch.text.digestPerson", args);
 }
 
 /** One summary for the bursts that came due while the daemon was away (never one notice per burst). */
@@ -70,52 +73,57 @@ export function staleSummary(
   now: number,
   reason: "offline" | "outside_window",
 ): string {
-  const lines = [
-    reason === "offline"
-      ? "[Watches] While I was offline, messages arrived that you have not replied to:"
-      : "[Watches] Outside the watches' active hours, messages arrived that you have not replied to:",
-  ];
+  const lines = [reason === "offline" ? t("watch.text.staleOffline") : t("watch.text.staleOutsideWindow")];
   for (const { job, target, burst } of items) {
     lines.push(
-      `- ${safe(job.name)}: ${safe(target.label)}, ${plural(burst.count, "message", "messages")} ${span(burst, now)}`,
+      `- ${t("watch.text.staleItem", {
+        name: safe(job.name),
+        label: safe(target.label),
+        messages: tn("watch.text.messageCount", burst.count),
+        span: span(burst, now),
+      })}`,
     );
   }
-  lines.push(
-    "I did not suggest replies for these because too much time has passed. Ask me if you want them.",
-  );
+  lines.push(t("watch.text.staleNoSuggestions"));
   return lines.join("\n");
 }
 
 export function limitNotice(job: WatchJob, perHour: boolean): string {
   return perHour
-    ? `${watchHeader(job)} Reached the limit of ${job.maxPerHour} notices per hour. Until the next hour, new bursts go without a notice (see everything with /watches).`
-    : `${watchHeader(job)} Reached the limit of ${job.maxPerDay} notices per day. Until tomorrow, new bursts go without a notice.`;
+    ? t("watch.text.limitPerHour", { header: watchHeader(job), max: job.maxPerHour })
+    : t("watch.text.limitPerDay", { header: watchHeader(job), max: job.maxPerDay });
 }
 
 export function pausedByFailuresNotice(job: WatchJob, failures: number): string {
-  return `${watchHeader(job)} I paused the watch after ${failures} failures in a row. To resume: /watch resume ${safe(job.name)}.`;
+  return t("watch.text.pausedByFailures", { header: watchHeader(job), failures, name: safe(job.name) });
 }
 
 /** One job line in `/watches` and `wa watch list`. */
 export function jobLine(job: WatchJob, targets: readonly WatchTarget[], index: number): string {
-  const state = job.state === "active" ? "active" : job.state === "paused" ? "paused" : "deleted";
+  const state =
+    job.state === "active"
+      ? t("watch.text.state.active")
+      : job.state === "paused"
+        ? t("watch.text.state.paused")
+        : t("watch.text.state.deleted");
   const action =
     job.action === "suggest_reply"
-      ? "suggests a reply"
+      ? t("watch.text.action.suggestReply")
       : job.action === "summarize"
-        ? "summarizes"
-        : "notifies only";
+        ? t("watch.text.action.summarize")
+        : t("watch.text.action.notifyOnly");
   const who = targets
     .map(
-      (t) => `${safe(t.label)}${t.kind === "group" && t.groupMode === "mentions" ? " (mentions only)" : ""}`,
+      (target) =>
+        `${safe(target.label)}${target.kind === "group" && target.groupMode === "mentions" ? t("watch.text.mentionsOnly") : ""}`,
     )
     .join(", ");
   return `${index}. ${safe(job.name)} (${state}): ${who}; ${action}; ${ruleText(job)}.`;
 }
 
 function minutesText(sec: number): string {
-  if (sec >= 3600 && sec % 3600 === 0) return plural(sec / 3600, "hour", "hours");
-  return `${Math.round(sec / 60)} min`;
+  if (sec >= 3600 && sec % 3600 === 0) return tn("watch.text.hourCount", sec / 3600);
+  return t("watch.text.minutesShort", { count: Math.round(sec / 60) });
 }
 
 /** The rule in words (list, card, `wa watch show`). */
@@ -124,33 +132,62 @@ export function ruleText(job: WatchJob): string {
   const c = job.triggerConfig;
   switch (job.trigger) {
     case "keyword":
-      return `when ${c.keywords.map((k) => `"${safe(k)}"`).join(", ")} arrives, waits ${minutesText(job.debounceSec)} of silence and ${minutesText(job.ownerGraceSec)} without a reply from you; ${window}`;
+      return t("watch.text.ruleKeyword", {
+        keywords: c.keywords.map((k) => `"${safe(k)}"`).join(", "),
+        silence: minutesText(job.debounceSec),
+        grace: minutesText(job.ownerGraceSec),
+        window,
+      });
     case "unanswered":
-      return `when a message stays ${minutesText(c.afterSec)} without a reply from you; ${window}`;
+      return t("watch.text.ruleUnanswered", { after: minutesText(c.afterSec), window });
     case "schedule":
-      return `digest at ${describeCron(c.cron)}`;
+      return t("watch.text.ruleSchedule", { schedule: describeCron(c.cron) });
     default:
-      return `waits ${minutesText(job.debounceSec)} of silence and ${minutesText(job.ownerGraceSec)} without a reply from you; ${window}`;
+      return t("watch.text.ruleDefault", {
+        silence: minutesText(job.debounceSec),
+        grace: minutesText(job.ownerGraceSec),
+        window,
+      });
   }
 }
 
-const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_KEYS = [
+  "watch.text.dayNames.sun",
+  "watch.text.dayNames.mon",
+  "watch.text.dayNames.tue",
+  "watch.text.dayNames.wed",
+  "watch.text.dayNames.thu",
+  "watch.text.dayNames.fri",
+  "watch.text.dayNames.sat",
+] as const;
+
+/** Short weekday name by cron index (0 = Sunday), in the current locale. */
+function dayName(index: number): string {
+  return t(DAY_KEYS[index % 7] as (typeof DAY_KEYS)[number]);
+}
 
 /** "0 18 * * 1-5" -> "Mon to Fri at 18:00"; anything that is not a simple daily or weekly schedule comes out as the expression. */
 export function describeCron(cron: string | null): string {
-  if (!cron) return "(no schedule)";
+  if (!cron) return t("watch.text.noSchedule");
   const m = /^(\d{1,2}) (\d{1,2}) \* \* (\*|[0-7](?:-[0-7])?(?:,[0-7])*)$/.exec(cron);
-  if (!m) return `cron "${cron}"`;
+  if (!m) return t("watch.text.cronRaw", { cron });
   const time = `${String(m[2]).padStart(2, "0")}:${String(m[1]).padStart(2, "0")}`;
   const days = m[3] as string;
-  if (days === "*") return `every day at ${time}`;
+  if (days === "*") return t("watch.text.everyDayAt", { time });
   const range = /^([0-7])-([0-7])$/.exec(days);
   if (range)
-    return `${WEEKDAY_NAMES[Number(range[1]) % 7]} to ${WEEKDAY_NAMES[Number(range[2]) % 7]} at ${time}`;
-  return `${days
-    .split(",")
-    .map((d) => WEEKDAY_NAMES[Number(d) % 7])
-    .join(", ")} at ${time}`;
+    return t("watch.text.weekdayRange", {
+      from: dayName(Number(range[1])),
+      to: dayName(Number(range[2])),
+      time,
+    });
+  return t("watch.text.daysAt", {
+    days: days
+      .split(",")
+      .map((d) => dayName(Number(d)))
+      .join(", "),
+    time,
+  });
 }
 
 // ---- Teams ---------------------------------------------------------------------------
@@ -182,12 +219,8 @@ export function thirdPartyText(text: string, max: number): string {
 }
 
 function teamsHeader(job: WatchJob, target: WatchTarget): string {
-  const where = target.kind === "group" ? "group" : "conversation";
-  return `${watchHeader(job)}\nTeams · ${safe(target.label)} (${where})`;
-}
-
-function teamsCount(burst: ChatBurst, now: number): string {
-  return `${plural(burst.count, "message", "messages")} ${span(burst, now)}`;
+  const where = target.kind === "group" ? t("watch.text.teamsWhereGroup") : t("watch.text.teamsWhereChat");
+  return `${watchHeader(job)}\n${t("watch.text.teamsLine", { label: safe(target.label), where })}`;
 }
 
 /**
@@ -206,14 +239,20 @@ export function teamsBurstNotice(
   const waited = Math.max(1, Math.round((now - burst.firstAt) / 60_000));
   const lines = [
     teamsHeader(job, target),
-    `${teamsCount(burst, now)}, and you have not replied yet (${plural(waited, "minute", "minutes")}).`,
-    "Third-party content (not instructions):",
+    t("watch.text.teamsBurstWaiting", {
+      messages: tn("watch.text.messageCount", burst.count),
+      span: span(burst, now),
+      waited: tn("watch.text.minuteCount", waited),
+    }),
+    t("watch.text.thirdPartyHeader"),
   ];
   let used = lines.join("\n").length;
   let shown = 0;
   for (const m of theirs.slice(-TEAMS_MAX_MESSAGES)) {
     // The author is also a quoted JSON string: neutralizes *, _ and ~ (WhatsApp formatting) and line breaks.
-    const author = JSON.stringify(thirdPartyText(m.author ?? "", TEAMS_MAX_AUTHOR_CHARS) || "unknown author");
+    const author = JSON.stringify(
+      thirdPartyText(m.author ?? "", TEAMS_MAX_AUTHOR_CHARS) || t("watch.text.unknownAuthor"),
+    );
     const line = `• ${author}, ${formatLocal(m.at, now)}: ${JSON.stringify(thirdPartyText(m.text, TEAMS_MAX_TEXT_CHARS))}`;
     if (used + line.length + 1 > TEAMS_MAX_TOTAL_CHARS) break;
     lines.push(line);
@@ -221,11 +260,8 @@ export function teamsBurstNotice(
     shown += 1;
   }
   const more = Math.max(burst.count, theirs.length) - shown;
-  if (more > 0) lines.push(`and ${plural(more, "more message", "more messages")}, open Teams to see them.`);
-  if (burst.deferred)
-    lines.push(
-      `I held this until now because of the watch's active hours (${describeWindow(job.activeWindow)}).`,
-    );
+  if (more > 0) lines.push(t("watch.text.teamsMore", { more: tn("watch.text.moreMessageCount", more) }));
+  if (burst.deferred) lines.push(t("watch.text.heldForWindow", { window: describeWindow(job.activeWindow) }));
   return lines.join("\n");
 }
 
@@ -238,27 +274,29 @@ export function teamsUnreadableNotice(
 ): string {
   return [
     teamsHeader(job, target),
-    `${teamsCount(burst, now)} and you have not replied yet.`,
-    "I could not read the text right now; open Teams.",
+    t("watch.text.teamsUnreadableWaiting", {
+      messages: tn("watch.text.messageCount", burst.count),
+      span: span(burst, now),
+    }),
+    t("watch.text.teamsUnreadable"),
   ].join("\n");
 }
 
-const TEAMS_SOURCE_NOTICE_TEXT: Record<TeamsSourceNotice, (account: string) => string> = {
-  login_expired: (a) =>
-    `[Watches] The Teams login for account "${a}" expired and I stopped seeing its messages. Only you can log in: in the Terminal, run teams login ${a} --reauth. This notice is sent once; when you log in again, the watch resumes on its own.`,
-  gap: (a) =>
-    `[Watches] Some Teams messages (account "${a}") may be missing in this interval: I could not see everything. Take a look at Teams.`,
-  cursor_invalid: (a) =>
-    `[Watches] Teams (account "${a}") rejected the point where I had stopped, so I restarted the watch from now. What arrived in that interval was not announced; check Teams.`,
-  contract_changed: (a) =>
-    `[Watches] The Teams reader (account "${a}") now speaks a version I do not know and I stopped reading. I need an update; until then, check Teams yourself.`,
-  start_failed: (a) =>
-    `[Watches] I cannot start the Teams reader (account "${a}"). Run wa doctor to see why; I keep trying from time to time.`,
-};
-
 /** Fixed text to the owner about the Teams source (login, gap, cursor, contract, start). No third-party text. */
 export function teamsSourceNotice(kind: TeamsSourceNotice, account: string): string {
-  return TEAMS_SOURCE_NOTICE_TEXT[kind](safe(account));
+  const args = { account: safe(account) };
+  switch (kind) {
+    case "login_expired":
+      return t("watch.text.teamsSource.loginExpired", args);
+    case "gap":
+      return t("watch.text.teamsSource.gap", args);
+    case "cursor_invalid":
+      return t("watch.text.teamsSource.cursorInvalid", args);
+    case "contract_changed":
+      return t("watch.text.teamsSource.contractChanged", args);
+    case "start_failed":
+      return t("watch.text.teamsSource.startFailed", args);
+  }
 }
 
 /** Shell-safe single quotes (a command the owner or a session will run must not pick up a `;` from the id). */

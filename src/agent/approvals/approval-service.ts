@@ -24,6 +24,7 @@ import type {
   Tier,
 } from "../../core/agent-ports.js";
 import { jidKind } from "../../core/jid.js";
+import { t } from "../../i18n/index.js";
 import { defaultRedactor, type Redactor } from "../reply/redactor.js";
 import type { LateReplyNotifier } from "./late-reply-notice.js";
 import type { LateReplyEnd } from "./notice-texts.js";
@@ -454,7 +455,7 @@ export class DefaultApprovalService implements ApprovalService {
     const run = this.opts.runs.getRun(req.runId);
     if (!run?.active) {
       this.audit({ kind: "run_inactive", ...base });
-      return deny("This run is no longer active.");
+      return deny(t("approvalsFlow.approvalService.runInactive"));
     }
 
     // Anti-oracle: the request must match a `tool_use` the runner saw in this run.
@@ -465,12 +466,12 @@ export class DefaultApprovalService implements ApprovalService {
         ...base,
         detail: seen ? "name or input mismatch" : "unknown tool_use_id",
       });
-      return deny("This permission request does not match a tool call of this run.");
+      return deny(t("approvalsFlow.approvalService.fabricatedRequest"));
     }
     const useKey = `${req.runId}:${req.toolUseId}`;
     if (this.usedToolUses.has(useKey)) {
       this.audit({ kind: "fabricated", ...base, detail: "tool_use_id already decided" });
-      return deny("This tool call already has a decision.");
+      return deny(t("approvalsFlow.approvalService.alreadyDecided"));
     }
     this.usedToolUses.add(useKey);
 
@@ -486,11 +487,11 @@ export class DefaultApprovalService implements ApprovalService {
 
     if (verdict.hardDenyReason) {
       this.audit({ kind: "hard_denied", ...tierBase, detail: verdict.hardDenyReason });
-      return deny(`Denied by the safety policy: ${verdict.hardDenyReason}.`);
+      return deny(t("approvalsFlow.approvalService.hardDenied", { reason: verdict.hardDenyReason }));
     }
     if (verdict.tier === "T3") {
       this.audit({ kind: "tier_denied", ...tierBase, detail: verdict.reason });
-      return deny("This action is not available to the assistant. The owner can do it from a terminal.");
+      return deny(t("approvalsFlow.approvalService.tierDenied"));
     }
     if (verdict.tier === "T0" || verdict.tier === "T1") {
       this.audit({ kind: "auto_allowed", ...tierBase, detail: verdict.reason });
@@ -616,16 +617,16 @@ export class DefaultApprovalService implements ApprovalService {
 
     if (now < this.lockedUntil) {
       this.audit({ kind: "locked", ...audit, detail: "too many wrong codes" });
-      return deny("Approvals are paused after repeated wrong codes.");
+      return deny(t("approvalsFlow.approvalService.locked"));
     }
     if (this.pendingOf(req.runId).length >= this.maxPendingPerRun) {
       this.audit({ kind: "rate_limited", ...audit, detail: "pending per run" });
-      return deny("Too many approvals are waiting for the owner in this run.");
+      return deny(t("approvalsFlow.approvalService.pendingPerRun"));
     }
     this.createdAt = this.createdAt.filter((t) => now - t < 3_600_000);
     if (this.createdAt.length >= this.maxPerHour) {
       this.audit({ kind: "rate_limited", ...audit, detail: "per hour" });
-      return deny("Too many approval requests in the last hour.");
+      return deny(t("approvalsFlow.approvalService.perHour"));
     }
     this.createdAt.push(now);
 
@@ -688,13 +689,16 @@ export class DefaultApprovalService implements ApprovalService {
     // Redaction protects the chat from secrets, but it must not hide from the owner what will be sent: warn.
     const summaryText =
       summarized.redactions > 0
-        ? `${summarized.text} [WARNING: ${summarized.redactions} secret-like value(s) are hidden in this summary but will be sent exactly as written]`
+        ? t("approvalsFlow.approvalService.summaryWarning", {
+            summary: summarized.text,
+            redactions: summarized.redactions,
+          })
         : summarized.text;
     record.summary = summaryText;
     const ttlMin = Math.round(this.ttlMs / 60_000);
     const text = this.opts.ownerVoice
       ? this.humanCard(id, code, req, targets, tainted, summarized.redactions, launch)
-      : `Approval ${code}: ${summaryText}\nReply "yes ${code}" to allow or "no ${code}" to deny. Expires in ${ttlMin} min.`;
+      : t("approvalsFlow.approvalService.fallbackCard", { code, summary: summaryText, ttlMin });
 
     const messageId = newMessageId();
     record.requestMessageId = messageId;
@@ -749,15 +753,10 @@ export class DefaultApprovalService implements ApprovalService {
       params: { action },
       ...(pending >= 2 ? { code } : {}),
     });
-    if (req.context?.delegatedSessionId)
-      text += " This request comes from a Claude session that I am running for you.";
-    if (tainted)
-      text += " This request came from other people's content, not from you, so take a careful look.";
-    if (this.entries.get(id)?.strictRoute)
-      text +=
-        " To release it, reply to THIS message (swipe to reply) with yes; a bare yes or a thumbs up does not count in this case.";
-    if (redactions > 0)
-      text += ` Warning: ${redactions} secret-like value(s) are hidden in this summary, but will be sent exactly as written.`;
+    if (req.context?.delegatedSessionId) text += t("approvalsFlow.approvalService.delegatedNote");
+    if (tainted) text += t("approvalsFlow.approvalService.taintedNote");
+    if (this.entries.get(id)?.strictRoute) text += t("approvalsFlow.approvalService.strictRouteNote");
+    if (redactions > 0) text += t("approvalsFlow.approvalService.redactionsNote", { redactions });
     return text;
   }
 
@@ -1011,7 +1010,14 @@ export class DefaultApprovalService implements ApprovalService {
       );
       return { matched: true, outcome: "approved" };
     }
-    this.settle(record.id, "denied", deny("The owner denied this action."), messageId, undefined, route);
+    this.settle(
+      record.id,
+      "denied",
+      deny(t("approvalsFlow.approvalService.ownerDenied")),
+      messageId,
+      undefined,
+      route,
+    );
     return { matched: true, outcome: "denied" };
   }
 
@@ -1046,7 +1052,7 @@ export class DefaultApprovalService implements ApprovalService {
 
   private labelOf(record: ApprovalRecord): string {
     const flat = normalizeLabel(record.summary);
-    return flat.length > 0 ? flat : "the request";
+    return flat.length > 0 ? flat : t("approvalsFlow.approvalService.requestLabel");
   }
 
   /**
@@ -1104,7 +1110,7 @@ export class DefaultApprovalService implements ApprovalService {
     const askLabels = (): string[] =>
       asks.map((a) => {
         const record = this.safeGetApproval(a.approvalId);
-        return record ? this.labelOf(record) : "the request";
+        return record ? this.labelOf(record) : t("approvalsFlow.approvalService.requestLabel");
       });
     if (pending.length === 0) {
       // Open revival ask: the bare reply is the second confirmation, if it is the only thing waiting.
@@ -1367,7 +1373,7 @@ export class DefaultApprovalService implements ApprovalService {
       this.settle(id, "approved", { behavior: "allow", updatedInput: entry.approvedInput }, "local");
       return "approved";
     }
-    this.settle(id, "denied", deny("The owner denied this action."), "local");
+    this.settle(id, "denied", deny(t("approvalsFlow.approvalService.ownerDenied")), "local");
     return "denied";
   }
 

@@ -228,6 +228,11 @@ export interface BackendStateRecord {
   blockReason: BackendBlockReason | null;
   /** When the block was recorded: a success of an attempt that started before it does not clear it. */
   blockedAt: number | null;
+  /**
+   * Real account (6-hex `accountHash`) behind the folder when the block was recorded; `null` when it was unknown (also
+   * the case of rows written before this column existed). A block applies only to the account it was recorded for.
+   */
+  blockIdentity: string | null;
   lastAnsweredAt: number | null;
   lastFailure: string | null;
   updatedAt: number;
@@ -254,7 +259,7 @@ export interface BackendStateStore {
   recordSuccess(ref: BackendAccountRef, input: { startedAt: number; answeredMain: boolean }): void;
   recordBlock(
     ref: BackendAccountRef,
-    block: { reason: BackendBlockReason; until: number; failure: string },
+    block: { reason: BackendBlockReason; until: number; failure: string; identity?: string | null },
   ): void;
   /** A failure that does not block the account: only the last failure changes. */
   recordFailure(ref: BackendAccountRef, failure: string): void;
@@ -359,6 +364,7 @@ export function backendStateFromRow(r: Row): BackendStateRecord {
     blockedUntil: r.blocked_until == null ? null : Number(r.blocked_until),
     blockReason: r.block_reason == null ? null : (String(r.block_reason) as BackendBlockReason),
     blockedAt: r.blocked_at == null ? null : Number(r.blocked_at),
+    blockIdentity: r.block_identity == null ? null : String(r.block_identity),
     lastAnsweredAt: r.last_answered_at == null ? null : Number(r.last_answered_at),
     lastFailure: r.last_failure == null ? null : String(r.last_failure),
     updatedAt: Number(r.updated_at),
@@ -1024,11 +1030,13 @@ export class SqliteAgentStore implements AgentStoreEx {
              blocked_until = CASE WHEN blocked_at IS NULL OR blocked_at < ? THEN NULL ELSE blocked_until END,
              block_reason = CASE WHEN blocked_at IS NULL OR blocked_at < ? THEN NULL ELSE block_reason END,
              last_failure = CASE WHEN blocked_at IS NULL OR blocked_at < ? THEN NULL ELSE last_failure END,
+             block_identity = CASE WHEN blocked_at IS NULL OR blocked_at < ? THEN NULL ELSE block_identity END,
              blocked_at = CASE WHEN blocked_at IS NULL OR blocked_at < ? THEN NULL ELSE blocked_at END
            WHERE account = ?`,
         ).run(
           input.answeredMain ? 1 : 0,
           now,
+          input.startedAt,
           input.startedAt,
           input.startedAt,
           input.startedAt,
@@ -1040,9 +1048,10 @@ export class SqliteAgentStore implements AgentStoreEx {
         const now = clock.now();
         touch(ref, now);
         db.prepare(
-          `UPDATE agent_backend_state SET blocked_until = ?, block_reason = ?, blocked_at = ?, last_failure = ?
+          `UPDATE agent_backend_state SET blocked_until = ?, block_reason = ?, blocked_at = ?, block_identity = ?,
+             last_failure = ?
            WHERE account = ?`,
-        ).run(block.until, block.reason, now, block.failure, ref.account);
+        ).run(block.until, block.reason, now, block.identity ?? null, block.failure, ref.account);
       },
       recordFailure: (ref, failure) => {
         touch(ref, clock.now());

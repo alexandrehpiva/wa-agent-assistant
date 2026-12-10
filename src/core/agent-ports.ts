@@ -3,6 +3,7 @@
  * these interfaces by constructor injection and never import `src/driver` or `src/store`.
  */
 import type { z } from "zod";
+import type { Locale } from "../i18n/locales.js";
 import type { MediaKind, WaApi } from "./api.js";
 import type { ActorKind, MediaInfo, Message, MessageKind } from "./types.js";
 
@@ -78,7 +79,12 @@ export type IgnoreReason =
   | "command_handled"
   /** A lone security code; the row ends up `done` but is never a forwardable owner utterance. */
   | "lone_code"
-  | "rate_limited";
+  | "rate_limited"
+  /**
+   * The owner's request is parked (`skipped_stale` row) because every account is at its usage limit; the
+   * `UsageWaitResumer` runs it again when one comes back. Still the owner's speech.
+   */
+  | "usage_wait";
 
 export interface TriggerPolicy {
   decide(c: InboundCandidate, now: number): TriggerDecision;
@@ -374,6 +380,8 @@ export interface ClaudeRunResult {
    * wait), not the circuit breaker; with a single account it counts in the breaker, as before the queue.
    */
   usageLimitQueued?: boolean;
+  /** A configured last-resort entry was tried (or skipped) and could not answer; the failure notice says so. */
+  lastResortSkipped?: BackendSkip;
 }
 export interface ClaudeRunner {
   run(req: ClaudeRunRequest): Promise<ClaudeRunResult>;
@@ -1182,6 +1190,20 @@ export type GroupSendRefusal =
   | "card_not_sent"
   /** The media of the send could not be shown to the owner before the card. */
   | "preview_not_sent";
+
+/** The language in force and where it comes from (`env` = `WA_AGENT_LANG`, `config` = `config.json`). */
+export interface LanguageState {
+  locale: Locale;
+  from: "env" | "config" | "default";
+}
+
+/** Port of the chat `/lang` command: reads and persists the communication language. */
+export interface LanguageControl {
+  /** The language in force now. */
+  current(): Promise<LanguageState>;
+  /** Persists `locale` in `config.json` and returns the language in force afterwards (the environment can still win). */
+  save(locale: Locale): Promise<LanguageState>;
+}
 
 /** Port of the group send confirmation card. Implemented by the assistant (it reads the owner's replies). */
 export interface GroupSendConfirmer {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActorKind } from "../../src/core/types.js";
 import { runWithActor } from "../../src/service/actor-context.js";
-import { SELF_CHAT_ROUTED_NOTICE } from "../../src/service/wa-service.js";
+import { selfChatRoutedNotice } from "../../src/service/wa-service.js";
 import { ALLOWED_JID, createHarness, type Harness, incoming } from "../helpers/harness.js";
 
 /**
@@ -48,7 +48,7 @@ describe("self chat has a single router while the assistant runs", () => {
     );
 
     expect(result.items.map((m) => m.text)).toEqual(["hi"]);
-    expect(result.notice).toBe(SELF_CHAT_ROUTED_NOTICE);
+    expect(result.notice).toBe(selfChatRoutedNotice());
     expect(result.cursor).toBe(harness.store.latestSeq());
   });
 
@@ -68,7 +68,7 @@ describe("self chat has a single router while the assistant runs", () => {
     );
 
     expect(result.items).toEqual([]);
-    expect(result.notice).toBe(SELF_CHAT_ROUTED_NOTICE);
+    expect(result.notice).toBe(selfChatRoutedNotice());
     expect(result.cursor).toBe(harness.store.latestSeq());
   });
 
@@ -84,7 +84,7 @@ describe("self chat has a single router while the assistant runs", () => {
     const result = await pending;
 
     expect(result.items).toEqual([]);
-    expect(result.notice).toBe(SELF_CHAT_ROUTED_NOTICE);
+    expect(result.notice).toBe(selfChatRoutedNotice());
   });
 
   it("Given the assistant routes the self chat, when a session waits on another chat, then nothing changes and no notice is added", async () => {

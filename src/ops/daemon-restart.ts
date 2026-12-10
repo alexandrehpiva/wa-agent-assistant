@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.js";
 /**
  * Daemon restart through WhatsApp (T3 action `wa_daemon_restart`, gate `daemon.restart`). Two pieces:
  *
@@ -86,36 +87,42 @@ export const RESTART_TEXT_SITUATIONS = [
 ] as const;
 export type RestartTextSituation = (typeof RESTART_TEXT_SITUATIONS)[number];
 
-const RESTART_TEXTS: Record<RestartTextSituation, readonly string[]> = {
-  refused_tests: [
-    "I can't restart yet: I have no confirmation that the tests passed with what is running right now.",
-    "Hold on a moment: nobody told me the tests are green, so I would rather not restart.",
-    "I won't restart now, because I haven't seen the tests passing with the latest version.",
-    "Better to wait. The last test check is old or did not succeed, and restarting like this is risky.",
-    "I would restart, but the confirmation that the tests are all green is missing. Can you run them again?",
-  ],
-  refused_busy: [
-    "Not now: I have work running and restarting would cut it off midway. Ask me again in a little while.",
-    "There is a task in progress. If I restart now, it is lost. Can you wait until it finishes?",
-    "I'm still in the middle of something, so I won't restart now. Try again when I'm done.",
-    "I can't right now, a run is in progress. When it ends I will restart without any problem.",
-    "Hold on, I'm busy with a task. Restarting now would ruin what is running.",
-  ],
-  refused_rate: [
-    "I restarted just a moment ago. I would rather wait a while before doing it again.",
-    "I restarted a short while ago, so I will hold off for a moment to avoid a restart loop.",
-    "I restarted a few minutes ago. If something still looks off, tell me what is going on first.",
-    "I restarted not long ago. Wait a bit and ask again if you need to.",
-    "I just went through a restart. Let's give it some time before repeating.",
-  ],
-  restarting: [
-    "Thanks! I'm restarting now. I'll be offline for a few seconds and then right back.",
-    "Okay, restarting. I'll be back in a moment.",
-    "Agreed, I'm restarting now. I'll be answering again shortly.",
-    "Alright, restarting. If I take more than a minute, let me know.",
-    "Okay, restart in progress. I'll be back in a few seconds.",
-  ],
-};
+function restartPool(situation: RestartTextSituation): readonly string[] {
+  switch (situation) {
+    case "refused_tests":
+      return [
+        t("installOps.daemonRestart.refusedTests.v1"),
+        t("installOps.daemonRestart.refusedTests.v2"),
+        t("installOps.daemonRestart.refusedTests.v3"),
+        t("installOps.daemonRestart.refusedTests.v4"),
+        t("installOps.daemonRestart.refusedTests.v5"),
+      ];
+    case "refused_busy":
+      return [
+        t("installOps.daemonRestart.refusedBusy.v1"),
+        t("installOps.daemonRestart.refusedBusy.v2"),
+        t("installOps.daemonRestart.refusedBusy.v3"),
+        t("installOps.daemonRestart.refusedBusy.v4"),
+        t("installOps.daemonRestart.refusedBusy.v5"),
+      ];
+    case "refused_rate":
+      return [
+        t("installOps.daemonRestart.refusedRate.v1"),
+        t("installOps.daemonRestart.refusedRate.v2"),
+        t("installOps.daemonRestart.refusedRate.v3"),
+        t("installOps.daemonRestart.refusedRate.v4"),
+        t("installOps.daemonRestart.refusedRate.v5"),
+      ];
+    case "restarting":
+      return [
+        t("installOps.daemonRestart.restarting.v1"),
+        t("installOps.daemonRestart.restarting.v2"),
+        t("installOps.daemonRestart.restarting.v3"),
+        t("installOps.daemonRestart.restarting.v4"),
+        t("installOps.daemonRestart.restarting.v5"),
+      ];
+  }
+}
 
 function pick(requestId: string, pool: readonly string[]): string {
   let h = 0;
@@ -124,10 +131,12 @@ function pick(requestId: string, pool: readonly string[]): string {
 }
 
 export function renderRestartText(situation: RestartTextSituation, requestId: string): string {
-  return pick(requestId, RESTART_TEXTS[situation]);
+  return pick(requestId, restartPool(situation));
 }
 
-export const RESTART_ACTION_WORDS = "restart the assistant (it will be offline for a few seconds)";
+export function restartActionWords(): string {
+  return t("installOps.daemonRestart.restartActionWords");
+}
 
 // ---- service ----
 
@@ -193,7 +202,7 @@ export class DaemonRestartService {
     }
     const id = `${DAEMON_RESTART_REQUEST_PREFIX}${d.newId()}`;
     const validUntil = now + (d.validityMs ?? 10 * 60_000);
-    await d.owner.sendToOwner(d.codeTexts.render("ask", { requestId: id, action: RESTART_ACTION_WORDS }));
+    await d.owner.sendToOwner(d.codeTexts.render("ask", { requestId: id, action: restartActionWords() }));
     const { superseded } = d.gate.openRequest({ id, validUntil });
     this.pending = { id, validUntil };
     if (superseded !== null) d.onSuperseded?.(superseded);

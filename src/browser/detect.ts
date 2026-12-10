@@ -7,6 +7,7 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { t } from "../i18n/index.js";
 
 export interface BrowserEntry {
   id: string;
@@ -147,7 +148,7 @@ function identifyByPath(path: string): { id: string; name: string } {
       return { id, name: known?.name ?? id };
     }
   }
-  return { id: "custom", name: "configured browser" };
+  return { id: "custom", name: t("installOps.detect.configuredBrowser") };
 }
 
 async function fromOverride(path: string, env: DetectEnv): Promise<DetectResult> {
@@ -163,7 +164,7 @@ async function fromOverride(path: string, env: DetectEnv): Promise<DetectResult>
     return {
       ok: false,
       code: "override_not_found",
-      reason: `assistant.sessions.browser.executablePath points to a file that does not exist: ${path}`,
+      reason: t("installOps.detect.executablePathMissing", { path }),
     };
   }
   const found = identifyByPath(exe);
@@ -176,8 +177,7 @@ export async function detectBrowser(env: DetectEnv, override: string | null): Pr
     return {
       ok: false,
       code: "unsupported_platform",
-      reason:
-        "automatic browser detection exists only for macOS; set assistant.sessions.browser.executablePath",
+      reason: t("installOps.detect.unsupportedPlatform"),
     };
   }
   const bundle = await env.readDefaultBundle();
@@ -185,8 +185,7 @@ export async function detectBrowser(env: DetectEnv, override: string | null): Pr
     return {
       ok: false,
       code: "no_default_browser",
-      reason:
-        "no default browser registered in macOS (Safari would be assumed); set assistant.sessions.browser.executablePath",
+      reason: t("installOps.detect.noDefaultBrowser"),
     };
   }
   const known = KNOWN_MAC.find((entry) => entry.bundles.includes(bundle.toLowerCase()));
@@ -194,7 +193,7 @@ export async function detectBrowser(env: DetectEnv, override: string | null): Pr
     return {
       ok: false,
       code: "default_not_chromium",
-      reason: `the default browser (${bundle}) is not a known Chromium browser; set assistant.sessions.browser.executablePath to an installed Chromium browser`,
+      reason: t("installOps.detect.defaultNotChromium", { bundle }),
     };
   }
   for (const root of ["/Applications", `${env.home}/Applications`]) {
@@ -210,7 +209,7 @@ export async function detectBrowser(env: DetectEnv, override: string | null): Pr
   return {
     ok: false,
     code: "default_not_installed",
-    reason: `the default browser (${known.name}) is registered, but ${known.app} was not found in /Applications or ~/Applications`,
+    reason: t("installOps.detect.defaultNotInstalled", { name: known.name, app: known.app }),
   };
 }
 

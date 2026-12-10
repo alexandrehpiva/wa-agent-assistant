@@ -12,6 +12,7 @@ import { DaemonClient } from "../../client/daemon-client.js";
 import type { AssistantModuleDescriptor } from "../../core/agent-ports.js";
 import { processEnv } from "../../core/env.js";
 import { WaError } from "../../core/types.js";
+import { t } from "../../i18n/index.js";
 import { MAX_ATTACHMENT_PATH_CHARS, MAX_NOTIFY_ATTACHMENTS } from "./attachments.js";
 import { NOTIFY_CLI_EXIT, runNotifyCli } from "./cli.js";
 import { isValidNotifySource, NOTIFY_SOURCE_KIND } from "./external-source.js";
@@ -63,39 +64,43 @@ export function bindNotify(service: NotifyServiceHandle | null): void {
   bound = service;
 }
 
+/** "Nothing was sent" line for a refused notice: the reason, and the detail when the daemon gave one. */
+function refusedText(reply: Extract<NotifyReply, { accepted: false }>): string {
+  return reply.detail
+    ? t("sessionsNotify.module.nothingSentWithDetail", { reason: reply.reason, detail: reply.detail })
+    : t("sessionsNotify.module.nothingSent", { reason: reply.reason });
+}
+
 /** Short reason for a source notice that could not be delivered, without echoing any notice content. */
 function sourceFailureReason(error: unknown): string {
   if (error instanceof WaError) {
-    if (error.code === "NOT_CONNECTED" || error.code === "LOGGED_OUT") return "WhatsApp is not connected";
-    if (error.details?.reason === "unavailable") return "notifications are not available";
-    if (error.details?.reason === "daemon_unreachable") return "the assistant daemon could not be reached";
+    if (error.code === "NOT_CONNECTED" || error.code === "LOGGED_OUT") {
+      return t("sessionsNotify.module.whatsappNotConnected");
+    }
+    if (error.details?.reason === "unavailable") return t("sessionsNotify.module.notificationsUnavailable");
+    if (error.details?.reason === "daemon_unreachable") return t("sessionsNotify.module.daemonUnreachable");
     return error.message;
   }
   const code = (error as { code?: unknown } | null)?.code;
   const name = (error as { name?: unknown } | null)?.name;
   if (typeof code === "string" || name === "DaemonUnavailableError") {
-    return "the assistant daemon could not be reached";
+    return t("sessionsNotify.module.daemonUnreachable");
   }
-  return error instanceof Error ? error.message : "unexpected error";
+  return error instanceof Error ? error.message : t("sessionsNotify.module.unexpectedError");
 }
 
 function registerNotifyCli(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("notify")
-      .description(
-        "From a delegated session: send the assistant a question or the final report (text on stdin)",
-      )
-      .option("--kind <kind>", "question or final_report")
-      .option("--session <id>", "an ordinary session of yours (no delegation token): its id")
-      .option(
-        "--source <label>",
-        "a local external tool (not a Claude Code session), final_report only; mutually exclusive with --session. Pattern ^[a-z0-9][a-z0-9._-]{0,39}$",
-      )
-      .option("--text <text>", 'use "-" (the default) to read the text from stdin')
+      .description(t("sessionsNotify.module.commandDescription"))
+      .option("--kind <kind>", t("sessionsNotify.module.kindOption"))
+      .option("--session <id>", t("sessionsNotify.module.sessionOption"))
+      .option("--source <label>", t("sessionsNotify.module.sourceOption"))
+      .option("--text <text>", t("sessionsNotify.module.textOption"))
       .option(
         "--attach <file>",
-        `a photo, screenshot or file to send to the owner's own chat with the notice (repeatable, up to ${MAX_NOTIFY_ATTACHMENTS})`,
+        t("sessionsNotify.module.attachOption", { max: MAX_NOTIFY_ATTACHMENTS }),
         (value: string, previous: string[] = []) => [...previous, value],
       )
       .allowUnknownOption(false),
@@ -103,28 +108,24 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
       // Relative paths are resolved from the caller's directory; the daemon only receives absolute paths.
       const attachments = ((call.opts.attach as string[] | undefined) ?? []).map((path) => resolvePath(path));
       if (attachments.length > MAX_NOTIFY_ATTACHMENTS) {
-        throw new UsageError(`At most ${MAX_NOTIFY_ATTACHMENTS} --attach files per notification.`);
+        throw new UsageError(t("sessionsNotify.module.tooManyAttach", { max: MAX_NOTIFY_ATTACHMENTS }));
       }
       if (call.opts.source !== undefined) {
         if (call.opts.session !== undefined) {
-          throw new UsageError("--source and --session are mutually exclusive.");
+          throw new UsageError(t("sessionsNotify.module.sourceAndSession"));
         }
         const source = String(call.opts.source);
         if (!isValidNotifySource(source)) {
-          throw new UsageError(
-            "Invalid --source label: use ^[a-z0-9][a-z0-9._-]{0,39}$ (lowercase, up to 40).",
-          );
+          throw new UsageError(t("sessionsNotify.module.invalidSourceLabel"));
         }
         if (String(call.opts.kind ?? "") !== NOTIFY_SOURCE_KIND) {
-          throw new UsageError(
-            `Usage: wa notify --kind ${NOTIFY_SOURCE_KIND} --source <label> --text - (a source can only send ${NOTIFY_SOURCE_KIND}).`,
-          );
+          throw new UsageError(t("sessionsNotify.module.sourceUsage", { kind: NOTIFY_SOURCE_KIND }));
         }
         if (call.opts.text !== undefined && call.opts.text !== "-") {
-          throw new UsageError('The text is read from stdin only: pass "--text -".');
+          throw new UsageError(t("sessionsNotify.module.textFromStdinOnly"));
         }
         const text = (await ctx.deps.io.readStdin()).trim();
-        if (text === "") throw new UsageError("Empty text; nothing was sent.");
+        if (text === "") throw new UsageError(t("sessionsNotify.module.emptyText"));
         // From here on every failure is "not sent" (exit 1) with the reason on stderr, so a tool that calls this
         // as a best-effort notification can tell a refusal from its own mistakes.
         let reply: NotifyReply;
@@ -133,7 +134,7 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
             callModule?: <T>(m: string, i: unknown) => Promise<T>;
           };
           if (typeof api.callModule !== "function") {
-            throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+            throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
           }
           reply = await api.callModule<NotifyReply>("agentNotifyLocal", {
             kind: NOTIFY_SOURCE_KIND,
@@ -142,12 +143,12 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
             ...(attachments.length > 0 ? { attachments } : {}),
           });
         } catch (error) {
-          throw new CommandFailure(`Nothing was sent (${sourceFailureReason(error)}).`);
+          throw new CommandFailure(
+            t("sessionsNotify.module.nothingSent", { reason: sourceFailureReason(error) }),
+          );
         }
         if (!reply.accepted) {
-          throw new CommandFailure(
-            `Nothing was sent (${reply.reason}${reply.detail ? `: ${reply.detail}` : ""}).`,
-          );
+          throw new CommandFailure(refusedText(reply));
         }
         ctx.print("ok");
         return;
@@ -155,16 +156,16 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
       if (call.opts.session !== undefined) {
         const kind = String(call.opts.kind ?? "");
         if (!(LOCAL_KINDS as readonly string[]).includes(kind)) {
-          throw new UsageError("Usage: wa notify --kind <question|final_report> --session <id> --text -");
+          throw new UsageError(t("sessionsNotify.module.sessionUsage"));
         }
         if (call.opts.text !== undefined && call.opts.text !== "-") {
-          throw new UsageError('The text is read from stdin only: pass "--text -".');
+          throw new UsageError(t("sessionsNotify.module.textFromStdinOnly"));
         }
         const text = (await ctx.deps.io.readStdin()).trim();
-        if (text === "") throw new UsageError("Empty text; nothing was sent.");
+        if (text === "") throw new UsageError(t("sessionsNotify.module.emptyText"));
         const api = (await ctx.api()) as unknown as { callModule?: <T>(m: string, i: unknown) => Promise<T> };
         if (typeof api.callModule !== "function") {
-          throw new WaError("UNSUPPORTED", "This client cannot reach the assistant modules.");
+          throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
         }
         const reply = await api.callModule<NotifyReply>("agentNotifyLocal", {
           kind,
@@ -173,9 +174,7 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
           ...(attachments.length > 0 ? { attachments } : {}),
         });
         if (!reply.accepted) {
-          throw new CommandFailure(
-            `Nothing was sent (${reply.reason}${reply.detail ? `: ${reply.detail}` : ""}).`,
-          );
+          throw new CommandFailure(refusedText(reply));
         }
         ctx.print("ok");
         return;
@@ -203,8 +202,11 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
         },
       });
       if (out) ctx.print(out.trimEnd());
-      if (code === NOTIFY_CLI_EXIT.usage) throw new UsageError(err.trim() || "Invalid usage.");
-      if (code !== NOTIFY_CLI_EXIT.ok) throw new CommandFailure(err.trim() || "Nothing was sent.");
+      if (code === NOTIFY_CLI_EXIT.usage)
+        throw new UsageError(err.trim() || t("sessionsNotify.module.invalidUsage"));
+      if (code !== NOTIFY_CLI_EXIT.ok) {
+        throw new CommandFailure(err.trim() || t("sessionsNotify.module.nothingSentPlain"));
+      }
     },
   );
 }

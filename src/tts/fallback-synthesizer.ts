@@ -3,6 +3,7 @@
  * (`say`) generates the remaining parts. Parts already yielded by the primary stay (the recipient may already have
  * received that note); only the rest changes voice. Timeout and cancellation do NOT fall back (same as the transcriber).
  */
+import { t } from "../i18n/index.js";
 import { TtsError, type TtsFailureReason } from "./errors.js";
 import type { SynthesisRequest, SynthesizedPart, Synthesizer } from "./synthesizer.js";
 
@@ -56,9 +57,16 @@ export class FallbackSynthesizer implements Synthesizer {
   async available(): Promise<{ ok: boolean; detail: string }> {
     const primary = await this.primary.available();
     const fallback = await this.fallback.available();
-    const tail = fallback.ok ? `fallback ${fallback.detail}` : `fallback unavailable: ${fallback.detail}`;
-    if (primary.ok) return { ok: true, detail: `${primary.detail}; ${tail}` };
-    return { ok: false, detail: `${primary.detail}; voice replies will use the ${tail}` };
+    if (primary.ok) {
+      const tail = fallback.ok
+        ? t("voice.fallbackSynthesizer.fallbackReady", { detail: fallback.detail })
+        : t("voice.fallbackSynthesizer.fallbackUnavailable", { detail: fallback.detail });
+      return { ok: true, detail: `${primary.detail}; ${tail}` };
+    }
+    const notice = fallback.ok
+      ? t("voice.fallbackSynthesizer.voiceRepliesWillUseFallback", { detail: fallback.detail })
+      : t("voice.fallbackSynthesizer.voiceRepliesWillUseFallbackUnavailable", { detail: fallback.detail });
+    return { ok: false, detail: `${primary.detail}; ${notice}` };
   }
 }
 
@@ -71,7 +79,7 @@ export class UnavailableSynthesizer implements Synthesizer {
 
   // biome-ignore lint/correctness/useYield: always fails before yielding a part
   async *synthesize(): AsyncGenerator<SynthesizedPart> {
-    throw new TtsError("unavailable", `${this.name} is not installed`);
+    throw new TtsError("unavailable", t("voice.fallbackSynthesizer.notInstalled", { name: this.name }));
   }
 
   async available(): Promise<{ ok: boolean; detail: string }> {

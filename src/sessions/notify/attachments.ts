@@ -9,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { type FileHandle, lstat, mkdir, open, realpath, rm } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, sep } from "node:path";
+import { t } from "../../i18n/index.js";
 import { stripUnsafeChars } from "./text.js";
 
 /** Maximum number of attachments per notice. */
@@ -140,17 +141,19 @@ function isInside(root: string, candidate: string): boolean {
 function sensitiveReason(real: string, home: string, stateDir: string): string | null {
   const outbox = join(stateDir, "outbox");
   if (isInside(outbox, real) && real !== outbox) return null;
-  if (isInside(stateDir, real)) return "the wa-agent state folder (only its outbox folder is allowed)";
+  if (isInside(stateDir, real)) return t("sessionsNotify.attachments.stateFolder");
   for (const dir of SENSITIVE_HOME_DIRS) {
-    if (isInside(join(home, dir), real)) return `a protected folder (~/${dir.split(sep).join("/")})`;
+    if (isInside(join(home, dir), real)) {
+      return t("sessionsNotify.attachments.protectedFolder", { path: dir.split(sep).join("/") });
+    }
   }
   if (isInside(home, real)) {
     const first = real.slice(home.length + 1).split(sep)[0] ?? "";
-    if (first.startsWith(VAULT_DIR_PREFIX)) return "the agent password vault folder (~/.agent-vault)";
-    if (first === ".wa-agent") return "the wa-agent state folder (only its outbox folder is allowed)";
+    if (first.startsWith(VAULT_DIR_PREFIX)) return t("sessionsNotify.attachments.vaultFolder");
+    if (first === ".wa-agent") return t("sessionsNotify.attachments.stateFolder");
   }
   if ((SENSITIVE_EXTENSIONS as readonly string[]).includes(extname(real).toLowerCase())) {
-    return "a keychain file";
+    return t("sessionsNotify.attachments.keychainFile");
   }
   return null;
 }
@@ -196,22 +199,19 @@ export function createAttachmentStager(options: AttachmentStagerOptions): Attach
     const fail = (reason: AttachmentFailure, detail: string) => ({ ok: false as const, reason, detail });
     const label = stripUnsafeChars(basename(rawPath)).slice(0, 80) || "file";
     if (rawPath.includes("\0") || !isAbsolute(rawPath)) {
-      return fail("not_absolute", `Attachment "${label}": use an absolute path to a file.`);
+      return fail("not_absolute", t("sessionsNotify.attachments.notAbsolute", { label }));
     }
     let info: Awaited<ReturnType<typeof lstat>>;
     try {
       info = await lstat(rawPath);
     } catch {
-      return fail("not_found", `Attachment "${label}": the file does not exist or cannot be read.`);
+      return fail("not_found", t("sessionsNotify.attachments.notFound", { label }));
     }
     if (info.isSymbolicLink()) {
-      return fail("symlink", `Attachment "${label}": symbolic links are not accepted; pass the real file.`);
+      return fail("symlink", t("sessionsNotify.attachments.symlink", { label }));
     }
     if (!info.isFile()) {
-      return fail(
-        "not_regular_file",
-        `Attachment "${label}": it is not a regular file (folders and devices are not accepted).`,
-      );
+      return fail("not_regular_file", t("sessionsNotify.attachments.notRegularFile", { label }));
     }
     // Sensitive folder by real path (resolves links in parent folders); the file itself is already not a link.
     const real = join(await realpathOr(join(rawPath, "..")), basename(rawPath));
@@ -219,35 +219,29 @@ export function createAttachmentStager(options: AttachmentStagerOptions): Attach
     const homeReal = await realpathOr(options.home);
     const blocked = sensitiveReason(real, homeReal, stateReal);
     if (blocked) {
-      return fail("sensitive_path", `Attachment "${label}" refused: it is inside ${blocked}.`);
+      return fail("sensitive_path", t("sessionsNotify.attachments.refusedInside", { label, blocked }));
     }
     const limit = await options.maxBytes();
     if (info.size > limit) {
-      return fail(
-        "too_large",
-        `Attachment "${label}" is ${info.size} bytes, above the media limit of ${limit} bytes (policy.maxMediaBytes).`,
-      );
+      return fail("too_large", t("sessionsNotify.attachments.tooLarge", { label, size: info.size, limit }));
     }
-    if (info.size === 0) return fail("empty_file", `Attachment "${label}" is empty.`);
+    if (info.size === 0) return fail("empty_file", t("sessionsNotify.attachments.emptyFile", { label }));
     let handle: FileHandle | null = null;
     try {
       handle = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW);
       const opened = await handle.stat();
       if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino) {
-        return fail("unreadable", `Attachment "${label}" changed while being read; try again.`);
+        return fail("unreadable", t("sessionsNotify.attachments.changedWhileRead", { label }));
       }
       if (opened.size > limit) {
         return fail(
           "too_large",
-          `Attachment "${label}" is ${opened.size} bytes, above the media limit of ${limit} bytes (policy.maxMediaBytes).`,
+          t("sessionsNotify.attachments.tooLarge", { label, size: opened.size, limit }),
         );
       }
       const { head, sha256, bytes } = await readHeadAndHash(handle, limit);
       if (bytes > limit) {
-        return fail(
-          "too_large",
-          `Attachment "${label}" is above the media limit of ${limit} bytes (policy.maxMediaBytes).`,
-        );
+        return fail("too_large", t("sessionsNotify.attachments.tooLargeNoSize", { label, limit }));
       }
       const imageMime = sniffImageMime(head);
       const ext = extname(real).toLowerCase();
@@ -273,7 +267,7 @@ export function createAttachmentStager(options: AttachmentStagerOptions): Attach
         },
       };
     } catch {
-      return fail("unreadable", `Attachment "${label}": the file cannot be read.`);
+      return fail("unreadable", t("sessionsNotify.attachments.unreadable", { label }));
     } finally {
       await handle?.close().catch(() => undefined);
     }
@@ -285,7 +279,7 @@ export function createAttachmentStager(options: AttachmentStagerOptions): Attach
         return {
           ok: false,
           reason: "too_many",
-          detail: `At most ${MAX_NOTIFY_ATTACHMENTS} attachments per notification.`,
+          detail: t("sessionsNotify.attachments.tooMany", { max: MAX_NOTIFY_ATTACHMENTS }),
         };
       }
       const items: InspectedAttachment[] = [];

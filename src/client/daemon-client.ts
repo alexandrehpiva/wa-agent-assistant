@@ -45,6 +45,7 @@ import type {
 import { WaError } from "../core/types.js";
 import { probeHealth } from "../daemon/lock.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
+import { t } from "../i18n/index.js";
 import type { LaunchdStartResult, LaunchdState } from "./launchd-managed.js";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -136,7 +137,7 @@ function gateReason(text: string): { words: string } | null {
     const reason = e.error?.details?.reason;
     if (reason !== "gate_code_required" && reason !== "gate_code_wrong") return null;
     const words = e.error?.details?.words;
-    return { words: typeof words === "string" ? words : "make this change" };
+    return { words: typeof words === "string" ? words : t("installOps.daemonClient.defaultGateWords") };
   } catch {
     return null;
   }
@@ -488,8 +489,8 @@ export async function ensureDaemon(options: EnsureDaemonOptions): Promise<void> 
     }
     options.onWaitingForLaunchd?.(
       started === "bootstrapped"
-        ? "Loaded the daemon LaunchAgent (launchctl bootstrap); waiting for launchd to start its daemon."
-        : "launchd manages the daemon and it has not answered yet. Asked launchd to start its daemon (launchctl kickstart); waiting (will not start another one).",
+        ? t("installOps.daemonClient.launchdBootstrapped")
+        : t("installOps.daemonClient.launchdKickstarted"),
     );
     const waitFor = options.waitMs ?? LAUNCHD_WAIT_MS;
     const until = Date.now() + waitFor;

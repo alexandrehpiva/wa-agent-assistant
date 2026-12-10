@@ -1,6 +1,7 @@
 /** Human-readable output rendering: tables, relative times, terminal QR, messages. */
 import { isoLocal } from "../core/text.js";
 import type { Chat, GroupInfo, LoginResult, Message } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 export interface Column<T> {
   header: string;
@@ -31,7 +32,7 @@ export function truncate(text: string, max: number): string {
 
 /** Plain-text table, columns aligned with spaces. */
 export function renderTable<T>(rows: T[], columns: Column<T>[]): string {
-  if (rows.length === 0) return "(none)";
+  if (rows.length === 0) return t("cliCore.render.none");
   const cells = rows.map((row) => columns.map((c) => truncate(c.value(row), c.max ?? 60)));
   const widths = columns.map((c, i) => Math.max(c.header.length, ...cells.map((r) => (r[i] ?? "").length)));
   const pad = (text: string, i: number) =>
@@ -52,13 +53,13 @@ export function relativeTime(epochMs: number | null, now: number, timeZone?: str
   const diff = now - epochMs;
   if (diff < 0) return isoLocal(epochMs, timeZone).slice(0, 16).replace("T", " ");
   const minutes = Math.floor(diff / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return t("cliCore.render.justNow");
+  if (minutes < 60) return t("cliCore.render.minutesAgo", { minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("cliCore.render.hoursAgo", { hours });
   const days = Math.floor(hours / 24);
-  if (days === 1) return "yesterday";
-  if (days <= 30) return `${days}d ago`;
+  if (days === 1) return t("cliCore.render.yesterday");
+  if (days <= 30) return t("cliCore.render.daysAgo", { days });
   return isoLocal(epochMs, timeZone).slice(0, 10);
 }
 
@@ -74,24 +75,32 @@ export function formatBytes(bytes: number): string {
 
 /** Chat label: the account owner's alias first, with the name in parentheses when it differs. */
 function chatLabel(chat: Chat): string {
-  if (!chat.alias) return chat.name ?? "(no name)";
+  if (!chat.alias) return chat.name ?? t("cliCore.render.noName");
   return chat.name && chat.name !== chat.alias ? `${chat.alias} (${chat.name})` : chat.alias;
 }
 
 export function renderChatTable(chats: Chat[], now: number, timeZone?: string | null): string {
   return renderTable(chats, [
-    { header: "chat", value: chatLabel, max: 28 },
-    { header: "jid", value: (c) => c.jid, max: 36 },
-    { header: "unread", value: (c) => (c.unreadCount > 0 ? String(c.unreadCount) : ""), align: "right" },
-    { header: "last", value: (c) => relativeTime(c.lastMessageAt, now, timeZone) },
+    { header: t("cliCore.render.chatHeader"), value: chatLabel, max: 28 },
+    { header: t("cliCore.render.jidHeader"), value: (c) => c.jid, max: 36 },
     {
-      header: "flags",
+      header: t("cliCore.render.unreadHeader"),
+      value: (c) => (c.unreadCount > 0 ? String(c.unreadCount) : ""),
+      align: "right",
+    },
+    { header: t("cliCore.render.lastHeader"), value: (c) => relativeTime(c.lastMessageAt, now, timeZone) },
+    {
+      header: t("cliCore.render.flagsHeader"),
       value: (c) =>
-        [c.pinned ? "pin" : "", c.archived ? "arch" : "", c.mutedUntil ? "mute" : ""]
+        [
+          c.pinned ? t("cliCore.render.flagPinned") : "",
+          c.archived ? t("cliCore.render.flagArchived") : "",
+          c.mutedUntil ? t("cliCore.render.flagMuted") : "",
+        ]
           .filter(Boolean)
           .join(","),
     },
-    { header: "preview", value: (c) => c.lastMessagePreview ?? "", max: 40 },
+    { header: t("cliCore.render.previewHeader"), value: (c) => c.lastMessagePreview ?? "", max: 40 },
   ]);
 }
 
@@ -102,14 +111,16 @@ function messageBody(message: Message): string {
 
 /** Messages in chronological order (the API returns the newest first). */
 export function renderMessages(messages: Message[], timeZone?: string | null): string {
-  if (messages.length === 0) return "(no messages)";
+  if (messages.length === 0) return t("cliCore.render.noMessages");
   return [...messages]
     .sort((a, b) => a.timestamp - b.timestamp)
     .map((m) => {
-      const who = m.fromMe ? "me" : stripControl(m.senderName ?? m.senderJid ?? "?");
-      const flags = [m.edited ? "edited" : "", m.deleted ? "deleted" : "", m.starred ? "starred" : ""].filter(
-        Boolean,
-      );
+      const who = m.fromMe ? t("cliCore.render.me") : stripControl(m.senderName ?? m.senderJid ?? "?");
+      const flags = [
+        m.edited ? t("cliCore.render.flagEdited") : "",
+        m.deleted ? t("cliCore.render.flagDeleted") : "",
+        m.starred ? t("cliCore.render.flagStarred") : "",
+      ].filter(Boolean);
       return `[${formatClock(m.timestamp, timeZone)}] ${who}${flags.length ? ` (${flags.join(",")})` : ""}: ${messageBody(m)}  #${m.id}`;
     })
     .join("\n");
@@ -118,9 +129,15 @@ export function renderMessages(messages: Message[], timeZone?: string | null): s
 export function renderGroup(group: GroupInfo): string {
   const lines = [
     `${stripControl(group.subject)}  (${group.jid})`,
-    group.description ? `Description: ${stripControl(group.description)}` : "",
-    `Owner: ${group.ownerJid ?? "-"}   Only admins send: ${group.announce ? "yes" : "no"}   Only admins edit: ${group.restrict ? "yes" : "no"}`,
-    `Participants (${group.participants.length}):`,
+    group.description
+      ? t("cliCore.render.description", { description: stripControl(group.description) })
+      : "",
+    t("cliCore.render.owner", {
+      owner: group.ownerJid ?? "-",
+      announce: group.announce ? t("cliCore.render.yes") : t("cliCore.render.no"),
+      restrict: group.restrict ? t("cliCore.render.yes") : t("cliCore.render.no"),
+    }),
+    t("cliCore.render.participants", { count: group.participants.length }),
     ...group.participants.map((p) => `  ${p.jid}${p.role === "member" ? "" : `  [${p.role}]`}`),
   ];
   return lines.filter(Boolean).join("\n");

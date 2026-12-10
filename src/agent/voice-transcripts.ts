@@ -22,6 +22,7 @@ import { isAudioError } from "../audio/errors.js";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type { InboxRow } from "../core/agent-ports.js";
 import { type Message, WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { isOwnerRow } from "./inbox/owner-messages.js";
 import type { AgentStoreEx, VoiceAttemptOutcome } from "./store/agent-store.js";
 import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
@@ -185,9 +186,9 @@ export class OwnerVoiceTranscripts {
     const owner = await this.ownerVoice(chatJid, messageId);
     if (!owner) return { status: "not_owner_voice" };
     const audio = this.deps.audio;
-    if (!audio) return { status: "failed", reason: "audio transcription is turned off" };
+    if (!audio) return { status: "failed", reason: t("agentRuntime.voiceTranscripts.audioOff") };
     if (this.deps.codeRequestPending?.() === true)
-      return { status: "failed", reason: "an authenticator code is awaited; voice notes are not opened now" };
+      return { status: "failed", reason: t("agentRuntime.voiceTranscripts.codePending") };
     const controller = new AbortController();
     this.controllers.add(controller);
     const onAbort = () => controller.abort();
@@ -203,14 +204,15 @@ export class OwnerVoiceTranscripts {
         { id: message.id, chatJid: message.chatJid, kind: message.kind, media: message.media },
         controller.signal,
       );
-      if (controller.signal.aborted) return this.failed(chatJid, messageId, "failed", "it took too long");
+      if (controller.signal.aborted) {
+        return this.failed(chatJid, messageId, "failed", t("agentRuntime.voiceTranscripts.tookTooLong"));
+      }
       const raw = result.text.trim();
-      if (raw === "") return this.failed(chatJid, messageId, "empty", "nothing could be heard in it");
+      if (raw === "") {
+        return this.failed(chatJid, messageId, "empty", t("agentRuntime.voiceTranscripts.nothingHeard"));
+      }
       if (this.deps.codeRequestPending?.() === true)
-        return {
-          status: "failed",
-          reason: "an authenticator code is awaited; voice notes are not opened now",
-        };
+        return { status: "failed", reason: t("agentRuntime.voiceTranscripts.codePending") };
       const fixed = await this.correct(raw, controller.signal);
       this.record(chatJid, messageId, raw, fixed);
       this.deps.logger.info(
@@ -232,10 +234,10 @@ export class OwnerVoiceTranscripts {
         return { status: "media_unavailable" };
       }
       const reason = controller.signal.aborted
-        ? "it took too long"
+        ? t("agentRuntime.voiceTranscripts.tookTooLong")
         : isAudioError(error)
           ? error.message
-          : "unexpected error";
+          : t("agentRuntime.voiceTranscripts.unexpectedError");
       if (isPermanent(error)) {
         // Size or duration cap: counts as all the attempts (repeating is pointless).
         for (let i = 0; i < RECOVERY_MAX_ATTEMPTS; i++) this.note(chatJid, messageId, "failed");

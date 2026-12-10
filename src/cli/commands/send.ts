@@ -1,18 +1,20 @@
 import { resolve } from "node:path";
 import type { Command } from "commander";
 import type { DraftInput, MediaKind, SendResult } from "../../core/api.js";
+import { t } from "../../i18n/index.js";
 import { type Call, type CliContext, UsageError } from "../context.js";
 import { inferMediaKind, MEDIA_KINDS, parseFloatStrict } from "../parse.js";
 import { relativeTime, renderTable } from "../render.js";
 
-const VISIBLE_NOTE =
-  "\nThis is visible to other people and cannot be undone. It needs policy mode `send` (or `draft` + `wa draft confirm`),\nthe recipient in the allowlist, and respects rate limits. See `wa policy show`.";
+/** Lazy: the language is known only when the command is built, so no `t()` at module load. */
+const visibleNote = () => t("cliData.send.visibleNote");
 
+/** Each kind has a send and a draft description and option texts that are read when the command is built. */
 interface KindSpec {
   kind: DraftInput["type"];
   usage: string;
-  description: string;
-  options: [flags: string, description: string][];
+  description: { send: () => string; draft: () => string };
+  options: [flags: string, description: () => string][];
   examples: string[];
   build: (call: Call, ctx: CliContext) => Promise<DraftInput>;
 }
@@ -20,7 +22,7 @@ interface KindSpec {
 async function readText(ctx: CliContext, raw: string): Promise<string> {
   if (raw !== "-") return raw;
   const text = (await ctx.deps.io.readStdin()).replace(/\n$/, "");
-  if (!text) throw new UsageError("No text received on stdin.");
+  if (!text) throw new UsageError(t("cliData.send.noStdinText"));
   return text;
 }
 
@@ -28,10 +30,13 @@ const KINDS: KindSpec[] = [
   {
     kind: "text",
     usage: "<chat> <text>",
-    description: "a text message (use - as <text> to read it from stdin)",
+    description: {
+      send: () => t("cliData.send.textSendDescription"),
+      draft: () => t("cliData.send.textDraftDescription"),
+    },
     options: [
-      ["--reply-to <messageId>", "quote this message"],
-      ["--mention <jid...>", "JIDs to @mention"],
+      ["--reply-to <messageId>", () => t("cliData.send.quoteMessage")],
+      ["--mention <jid...>", () => t("cliData.send.mentionOption")],
     ],
     examples: ['wa send text Maria "Running 10 minutes late"', 'echo "Hello" | wa send text 5511999999999 -'],
     build: async (call, ctx) => ({
@@ -47,12 +52,15 @@ const KINDS: KindSpec[] = [
   {
     kind: "media",
     usage: "<chat> <path>",
-    description: "an image, video, audio, voice note, document or sticker from a local file",
+    description: {
+      send: () => t("cliData.send.mediaSendDescription"),
+      draft: () => t("cliData.send.mediaDraftDescription"),
+    },
     options: [
-      ["--kind <kind>", `${MEDIA_KINDS.join("|")} (default: guessed from the extension)`],
-      ["--caption <text>", "caption"],
-      ["--file-name <name>", "file name shown to the recipient"],
-      ["--reply-to <messageId>", "quote this message"],
+      ["--kind <kind>", () => t("cliData.send.mediaKindOption", { kinds: MEDIA_KINDS.join("|") })],
+      ["--caption <text>", () => t("cliData.send.captionOption")],
+      ["--file-name <name>", () => t("cliData.send.fileNameOption")],
+      ["--reply-to <messageId>", () => t("cliData.send.quoteMessage")],
     ],
     examples: [
       "wa send media Maria ./photo.jpg --caption 'Look!'",
@@ -62,7 +70,7 @@ const KINDS: KindSpec[] = [
       const path = resolve(call.args[1] ?? "");
       const requested = call.opts.kind as string | undefined;
       if (requested && !MEDIA_KINDS.includes(requested as MediaKind)) {
-        throw new UsageError(`--kind must be one of ${MEDIA_KINDS.join(", ")}`);
+        throw new UsageError(t("cliData.send.kindMustBeOneOf", { kinds: MEDIA_KINDS.join(", ") }));
       }
       return {
         type: "media",
@@ -80,10 +88,13 @@ const KINDS: KindSpec[] = [
   {
     kind: "location",
     usage: "<chat> <latitude> <longitude>",
-    description: "a map location",
+    description: {
+      send: () => t("cliData.send.locationSendDescription"),
+      draft: () => t("cliData.send.locationDraftDescription"),
+    },
     options: [
-      ["--name <text>", "place name"],
-      ["--address <text>", "place address"],
+      ["--name <text>", () => t("cliData.send.placeNameOption")],
+      ["--address <text>", () => t("cliData.send.placeAddressOption")],
     ],
     examples: ['wa send location Maria -23.5505 -46.6333 --name "Office"'],
     build: async (call) => ({
@@ -100,7 +111,10 @@ const KINDS: KindSpec[] = [
   {
     kind: "contact",
     usage: "<chat> <displayName> <phone>",
-    description: "a contact card",
+    description: {
+      send: () => t("cliData.send.contactSendDescription"),
+      draft: () => t("cliData.send.contactDraftDescription"),
+    },
     options: [],
     examples: ['wa send contact Maria "Alice Smith" +5511900000000'],
     build: async (call) => ({
@@ -114,8 +128,11 @@ const KINDS: KindSpec[] = [
   {
     kind: "poll",
     usage: "<chat> <question> <options...>",
-    description: "a poll with 2 to 12 options",
-    options: [["--multiple", "allow choosing more than one option"]],
+    description: {
+      send: () => t("cliData.send.pollSendDescription"),
+      draft: () => t("cliData.send.pollDraftDescription"),
+    },
+    options: [["--multiple", () => t("cliData.send.multipleOption")]],
     examples: ['wa send poll Family "Dinner?" Pizza Sushi Burger'],
     build: async (call) => ({
       type: "poll",
@@ -131,8 +148,11 @@ const KINDS: KindSpec[] = [
 
 function renderSend(result: SendResult): string {
   return result.outcome === "dry_run"
-    ? `Dry run: validated and audited, NOT sent (to ${result.chatJid}).`
-    : `Sent to ${result.chatJid}. message id: ${result.messageId ?? "unknown"}`;
+    ? t("cliData.send.sentDryRun", { chat: result.chatJid })
+    : t("cliData.send.sent", {
+        chat: result.chatJid,
+        id: result.messageId ?? t("cliData.send.unknownId"),
+      });
 }
 
 /** Creates `<parent> <kind>` for each kind, handing the ready payload to `run`. */
@@ -144,18 +164,21 @@ function defineKinds(
   for (const spec of KINDS) {
     const cmd = parent
       .command(`${spec.kind} ${spec.usage}`)
-      .description(`${parent.name() === "send" ? "Send" : "Draft"} ${spec.description}`);
-    for (const [flags, description] of spec.options) cmd.option(flags, description);
+      .description(parent.name() === "send" ? spec.description.send() : spec.description.draft());
+    for (const [flags, description] of spec.options) cmd.option(flags, description());
     cmd.addHelpText(
       "after",
-      `${VISIBLE_NOTE}\n\nExamples:\n${spec.examples.map((e) => `  $ ${e}`).join("\n")}`,
+      t("cliData.send.examplesHelp", {
+        note: visibleNote(),
+        commands: spec.examples.map((e) => `  $ ${e}`).join("\n"),
+      }),
     );
     ctx.action(cmd, async (call) => run(call, await spec.build(call, ctx)));
   }
 }
 
 export function registerSend(program: Command, ctx: CliContext): void {
-  const send = program.command("send").description("Send a message (text, media, location, contact, poll)");
+  const send = program.command("send").description(t("cliData.send.sendDescription"));
   defineKinds(send, ctx, async (call, payload) => {
     const api = await ctx.api();
     const result = await (async () => {
@@ -178,11 +201,17 @@ export function registerSend(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("reply")
-      .description("Reply to (quote) a message")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("<messageId>", "message to quote")
-      .argument("<text>", "reply text (- reads stdin)")
-      .addHelpText("after", `${VISIBLE_NOTE}\n\nExample:\n  $ wa reply Maria 3EB0A1B2C3 "Sounds good"`),
+      .description(t("cliData.send.replyDescription"))
+      .argument("<chat>", t("cliData.send.chatArg"))
+      .argument("<messageId>", t("cliData.send.replyMessageArg"))
+      .argument("<text>", t("cliData.send.replyTextArg"))
+      .addHelpText(
+        "after",
+        t("cliData.send.exampleHelp", {
+          note: visibleNote(),
+          command: 'wa reply Maria 3EB0A1B2C3 "Sounds good"',
+        }),
+      ),
     async (call) => {
       const [chat = "", messageId = "", text = ""] = call.args;
       const result = await (await ctx.api()).sendText({
@@ -197,11 +226,17 @@ export function registerSend(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("forward")
-      .description("Forward a message to another chat")
-      .argument("<chat>", "chat that has the message")
-      .argument("<messageId>", "message id")
-      .argument("<toChat>", "destination chat")
-      .addHelpText("after", `${VISIBLE_NOTE}\n\nExample:\n  $ wa forward Maria 3EB0A1B2C3 Family`),
+      .description(t("cliData.send.forwardDescription"))
+      .argument("<chat>", t("cliData.send.forwardChatArg"))
+      .argument("<messageId>", t("cliData.send.messageId"))
+      .argument("<toChat>", t("cliData.send.forwardToChatArg"))
+      .addHelpText(
+        "after",
+        t("cliData.send.exampleHelp", {
+          note: visibleNote(),
+          command: "wa forward Maria 3EB0A1B2C3 Family",
+        }),
+      ),
     async (call) => {
       const [chat = "", messageId = "", toChat = ""] = call.args;
       const result = await (await ctx.api()).forwardMessage({ chat, messageId, toChat });
@@ -212,13 +247,16 @@ export function registerSend(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("edit")
-      .description("Edit the text of a message you sent")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("<messageId>", "your message id")
-      .argument("<text>", "new text (- reads stdin)")
+      .description(t("cliData.send.editDescription"))
+      .argument("<chat>", t("cliData.send.chatArg"))
+      .argument("<messageId>", t("cliData.send.yourMessageIdArg"))
+      .argument("<text>", t("cliData.send.newTextArg"))
       .addHelpText(
         "after",
-        `${VISIBLE_NOTE}\n\nExample:\n  $ wa edit Maria 3EB0A1B2C3 "Running 15 minutes late"`,
+        t("cliData.send.exampleHelp", {
+          note: visibleNote(),
+          command: 'wa edit Maria 3EB0A1B2C3 "Running 15 minutes late"',
+        }),
       ),
     async (call) => {
       const [chat = "", messageId = "", text = ""] = call.args;
@@ -227,68 +265,61 @@ export function registerSend(program: Command, ctx: CliContext): void {
         messageId,
         text: await readText(ctx, text),
       });
-      await ctx.emit(call, result, () => "Message edited.");
+      await ctx.emit(call, result, () => t("cliData.send.edited"));
     },
   );
 
   ctx.action(
     program
       .command("delete")
-      .description("Delete a message (only for you by default; --everyone revokes it for all)")
-      .argument("<chat>", "JID, phone number or name")
-      .argument("<messageId>", "message id")
-      .option("--everyone", "delete for everyone, visible to the other participants")
-      .option("-y, --yes", "skip the confirmation prompt")
-      .addHelpText("after", `${VISIBLE_NOTE}\n\nExample:\n  $ wa delete Maria 3EB0A1B2C3 --everyone --yes`),
+      .description(t("cliData.send.deleteDescription"))
+      .argument("<chat>", t("cliData.send.chatArg"))
+      .argument("<messageId>", t("cliData.send.messageId"))
+      .option("--everyone", t("cliData.send.everyoneOption"))
+      .option("-y, --yes", t("cliData.send.skipConfirmation"))
+      .addHelpText(
+        "after",
+        t("cliData.send.exampleHelp", {
+          note: visibleNote(),
+          command: "wa delete Maria 3EB0A1B2C3 --everyone --yes",
+        }),
+      ),
     async (call) => {
       const [chat = "", messageId = ""] = call.args;
       const forEveryone = Boolean(call.opts.everyone);
       await ctx.confirmDestructive(
         call,
-        `Delete message ${messageId} ${forEveryone ? "for EVERYONE" : "for you only"}?`,
+        forEveryone
+          ? t("cliData.send.deleteForEveryoneQuestion", { id: messageId })
+          : t("cliData.send.deleteForMeQuestion", { id: messageId }),
       );
       const result = await (await ctx.api()).deleteMessage({ chat, messageId, forEveryone });
       await ctx.emit(call, result, () =>
-        forEveryone ? "Message deleted for everyone." : "Message deleted for you.",
+        forEveryone ? t("cliData.send.deletedForEveryone") : t("cliData.send.deletedForMe"),
       );
     },
   );
 
-  const draft = program
-    .command("draft")
-    .description("Prepare messages for human confirmation instead of sending them");
-  draft.addHelpText(
-    "after",
-    `
-In policy mode \`draft\` this is the only way to send: create a draft, review it, then confirm it.
-
-Examples:
-  $ wa draft create text Maria "See you at 7"
-  $ wa draft list
-  $ wa draft confirm <draftId>
-  $ wa draft discard <draftId>`,
-  );
-  const create = draft.command("create").description("Create a draft without sending it");
+  const draft = program.command("draft").description(t("cliData.send.draftDescription"));
+  draft.addHelpText("after", t("cliData.send.draftHelp"));
+  const create = draft.command("create").description(t("cliData.send.draftCreateDescription"));
   defineKinds(create, ctx, async (call, payload) => {
     const created = await (await ctx.api()).createDraft(payload);
-    await ctx.emit(
-      call,
-      created,
-      () =>
-        `Draft ${created.id} created for ${created.chatJid}. Preview: ${created.preview}\nSend it with: wa draft confirm ${created.id}`,
+    await ctx.emit(call, created, () =>
+      t("cliData.send.draftCreated", { id: created.id, chat: created.chatJid, preview: created.preview }),
     );
   });
 
-  ctx.action(draft.command("list").description("List drafts"), async (call) => {
+  ctx.action(draft.command("list").description(t("cliData.send.draftListDescription")), async (call) => {
     const drafts = await (await ctx.api()).listDrafts();
     await ctx.emit(call, drafts, () =>
       renderTable(drafts, [
-        { header: "id", value: (d) => d.id, max: 36 },
-        { header: "status", value: (d) => d.status },
-        { header: "kind", value: (d) => d.kind },
-        { header: "chat", value: (d) => d.chatJid, max: 32 },
-        { header: "expires", value: (d) => relativeTime(d.expiresAt, ctx.now()) },
-        { header: "preview", value: (d) => d.preview, max: 40 },
+        { header: t("cliData.send.draftHeaderId"), value: (d) => d.id, max: 36 },
+        { header: t("cliData.send.draftHeaderStatus"), value: (d) => d.status },
+        { header: t("cliData.send.draftHeaderKind"), value: (d) => d.kind },
+        { header: t("cliData.send.draftHeaderChat"), value: (d) => d.chatJid, max: 32 },
+        { header: t("cliData.send.draftHeaderExpires"), value: (d) => relativeTime(d.expiresAt, ctx.now()) },
+        { header: t("cliData.send.draftHeaderPreview"), value: (d) => d.preview, max: 40 },
       ]),
     );
   });
@@ -296,21 +327,24 @@ Examples:
   ctx.action(
     draft
       .command("confirm")
-      .description("Send a pending draft")
-      .argument("<draftId>", "draft id")
-      .option("-y, --yes", "skip the confirmation prompt"),
+      .description(t("cliData.send.draftConfirmDescription"))
+      .argument("<draftId>", t("cliData.send.draftIdArg"))
+      .option("-y, --yes", t("cliData.send.skipConfirmation")),
     async (call) => {
-      await ctx.confirmDestructive(call, `Send draft ${call.args[0]} now? It cannot be undone.`);
+      await ctx.confirmDestructive(call, t("cliData.send.draftConfirmQuestion", { id: call.args[0] ?? "" }));
       const result = await (await ctx.api()).confirmDraft({ draftId: call.args[0] ?? "" });
       await ctx.emit(call, result, () => renderSend(result));
     },
   );
 
   ctx.action(
-    draft.command("discard").description("Discard a pending draft").argument("<draftId>", "draft id"),
+    draft
+      .command("discard")
+      .description(t("cliData.send.draftDiscardDescription"))
+      .argument("<draftId>", t("cliData.send.draftIdArg")),
     async (call) => {
       const result = await (await ctx.api()).discardDraft({ draftId: call.args[0] ?? "" });
-      await ctx.emit(call, result, () => "Draft discarded.");
+      await ctx.emit(call, result, () => t("cliData.send.draftDiscarded"));
     },
   );
 }

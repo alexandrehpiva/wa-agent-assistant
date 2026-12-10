@@ -103,7 +103,7 @@ The package is not published to npm; install from source.
    ```bash
    pnpm link --global                       # links the checkout
    # or build a tarball and install it
-   npm pack && npm install -g ./wa-agent-assistant-0.1.0.tgz
+   npm pack && npm install -g ./wa-agent-assistant-0.2.0.tgz
    ```
 
 3. Start the daemon and link your phone:
@@ -146,6 +146,8 @@ wa policy set dryRun true                # validate and audit writes without sen
 | `assistant.enabled`        | `false`                              | Master switch of the assistant layer.                                                       |
 
 Every key, with types and examples, is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+The language of replies and command output is English by default. Switch to Portuguese with `wa lang set pt-BR` or by sending `/lang pt-BR` to the assistant (see [docs/I18N.md](docs/I18N.md)).
 
 ## Usage
 

@@ -6,6 +6,7 @@
 import type { ListMessagesInput } from "../core/api.js";
 import { isoLocal } from "../core/text.js";
 import type { Message } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { type GroupAssistantConfig, senderAllowed, senderDigits } from "../policy/group-assistant-config.js";
 import { GROUP_LIMITS } from "./constants.js";
 import type { ContextFilesPort } from "./context-files.js";
@@ -64,12 +65,14 @@ function whoOf(message: Message, deps: GroupContextDeps): string {
 }
 
 /** Label for someone with no readable name (or whose "name" is a phone number): a number is never shown to the owner. */
-export const UNNAMED_MEMBER_LABEL = "unnamed member";
+export function unnamedMemberLabel(): string {
+  return t("groupAssistant.context.unnamedMember");
+}
 
 /** A member's name for the owner notice: short, no control characters and no phone number. */
 export function memberLabel(name: string | null | undefined): string {
   const clean = oneLine(name ?? "", 40);
-  return clean === "" || senderDigits(clean) !== null ? UNNAMED_MEMBER_LABEL : clean;
+  return clean === "" || senderDigits(clean) !== null ? unnamedMemberLabel() : clean;
 }
 
 /** Fixed label of an automatic audio transcript: the model knows it is transcribed speech, from whom, and not from the daemon. */

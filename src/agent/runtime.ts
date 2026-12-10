@@ -23,6 +23,7 @@ import type {
   ClaudeRunner,
   HumanGate,
   InboundCandidate,
+  LanguageControl,
   ReplySender,
   RunRecord,
   RunTrace,
@@ -30,6 +31,7 @@ import type {
 } from "../core/agent-ports.js";
 import { processEnv } from "../core/env.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
 import {
   type AssistantConfig,
@@ -37,14 +39,16 @@ import {
   assistantWorkspaceDir,
 } from "../policy/assistant-config-schema.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
+import type { AccountAdvisor } from "./backends/account-advisor.js";
 import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/account-registry.js";
 import { BackendQueue, createClaudeCliRouter } from "./backends/index.js";
 import { ConversationService } from "./conversation/service.js";
 import { DefaultTriggerPolicy, InboxWatcher, LateMessages, LoopGuard } from "./inbox/index.js";
+import { LATE_MAX_AGE_MS } from "./inbox/late-types.js";
 import { RunLimiter, SelfSendRateLimiter } from "./limits.js";
 import { type AgentRuntimeApi, agentModule, bindAgent, type SimulateInput, unbindAgent } from "./module.js";
 import { AgentPipeline, type PipelineDeps } from "./pipeline.js";
-import { ASSISTANT_PERSONA, groupAssistantPersona } from "./prompt.js";
+import { assistantPersona, groupAssistantPersona } from "./prompt.js";
 import { defaultRedactor } from "./reply/redactor.js";
 import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
@@ -54,8 +58,10 @@ import { bindTopics, unbindTopics } from "./topics/tool.js";
 import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
 import { HISTORY_MAX_AGE_MS } from "./trusted-history.js";
 import { createQueueUsageProbe } from "./usage-queue.js";
+import { UsageWaitResumer } from "./usage-wait.js";
 import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
 
+const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_LIST_LIMIT = 20;
 
@@ -86,12 +92,18 @@ export interface AssistantParts {
   createRunner?(ctx: PartsContext): ClaudeRunner;
   /** `/usage`. Default: one reading per backend of the queue; tests pass a fake. */
   usageProbe?: () => Promise<string>;
+  /** Finds the `claude` binary when `assistant.runner.command` is not set (the runner's own detection). */
+  claudeCommand?: () => Promise<string | null>;
+  /** `/lang`: reads and persists the communication language (absent = the command answers it is unavailable). */
+  language?: LanguageControl;
   /**
    * Read-only access to the Claude account registry (duplicate accounts and reserves) and to the identity of each
    * folder. When absent (tests), the queue is the usual one.
    */
   accountRegistry?: AccountRegistryReader;
   accountIdentity?: AccountIdentityProbe;
+  /** The account manager's measurement of each account (`cca status --json`); absent: only recorded blocks count. */
+  accountAdvisor?: AccountAdvisor;
   /** Gateway key for `/usage` (the daemon injects the real keychain). */
   nineRouterKeychain?: OpenAiKeyProbe;
   /**
@@ -172,6 +184,7 @@ class AgentRuntime implements AssistantRuntime {
   private runner: ClaudeRunner | null = null;
   private watcher: InboxWatcher | null = null;
   private late: LateMessages | null = null;
+  private usageWait: UsageWaitResumer | null = null;
   private teardown: (() => void)[] = [];
   private cancelPrune: (() => void) | null = null;
   private partsContext: PartsContext | null = null;
@@ -202,6 +215,8 @@ class AgentRuntime implements AssistantRuntime {
       store.prune();
       this.schedulePrune(store);
       await pipeline.recoverOnBoot();
+      // Requests parked for the usage limit before the restart are waited for again.
+      this.usageWait?.start();
       // Owner voice notes left without a transcript (failure, dead process, start in the middle) are transcribed
       // again in the background, now and every 15 minutes.
       pipeline.voice.start();
@@ -366,6 +381,7 @@ class AgentRuntime implements AssistantRuntime {
         clock: deps.clock,
         registry: parts.accountRegistry,
         identity: parts.accountIdentity,
+        advisor: parts.accountAdvisor,
       }),
       clock: deps.clock,
     });
@@ -422,6 +438,9 @@ class AgentRuntime implements AssistantRuntime {
       createQueueUsageProbe({
         backends: () => config.backends,
         command: usageCommand,
+        ...(parts.claudeCommand
+          ? { resolveCommand: () => parts.claudeCommand?.() ?? Promise.resolve(null) }
+          : {}),
         agentCommand: config.runner.agentCommand,
         home,
         parentEnv,
@@ -429,11 +448,35 @@ class AgentRuntime implements AssistantRuntime {
         clock: deps.clock,
         backendStates: () => store.backends.list(),
         assistantUsage: () => limiter.usage(),
+        ...(parts.accountAdvisor ? { advisor: parts.accountAdvisor } : {}),
         ...(parts.nineRouterKeychain ? { nineRouterKeychain: parts.nineRouterKeychain } : {}),
       });
+    // Requests wait here while every account is at its usage limit; the pipeline exists only after this.
+    const usageWait = new UsageWaitResumer({
+      clock: deps.clock,
+      logger: log,
+      selfJid: () => deps.host.selfJid(),
+      messageTtlMs: () => Math.min(Math.max(1, config.inbox.messageTtlHours) * HOUR_MS, LATE_MAX_AGE_MS),
+      limiter,
+      ...(parts.accountAdvisor
+        ? { refreshAdvice: () => parts.accountAdvisor?.refresh() ?? Promise.resolve() }
+        : {}),
+      pipeline: () => this.pipeline,
+      inbox: store.inbox,
+      announce: async (text) => {
+        await this.pipeline?.announceOwner(text);
+      },
+    });
+    this.usageWait = usageWait;
+    this.teardown.push(() => usageWait.stop());
     const pipeline = new AgentPipeline({
       config: () => config,
+      usageWait,
+      ...(parts.accountAdvisor
+        ? { refreshAdvice: () => parts.accountAdvisor?.refresh() ?? Promise.resolve() }
+        : {}),
       usageProbe,
+      ...(parts.language ? { language: parts.language } : {}),
       store,
       conversation,
       host: {
@@ -481,7 +524,7 @@ class AgentRuntime implements AssistantRuntime {
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
                 allowedTools: parts.allowedTools ?? [],
-                appendSystemPrompt: ASSISTANT_PERSONA,
+                appendSystemPrompt: assistantPersona(),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
@@ -530,7 +573,7 @@ class AgentRuntime implements AssistantRuntime {
         await parts.gate?.require(
           "assistant.enable",
           {
-            operation: "resume the assistant",
+            operation: t("agentRuntime.runtime.resumeOperation"),
             source: source === "cli" ? "wa agent resume" : "self chat /resume",
           },
           source === "cli" ? "cli" : "unknown",
@@ -603,6 +646,7 @@ class AgentRuntime implements AssistantRuntime {
       agentCommand,
       registry: this.parts.accountRegistry,
       identity: this.parts.accountIdentity,
+      advisor: this.parts.accountAdvisor,
       providersDir: join(this.deps.stateDir, "providers"),
     });
   }
@@ -630,7 +674,7 @@ class AgentRuntime implements AssistantRuntime {
     return {
       agentStatus: async (): Promise<AgentStatus> => pipeline.status(),
       agentPause: async (input) => {
-        pipeline.pause(input.reason?.trim() || "paused with `wa agent pause`");
+        pipeline.pause(input.reason?.trim() || t("agentRuntime.runtime.pausedFromCli"));
         return { paused: true };
       },
       agentResume: async () => {

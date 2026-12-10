@@ -7,6 +7,8 @@
  * happened. The authenticator code and the request code NEVER enter it.
  */
 
+import { t } from "../i18n/index.js";
+
 export interface DaemonStateGrant {
   /** Sanitized label: the session name, or "all sessions". */
   label: string;
@@ -51,8 +53,9 @@ export interface DaemonStateInput {
 export const MAX_PROJECT_FOLDERS = 8;
 
 /** Fixed rule of the block, in the language of the system prompt. */
-export const DAEMON_STATE_RULE =
-  "Rule: the authenticator code is requested and checked only by the daemon. If the owner typed it, the daemon already handled it. Never say a code was used in vain and never ask the owner to repeat it without checking this block. This block is the truth about unlocks: do not state anything that contradicts it.";
+export function daemonStateRule(): string {
+  return t("agentRuntime.daemonState.rule");
+}
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
@@ -73,52 +76,57 @@ export function safeLabel(text: string): string {
 
 function grantLine(g: DaemonStateGrant, now: number): string {
   const until =
-    g.expiresAt === null ? "until the owner removes it" : `until ${formatLocal(g.expiresAt, now)}`;
-  if (g.kind === "all_sessions") return `- all sessions the assistant opens or continues, ${until}`;
-  if (g.kind === "exclusion") return `- session "${safeLabel(g.label)}" is excluded from the standing unlock`;
-  return `- session "${safeLabel(g.label)}", ${until}`;
+    g.expiresAt === null
+      ? t("agentRuntime.daemonState.untilRemoved")
+      : t("agentRuntime.daemonState.untilTime", { time: formatLocal(g.expiresAt, now) });
+  if (g.kind === "all_sessions") return t("agentRuntime.daemonState.grantAll", { until });
+  if (g.kind === "exclusion") {
+    return t("agentRuntime.daemonState.grantExcluded", { label: safeLabel(g.label) });
+  }
+  return t("agentRuntime.daemonState.grantSession", { label: safeLabel(g.label), until });
 }
 
 export function buildDaemonStateBlock(input: DaemonStateInput): string {
-  const lines = [
-    "<daemon_state>",
-    "Truth kept by the daemon right now (not written by the model or by anyone else).",
-  ];
-  if (input.grants.length === 0) lines.push("bypass_unlocks: none active");
-  else lines.push("bypass_unlocks: active", ...input.grants.map((g) => grantLine(g, input.now)));
+  const lines = ["<daemon_state>", t("agentRuntime.daemonState.header")];
+  if (input.grants.length === 0) lines.push(t("agentRuntime.daemonState.bypassNone"));
+  else
+    lines.push(
+      t("agentRuntime.daemonState.bypassActive"),
+      ...input.grants.map((g) => grantLine(g, input.now)),
+    );
   lines.push(
     input.openCodeRequest === null
-      ? "code_request: none open"
-      : `code_request: open, for ${safeLabel(input.openCodeRequest)}; the owner was already asked and only has to type the code`,
+      ? t("agentRuntime.daemonState.codeNone")
+      : t("agentRuntime.daemonState.codeOpen", { label: safeLabel(input.openCodeRequest) }),
   );
-  lines.push(`session_inbox: ${input.inboxEnabled ? "on" : "off"}`);
-  lines.push(`default_session_mode: ${input.defaultSessionMode}`);
+  lines.push(
+    input.inboxEnabled ? t("agentRuntime.daemonState.inboxOn") : t("agentRuntime.daemonState.inboxOff"),
+  );
+  lines.push(t("agentRuntime.daemonState.defaultMode", { mode: input.defaultSessionMode }));
   const folders = (input.projectFolders ?? []).slice(0, MAX_PROJECT_FOLDERS);
   if (folders.length > 0) {
-    lines.push(
-      "project_folders (approved by the owner in the daemon configuration; use these exact paths when a session needs a folder, and check them before asking the owner for a path):",
-      ...folders.map((f) => `- ${safeLabel(f)}`),
-    );
+    lines.push(t("agentRuntime.daemonState.projectFolders"), ...folders.map((f) => `- ${safeLabel(f)}`));
   }
   if (input.workFolder) {
-    lines.push(
-      `work_folder: ${safeLabel(input.workFolder)} (where a session you create for a job that belongs to no project runs: call wa_sessions_create without projectDir)`,
-    );
+    lines.push(t("agentRuntime.daemonState.workFolder", { folder: safeLabel(input.workFolder) }));
   }
   if (input.maintenanceSession) {
     lines.push(
-      `maintenance_session: "${safeLabel(input.maintenanceSession.name)}" (session_id ${safeLabel(input.maintenanceSession.id)}), the session that maintains you (the assistant and the daemon); improvement requests about you go there`,
+      t("agentRuntime.daemonState.maintenanceSession", {
+        name: safeLabel(input.maintenanceSession.name),
+        id: safeLabel(input.maintenanceSession.id),
+      }),
     );
   }
   if (input.recentActions.length > 0) {
     lines.push(
-      "recent_daemon_actions:",
+      t("agentRuntime.daemonState.recentActions"),
       ...[...input.recentActions]
         .sort((a, b) => b.at - a.at)
         .slice(0, 6)
         .map((a) => `- ${formatLocal(a.at, input.now)} ${safeLabel(a.text)}`),
     );
   }
-  lines.push(DAEMON_STATE_RULE, "</daemon_state>");
+  lines.push(daemonStateRule(), "</daemon_state>");
   return lines.join("\n");
 }

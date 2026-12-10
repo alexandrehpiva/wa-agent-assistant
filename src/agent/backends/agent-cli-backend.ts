@@ -52,6 +52,8 @@ export interface BackendRouterFactoryInput {
   /** Account registry (read-only) and folder identity; when absent, the queue behaves as usual. */
   registry?: BackendQueueDeps["registry"];
   identity?: BackendQueueDeps["identity"];
+  /** The account manager's usage advice; when absent, only the blocks the assistant recorded count. */
+  advisor?: BackendQueueDeps["advisor"];
   /**
    * Folder holding the Claude Code settings of each gateway entry (`<state>/providers`). Required when the queue has a
    * `ninerouter` backend.
@@ -72,6 +74,7 @@ export function createBackendRouter(input: BackendRouterFactoryInput): BackendRo
       clock: input.clock,
       registry: input.registry,
       identity: input.identity,
+      advisor: input.advisor,
     }),
     state: input.state,
     clock: input.clock,
@@ -115,6 +118,7 @@ export function createClaudeCliRouter(input: {
   fetch?: BackendRouterFactoryInput["fetch"];
   registry?: BackendRouterFactoryInput["registry"];
   identity?: BackendRouterFactoryInput["identity"];
+  advisor?: BackendRouterFactoryInput["advisor"];
   providersDir?: BackendRouterFactoryInput["providersDir"];
   relay?: BackendRouterFactoryInput["relay"];
 }): BackendRouter {
@@ -129,6 +133,7 @@ export function createClaudeCliRouter(input: {
     fetch: input.fetch,
     registry: input.registry,
     identity: input.identity,
+    advisor: input.advisor,
     providersDir: input.providersDir,
     relay: input.relay,
   });

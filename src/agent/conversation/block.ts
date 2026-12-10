@@ -3,6 +3,7 @@
  * observed enter (tool results, database, the owner's text); never text written by the model. The session name is a
  * transcript title (third party): sanitized and short, as in `<daemon_state>`.
  */
+import { t } from "../../i18n/index.js";
 import { formatLocal, safeLabel } from "../daemon-state.js";
 import type { TargetHow } from "./store.js";
 
@@ -46,40 +47,67 @@ export const MAX_BLOCK_ACTIONS = 8;
 export const BLOCK_NAME_CHARS = 40;
 export const BLOCK_TOTAL_CHARS = 3500;
 
-export const CONVERSATION_STATE_RULE =
-  "Rules: resolve 'the session', 'it', 'that one' or no session name from owner_latest_target, and read this block before you decide. You choose the session of a note yourself (from this block, the conversation and the catalog) and send it through the box right away; the daemon accepts your choice and tells the owner where it went. Only when you really cannot tell, hold his message (hold: true) and ask him in one short natural sentence. Say about a delivery only what its state says.";
+export const conversationStateRule = (): string => t("agentChat.block.stateRule");
 
-const HOW: Record<TargetHow, string> = {
-  named: "the owner wrote its name",
-  quote: "the owner quoted a message about it",
-  anchor: "the owner named no session and it was the previous target",
-  confirmed: "the owner picked it by number on a card",
-  created: "created in the owner's turn",
-  clean_choice: "chosen by the assistant from the owner's words in a turn with no third-party content",
-  model_choice: "chosen by the assistant in a turn that read third-party content (the owner can correct it)",
-  unconfirmed: "picked by the assistant, NOT confirmed by the owner",
-};
+function howText(how: TargetHow): string {
+  switch (how) {
+    case "named":
+      return t("agentChat.block.howNamed");
+    case "quote":
+      return t("agentChat.block.howQuote");
+    case "anchor":
+      return t("agentChat.block.howAnchor");
+    case "confirmed":
+      return t("agentChat.block.howConfirmed");
+    case "created":
+      return t("agentChat.block.howCreated");
+    case "clean_choice":
+      return t("agentChat.block.howCleanChoice");
+    case "model_choice":
+      return t("agentChat.block.howModelChoice");
+    case "unconfirmed":
+      return t("agentChat.block.howUnconfirmed");
+  }
+}
 
-const DELEGATION_STATE: Record<string, string> = {
-  queued: "accepted, not run yet",
-  awaiting_handoff:
-    "not started: the session is open on the computer and the owner was asked to close it or to say to continue",
-  started: "running now",
-  completed: "finished, the owner was not told yet",
-  completed_not_relayed: "finished, the result message is still being retried",
-  relayed: "finished and the result was sent to the owner",
-  failed: "failed",
-  timed_out_unknown: "lost by the daemon, unknown whether it was written",
-};
+function delegationStateText(state: string): string {
+  switch (state) {
+    case "queued":
+      return t("agentChat.block.delegationQueued");
+    case "awaiting_handoff":
+      return t("agentChat.block.delegationAwaitingHandoff");
+    case "started":
+      return t("agentChat.block.delegationStarted");
+    case "completed":
+      return t("agentChat.block.delegationCompleted");
+    case "completed_not_relayed":
+      return t("agentChat.block.delegationCompletedNotRelayed");
+    case "relayed":
+      return t("agentChat.block.delegationRelayed");
+    case "failed":
+      return t("agentChat.block.delegationFailed");
+    case "timed_out_unknown":
+      return t("agentChat.block.delegationTimedOutUnknown");
+    default:
+      return state;
+  }
+}
 
-const INBOX_STATE: Record<string, string> = {
-  pending: "left in the box, the session has not read it yet",
-  done: "read by the session",
-  rejected: "rejected by the session hook",
-};
+function inboxStateText(state: string): string {
+  switch (state) {
+    case "pending":
+      return t("agentChat.block.inboxPending");
+    case "done":
+      return t("agentChat.block.inboxDone");
+    case "rejected":
+      return t("agentChat.block.inboxRejected");
+    default:
+      return state;
+  }
+}
 
 export function deliveryStateText(kind: "delegation" | "inbox", state: string): string {
-  return (kind === "inbox" ? INBOX_STATE : DELEGATION_STATE)[state] ?? state;
+  return kind === "inbox" ? inboxStateText(state) : delegationStateText(state);
 }
 
 function name(text: string): string {
@@ -99,31 +127,40 @@ export function buildConversationStateBlock(input: ConversationBlockInput): stri
   if (targets.length + deliveries.length + questions.length + actions.length === 0 && latest === null)
     return null;
 
-  const head = [
-    "<conversation_state>",
-    "Thread of this conversation, kept by the daemon from what it observed in tool results and in its database (never from model text).",
-  ];
+  const head = ["<conversation_state>", t("agentChat.block.threadHead")];
   const sections: string[][] = [];
   if (latest) {
     sections.push([
-      `owner_latest_target: "${name(latest.name)}", set by the owner at ${formatLocal(latest.at, input.now)}; a request with no session name (or "it", "there", "the session") goes to it, and the daemon accepts the write`,
+      t("agentChat.block.ownerLatestTarget", {
+        name: name(latest.name),
+        time: formatLocal(latest.at, input.now),
+      }),
     ]);
   }
   if (targets.length > 0) {
     sections.push([
       "recent_session_targets:",
-      ...targets.map(
-        (t) =>
-          `- "${name(t.name)}" (session_id ${t.sessionId}) used at ${formatLocal(t.at, input.now)}; target confirmation: ${HOW[t.how]}; inbox: ${t.inbox ?? "n/a"}; activity: ${t.activity}`,
+      ...targets.map((tg) =>
+        t("agentChat.block.targetLine", {
+          name: name(tg.name),
+          sessionId: tg.sessionId,
+          time: formatLocal(tg.at, input.now),
+          how: howText(tg.how),
+          inbox: tg.inbox ?? "n/a",
+          activity: tg.activity,
+        }),
       ),
     ]);
   }
   if (deliveries.length > 0) {
     sections.push([
       "recent_deliveries:",
-      ...deliveries.map(
-        (d) =>
-          `- ${formatLocal(d.at, input.now)} to "${name(d.name)}" by ${d.kind === "inbox" ? "the session box" : "a delegated run"}: ${deliveryStateText(d.kind, d.state)}`,
+      ...deliveries.map((d) =>
+        t(d.kind === "inbox" ? "agentChat.block.deliveryInbox" : "agentChat.block.deliveryDelegated", {
+          time: formatLocal(d.at, input.now),
+          name: name(d.name),
+          state: deliveryStateText(d.kind, d.state),
+        }),
       ),
     ]);
   }
@@ -140,7 +177,7 @@ export function buildConversationStateBlock(input: ConversationBlockInput): stri
     ]);
   }
   // Size cap: any excess is trimmed from the oldest action lines first.
-  let lines = [...head, ...sections.flat(), CONVERSATION_STATE_RULE, "</conversation_state>"];
+  let lines = [...head, ...sections.flat(), conversationStateRule(), "</conversation_state>"];
   let shrink = 0;
   while (lines.join("\n").length > BLOCK_TOTAL_CHARS && shrink < 20) {
     const idx = lines.findIndex(

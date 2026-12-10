@@ -6,7 +6,7 @@ import {
   ownerRelayBody,
   recentOwnerMessages,
 } from "../../../src/agent/inbox/owner-messages.js";
-import { LONE_CODE_NOTICE } from "../../../src/agent/pipeline.js";
+import { loneCodeNotice } from "../../../src/agent/pipeline.js";
 import type { Message } from "../../../src/core/types.js";
 import { isLoneCode } from "../../../src/secrets/secret-screen.js";
 import { candidate, createHarness, SELF_JID } from "./helpers.js";
@@ -47,7 +47,7 @@ describe("lone security code with no open request", () => {
       const out = await h.send(candidate({ text }));
       await h.drain();
       expect(out.decision).toEqual({ trigger: false, reason: "command_handled" });
-      expect(h.reply.texts()).toEqual([LONE_CODE_NOTICE]);
+      expect(h.reply.texts()).toEqual([loneCodeNotice()]);
       expect(h.runner.requests).toHaveLength(0);
       expect(routed).toEqual([]);
       expect(relayed).toEqual([]);
@@ -68,7 +68,7 @@ describe("lone security code with no open request", () => {
     h.runner.enqueue({ text: "ok" });
     await h.send(candidate({ text: "1234", quotedMessageId: "Q1" }));
     await h.drain();
-    expect(h.reply.texts()).not.toContain(LONE_CODE_NOTICE);
+    expect(h.reply.texts()).not.toContain(loneCodeNotice());
   });
 });
 

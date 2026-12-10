@@ -4,6 +4,7 @@
  * concatenated to that of `runDoctor`.
  */
 import type { DoctorCheck } from "../cli/doctor.js";
+import { t } from "../i18n/index.js";
 import { desiredPlist, plistHash } from "./plist.js";
 import type { ClaudeCliPort, InstallEnv } from "./ports.js";
 
@@ -39,14 +40,19 @@ export async function checkClaudeVersion(
   } catch (error) {
     return {
       ok: false,
-      detail: `could not run \`claude --version\`: ${error instanceof Error ? error.message : String(error)}`,
+      detail: t("installOps.doctorChecks.couldNotRunClaudeVersion", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
     };
   }
   const found = parseVersion(raw);
   const min = parseVersion(minVersion);
-  if (!found) return { ok: false, detail: `unrecognized version output "${raw}"` };
+  if (!found) return { ok: false, detail: t("installOps.doctorChecks.unrecognizedVersionOutput", { raw }) };
   if (min && compareVersions(found, min) < 0) {
-    return { ok: false, detail: `${found.join(".")} (need >= ${minVersion})` };
+    return {
+      ok: false,
+      detail: t("installOps.doctorChecks.needMinVersion", { found: found.join("."), minVersion }),
+    };
   }
   return { ok: true, detail: found.join(".") };
 }
@@ -90,12 +96,12 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
   const { install } = env;
 
   out.push({
-    name: "Node.js (install)",
+    name: t("installOps.doctorChecks.nodeName"),
     status: nodeMajor(install.nodeVersion) >= MIN_NODE_MAJOR ? "ok" : "fail",
     detail: install.nodeVersion,
     ...(nodeMajor(install.nodeVersion) >= MIN_NODE_MAJOR
       ? {}
-      : { fix: `Install Node ${MIN_NODE_MAJOR} or newer.` }),
+      : { fix: t("installOps.doctorChecks.installNode", { major: MIN_NODE_MAJOR }) }),
   });
 
   // claude: presence, version, login
@@ -103,8 +109,8 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
     out.push({
       name: "claude CLI",
       status: "warn",
-      detail: "not found",
-      fix: "Install Claude Code (needed for the assistant and the MCP registration).",
+      detail: t("installOps.doctorChecks.notFound"),
+      fix: t("installOps.doctorChecks.installClaudeCode"),
     });
   } else {
     const claude = install.claude;
@@ -114,7 +120,12 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
         const checks: DoctorCheck[] = [
           version.ok
             ? { name: "claude CLI", status: "ok", detail: version.detail }
-            : { name: "claude CLI", status: "fail", detail: version.detail, fix: "Update Claude Code." },
+            : {
+                name: "claude CLI",
+                status: "fail",
+                detail: version.detail,
+                fix: t("installOps.doctorChecks.updateClaudeCode"),
+              },
         ];
         const auth = await claude.authStatus();
         checks.push(
@@ -123,8 +134,8 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
             : {
                 name: "claude login",
                 status: "fail",
-                detail: auth.detail || "not logged in",
-                fix: "Run `claude auth login`.",
+                detail: auth.detail || t("installOps.doctorChecks.notLoggedIn"),
+                fix: t("installOps.doctorChecks.runClaudeAuthLogin"),
               },
         );
         return checks;
@@ -137,10 +148,10 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
       ? {
           name: "ANTHROPIC_API_KEY",
           status: "warn",
-          detail: "is set: runs may be billed per token instead of using the subscription",
-          fix: "Unset ANTHROPIC_API_KEY for the daemon environment unless that is intended.",
+          detail: t("installOps.doctorChecks.apiKeySet"),
+          fix: t("installOps.doctorChecks.unsetApiKey"),
         }
-      : { name: "ANTHROPIC_API_KEY", status: "ok", detail: "not set" },
+      : { name: "ANTHROPIC_API_KEY", status: "ok", detail: t("installOps.doctorChecks.notSet") },
   );
 
   out.push(
@@ -153,7 +164,7 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
               name: "ffmpeg",
               status: "warn" as const,
               detail: ffmpeg.detail,
-              fix: "Install ffmpeg (brew install ffmpeg) for voice notes.",
+              fix: t("installOps.doctorChecks.installFfmpeg"),
             },
       ];
     })),
@@ -162,16 +173,20 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
   if (env.transcriberAvailable) {
     const probe = env.transcriberAvailable;
     out.push(
-      ...(await guarded("Transcriber", async () => {
+      ...(await guarded(t("installOps.doctorChecks.transcriberName"), async () => {
         const result = await probe();
         return [
           result.ok
-            ? { name: "Transcriber", status: "ok" as const, detail: result.detail }
+            ? {
+                name: t("installOps.doctorChecks.transcriberName"),
+                status: "ok" as const,
+                detail: result.detail,
+              }
             : {
-                name: "Transcriber",
+                name: t("installOps.doctorChecks.transcriberName"),
                 status: "warn" as const,
                 detail: result.detail,
-                fix: "Install whisper-cpp and its model (docs/ASSISTANT.md section 7) or check assistant.audio.transcriber.*.",
+                fix: t("installOps.doctorChecks.installTranscriber"),
               },
         ];
       })),
@@ -181,16 +196,20 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
   if (env.ttsAvailable) {
     const probe = env.ttsAvailable;
     out.push(
-      ...(await guarded("Text-to-speech", async () => {
+      ...(await guarded(t("installOps.doctorChecks.textToSpeechName"), async () => {
         const result = await probe();
         return [
           result.ok
-            ? { name: "Text-to-speech", status: "ok" as const, detail: result.detail }
+            ? {
+                name: t("installOps.doctorChecks.textToSpeechName"),
+                status: "ok" as const,
+                detail: result.detail,
+              }
             : {
-                name: "Text-to-speech",
+                name: t("installOps.doctorChecks.textToSpeechName"),
                 status: "warn" as const,
                 detail: result.detail,
-                fix: result.fix ?? "Run scripts/tts-setup.sh (docs/ASSISTANT.md, voice replies section).",
+                fix: result.fix ?? t("installOps.doctorChecks.runTtsSetup"),
               },
         ];
       })),
@@ -205,34 +224,39 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
       const checks: DoctorCheck[] = [];
       if (existing === null) {
         checks.push({
-          name: "LaunchAgent plist",
+          name: t("installOps.doctorChecks.plistName"),
           status: "warn",
-          detail: `${plist.path} not installed`,
-          fix: "Run `wa install`.",
+          detail: t("installOps.doctorChecks.plistNotInstalled", { path: plist.path }),
+          fix: t("installOps.doctorChecks.runWaInstall"),
         });
       } else if (plistHash(existing) !== plist.hash) {
         checks.push({
-          name: "LaunchAgent plist",
+          name: t("installOps.doctorChecks.plistName"),
           status: "warn",
-          detail: "installed plist differs from the expected one (binary path or settings changed)",
-          fix: "Run `wa install` to refresh it.",
+          detail: t("installOps.doctorChecks.plistDiffers"),
+          fix: t("installOps.doctorChecks.runWaInstallRefresh"),
         });
       } else {
         checks.push({
-          name: "LaunchAgent plist",
+          name: t("installOps.doctorChecks.plistName"),
           status: "ok",
-          detail: `up to date (sha256 ${plist.hash.slice(0, 12)})`,
+          detail: t("installOps.doctorChecks.upToDateSha", { hash: plist.hash.slice(0, 12) }),
         });
       }
       const state = await install.launchctl.print(`gui/${install.uid}`, env.label);
       checks.push(
         state.loaded
           ? {
-              name: "launchd state",
+              name: t("installOps.doctorChecks.launchdStateName"),
               status: "ok",
               detail: `${state.state ?? "loaded"}${state.pid ? ` (pid ${state.pid})` : ""}`,
             }
-          : { name: "launchd state", status: "warn", detail: "not loaded", fix: "Run `wa install`." },
+          : {
+              name: t("installOps.doctorChecks.launchdStateName"),
+              status: "warn",
+              detail: t("installOps.doctorChecks.notLoaded"),
+              fix: t("installOps.doctorChecks.runWaInstall"),
+            },
       );
       return checks;
     })),
@@ -242,21 +266,24 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
   const workspace = await install.fs.stat(env.workspaceDir);
   if (!workspace.exists) {
     out.push({
-      name: "Assistant workspace",
+      name: t("installOps.doctorChecks.workspaceName"),
       status: "warn",
-      detail: `${env.workspaceDir} does not exist`,
-      fix: "Run `wa install` (creates it with mode 0700).",
+      detail: t("installOps.doctorChecks.workspaceDoesNotExist", { dir: env.workspaceDir }),
+      fix: t("installOps.doctorChecks.runWaInstallCreates"),
     });
   } else if ((workspace.mode & 0o077) !== 0) {
     out.push({
-      name: "Assistant workspace",
+      name: t("installOps.doctorChecks.workspaceName"),
       status: "fail",
-      detail: `${env.workspaceDir} has mode ${octal(workspace.mode)} (expected 0700)`,
+      detail: t("installOps.doctorChecks.workspaceMode", {
+        dir: env.workspaceDir,
+        mode: octal(workspace.mode),
+      }),
       fix: `chmod 700 "${env.workspaceDir}"`,
     });
   } else {
     out.push({
-      name: "Assistant workspace",
+      name: t("installOps.doctorChecks.workspaceName"),
       status: "ok",
       detail: `${env.workspaceDir} (${octal(workspace.mode)})`,
     });
@@ -268,21 +295,21 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
     out.push(
       result === "ok"
         ? {
-            name: "macOS privacy (TCC)",
+            name: t("installOps.doctorChecks.privacyName"),
             status: "ok",
-            detail: `can read ${env.tccProbeDir} from this terminal [not confirmed under launchd]`,
+            detail: t("installOps.doctorChecks.tccCanRead", { dir: env.tccProbeDir }),
           }
         : result === "missing"
           ? {
-              name: "macOS privacy (TCC)",
+              name: t("installOps.doctorChecks.privacyName"),
               status: "warn",
-              detail: `${env.tccProbeDir} does not exist; probe skipped`,
+              detail: t("installOps.doctorChecks.tccMissing", { dir: env.tccProbeDir }),
             }
           : {
-              name: "macOS privacy (TCC)",
+              name: t("installOps.doctorChecks.privacyName"),
               status: "warn",
-              detail: `cannot read ${env.tccProbeDir} [not confirmed under launchd]`,
-              fix: "Grant Full Disk Access to the node binary used by the LaunchAgent (System Settings > Privacy & Security).",
+              detail: t("installOps.doctorChecks.tccCannotRead", { dir: env.tccProbeDir }),
+              fix: t("installOps.doctorChecks.grantFullDiskAccess"),
             },
     );
   }
@@ -290,16 +317,20 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
   if (env.selftest) {
     const run = env.selftest;
     out.push(
-      ...(await guarded("Assistant selftest", async () => {
+      ...(await guarded(t("installOps.doctorChecks.selftestName"), async () => {
         const result = await run();
         return [
           result.ok
-            ? { name: "Assistant selftest", status: "ok" as const, detail: result.detail }
+            ? {
+                name: t("installOps.doctorChecks.selftestName"),
+                status: "ok" as const,
+                detail: result.detail,
+              }
             : {
-                name: "Assistant selftest",
+                name: t("installOps.doctorChecks.selftestName"),
                 status: "fail" as const,
                 detail: result.detail,
-                fix: "Run `wa agent status` and `wa daemon logs`.",
+                fix: t("installOps.doctorChecks.runAgentStatusAndLogs"),
               },
         ];
       })),

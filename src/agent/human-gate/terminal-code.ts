@@ -9,6 +9,7 @@
  * for the code in their own chat and waits. The header is only a channel request: it authorizes nothing.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { t } from "../../i18n/index.js";
 
 export interface GateCodeScope {
   /** 6-digit code the owner typed in the terminal; `null` when the call carried none. */
@@ -50,8 +51,7 @@ export function currentGateRequester(): string | null {
 }
 
 /** The owner answered the daemon card that offers adding a closed session to the open-in-VSCode list. */
-export const OPEN_CARD_REQUESTER =
-  "you, by answering 1 on my card that offers adding a closed session to the list";
+export const OPEN_CARD_REQUESTER = () => t("approvalsFlow.terminalCode.openCardRequester");
 
 /** Terminal code of the call in progress, or `null`. */
 export function currentGateCode(): string | null {

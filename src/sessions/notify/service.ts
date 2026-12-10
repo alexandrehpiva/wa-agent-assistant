@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { NOTIFY_KINDS, type NotifyKind, type NotifyService } from "../../core/agent-ports.js";
+import { t } from "../../i18n/index.js";
 import { defaultRedactor, type Redactor } from "../redact.js";
 import {
   type AttachmentStager,
@@ -145,7 +146,11 @@ export function createNotifyService(deps: NotifyServiceDeps): NotifyServiceHandl
     let inspected: InspectedAttachment[] = [];
     if (attachmentPaths.length > 0) {
       if (!deps.attachments) {
-        return deny("attachment_invalid", { ...ctx, kind }, "Attachments are not available in this daemon.");
+        return deny(
+          "attachment_invalid",
+          { ...ctx, kind },
+          t("sessionsNotify.service.attachmentsUnavailable"),
+        );
       }
       const checked = await deps.attachments.inspect(attachmentPaths);
       if (!checked.ok) return deny("attachment_invalid", { ...ctx, kind }, checked.detail);
@@ -199,11 +204,7 @@ export function createNotifyService(deps: NotifyServiceDeps): NotifyServiceHandl
       try {
         staged = await deps.attachments.stage(inspected);
       } catch {
-        return deny(
-          "attachment_invalid",
-          { ...ctx, kind },
-          "The attachment could not be copied; nothing was sent.",
-        );
+        return deny("attachment_invalid", { ...ctx, kind }, t("sessionsNotify.service.attachmentNotCopied"));
       }
     }
     deps.store.insert(notification);

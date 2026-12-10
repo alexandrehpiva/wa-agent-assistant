@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Contact, GroupInfo } from "../../src/core/types.js";
+import { withLocale } from "../../src/i18n/index.js";
 import { matchWatchChat } from "../../src/watch/chat.js";
 import type { ProposalPorts } from "../../src/watch/proposal.js";
 import { parseProposalAnswer, resolveCandidates } from "../../src/watch/proposal.js";
@@ -235,6 +236,25 @@ describe("watch commands in the owner's chat", () => {
     expect(await matchWatchChat("/watch delete Atlas", svc)?.()).toBe('Deleted the watch "Atlas".');
     expect(await matchWatchChat("/watch delete Atlas", svc)?.()).toContain("No watch named");
     expect(matchWatchChat("good morning", svc)).toBeNull();
+  });
+});
+
+describe("watch commands in Portuguese", () => {
+  it("Given a saved watch, when the owner sends the old /vigias, /vigia pausa, retoma and apaga commands, then each works and answers in the configured language", async () => {
+    const { svc, store } = service();
+    await svc.propose(ATLAS, null, false);
+    svc.answerProposal("1, 1, 1");
+
+    expect(await matchWatchChat("/vigias", svc)?.()).toContain("Atlas");
+    expect(await matchWatchChat("/vigília pausa atlas", svc)?.()).toBe('Paused the watch "Atlas".');
+    expect(store.findByName("Atlas")?.state).toBe("paused");
+    await withLocale("pt-BR", async () => {
+      expect(await matchWatchChat("/vigia retoma Atlas", svc)?.()).toBe('Retomei a vigília "Atlas".');
+      expect(await matchWatchChat("/vigia apaga Atlas", svc)?.()).toBe('Apaguei a vigília "Atlas".');
+      expect(await matchWatchChat("/vigia apaga Atlas", svc)?.()).toBe(
+        'Não achei vigília chamada "Atlas". Veja os nomes com /vigias.',
+      );
+    });
   });
 });
 

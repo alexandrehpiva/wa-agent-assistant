@@ -12,6 +12,7 @@
  */
 
 import type { ClaudeEvent, ClaudeRunResult } from "../core/agent-ports.js";
+import { t } from "../i18n/index.js";
 import { type AssistantConfig, isClaudeCliBackend } from "../policy/assistant-config-schema.js";
 import { TIER_TABLE, WA_TOOL_PREFIX } from "./approvals/tiers.js";
 import { neutralize } from "./prompt.js";
@@ -93,7 +94,7 @@ function inputSummary(input: unknown): string {
   try {
     text = JSON.stringify(input ?? {}) ?? "{}";
   } catch {
-    text = "(input not serializable)";
+    text = t("agentRuntime.autoRetry.inputUnserializable");
   }
   const flat = neutralize(text).replace(/\s+/g, " ");
   return flat.length > INPUT_MAX_CHARS ? `${flat.slice(0, INPUT_MAX_CHARS - 1)}…` : flat;
@@ -108,13 +109,15 @@ export function humanDuration(seconds: number): string {
 function failureForModel(failure: ClaudeRunResult["failure"], limits: AssistantConfig["runner"]): string {
   switch (failure) {
     case "timeout":
-      return `it ran out of time (the limit is ${limits.wallClockSec} s per attempt) and was stopped`;
+      return t("agentRuntime.autoRetry.modelFailure.timeout", { seconds: limits.wallClockSec });
     case "idle_timeout":
-      return `it stalled with no activity for ${limits.idleSec} s and was stopped`;
+      return t("agentRuntime.autoRetry.modelFailure.idle", { seconds: limits.idleSec });
     case "killed":
-      return "its process was ended before it finished";
+      return t("agentRuntime.autoRetry.modelFailure.killed");
     default:
-      return `it failed (${failure ?? "unknown error"})`;
+      return t("agentRuntime.autoRetry.modelFailure.generic", {
+        failure: failure ?? t("agentRuntime.autoRetry.unknownError"),
+      });
   }
 }
 
@@ -129,40 +132,32 @@ export function autoRetryNote(input: {
   limits: AssistantConfig["runner"];
 }): string {
   const lines = [
-    `[daemon] Message from the daemon, not from the owner: this turn is being retried once, automatically, in a fresh conversation, because the earlier attempt ${failureForModel(input.failure, input.limits)}. Nothing of that attempt reached the owner, and there will be no other retry.`,
+    t("agentRuntime.autoRetry.note.header", { reason: failureForModel(input.failure, input.limits) }),
   ];
   const done = input.calls.filter((c) => hasSideEffect(c.name) && c.outcome === "done");
   const unknown = input.calls.filter((c) => hasSideEffect(c.name) && c.outcome === "unknown");
   if (done.length === 0 && unknown.length === 0) {
-    lines.push(
-      "The earlier attempt performed no action with side effects (at most it read), so do the request normally.",
-    );
+    lines.push(t("agentRuntime.autoRetry.note.noSideEffects"));
   } else {
     if (done.length > 0) {
       lines.push(
-        "Actions the earlier attempt already performed (their effects already happened; do NOT call them again for the same thing, and tell the owner they were done when relevant):",
+        t("agentRuntime.autoRetry.note.doneCalls"),
         ...done.map((c) => `- ${shortToolName(c.name)} ${inputSummary(c.input)}`),
       );
     }
     if (unknown.length > 0) {
       lines.push(
-        "Actions the earlier attempt started but whose outcome is unknown (it stopped while they ran; they may have happened):",
+        t("agentRuntime.autoRetry.note.unknownCalls"),
         ...unknown.map((c) => `- ${shortToolName(c.name)} ${inputSummary(c.input)}`),
-        "Before repeating any of these, check with a read tool whether it happened (for example wa_sessions_inbox_status for a box note, wa_memory_search for a note, wa_watch_list for a watch, wa_sessions_list for a new session, wa_unlock_list for an unlock); if you cannot check, do not repeat it and tell the owner in one short sentence that it may or may not have happened.",
+        t("agentRuntime.autoRetry.note.checkBeforeRepeat"),
       );
     }
-    lines.push(
-      "Read-only calls and calls that failed or were refused may be made again if still needed. A second box note for the same owner message and session is refused by the daemon as duplicate anyway.",
-    );
+    lines.push(t("agentRuntime.autoRetry.note.readOnlyMayRepeat"));
   }
   if (input.failure === "timeout") {
-    lines.push(
-      "Since the earlier attempt ran out of time, take the shortest path now: answer briefly and avoid long chains of tool calls. If the request is a long job (research, many steps, work that needs tools you lack), hand it to a Claude Code session as your instructions say for delegated jobs instead of doing it here, and tell the owner in one short sentence where it went.",
-    );
+    lines.push(t("agentRuntime.autoRetry.note.timeoutShortPath"));
   }
-  lines.push(
-    "Call tools only through the real tool interface, never as text, and answer the owner in plain words.",
-  );
+  lines.push(t("agentRuntime.autoRetry.note.callToolsOnly"));
   return lines.join("\n");
 }
 
@@ -180,24 +175,26 @@ export type AutoRetryState =
 function reasonForUser(failure: ClaudeRunResult["failure"], limits: AssistantConfig["runner"]): string {
   switch (failure) {
     case "timeout":
-      return `it ran past ${humanDuration(limits.wallClockSec)} without finishing`;
+      return t("agentRuntime.autoRetry.reason.timeout", { duration: humanDuration(limits.wallClockSec) });
     case "idle_timeout":
-      return `it sat ${humanDuration(limits.idleSec)} with no activity at all`;
+      return t("agentRuntime.autoRetry.reason.idle", { duration: humanDuration(limits.idleSec) });
     case "killed":
-      return "the assistant process was ended midway";
+      return t("agentRuntime.autoRetry.reason.killed");
     case "startup_timeout":
-      return "the assistant took too long to start";
+      return t("agentRuntime.autoRetry.reason.startupTimeout");
     case "tools_unavailable":
-      return "the WhatsApp server did not answer in time to connect my tools";
+      return t("agentRuntime.autoRetry.reason.toolsUnavailable");
     default:
-      return `the assistant failed with error ${failure ?? "unknown"}`;
+      return t("agentRuntime.autoRetry.reason.generic", {
+        failure: failure ?? t("agentRuntime.autoRetry.unknownFailure"),
+      });
   }
 }
 
 /** "; before stopping it had already run: a, b" when a side-effect call happened in some attempt. */
 function effectsClause(calls: readonly ToolCallRecord[]): string {
   const names = [...new Set(effectfulCalls(calls).map((c) => shortToolName(c.name)))];
-  return names.length > 0 ? `; before stopping it had already run: ${names.join(", ")}` : "";
+  return names.length > 0 ? t("agentRuntime.autoRetry.effectsClause", { names: names.join(", ") }) : "";
 }
 
 /**
@@ -209,9 +206,21 @@ function notLoggedInNotice(result: ClaudeRunResult, config: AssistantConfig): st
   if (spec && !isClaudeCliBackend(spec)) {
     const { displayName, loginWords } = describeBackend(spec);
     const step = loginWords.charAt(0).toUpperCase() + loginWords.slice(1);
-    return `${displayName} is not logged in on the Mac. ${step} there and, if I paused, send /resume.`;
+    return t("agentRuntime.autoRetry.notice.notLoggedInOther", { displayName, step });
   }
-  return "Claude is not logged in on the Mac. Run `claude auth login` there and, if I paused, send /resume.";
+  return t("agentRuntime.autoRetry.notice.notLoggedInClaude");
+}
+
+/** Why a configured last-resort entry did not answer, in one sentence appended to the usage-limit notice. */
+function lastResortNotice(skip: NonNullable<ClaudeRunResult["lastResortSkipped"]>): string {
+  const name = skip.provider ? ` (${skip.provider.name})` : "";
+  const why =
+    skip.reason === "needs_login"
+      ? t("agentRuntime.autoRetry.lastResort.notLoggedIn", {
+          hint: skip.provider ? `: ${skip.provider.loginHint}` : "",
+        })
+      : t("agentRuntime.autoRetry.lastResort.noResponse");
+  return t("agentRuntime.autoRetry.lastResort.couldNotAnswer", { backend: skip.backendId, name, why });
 }
 
 /**
@@ -231,22 +240,30 @@ export function failureNotice(input: {
     case "not_logged_in":
       return notLoggedInNotice(result, config);
     case "usage_limit":
-      return input.usageLimit(result.usageLimitResetsAt ?? null);
+      return `${input.usageLimit(result.usageLimitResetsAt ?? null)}${result.lastResortSkipped ? lastResortNotice(result.lastResortSkipped) : ""}`;
     case "max_turns":
-      return `I stopped: your request needed more than ${limits.maxTurns} steps, the limit for one request${effectsClause(calls)}. If possible, split it into smaller parts.`;
+      return t("agentRuntime.autoRetry.notice.maxTurns", {
+        maxTurns: limits.maxTurns,
+        effects: effectsClause(calls),
+      });
     case "budget":
       return limits.maxBudgetUsdPerRun === null
-        ? `I stopped: your request hit a cost limit${effectsClause(calls)}.`
-        : `I stopped: your request hit the per-request cost limit ($${limits.maxBudgetUsdPerRun.toFixed(2)})${effectsClause(calls)}.`;
+        ? t("agentRuntime.autoRetry.notice.costLimit", { effects: effectsClause(calls) })
+        : t("agentRuntime.autoRetry.notice.costLimitAmount", {
+            amount: `$${limits.maxBudgetUsdPerRun.toFixed(2)}`,
+            effects: effectsClause(calls),
+          });
     case "binary_missing":
-      return "I could not find the `claude` program on the Mac. Check assistant.runner.command and run `wa doctor` there.";
+      return t("agentRuntime.autoRetry.notice.binaryMissing");
     case "spawn_error":
-      return "I could not start the assistant process. Run `wa doctor` on the Mac.";
+      return t("agentRuntime.autoRetry.notice.spawnError");
     case "startup_timeout":
     case "tools_unavailable":
       // The automatic retry already happened (the model never even ran).
       if (autoRetry !== "retried") {
-        return `I could not even start your request: ${reasonForUser(result.failure, limits)}, also on the retry I made on my own, so nothing was done and I will not try again.`;
+        return t("agentRuntime.autoRetry.notice.notStarted", {
+          reason: reasonForUser(result.failure, limits),
+        });
       }
       break;
     default:
@@ -256,12 +273,12 @@ export function failureNotice(input: {
   const effects = effectsClause(calls);
   switch (autoRetry) {
     case "paused":
-      return `Your request did not work (${reason}) and, since I am paused, I did not try again${effects}.`;
+      return t("agentRuntime.autoRetry.notice.pausedNoRetry", { reason, effects });
     case "approval_pending":
-      return `Your request did not work (${reason}) and I did not try again because an approval request of yours is still open${effects}.`;
+      return t("agentRuntime.autoRetry.notice.approvalPending", { reason, effects });
     case "retried":
-      return `Your request did not work, not even on the retry I made on my own (${reason}), so I stopped and will not try again${effects}.`;
+      return t("agentRuntime.autoRetry.notice.retriedFailed", { reason, effects });
     default:
-      return `Your request did not work (${reason}) and I will not try again${effects}.`;
+      return t("agentRuntime.autoRetry.notice.failed", { reason, effects });
   }
 }
