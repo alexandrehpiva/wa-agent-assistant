@@ -396,7 +396,6 @@ describe("run launch", () => {
       parts: {
         createPanelBlock: () => async () => ({
           text: "<subjects_panel>\nx\n</subjects_panel>",
-          includesUnverified: false,
         }),
       },
     });

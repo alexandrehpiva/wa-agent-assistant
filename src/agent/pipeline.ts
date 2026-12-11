@@ -323,10 +323,10 @@ export interface PipelineDeps {
   topicsBlock?: (input: { now: number }) => { text: string; includesUnverified: boolean } | null;
   /**
    * `<subjects_panel>` block: the owner's subjects panel (optional add-on), fetched by the daemon on every turn. It
-   * never throws and answers `null` (no block) when the panel is absent or slow; text it did not get from the owner
-   * is marked `includesUnverified`.
+   * never throws and answers `null` (no block) when the panel is absent or slow. Read-only and labelled, so it does
+   * not mark the turn as having seen unverified context (every item in the real panel is written by the classifier).
    */
-  panelBlock?: (input: { now: number }) => Promise<{ text: string; includesUnverified: boolean } | null>;
+  panelBlock?: (input: { now: number }) => Promise<{ text: string } | null>;
   /** Wait before repeating a run that never reached the model (default 5 s; 0 in tests). */
   startupRetryDelayMs?: number;
   /**
@@ -1479,7 +1479,6 @@ export class AgentPipeline {
       if (
         memory?.includesUnverified === true ||
         topics?.includesUnverified === true ||
-        panel?.includesUnverified === true ||
         (session.resume && this.unverifiedContextSessions.has(session.sessionId))
       ) {
         this.unverifiedContextRuns.add(runId);
@@ -2210,7 +2209,7 @@ export class AgentPipeline {
     }
   }
 
-  private async panel(now: number): Promise<{ text: string; includesUnverified: boolean } | null> {
+  private async panel(now: number): Promise<{ text: string } | null> {
     try {
       return (await this.deps.panelBlock?.({ now })) ?? null;
     } catch (error) {

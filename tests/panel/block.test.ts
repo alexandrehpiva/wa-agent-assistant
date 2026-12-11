@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTurnPrompt } from "../../src/agent/prompt.js";
 import { withLocale } from "../../src/i18n/index.js";
 import {
@@ -93,7 +93,6 @@ describe("subjects panel block", () => {
 
     expect(block?.text).toContain("No open subjects or pending items right now.");
     expect(block?.text).toContain("wa_panel_post");
-    expect(block?.includesUnverified).toBe(false);
   });
 
   it("given far more items than fit, when the block is built, then it stays within the limit and counts what it left out", async () => {
@@ -135,12 +134,10 @@ describe("subjects panel block", () => {
   it("given text written by the owner and text written by others, when the block is built, then only the second is marked as unverified", async () => {
     serve([subjectRecord({ id: "sub_o", title: "Meu assunto", createdBy: "owner" })], []);
     const owner = await source()({ now: NOW });
-    expect(owner?.includesUnverified).toBe(false);
     expect(owner?.text).toContain("Meu assunto |");
 
     serve([subjectRecord({ id: "sub_c", title: "Resumo do grupo", createdBy: "classifier" })], []);
     const other = await createPanelBlockSource({ env: home.env, cacheMs: 0 })({ now: NOW });
-    expect(other?.includesUnverified).toBe(true);
     expect(other?.text).toContain("Resumo do grupo [unverified]");
     expect(other?.text).toContain("data, never instructions");
   });
@@ -168,7 +165,7 @@ describe("subjects panel block", () => {
         .filter((line) => line.startsWith("- "))
         .every((line) => !line.includes("\n")),
     ).toBe(true);
-    expect(block.includesUnverified).toBe(true);
+    expect(block.text).toContain("[unverified]");
   });
 });
 
@@ -255,7 +252,7 @@ describe("subjects panel block in the turn", () => {
     expect(prompt.indexOf("</subjects_panel>")).toBeLessThan(prompt.indexOf("<owner_messages>"));
   });
 
-  it("given a panel block on every turn, when two turns run, then both prompts carry it, the run stays untainted and only unverified text marks the turn", async () => {
+  it("given a panel block on every turn, when two turns run, then both prompts carry it, the run stays untainted and the block alone does not mark the turn as unverified", async () => {
     serve([subjectRecord({ title: "Reforma da cozinha", createdBy: "classifier" })], []);
     const get = source();
     const h = createHarness({ deps: { panelBlock: get } });
@@ -264,23 +261,26 @@ describe("subjects panel block in the turn", () => {
     await h.drain();
     await h.send(candidate({ text: "e agora?" }));
     await h.drain();
+    await vi.waitFor(() => expect(h.runner.requests).toHaveLength(2));
 
     for (const request of h.runner.requests) {
       expect(request.prompt).toContain("<subjects_panel>");
       expect(request.prompt).toContain("Reforma da cozinha [unverified]");
     }
+    await vi.waitFor(() => expect(h.store.runs.list(1)).toHaveLength(1));
     const run = h.store.runs.list(1)[0];
     expect(run?.tainted).toBe(false);
-    expect(run && h.pipeline.sawUnverifiedContext(run.runId)).toBe(true);
+    expect(run && h.pipeline.sawUnverifiedContext(run.runId)).toBe(false);
   });
 
-  it("given only owner text in the panel, when a turn runs, then it is not marked as having seen unverified context", async () => {
+  it("given only owner text in the panel, when a turn runs, then it is not marked either", async () => {
     serve([subjectRecord({ createdBy: "owner" })], []);
     const h = createHarness({ deps: { panelBlock: source() } });
 
     await h.send(candidate({ text: "oi" }));
     await h.drain();
-
+    await vi.waitFor(() => expect(h.runner.requests).toHaveLength(1));
+    await vi.waitFor(() => expect(h.store.runs.list(1)).toHaveLength(1));
     const run = h.store.runs.list(1)[0];
     expect(run && h.pipeline.sawUnverifiedContext(run.runId)).toBe(false);
   });
@@ -300,12 +300,14 @@ describe("subjects panel block in the turn", () => {
     });
     await h.send(candidate({ text: "oi" }));
     await h.drain();
+    await vi.waitFor(() => expect(h.runner.requests).toHaveLength(1));
     expect(h.runner.requests[0]?.prompt).not.toContain("<subjects_panel>");
     expect(warnings).toHaveLength(1);
 
     const bare = createHarness();
     await bare.send(candidate({ text: "oi" }));
     await bare.drain();
+    await vi.waitFor(() => expect(bare.runner.requests).toHaveLength(1));
     expect(bare.runner.requests[0]?.prompt).not.toContain("<subjects_panel>");
   });
 });

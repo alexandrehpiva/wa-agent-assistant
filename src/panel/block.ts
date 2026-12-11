@@ -9,9 +9,11 @@
  * logged. The answer is cached for a few seconds so coalesced turns do not hit the panel every time.
  *
  * Trust: text the owner wrote is plain; anything else (classifier summaries of other people's messages, text from
- * other sessions) is neutralized, stripped of angle brackets, cut short and marked as unverified, and the turn is
- * reported as having seen unverified context (the pipeline then records no directive from it), the same rule the
- * panel tools apply to their own output. Which text is trusted depends only on `createdBy`, never on the words.
+ * other sessions) is neutralized, stripped of angle brackets, cut short and marked as unverified. Which text is
+ * trusted depends only on `createdBy`, never on the words. The block does NOT mark the turn as having seen unverified
+ * context: in the real panel every subject and pending item is written by the classifier, so that mark would be set
+ * on every turn and no directive could ever be saved. The block is read-only and labelled, and the defences that
+ * guard directives (real owner message ids, tainting by tool) are untouched.
  */
 
 import { neutralize } from "../core/prompt-tags.js";
@@ -44,8 +46,6 @@ const DAY_MS = 24 * HOUR_MS;
 
 export interface PanelBlockResult {
   text: string;
-  /** The text shows something the owner did not write. */
-  includesUnverified: boolean;
 }
 
 export interface PanelBlockLogger {
@@ -168,10 +168,7 @@ export function buildPanelBlock(
     else shownPendings.pop();
     text = render();
   }
-  return {
-    text,
-    includesUnverified: [...shownSubjects, ...shownPendings].some((entry) => entry.unverified),
-  };
+  return { text };
 }
 
 interface PanelSnapshot {
