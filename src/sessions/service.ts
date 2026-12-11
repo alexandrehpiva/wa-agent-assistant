@@ -317,7 +317,15 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
     isAssistant: ({ sessionId, cwd }) =>
       (deps.assistantSessionIds?.() ?? []).includes(sessionId) ||
       (cwd !== null && inAssistantCwd(cwd) && !createdSessions().has(sessionId.toLowerCase())),
+    // One database read per scan instead of one per transcript.
+    assistantSnapshot: () => {
+      const mainIds = new Set(deps.assistantSessionIds?.() ?? []);
+      return ({ sessionId, cwd }) =>
+        mainIds.has(sessionId) ||
+        (cwd !== null && inAssistantCwd(cwd) && !createdSessions().has(sessionId.toLowerCase()));
+    },
     isArchived: (sessionId) => archive.has(sessionId),
+    archivedIds: () => new Set(archive.all().map((a) => a.sessionId.toLowerCase())),
     minRefreshIntervalMs: deps.minRefreshIntervalMs,
     logger: deps.logger,
   });

@@ -37,8 +37,16 @@ export interface CatalogDeps {
   redact: Redactor;
   /** Decides whether the session belongs to the assistant itself (excluded from everything). */
   isAssistant(session: { sessionId: string; cwd: string | null }): boolean;
+  /**
+   * Same decision as `isAssistant`, but the lookups it needs are read ONCE when this is called and the returned
+   * function only consults memory. A scan classifies every transcript, so asking the database again per transcript
+   * (an N+1 over a synchronous driver) blocks the daemon's event loop for as long as the scan takes.
+   */
+  assistantSnapshot?(): (session: { sessionId: string; cwd: string | null }) => boolean;
   /** Session the assistant removed from the list at the owner's request (the transcript stays on disk). */
   isArchived?: (sessionId: string) => boolean;
+  /** The ids the assistant removed from the list, read in one query (lowercase); `visible()` prefers it to `isArchived`. */
+  archivedIds?: () => ReadonlySet<string>;
   /** Minimum interval between full scans. */
   minRefreshIntervalMs?: number;
   logger?: { warn(obj: object | string, msg?: string): void };
@@ -56,10 +64,18 @@ export class SessionCatalog {
 
   /** Visible records (without the assistant's sessions), most recent first. */
   visible(): SessionIndexRecord[] {
+    const archived = this.deps.archivedIds?.();
+    const isArchived = (id: string): boolean =>
+      archived ? archived.has(id.toLowerCase()) : (this.deps.isArchived?.(id) ?? false);
     return this.deps.store
       .all()
-      .filter((r) => !r.hidden && !this.deps.isArchived?.(r.sessionId))
+      .filter((r) => !r.hidden && !isArchived(r.sessionId))
       .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }
+
+  /** The assistant classifier to use for a whole scan: a one-shot snapshot when the deps offer it. */
+  private classifier(): CatalogDeps["isAssistant"] {
+    return this.deps.assistantSnapshot?.() ?? this.deps.isAssistant;
   }
 
   async refresh(force = false): Promise<void> {
@@ -110,6 +126,7 @@ export class SessionCatalog {
       }
     }
 
+    const isAssistant = this.classifier();
     const known = new Map(this.deps.store.all().map((r) => [r.sessionId, r]));
     const stale = [...known.keys()].filter((id) => !found.has(id));
     if (stale.length > 0) this.deps.store.remove(stale);
@@ -124,7 +141,7 @@ export class SessionCatalog {
         rec.path !== f.file ||
         rec.sizeBytes !== f.size ||
         rec.mtimeMs !== f.mtimeMs ||
-        this.classificationChanged(rec)
+        this.classificationChanged(rec, isAssistant)
       );
     });
     let next = 0;
@@ -134,7 +151,7 @@ export class SessionCatalog {
         if (!item) return;
         const [id, f] = item;
         try {
-          this.deps.store.upsert(await this.summarize(id, f, now));
+          this.deps.store.upsert(await this.summarize(id, f, now, isAssistant));
         } catch (err) {
           this.deps.logger?.warn({ sessionId: id, err: String(err) }, "failed to index session");
         }
@@ -145,14 +162,18 @@ export class SessionCatalog {
   }
 
   /** The stored record disagrees with the current rule for the assistant's sessions. */
-  private classificationChanged(rec: SessionIndexRecord): boolean {
-    return rec.hidden !== this.deps.isAssistant({ sessionId: rec.sessionId, cwd: rec.cwd });
+  private classificationChanged(
+    rec: SessionIndexRecord,
+    isAssistant: CatalogDeps["isAssistant"] = this.deps.isAssistant,
+  ): boolean {
+    return rec.hidden !== isAssistant({ sessionId: rec.sessionId, cwd: rec.cwd });
   }
 
   private async summarize(
     sessionId: string,
     f: { file: string; size: number; mtimeMs: number },
     now: number,
+    isAssistantOf: CatalogDeps["isAssistant"] = this.deps.isAssistant,
   ): Promise<SessionIndexRecord> {
     const meta = emptyMeta();
     const base = { maxMs: 2000, maxLineBytes: MAX_LINE_BYTES };
@@ -174,7 +195,7 @@ export class SessionCatalog {
     );
     const clean = (s: string | null, max: number): string | null =>
       s === null ? null : sanitizeInline(this.deps.redact(s).text, max);
-    const assistant = this.deps.isAssistant({ sessionId, cwd: meta.cwd });
+    const assistant = isAssistantOf({ sessionId, cwd: meta.cwd });
     const entrypoint = meta.entrypoint;
     const kind: SessionSummary["kind"] = assistant
       ? "assistant"
