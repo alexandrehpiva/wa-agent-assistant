@@ -119,6 +119,19 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_topics_list: T0,
   wa_topics_get: T0,
   wa_topics_save: T0,
+  /**
+   * Subjects panel (optional add-on, a local web page of the owner): reads are T0. Writes are T0 too, by the same
+   * criterion as `wa_topics_save`: they only write into the owner's own local panel (notes, pending items, views),
+   * never into WhatsApp or to third parties, and an HTML view runs isolated without network access. Third-party text
+   * comes back in `untrusted_*` fields, and, unlike `wa_topics_*`, these tools are NOT in the pipeline's list of
+   * clean tools, so any run that calls one is tainted by name.
+   */
+  wa_panel_subjects: T0,
+  wa_panel_events: T0,
+  wa_panel_post: T0,
+  wa_panel_resolve: T0,
+  wa_panel_view_publish: T0,
+  wa_panel_view_update: T0,
   wa_sessions_list: T0,
   wa_sessions_search: T0,
   wa_sessions_read: T0,

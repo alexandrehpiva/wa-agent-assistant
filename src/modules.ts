@@ -24,6 +24,7 @@ import { inboxModule } from "./inbox/module.js";
 import { installModule } from "./install/module.js";
 import { memoryModule } from "./memory/module.js";
 import { opsModule } from "./ops/module.js";
+import { panelModule } from "./panel/descriptor.js";
 import { routinesModule } from "./routines/descriptor.js";
 import { sessionsModule } from "./sessions/descriptor.js";
 import { notifyModule } from "./sessions/notify/module.js";
@@ -58,6 +59,7 @@ export const ASSISTANT_MODULES = [
   topicsModule,
   mediaReadModule,
   routinesModule,
+  panelModule,
 ] as unknown as readonly AssistantModuleDescriptor<CliRegistrar>[];
 
 /** Modules that only contribute CLI/MCP and mount no routes in the daemon (kept out of `DAEMON_MODULES`). */

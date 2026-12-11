@@ -42,6 +42,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "group-assistant": ["core", "policy", "agent"],
   // The owner channel (socket for local providers) is self-contained; the daemon wires it and the code screen lives in `secrets`.
   "owner-channel": ["core"],
+  // The subjects panel adapter only talks HTTP to the optional panel; it needs the contracts and nothing else.
+  panel: ["core"],
 };
 
 /** Composition: unrestricted. */
