@@ -2744,7 +2744,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 return { ok: false, reason: "run_tainted", message: relayRefusalText(delivered.reason) };
               return confirmedToOwner(
                 { ...delivered, origin: "owner_chat" },
-                OWNER_WORDS_NOTE,
+                ownerWordsNote(),
                 chosenByModel,
                 null,
               );
@@ -2772,7 +2772,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 };
               return confirmedToOwner(
                 { ...delivered, origin: "owner_chat" },
-                OWNER_WORDS_NOTE,
+                ownerWordsNote(),
                 chosenByModel,
                 context.tainted ? OWNER_WORDS_ONLY_NOTE : null,
               );
@@ -2875,7 +2875,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 sessionActivity: activity,
                 deliveryNote,
               },
-              origin === "owner_chat" ? OWNER_WORDS_NOTE : "",
+              origin === "owner_chat" ? ownerWordsNote() : "",
               chosenByModel,
               null,
             );
@@ -3596,7 +3596,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             ...(chain ? {} : { daemonContext: quoteContext(quoted) }),
           });
           if (out.ok && out.duplicateOf !== undefined) return null;
-          return out.ok ? `${out.deliveryNote} ${OWNER_WORDS_NOTE}` : relayRefusalText(out.reason);
+          return out.ok ? `${out.deliveryNote} ${ownerWordsNote()}` : relayRefusalText(out.reason);
         };
       },
       match: (text, owner) => {
@@ -4110,11 +4110,13 @@ function cleanName(name: string): string {
   return name.replace(/[<>"]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 }
 
-/** Fixed phrase after a delivery made from the owner's literal request. */
-const OWNER_WORDS_NOTE = "I took your message exactly as you wrote it.";
+/** Fixed phrase after a delivery made from the owner's literal request (read at use time: the language can change). */
+export function ownerWordsNote(): string {
+  return t("daemon.assistantParts.ownerWords.exact");
+}
 
 /** Confirmation to the owner when the note was an EARLIER message of theirs (the time says which). */
-function earlierOwnerWordsNote(
+export function earlierOwnerWordsNote(
   at: number,
   now: number,
   messages: readonly { kind: "typed" | "voice" | "image" }[],
@@ -4123,16 +4125,18 @@ function earlierOwnerWordsNote(
   const images = messages.length - words.length;
   const voice = words.length > 0 && words.every((m) => m.kind === "voice");
   const plural = words.length > 1;
+  const base = "daemon.assistantParts.ownerWords";
   const what = voice
-    ? plural
-      ? "your voice notes"
-      : "your voice note"
-    : plural
-      ? "your messages"
-      : "your message";
-  const how = voice ? "from the transcript" : "exactly as you wrote it";
-  const withImages = images > 0 ? `, with ${images > 1 ? `the ${images} images` : "the image"} attached` : "";
-  return `I took ${what} from ${formatLocal(at, now)}, ${how}${withImages}.`;
+    ? t(plural ? `${base}.whatVoiceMany` : `${base}.whatVoiceOne`)
+    : t(plural ? `${base}.whatTypedMany` : `${base}.whatTypedOne`);
+  const how = t(voice ? `${base}.howTranscript` : `${base}.howExact`);
+  const withImages =
+    images > 1
+      ? t(`${base}.withImagesMany`, { count: images })
+      : images === 1
+        ? t(`${base}.withImageOne`)
+        : "";
+  return t(`${base}.earlier`, { what, when: formatLocal(at, now), how, images: withImages });
 }
 
 /**
@@ -4203,11 +4207,10 @@ function taintedRefusalMessage(sessionName: string): string {
 }
 
 function relayRefusalText(reason: string): string {
-  if (reason === "rate_limited")
-    return "That session's box received too many notes in the last hour. Try again shortly.";
+  const base = "daemon.assistantParts.relayRefusal";
+  if (reason === "rate_limited") return t(`${base}.rateLimited`);
   if (reason === "body_too_long")
-    return `Your message exceeded the box size limit (${MAX_BODY_CHARS.toLocaleString("pt-BR")} characters). Send it in parts.`;
-  if (reason === "context_too_long")
-    return "The context I was going to send along exceeded the box size limit, so I did not send it. Try again.";
-  return "I could not leave your message in the session's box right now.";
+    return t(`${base}.bodyTooLong`, { max: MAX_BODY_CHARS.toLocaleString("pt-BR") });
+  if (reason === "context_too_long") return t(`${base}.contextTooLong`);
+  return t(`${base}.generic`);
 }
