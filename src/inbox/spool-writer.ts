@@ -5,16 +5,8 @@
  * daemon restart.
  */
 import { randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   CONTEXT_SOURCES,
@@ -176,48 +168,51 @@ export interface SpoolSweepResult {
  * Periodic spool maintenance: moves to `rejected/` whatever outlived the TTL without being consumed (counting the
  * owner's, with the `expired` reason marker) and deletes from `done/` and `rejected/` whatever passed the retention
  * (markers too, through the same prefix). The names carry the `createdAt`.
+ *
+ * It runs inside the daemon's event loop once a minute and touches a few hundred directory entries, so every file
+ * operation is asynchronous: on a loaded Mac one synchronous call can take milliseconds, and a few hundred of them in a
+ * row used to leave `/health` and every client without an answer for seconds. Between two operations the loop serves
+ * whoever is waiting.
  */
-export function sweepSpool(
+export async function sweepSpool(
   root: string,
   options: { now: number; ttlMs: number; retentionMs: number },
-): SpoolSweepResult {
+): Promise<SpoolSweepResult> {
   const result: SpoolSweepResult = { expiredOwnerMessages: 0, pruned: 0 };
-  if (!existsSync(root)) return result;
-  for (const session of readdirSync(root)) {
+  const sessions = await namesIn(root);
+  if (sessions === null) return result;
+  for (const session of sessions) {
     if (!SESSION_ID_PATTERN.test(session)) continue;
     const pending = sessionDir(root, session, "pending");
-    if (existsSync(pending)) {
-      for (const name of readdirSync(pending)) {
-        if (!isEnvelopeFileName(name)) continue;
-        const at = Number(name.slice(0, 13));
-        if (!Number.isFinite(at) || options.now - at <= options.ttlMs) continue;
+    for (const name of (await namesIn(pending)) ?? []) {
+      if (!isEnvelopeFileName(name)) continue;
+      const at = Number(name.slice(0, 13));
+      if (!Number.isFinite(at) || options.now - at <= options.ttlMs) continue;
+      try {
+        let ownerChat = false;
         try {
-          let ownerChat = false;
-          try {
-            ownerChat =
-              (JSON.parse(readFileSync(join(pending, name), "utf8")) as { origin?: string }).origin ===
-              "owner_chat";
-          } catch {
-            ownerChat = false;
-          }
-          const rejectedDir = sessionDir(root, session, "rejected");
-          renameSync(join(pending, name), join(rejectedDir, name));
-          // The reason is kept beside it, for the notice to the owner.
-          writeRejectionMarker(rejectedDir, name, { reason: "expired", at: options.now, by: "daemon" });
-          if (ownerChat) result.expiredOwnerMessages++;
+          ownerChat =
+            (JSON.parse(await readFile(join(pending, name), "utf8")) as { origin?: string }).origin ===
+            "owner_chat";
         } catch {
-          // vanished or the hook consumed it meanwhile: keep going
+          ownerChat = false;
         }
+        const rejectedDir = sessionDir(root, session, "rejected");
+        await rename(join(pending, name), join(rejectedDir, name));
+        // The reason is kept beside it, for the notice to the owner.
+        writeRejectionMarker(rejectedDir, name, { reason: "expired", at: options.now, by: "daemon" });
+        if (ownerChat) result.expiredOwnerMessages++;
+      } catch {
+        // vanished or the hook consumed it meanwhile: keep going
       }
     }
     for (const sub of ["done", "rejected", FULL_TEXT_DIR]) {
       const dir = sessionDir(root, session, sub);
-      if (!existsSync(dir)) continue;
-      for (const name of readdirSync(dir)) {
+      for (const name of (await namesIn(dir)) ?? []) {
         const at = Number(name.slice(0, 13));
         if (!Number.isFinite(at) || options.now - at <= options.retentionMs) continue;
         try {
-          rmSync(join(dir, name), { force: true });
+          await rm(join(dir, name), { force: true });
           result.pruned++;
         } catch {
           // best effort
@@ -226,4 +221,13 @@ export function sweepSpool(
     }
   }
   return result;
+}
+
+/** Names inside a directory, or `null` when it does not exist (or cannot be read). */
+async function namesIn(dir: string): Promise<string[] | null> {
+  try {
+    return await readdir(dir);
+  } catch {
+    return null;
+  }
 }

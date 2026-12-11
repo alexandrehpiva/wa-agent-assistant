@@ -2387,7 +2387,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         resendCardsRef = resendCards;
         // Notice card: the owner's digit in their own chat is the proof of origin (no model, no run).
         resendByKeyRef = async (key, messageId) => {
-          const note = scanRejected(inboxRoot, inboxKey).find((n) => n.key === key);
+          const note = (await scanRejected(inboxRoot, inboxKey)).find((n) => n.key === key);
           if (!note) return resendRefusalText("not_found");
           if (!note.envelope) return resendRefusalText("not_verifiable");
           const proof = buildOwnerOriginProof({
@@ -2409,7 +2409,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           now: () => deps.clock.now(),
         });
         const notifyRejected = async (): Promise<void> => {
-          const fresh = noticeTracker.take(scanRejected(inboxRoot, inboxKey));
+          const fresh = noticeTracker.take(await scanRejected(inboxRoot, inboxKey));
           if (fresh.length === 0) return;
           await refreshCatalog();
           const shown = fresh.slice(0, REJECTED_NOTICE_MAX_ITEMS);
@@ -2439,7 +2439,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         const ringWaiting = async (): Promise<void> => {
           if (!config.inbox.wakeSessions) return;
           // A box with a note for an assistant-created session that has already stopped (its earlier run ended): resume it.
-          for (const box of waitingBoxes(inboxRoot, deps.clock.now(), ttlHours * HOUR_MS)) {
+          for (const box of await waitingBoxes(inboxRoot, deps.clock.now(), ttlHours * HOUR_MS)) {
             if (!sessions.isCreatedByAssistant(box.sessionId) || !hookInstalledFor(box.sessionId)) continue;
             if (ringTracker.anyRung([`resume:${box.newestId}`]) || !ringTracker.sweepAllowed()) continue;
             if ((await readSessionActivity(claudeSessionsDir, box.sessionId)) !== "closed") continue;
@@ -2449,7 +2449,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           // The list is the live one (it changes without a restart) and the catalog is read first so the hook is
           // looked up in the session's folder.
           let catalogFresh = false;
-          for (const box of waitingBoxes(inboxRoot, deps.clock.now(), ttlHours * HOUR_MS)) {
+          for (const box of await waitingBoxes(inboxRoot, deps.clock.now(), ttlHours * HOUR_MS)) {
             if (sessions.isCreatedByAssistant(box.sessionId)) continue;
             if (!isOpenListed(openListNow(), box.sessionId)) continue;
             if (!catalogFresh) {
@@ -2463,7 +2463,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             startOpenThenRing(box.sessionId, box.newestId, true);
           }
           const boxes = boxesToRing(
-            waitingBoxes(inboxRoot, deps.clock.now(), ttlHours * HOUR_MS),
+            await waitingBoxes(inboxRoot, deps.clock.now(), ttlHours * HOUR_MS),
             ringTracker,
           );
           if (boxes.length === 0) return;
@@ -2507,7 +2507,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 return [];
               }
             };
-            const rejected = scanRejected(inboxRoot, inboxKey)
+            const rejected = (await scanRejected(inboxRoot, inboxKey))
               .filter((n) => n.folder === id)
               .reverse()
               .map(
@@ -2537,21 +2537,19 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           rejected: async () => {
             await refreshCatalog();
             return {
-              items: scanRejected(inboxRoot, inboxKey)
-                .reverse()
-                .map((n) => ({
-                  id: n.id,
-                  sessionId: n.envelope?.sessionId ?? n.folder,
-                  sessionName: nameOf(n.envelope?.sessionId ?? n.folder),
-                  createdAt: isoLocal(n.createdAt),
-                  reason: n.reason,
-                  resent: n.resent,
-                  resendable: n.envelope !== null && !n.resent,
-                })),
+              items: (await scanRejected(inboxRoot, inboxKey)).reverse().map((n) => ({
+                id: n.id,
+                sessionId: n.envelope?.sessionId ?? n.folder,
+                sessionName: nameOf(n.envelope?.sessionId ?? n.folder),
+                createdAt: isoLocal(n.createdAt),
+                reason: n.reason,
+                resent: n.resent,
+                resendable: n.envelope !== null && !n.resent,
+              })),
             };
           },
           resend: async ({ ref }) => {
-            const found = findRejected(scanRejected(inboxRoot, inboxKey), ref);
+            const found = findRejected(await scanRejected(inboxRoot, inboxKey), ref);
             if (found.status !== "found")
               return { ok: false, reason: found.status, message: resendRefusalText(found.status) };
             const { note } = found;
@@ -3137,25 +3135,30 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       // for boxes with a note waiting in a session that reopened idle.
       let lastSpoolSweep = 0;
       let upkeepRunning = false;
+      // The whole sweep is asynchronous and never overlaps itself: a slow disk makes it longer, not the loop busier.
       const sweepInboxSpool = (): void => {
         const root = inboxSweepRoot;
         if (!root) return;
         const now = deps.clock.now();
         if (now - lastSpoolSweep < Math.min(60_000, options.retryNotRelayedMs ?? 60_000)) return;
+        if (upkeepRunning) return;
         lastSpoolSweep = now;
-        try {
-          sweepSpool(root, {
-            now,
-            ttlMs: clampTtlHours(config.inbox.messageTtlHours) * HOUR_MS,
-            retentionMs: config.inbox.retentionDays * 24 * 3_600_000,
-          });
-        } catch {
-          // Maintenance is best effort.
-        }
-        const upkeep = inboxUpkeep;
-        if (!upkeep || upkeepRunning) return;
         upkeepRunning = true;
         void (async () => {
+          try {
+            await sweepSpool(root, {
+              now,
+              ttlMs: clampTtlHours(config.inbox.messageTtlHours) * HOUR_MS,
+              retentionMs: config.inbox.retentionDays * 24 * 3_600_000,
+            });
+          } catch {
+            // Maintenance is best effort.
+          }
+          const upkeep = inboxUpkeep;
+          if (!upkeep) {
+            upkeepRunning = false;
+            return;
+          }
           try {
             await upkeep.notifyRejected();
           } catch (error) {

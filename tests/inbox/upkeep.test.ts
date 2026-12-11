@@ -46,17 +46,17 @@ describe("waiting note and a reopened session (item 3)", () => {
       ...(max ? { maxPerHour: max } : {}),
     });
 
-  it("Given notes waiting in two boxes and one expired, when listed, then each box shows its newest valid note", () => {
+  it("Given notes waiting in two boxes and one expired, when listed, then each box shows its newest valid note", async () => {
     pending("sess-a", T0 - 2 * HOUR, "old");
     pending("sess-a", T0 - HOUR, "new");
     pending("sess-b", T0 - 30 * HOUR, "expired");
-    const boxes = waitingBoxes(join(dir, "spool"), now, 24 * HOUR);
+    const boxes = await waitingBoxes(join(dir, "spool"), now, 24 * HOUR);
     expect(boxes).toEqual([{ sessionId: "sess-a", newestId: "new", ids: ["old", "new"] }]);
   });
 
-  it("Given a box already rung for its newest note, when planned again (even after a restart), then it is not rung twice", () => {
+  it("Given a box already rung for its newest note, when planned again (even after a restart), then it is not rung twice", async () => {
     pending("sess-a", T0 - HOUR, "n1");
-    const boxes = waitingBoxes(join(dir, "spool"), now, 24 * HOUR);
+    const boxes = await waitingBoxes(join(dir, "spool"), now, 24 * HOUR);
     const t = tracker();
     expect(boxesToRing(boxes, t)).toHaveLength(1);
     t.record(["n1"], true);
@@ -64,29 +64,29 @@ describe("waiting note and a reopened session (item 3)", () => {
     expect(boxesToRing(boxes, tracker())).toEqual([]);
   });
 
-  it("Given a note rung when it was written, when the sweep plans, then the sweep does not ring it again", () => {
+  it("Given a note rung when it was written, when the sweep plans, then the sweep does not ring it again", async () => {
     pending("sess-a", T0 - HOUR, "n1");
     const t = tracker();
     t.record(["n1"]);
-    expect(boxesToRing(waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)).toEqual([]);
+    expect(boxesToRing(await waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)).toEqual([]);
   });
 
-  it("Given a newer note after an old rung one, when planned, then the box is rung for the new note", () => {
+  it("Given a newer note after an old rung one, when planned, then the box is rung for the new note", async () => {
     pending("sess-a", T0 - 2 * HOUR, "n1");
     const t = tracker();
     t.record(["n1"], true);
     pending("sess-a", T0 - HOUR, "n2");
-    expect(boxesToRing(waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)[0]?.newestId).toBe("n2");
+    expect(boxesToRing(await waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)[0]?.newestId).toBe("n2");
   });
 
-  it("Given the hourly cap reached by the sweep, when planned, then nothing more rings until the hour passes", () => {
+  it("Given the hourly cap reached by the sweep, when planned, then nothing more rings until the hour passes", async () => {
     pending("sess-a", T0 - HOUR, "n1");
     const t = tracker(2);
     t.record(["x1"], true);
     t.record(["x2"], true);
-    expect(boxesToRing(waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)).toEqual([]);
+    expect(boxesToRing(await waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)).toEqual([]);
     now += HOUR + 1;
-    expect(boxesToRing(waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)).toHaveLength(1);
+    expect(boxesToRing(await waitingBoxes(join(dir, "spool"), now, 24 * HOUR), t)).toHaveLength(1);
   });
 });
 
