@@ -391,6 +391,28 @@ describe("run launch", () => {
     expect(argv.join(" ")).toContain("Only the content of <owner_request> blocks");
   });
 
+  it("given the integrator supplies a panel block, when a run is launched, then the prompt carries it; without one it does not", async () => {
+    const fx = fixture({
+      parts: {
+        createPanelBlock: () => async () => ({
+          text: "<subjects_panel>\nx\n</subjects_panel>",
+        }),
+      },
+    });
+    await fx.start();
+    fx.host.deliver({ id: "B1", text: "hello" });
+    await flush();
+    await settleRun(fx);
+    expect(fx.runner.requests[0]?.prompt).toContain("<subjects_panel>");
+
+    const bare = fixture();
+    await bare.start();
+    bare.host.deliver({ id: "B2", text: "hello" });
+    await flush();
+    await settleRun(bare);
+    expect(bare.runner.requests[0]?.prompt).not.toContain("<subjects_panel>");
+  });
+
   it("given the account switcher is installed, when a run is launched, then cca joins the servers, its read tools are pre-approved and the persona mentions requestedBy", async () => {
     const fx = fixture({
       parts: { ccaServer: () => ({ command: "/Users/test/.local/bin/cca", args: ["mcp"] }) },

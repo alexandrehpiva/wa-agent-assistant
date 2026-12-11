@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The daemon logs `event_loop_stall` (with `lagMs`) when its event loop is blocked for a second or more, so a stall can be tied to the minute it happened.
+- `panel` module: `wa_panel_subjects`, `wa_panel_events`, `wa_panel_post`, `wa_panel_resolve`, `wa_panel_view_publish` and `wa_panel_view_update` tools that let the assistant's model and MCP clients list subjects, post notes and pending items, resolve them and publish views in the optional subjects panel (`wa-agent-assistant-panel`) through its local HTTP API. They fail closed with a clear message when the panel is not installed. `WA_PANEL_HOME` selects the panel folder.
+- Every owner turn carries a `<subjects_panel>` block, built by the daemon, with the open subjects and open pending items of the subjects panel (up to 1,500 characters, "and N more" when cut) and a line telling the assistant to keep the panel current when you say something was resolved or changed, in the panel or by message. The panel is read with a 1.5 s deadline and cached for 20 s; if it is absent or slow, the block is left out silently. Text you did not write is marked as unverified data, without blocking directives. Texts in en-US and pt-BR.
 
 ## [0.3.0] - 2026-12-11
 

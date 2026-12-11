@@ -321,6 +321,12 @@ export interface PipelineDeps {
    * (with `--resume` or after a rotation). `null` = no block; a failure to build it becomes a warning and the turn goes on.
    */
   topicsBlock?: (input: { now: number }) => { text: string; includesUnverified: boolean } | null;
+  /**
+   * `<subjects_panel>` block: the owner's subjects panel (optional add-on), fetched by the daemon on every turn. It
+   * never throws and answers `null` (no block) when the panel is absent or slow. Read-only and labelled, so it does
+   * not mark the turn as having seen unverified context (every item in the real panel is written by the classifier).
+   */
+  panelBlock?: (input: { now: number }) => Promise<{ text: string } | null>;
   /** Wait before repeating a run that never reached the model (default 5 s; 0 in tests). */
   startupRetryDelayMs?: number;
   /**
@@ -1398,8 +1404,11 @@ export class AgentPipeline {
       this.rememberPendingReply(runId, pending);
       const conversationState = await this.conversationState(now);
       const topics = this.topics(now);
+      // The panel fetch runs while the voice transcription below waits; it has its own short deadline.
+      const panelFetch = this.panel(now);
       // A recent voice note from the owner that has no text yet is transcribed before the block, with a short deadline.
       await this.fillOwnerVoice(config.inbox.messageTtlHours, signal);
+      const panel = await panelFetch;
       const ownerMessages = this.ownerMessages(
         now,
         batch.map((item) => item.candidate.messageId),
@@ -1417,6 +1426,7 @@ export class AgentPipeline {
         ...(daemonState ? { daemonStateBlock: daemonState } : {}),
         ...(conversationState ? { conversationStateBlock: conversationState } : {}),
         ...(topics ? { conversationTopicsBlock: topics.text } : {}),
+        ...(panel ? { subjectsPanelBlock: panel.text } : {}),
         ...(ownerMessages ? { ownerMessagesBlock: ownerMessages } : {}),
         ...(history ? { historyBlock: history.text } : {}),
         ...(quotedBlock ? { quotedBlock } : {}),
@@ -2196,6 +2206,15 @@ export class AgentPipeline {
       await this.voice.fillRecent(Math.max(1, ttlHours) * 60 * 60 * 1000, signal);
     } catch (error) {
       this.deps.logger.warn({ err: errorMessage(error) }, "voice transcript fill failed");
+    }
+  }
+
+  private async panel(now: number): Promise<{ text: string } | null> {
+    try {
+      return (await this.deps.panelBlock?.({ now })) ?? null;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "subjects panel block failed");
+      return null;
     }
   }
 

@@ -14,6 +14,8 @@ export const EnvKey = {
   AgentHome: "WA_AGENT_HOME",
   /** Communication language (`en-US`, `pt-BR`...); wins over `language` in config.json. */
   AgentLang: "WA_AGENT_LANG",
+  /** State directory of the optional subjects panel (`wa-agent-assistant-panel`); holds `agent.json`. */
+  PanelHome: "WA_PANEL_HOME",
   /** State directory of the `claude-accounts` CLI (registry and reservations, read-only here). */
   ClaudeAccountsHome: "CCA_HOME",
   DaemonCmd: "WA_DAEMON_CMD",

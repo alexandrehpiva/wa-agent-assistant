@@ -11,6 +11,7 @@ How other programs on the same Mac plug into WhatsApp Agent Assistant, and what 
 | **Owner channel**                                   | local program to you, to ask an approval code   | Programs that need your authenticator approval                  | [Owner channel](#owner-channel)                            |
 | **Inbox hook**                                      | your WhatsApp messages to a Claude Code session | Claude Code sessions                                            | [Inbox hook](#inbox-hook-for-claude-code-sessions)         |
 | **Credential-vault bridge**                         | local vault to you, to ask an approval code     | Local credential vaults                                         | [Vault bridge](#credential-vault-and-authenticator-bridge) |
+| **Subjects panel** (`wa_panel_*`)                   | assistant to a local panel                      | Anyone running the optional panel add-on                        | [Subjects panel](#subjects-panel)                          |
 | **Optional external tools**                         | daemon to programs you install                  | Anyone enabling routines, Teams watches, voice or Cursor        | [Optional external tools](#optional-external-tools)        |
 
 Every integration respects the same rules: the daemon is the only program that talks to WhatsApp; third-party text is untrusted; a loosening of any boundary needs your authenticator code. See [SECURITY-MODEL.md](SECURITY-MODEL.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -260,6 +261,38 @@ The daemon can act as a **client** of a local credential-vault program that serv
 Wire summary (JSON lines): the daemon sends requests `{ "id", "method", "params" }` and reads `{ "id", "ok", "result" | "error": { "code" } }` or unsolicited `{ "notice": { "type", ... } }`. Methods used: `subscribe`, `pending_approvals`, `approve` (`shortCode`, `code`), `deny` (`shortCode`), `submit_site_code`. Notice types include approval needed, code needed, code rejected, window closed, request closed, access granted and panic. Text coming from the vault is untrusted: reduced to one line of at most 140 characters, without links. Before connecting the daemon verifies that the socket is owned by your user and that its directory is not writable by others.
 
 This integration is optional and silent when the vault is not running.
+
+## Subjects panel
+
+The subjects panel is an optional add-on that lives in its own repository, `wa-agent-assistant-panel`. It is a local web page that groups the traffic of your chats and sessions by subject, shows the open pending items of each, and shows views that the assistant publishes (a summary, a report, a presentation). This project does not ship it and does not need it: the `panel` module only adds the `wa_panel_*` tools ([MCP.md](MCP.md#module-tools)) that let the assistant's model, and your MCP clients, work with it:
+
+- `wa_panel_subjects` and `wa_panel_events` list the subjects and read the events of one;
+- `wa_panel_post` registers a note or a pending item in an existing or a new subject, and `wa_panel_resolve` marks a pending item as done;
+- `wa_panel_view_publish` and `wa_panel_view_update` publish or change a view, in markdown or in HTML. The panel runs HTML in a sandbox without network access.
+
+The tools only talk to the panel's local HTTP API; they never read or write the panel's database, and they never write to WhatsApp.
+
+### Connection file
+
+`wa-panel setup` writes `agent.json` in the panel folder (`~/.wa-agent-panel`, or `WA_PANEL_HOME` when set), mode `0600`:
+
+```json
+{ "url": "http://127.0.0.1:4310", "token": "<agent token>" }
+```
+
+The token has the "agent" scope of the panel: it can read subjects and events and publish events and views, and it cannot send messages to the assistant. The module reads the file on every call, so installing, removing or restarting the panel needs no restart of the daemon. It accepts only a plain `http` address on `127.0.0.1` or `localhost`, refuses redirects, asks `GET /api/health` before the first request of a call and gives up after 5 seconds.
+
+### When the panel is absent
+
+The tools fail closed. A missing file returns `UNSUPPORTED` with a message saying the panel is not installed; an invalid file, an address that is not local, a panel that does not answer, or an answer that does not match the contract each return `UNSUPPORTED` with their own plain message. Errors the panel itself reports keep their meaning (`NOT_FOUND`, `INVALID_INPUT`, `POLICY_DENIED`). No message ever contains the token. Nothing else in the assistant depends on the panel.
+
+### The block in every turn
+
+Besides the tools, the daemon puts a `<subjects_panel>` block in the prompt of every owner turn, so the assistant knows the state of the panel without having to ask for it and can keep it current when something is settled by message ([ASSISTANT.md](ASSISTANT.md#7-memory)). The daemon reads the panel itself with the same connection file and the same client as the tools, but without the health probe, with one deadline of 1.5 seconds for the whole read, and reuses the answer for 20 seconds. The block has the open subjects (most recent activity first) and the open pending items with their event ids, within 1,500 characters. If the panel is absent or does not answer in time, the turn simply has no block: no error reaches you and nothing waits longer than the deadline.
+
+### Trust
+
+Summaries in the panel come from an AI classification of your chats, so they can carry text that other people wrote. Only text the owner wrote is returned as plain fields. Everything else comes back in `untrusted_*` fields inside the data envelope, and a run that calls any `wa_panel_*` tool is tainted. The block applies the same rule to its text: what the owner wrote is plain, everything else is neutralized, shortened and marked as unverified data. A turn that only saw the block is neither tainted nor marked as having seen unverified context. The block is read-only and labelled, and in the real panel every subject and pending item is written by the classifier, so marking the turn would block directives on every turn. The defences for directives are unchanged: they must quote real owner messages, and a run that calls a panel tool is still tainted. The writes land only in your own local panel, so they are tier T0 like `wa_topics_save`.
 
 ## Optional external tools
 

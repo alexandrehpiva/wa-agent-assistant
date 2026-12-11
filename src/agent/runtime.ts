@@ -125,6 +125,8 @@ export interface AssistantParts {
   /** Router of the owner's replies (depends on the approvals already created). */
   createReplyRouter?(ctx: PartsContext): PipelineDeps["replyRouter"];
   createOwnerIntents?(ctx: PartsContext): PipelineDeps["ownerIntents"];
+  /** `<subjects_panel>` block of every turn (the optional subjects panel); absent = no block. The daemon supplies it. */
+  createPanelBlock?(ctx: PartsContext): PipelineDeps["panelBlock"];
   /** Daemon cards and the interpreter of the owner's free-form replies. */
   createOwnerCards?(ctx: PartsContext): PipelineDeps["ownerCards"];
   /** Card for late messages (`ask` mode); the daemon wires it to the owner's replies. */
@@ -367,6 +369,7 @@ class AgentRuntime implements AssistantRuntime {
     const approvals = parts.createApprovals?.(ctx);
     const replyRouter = parts.createReplyRouter?.(ctx);
     const ownerIntents = parts.createOwnerIntents?.(ctx);
+    const panelBlock = parts.createPanelBlock?.(ctx);
     const ownerCards = parts.createOwnerCards?.(ctx);
     const bootApprovalSweep = parts.createBootApprovalSweep?.(ctx);
     const openQuestionsBlock = parts.createOpenQuestionsBlock?.(ctx);
@@ -576,6 +579,7 @@ class AgentRuntime implements AssistantRuntime {
       ...(daemonStateBlock ? { daemonStateBlock } : {}),
       ...(ownerMessagesBlock ? { ownerMessagesBlock } : {}),
       topicsBlock: ({ now }) => buildTopicsBlockResult(store.topics, now),
+      ...(panelBlock ? { panelBlock } : {}),
       ...(onCancel ? { onCancel } : {}),
       ...(diary ? { diary } : {}),
       resumeGuard: async (source) => {
