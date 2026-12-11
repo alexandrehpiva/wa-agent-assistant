@@ -5,7 +5,7 @@ import {
   PERSONA_VERSION,
   personaVersionFor,
 } from "../../src/agent/prompt.js";
-import { withLocale } from "../../src/i18n/index.js";
+import { t, withLocale } from "../../src/i18n/index.js";
 
 const NOW = Date.UTC(2026, 11, 9, 12, 0, 0);
 
@@ -31,5 +31,29 @@ describe("persona in the owner's language", () => {
     expect(personaVersionFor("en-US")).toBe(PERSONA_VERSION);
     expect(personaVersionFor("pt-BR")).not.toBe(PERSONA_VERSION);
     expect(personaVersionFor("pt-BR")).not.toBe(personaVersionFor("en-US"));
+  });
+});
+
+describe("persona: which session gets a request", () => {
+  const ROUTING_KEY = "personas.agentPrompt.persona.sessionRouting" as const;
+  const SETTINGS_KEY = "personas.agentPrompt.persona.settingsChanges" as const;
+
+  it.each(["en-US", "pt-BR"] as const)(
+    "given %s, when the persona is read, then the routing rule is in it after the settings rule, with the same tools named",
+    (locale) => {
+      const persona = withLocale(locale, () => assistantPersona());
+      const routing = withLocale(locale, () => t(ROUTING_KEY));
+      const settings = withLocale(locale, () => t(SETTINGS_KEY));
+
+      expect(persona).toContain(routing);
+      expect(persona.indexOf(routing)).toBeGreaterThan(persona.indexOf(settings));
+      expect(routing).toContain("wa policy allow");
+      expect(routing).toContain("maintenance_session");
+      expect(routing).toContain("cca");
+    },
+  );
+
+  it("given the persona version, when read, then it was bumped so open sessions pick the rule up", () => {
+    expect(PERSONA_VERSION).toBeGreaterThanOrEqual(34);
   });
 });

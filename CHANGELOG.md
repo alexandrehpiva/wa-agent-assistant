@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The CLI no longer reports "launchd manages the daemon and it has not answered" when the daemon is only busy. A silent but connected socket now means a live daemon with an occupied event loop: commands wait for it (30 s, in 3 s attempts) instead of timing out after 1 s, never kickstart launchd for it, never spawn a second daemon, and `wa db` guards and the daemon lock treat it as running. A refused or missing socket still means "down", as before.
 - The daemon no longer leaves clients without an answer for seconds. The once-a-minute inbox sweep (expiry, retention, rejected notices, waiting-note doorbells) now lists directories asynchronously and never overlaps itself, and a session scan reads the assistant's own session ids and the archived ids once per scan instead of once per transcript (about 1,000 queries of 800 rows each per scan).
+- The assistant no longer sends a client or project request to the maintenance session just because it needs a recipient or group allowed, an authenticator code or a WhatsApp send. It goes to the session of that subject, which runs `wa policy allow` itself; only the assistant's own matters, the daemon, the Claude accounts and the subjects panel go to the maintenance session. The persona version was bumped so open sessions pick the rule up.
 
 ### Added
 
