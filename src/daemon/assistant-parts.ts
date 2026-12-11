@@ -174,6 +174,7 @@ import { PERM_TTL_ENV } from "../mcp/perm-server.js";
 import { DAEMON_RESTART_REQUEST_PREFIX, DaemonRestartService } from "../ops/daemon-restart.js";
 import { bindDaemonRestart, bindTotpStatus } from "../ops/module.js";
 import type { OwnerChannel } from "../owner-channel/channel.js";
+import { createPanelBlockSource } from "../panel/block.js";
 import {
   accountConfigDirs,
   assistantWorkspaceDir,
@@ -3561,6 +3562,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     },
 
     // Structural owner replies before the model: a card digit and exact slash commands.
+    createPanelBlock: (ctx) => createPanelBlockSource({ logger: ctx.deps.logger }),
     createOwnerIntents: (ctx) => ({
       codeRequestPending: () => totpGateRef?.pendingRequest() != null,
       isLoneCode,

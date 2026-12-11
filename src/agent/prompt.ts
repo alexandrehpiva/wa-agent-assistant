@@ -114,6 +114,8 @@ export interface TurnPromptInput {
   conversationStateBlock?: string;
   /** `<conversation_topics>` block: the assistant's own working memory by subject, built by the daemon. */
   conversationTopicsBlock?: string;
+  /** `<subjects_panel>` block: the owner's subjects panel (open subjects and pending items), built by the daemon. */
+  subjectsPanelBlock?: string;
   /** `<owner_messages>` block: the owner's recent messages with their ids, built by the daemon. */
   ownerMessagesBlock?: string;
   /**
@@ -160,6 +162,7 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   if (input.daemonStateBlock) parts.push(input.daemonStateBlock);
   if (input.conversationStateBlock) parts.push(input.conversationStateBlock);
   if (input.conversationTopicsBlock) parts.push(input.conversationTopicsBlock);
+  if (input.subjectsPanelBlock) parts.push(input.subjectsPanelBlock);
   if (input.ownerMessagesBlock) parts.push(input.ownerMessagesBlock);
   if (input.historyBlock) parts.push(input.historyBlock);
   if (input.memoryBlock) parts.push(input.memoryBlock);
