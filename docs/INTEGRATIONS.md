@@ -286,9 +286,13 @@ The token has the "agent" scope of the panel: it can read subjects and events an
 
 The tools fail closed. A missing file returns `UNSUPPORTED` with a message saying the panel is not installed; an invalid file, an address that is not local, a panel that does not answer, or an answer that does not match the contract each return `UNSUPPORTED` with their own plain message. Errors the panel itself reports keep their meaning (`NOT_FOUND`, `INVALID_INPUT`, `POLICY_DENIED`). No message ever contains the token. Nothing else in the assistant depends on the panel.
 
+### The block in every turn
+
+Besides the tools, the daemon puts a `<subjects_panel>` block in the prompt of every owner turn, so the assistant knows the state of the panel without having to ask for it and can keep it current when something is settled by message ([ASSISTANT.md](ASSISTANT.md#7-memory)). The daemon reads the panel itself with the same connection file and the same client as the tools, but without the health probe, with one deadline of 1.5 seconds for the whole read, and reuses the answer for 20 seconds. The block has the open subjects (most recent activity first) and the open pending items with their event ids, within 1,500 characters. If the panel is absent or does not answer in time, the turn simply has no block: no error reaches you and nothing waits longer than the deadline.
+
 ### Trust
 
-Summaries in the panel come from an AI classification of your chats, so they can carry text that other people wrote. Only text the owner wrote is returned as plain fields. Everything else comes back in `untrusted_*` fields inside the data envelope, and a run that calls any `wa_panel_*` tool is tainted. The writes land only in your own local panel, so they are tier T0 like `wa_topics_save`.
+Summaries in the panel come from an AI classification of your chats, so they can carry text that other people wrote. Only text the owner wrote is returned as plain fields. Everything else comes back in `untrusted_*` fields inside the data envelope, and a run that calls any `wa_panel_*` tool is tainted. The block applies the same rule to its text: what the owner wrote is plain, everything else is neutralized, shortened and marked as unverified data. A turn that only saw the block is not tainted (that would put every turn of an installed panel in the stricter tier), but it counts as having seen unverified context, like an unverified subject, so it cannot save a directive. The writes land only in your own local panel, so they are tier T0 like `wa_topics_save`.
 
 ## Optional external tools
 
