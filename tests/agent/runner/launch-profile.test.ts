@@ -419,6 +419,17 @@ describe("buildMcpConfig", () => {
     ]);
   });
 
+  it("given the account switcher, when building, then only the assistant gets the cca server, after the others", () => {
+    const cca = { command: "/bin/cca", args: ["mcp"], env: {} };
+    expect(Object.keys(buildMcpConfig("assistant", { wa, permission, cca }).mcpServers)).toEqual([
+      "wa",
+      "cca",
+      "wa-perm",
+    ]);
+    expect(buildMcpConfig("delegated", { cca }).mcpServers).toEqual({});
+    expect(buildMcpConfig("group", { wa, cca }).mcpServers).toEqual({});
+  });
+
   it("given a delegated run, when building, then the wa server is never included", () => {
     expect(Object.keys(buildMcpConfig("delegated", { wa, permission }).mcpServers)).toEqual(["wa-perm"]);
     expect(buildMcpConfig("delegated", { wa }).mcpServers).toEqual({});

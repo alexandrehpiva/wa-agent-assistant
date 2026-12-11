@@ -402,6 +402,10 @@ wa agent group trace list|show [run]
 
 `/usage` in your chat, and `wa doctor`, report each backend: Claude accounts through `claude -p /usage`, others by login and block state. When the plan limit is reached, the assistant says when it can run again and stops launching runs until then. `wa doctor` shows the running, approved and proposed queues with the login command for each kind.
 
+### Claude account tools
+
+When `cca` (claude-code-account-switcher) is installed, the assistant's runs get its MCP server (`cca mcp`) as `cca`, next to `wa` and `wa-perm`. The tools are `cca_status` and `cca_recommend` (pre-approved reads) and `cca_swap` and `cca_undo` (T1 in an untainted run, T2 with a card to you in a tainted one). The server enforces the safety: only a registered account measured now in both windows with real headroom, the same backup and identity check as the terminal, who asked in the swap journal, a WhatsApp message on every swap. If `cca` is missing or its server fails to start, nothing else changes. Delegated and group runs never get it.
+
 ## 17. Operations
 
 ### Kill switch

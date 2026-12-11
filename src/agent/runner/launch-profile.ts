@@ -29,6 +29,14 @@ export const PERMISSION_TOOL_NAME = "wa_agent_permission";
 export const PERMISSION_TOOL = `mcp__${PERMISSION_SERVER_NAME}__${PERMISSION_TOOL_NAME}`;
 /** MCP server that notifies sessions (same name as in `sessions/notify`; the runner layer does not import from there). */
 export const NOTIFY_MCP_SERVER_NAME = "wa-notify";
+/** Server name of the account switcher (`cca mcp`) in the assistant's `--mcp-config`; its tools are `mcp__cca__*`. */
+export const CCA_MCP_SERVER_NAME = "cca";
+export const CCA_TOOL_PREFIX = `mcp__${CCA_MCP_SERVER_NAME}__`;
+/** The cca tools that only read; pre-approved. `cca_swap` and `cca_undo` go through the permission tool and the tier table. */
+export const CCA_READ_TOOLS: readonly string[] = [
+  `${CCA_TOOL_PREFIX}cca_status`,
+  `${CCA_TOOL_PREFIX}cca_recommend`,
+];
 
 /** Parent environment variables the child may inherit. Everything else is dropped. */
 export const ENV_ALLOWLIST: readonly string[] = [
@@ -649,7 +657,7 @@ export interface McpServerSpec {
 }
 
 /**
- * The `--mcp-config` object. Assistant: `wa` and (if any) `wa-perm`. Delegated: no `wa` server
+ * The `--mcp-config` object. Assistant: `wa`, (if any) `wa-perm` and (if installed) `cca`. Delegated: no `wa` server
  * (it cannot write to third parties), at most the `approve-each` `wa-perm`, `wa-notify` and, only in `auto`
  * sessions, the isolated browser (`playwright`).
  */
@@ -660,6 +668,8 @@ export function buildMcpConfig(
     permission?: McpServerSpec;
     notify?: McpServerSpec;
     browser?: BrowserServerSpec;
+    /** The account switcher; assistant only. */
+    cca?: McpServerSpec;
   },
 ): { mcpServers: Record<string, McpServerSpec> } {
   const mcpServers: Record<string, McpServerSpec> = {};
@@ -667,6 +677,7 @@ export function buildMcpConfig(
   // The daemon browser is built separately, by `buildGroupBrowserConfig`.
   if (kind === "group") return { mcpServers };
   if (kind === "assistant" && servers.wa) mcpServers.wa = servers.wa;
+  if (kind === "assistant" && servers.cca) mcpServers[CCA_MCP_SERVER_NAME] = servers.cca;
   if (servers.permission) mcpServers[PERMISSION_SERVER_NAME] = servers.permission;
   if (servers.notify) mcpServers[NOTIFY_MCP_SERVER_NAME] = servers.notify;
   // The browser is for delegated runs only: never for the main assistant.

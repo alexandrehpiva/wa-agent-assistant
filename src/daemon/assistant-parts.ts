@@ -455,6 +455,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     logger: accountRegistryLogger,
   });
 
+  // The account switcher's MCP server (`cca mcp`): found at start and again after the first miss on the next start.
+  let ccaCommand: string | null = null;
   const claudeCommandOf = (configured: string | null): Promise<string | null> =>
     configured !== null
       ? Promise.resolve(configured)
@@ -706,6 +708,17 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     claudeCommand: () => claudeCommandOf(null),
     lateCards,
     mcpServer: { command: mcpLaunch.command, args: mcpLaunch.args },
+    // `cca mcp` runs `claude -p /usage` and `wa`: both live in `~/.local/bin` or on the daemon's PATH.
+    ccaServer: () =>
+      ccaCommand === null
+        ? null
+        : {
+            command: ccaCommand,
+            args: ["mcp"],
+            env: {
+              PATH: [join(home, ".local", "bin"), parentEnv.PATH ?? ""].filter(Boolean).join(delimiter),
+            },
+          },
     permissionServer,
     permissionEnv: (config) => ({ [PERM_TTL_ENV]: String(permTtlMs({ config })) }),
     allowedTools: unconditionalT0Tools(),
@@ -723,6 +736,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     ],
     createDiary: (ctx) => diaryFor(ctx.store.db),
     afterStart: async () => {
+      ccaCommand = await findExecutable("cca", parentEnv, [join(home, ".local", "bin")]);
       await watchParts?.start();
       groupParts?.start();
     },

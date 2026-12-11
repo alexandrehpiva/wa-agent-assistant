@@ -20,6 +20,7 @@ import { AnthropicProvider } from "../providers/anthropic-provider.js";
 import {
   buildGroupBrowserConfig,
   buildMcpConfig,
+  CCA_MCP_SERVER_NAME,
   GROUP_BROWSER_SERVER_NAME,
   MCP_CONNECT_TIMEOUT_MS,
   type McpServerSpec,
@@ -281,6 +282,7 @@ export class SpawnClaudeRunner implements ClaudeRunner {
       const permission = req.permissionServer ?? this.opts.permissionServer;
       const mcp = buildMcpConfig(req.profile.kind, {
         ...(req.mcpConfig ? { wa: req.mcpConfig.wa } : {}),
+        ...(req.mcpConfig?.cca ? { cca: req.mcpConfig.cca } : {}),
         ...(permission ? { permission } : {}),
         ...(req.notifyServer ? { notify: req.notifyServer } : {}),
         // The browser is only included if the profile also granted its tools (`auto` session).
@@ -296,7 +298,8 @@ export class SpawnClaudeRunner implements ClaudeRunner {
       // voice correction) and delegated runs are not covered by this rule.
       const required =
         req.profile.kind === "assistant" && mcp.mcpServers.wa
-          ? Object.keys(mcp.mcpServers)
+          ? // The account switcher is a convenience: a run does not die because `cca mcp` did not start.
+            Object.keys(mcp.mcpServers).filter((name) => name !== CCA_MCP_SERVER_NAME)
           : req.profile.kind === "group" && req.groupBrowser
             ? [GROUP_BROWSER_SERVER_NAME]
             : [];

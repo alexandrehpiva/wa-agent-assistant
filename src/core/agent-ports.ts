@@ -218,7 +218,11 @@ export interface ClaudeRunRequest {
    * The child's `wa` MCP server. Optional: delegated runs NEVER receive `wa` (they cannot write to third
    * parties), so they simply omit the field (no fake placeholder).
    */
-  mcpConfig?: { wa: { command: string; args: string[]; env: Record<string, string> } };
+  mcpConfig?: {
+    wa: { command: string; args: string[]; env: Record<string, string> };
+    /** The account switcher (`cca mcp`), when installed: added to the assistant's servers, never required. */
+    cca?: { command: string; args: string[]; env: Record<string, string> };
+  };
   /**
    * The `wa-perm` server of this run (env with the run token and the delegated context). When absent, the
    * runner uses the fixed `permissionServer` from its options (runs of the assistant itself).

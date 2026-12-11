@@ -52,6 +52,7 @@ import { assistantPersona, groupAssistantPersona } from "./prompt.js";
 import { defaultRedactor } from "./reply/redactor.js";
 import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
+import { CCA_READ_TOOLS } from "./runner/launch-profile.js";
 import { type AgentStoreEx, type ModuleMigration, SqliteAgentStore } from "./store/index.js";
 import { buildTopicsBlockResult } from "./topics/block.js";
 import { bindTopics, unbindTopics } from "./topics/tool.js";
@@ -88,6 +89,11 @@ export interface AssistantParts {
   createReplySender(ctx: PartsContext): ReplySender;
   /** How the child `claude` launches the `wa` MCP server (the runtime adds `--profile assistant` and the token). */
   mcpServer: { command: string; args: string[] };
+  /**
+   * How the child launches the account switcher's MCP server (`cca mcp`); `null` or absent = not installed, the
+   * assistant simply has no account tools. Read at each launch, so installing `cca` later works without a restart.
+   */
+  ccaServer?: () => { command: string; args: string[]; env?: Record<string, string> } | null;
   /** Default: the `assistant.backends` queue with `assistant.runner.command` and `permissionServer`. */
   createRunner?(ctx: PartsContext): ClaudeRunner;
   /** `/usage`. Default: one reading per backend of the queue; tests pass a fake. */
@@ -523,8 +529,8 @@ class AgentRuntime implements AssistantRuntime {
                 workspaceDir,
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
-                allowedTools: parts.allowedTools ?? [],
-                appendSystemPrompt: assistantPersona(),
+                allowedTools: [...(parts.allowedTools ?? []), ...(parts.ccaServer?.() ? CCA_READ_TOOLS : [])],
+                appendSystemPrompt: assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
@@ -551,6 +557,9 @@ class AgentRuntime implements AssistantRuntime {
                       // The run token goes through the environment (never argv) and the child finds the socket via WA_AGENT_HOME.
                       env: { WA_RUN_TOKEN: token, WA_AGENT_HOME: deps.stateDir },
                     },
+                    ...(parts.ccaServer?.()
+                      ? { cca: { env: {}, ...(parts.ccaServer() as { command: string; args: string[] }) } }
+                      : {}),
                   },
             },
       ...(audio ? { audio } : {}),

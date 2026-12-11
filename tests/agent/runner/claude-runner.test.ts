@@ -199,6 +199,34 @@ describe("SpawnClaudeRunner mcp config and environment", () => {
     expect(readdirSync(runtimeDir)).toEqual([]);
   });
 
+  it("given the account switcher, when running an assistant turn, then cca is in the mcp-config and its failure does not end the run", async () => {
+    const perm = { command: "/bin/wa-mcp", args: ["--profile", "perm"], env: {} };
+    const cca = { command: "/bin/cca", args: ["mcp"], env: {} };
+    const result = await run(
+      {
+        steps: [
+          ev.init({
+            mcp_servers: [
+              { name: "wa", status: "connected" },
+              { name: "wa-perm", status: "connected" },
+              { name: "cca", status: "failed" },
+            ],
+          }),
+          ev.text("pronto"),
+          ev.result({ result: "pronto" }),
+        ],
+      },
+      { ...request(), mcpConfig: { wa: WA_SERVER, cca } },
+      { permissionServer: perm },
+    );
+    expect(Object.keys((fake.record().mcpConfig as { mcpServers: object }).mcpServers)).toEqual([
+      "wa",
+      "cca",
+      "wa-perm",
+    ]);
+    expect(result).toMatchObject({ ok: true });
+  });
+
   it("given the mcp-config file, when the child reads it, then it is mode 0600 inside a 0700 directory", async () => {
     // The fake reads the file during the run; here the permissions are checked by creating it through the runner with hang and abort.
     const ac = new AbortController();
