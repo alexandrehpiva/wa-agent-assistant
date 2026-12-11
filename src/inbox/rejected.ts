@@ -11,7 +11,8 @@
  * user, no group/other write, small) and the daemon's signature checks out: content without a valid signature may have
  * been planted and never goes back to the chat or to a session.
  */
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isoLocal } from "../core/text.js";
 import { t } from "../i18n/index.js";
@@ -197,12 +198,16 @@ function noteOf(root: string, folder: string, name: string, key: Buffer): Reject
   };
 }
 
-/** All rejected notes in the spool, oldest to newest. Never throws. */
-export function scanRejected(root: string, key: Buffer): RejectedNote[] {
+/**
+ * All rejected notes in the spool, oldest to newest. Never throws. The directories are listed asynchronously (the
+ * scan runs in the daemon's event loop, once a minute and on demand); each note itself is read synchronously, and
+ * there are only a few.
+ */
+export async function scanRejected(root: string, key: Buffer): Promise<RejectedNote[]> {
   const out: RejectedNote[] = [];
   let folders: string[];
   try {
-    folders = readdirSync(root);
+    folders = await readdir(root);
   } catch {
     return out;
   }
@@ -210,7 +215,7 @@ export function scanRejected(root: string, key: Buffer): RejectedNote[] {
     if (!SESSION_ID_PATTERN.test(folder)) continue;
     let names: string[];
     try {
-      names = readdirSync(join(root, folder, "rejected"));
+      names = await readdir(join(root, folder, "rejected"));
     } catch {
       continue;
     }

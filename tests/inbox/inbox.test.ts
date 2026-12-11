@@ -288,12 +288,12 @@ describe("hook consume and render", () => {
       expect(additional()).toContain("x".repeat(5_000));
       expect(existsSync(join(spool, SESSION, FULL_TEXT_DIR))).toBe(false);
     });
-    it("given an old full-text file, when the daemon sweeps, then it is pruned like done/", () => {
+    it("given an old full-text file, when the daemon sweeps, then it is pruned like done/", async () => {
       put(longBody());
       additional();
       const dirFull = join(spool, SESSION, FULL_TEXT_DIR);
       expect(readdirSync(dirFull)).toHaveLength(1);
-      sweepSpool(spool, { now: now + 8 * 86_400_000, ttlMs: 30 * 60_000, retentionMs: 7 * 86_400_000 });
+      await sweepSpool(spool, { now: now + 8 * 86_400_000, ttlMs: 30 * 60_000, retentionMs: 7 * 86_400_000 });
       expect(readdirSync(dirFull)).toHaveLength(0);
     });
   });
@@ -527,27 +527,31 @@ describe("spool sweep", () => {
       ownerOrigin: buildOwnerOriginProof({ ...facts, bodyIsOwnerVerbatim: origin === "owner_chat" }),
     });
   const DAY = 86_400_000;
-  it("given an owner message past the TTL that nobody read, when swept, then it is rejected and counted once", () => {
+  it("given an owner message past the TTL that nobody read, when swept, then it is rejected and counted once", async () => {
     put();
     now += 31 * 60_000;
-    const first = sweepSpool(spool, { now, ttlMs: 30 * 60_000, retentionMs: 7 * DAY });
+    const first = await sweepSpool(spool, { now, ttlMs: 30 * 60_000, retentionMs: 7 * DAY });
     expect(first.expiredOwnerMessages).toBe(1);
     expect(readdirSync(join(spool, SESSION, "pending"))).toEqual([]);
     expect(rejectedReasons()).toEqual(["expired"]);
-    expect(sweepSpool(spool, { now, ttlMs: 30 * 60_000, retentionMs: 7 * DAY }).expiredOwnerMessages).toBe(0);
+    expect(
+      (await sweepSpool(spool, { now, ttlMs: 30 * 60_000, retentionMs: 7 * DAY })).expiredOwnerMessages,
+    ).toBe(0);
   });
-  it("given an assistant summary past the TTL, when swept, then the owner is not counted", () => {
+  it("given an assistant summary past the TTL, when swept, then the owner is not counted", async () => {
     put("summary", "assistant_run");
     now += 31 * 60_000;
-    expect(sweepSpool(spool, { now, ttlMs: 30 * 60_000, retentionMs: 7 * DAY }).expiredOwnerMessages).toBe(0);
+    expect(
+      (await sweepSpool(spool, { now, ttlMs: 30 * 60_000, retentionMs: 7 * DAY })).expiredOwnerMessages,
+    ).toBe(0);
   });
-  it("given old done and rejected files, when swept, then only those past retention are deleted", () => {
+  it("given old done and rejected files, when swept, then only those past retention are deleted", async () => {
     put();
     consumeInbox(SESSION, hookOptions());
     expect(readdirSync(join(spool, SESSION, "done"))).toHaveLength(1);
-    const recent = sweepSpool(spool, { now: now + DAY, ttlMs: 30 * 60_000, retentionMs: 7 * DAY });
+    const recent = await sweepSpool(spool, { now: now + DAY, ttlMs: 30 * 60_000, retentionMs: 7 * DAY });
     expect(recent.pruned).toBe(0);
-    const old = sweepSpool(spool, { now: now + 8 * DAY, ttlMs: 30 * 60_000, retentionMs: 7 * DAY });
+    const old = await sweepSpool(spool, { now: now + 8 * DAY, ttlMs: 30 * 60_000, retentionMs: 7 * DAY });
     expect(old.pruned).toBe(1);
     expect(readdirSync(join(spool, SESSION, "done"))).toEqual([]);
   });
@@ -920,5 +924,26 @@ describe("command or skill request in a session", () => {
       contexts: [null, null],
     });
     expect(injected()).not.toContain("REQUEST TO RUN A COMMAND OR SKILL,");
+  });
+});
+
+describe("spool sweep does not hold the event loop", () => {
+  it("given many session folders, when swept, then other callbacks run before it finishes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "wa-sweep-loop-"));
+    try {
+      for (let i = 0; i < 60; i++) {
+        const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+        for (const sub of ["pending", "done", "rejected", "full"])
+          mkdirSync(join(root, id, sub), { recursive: true });
+      }
+      let interleaved = 0;
+      const timer = setInterval(() => interleaved++, 0);
+      await sweepSpool(root, { now: Date.now(), ttlMs: 60_000, retentionMs: 86_400_000 });
+      clearInterval(timer);
+      // The old synchronous sweep finished without letting a single timer callback in.
+      expect(interleaved).toBeGreaterThan(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

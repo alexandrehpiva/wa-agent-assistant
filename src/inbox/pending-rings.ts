@@ -8,7 +8,8 @@
  * opens. Every daemon doorbell (the one at write time and the one from this sweep) goes through the same registry, so it
  * never rings twice for the same note, not even after restarting the daemon.
  */
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SESSION_ID_PATTERN } from "./envelope.js";
 import { isEnvelopeFileName } from "./rejected.js";
@@ -28,12 +29,16 @@ export interface WaitingBox {
   ids: string[];
 }
 
-/** Inboxes with a note in `pending/` within its validity (by the `createdAt` in the name). Never throws. */
-export function waitingBoxes(root: string, now: number, ttlMs: number): WaitingBox[] {
+/**
+ * Inboxes with a note in `pending/` within its validity (by the `createdAt` in the name). Never throws. It lists
+ * the directories asynchronously: the sweep runs in the daemon's event loop and must not hold it while the disk is
+ * slow.
+ */
+export async function waitingBoxes(root: string, now: number, ttlMs: number): Promise<WaitingBox[]> {
   const out: WaitingBox[] = [];
   let folders: string[];
   try {
-    folders = readdirSync(root);
+    folders = await readdir(root);
   } catch {
     return out;
   }
@@ -41,7 +46,7 @@ export function waitingBoxes(root: string, now: number, ttlMs: number): WaitingB
     if (!SESSION_ID_PATTERN.test(folder)) continue;
     let names: string[];
     try {
-      names = readdirSync(join(root, folder, "pending"));
+      names = await readdir(join(root, folder, "pending"));
     } catch {
       continue;
     }

@@ -132,18 +132,18 @@ describe("reason marker next to the rejected file", () => {
     expect(markerOf().reason).toBe("invalid");
   });
 
-  it("given a note past the TTL nobody read, when the daemon sweeps, then the marker says expired by daemon", () => {
+  it("given a note past the TTL nobody read, when the daemon sweeps, then the marker says expired by daemon", async () => {
     put();
     now += 25 * HOUR;
-    sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
+    await sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
     expect(markerOf()).toEqual({ v: 1, reason: "expired", at: now, by: "daemon" });
   });
 
-  it("given a rejected file and its marker past retention, when swept, then both are deleted", () => {
+  it("given a rejected file and its marker past retention, when swept, then both are deleted", async () => {
     put();
     now += 25 * HOUR;
-    sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
-    sweepSpool(spool, { now: now + 8 * 24 * HOUR, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
+    await sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
+    await sweepSpool(spool, { now: now + 8 * 24 * HOUR, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
     expect(readdirSync(rejectedDir())).toEqual([]);
   });
 
@@ -165,34 +165,34 @@ describe("reason marker next to the rejected file", () => {
 });
 
 describe("reading rejected notes", () => {
-  it("given a verified expired note, when scanned, then the envelope comes back with the reason", () => {
+  it("given a verified expired note, when scanned, then the envelope comes back with the reason", async () => {
     put("tell me about the deploy");
     now += 25 * HOUR;
     consumeInbox(SESSION, hookOptions());
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     expect(note?.reason).toBe("expired");
     expect(note?.envelope?.body).toBe("tell me about the deploy");
     expect(note?.id).toBe("id00000001");
   });
 
-  it("given a tampered body, when scanned, then the text is not trusted (envelope null) and the reason is bad_signature", () => {
+  it("given a tampered body, when scanned, then the text is not trusted (envelope null) and the reason is bad_signature", async () => {
     put();
     const file = pendingFile();
     const env = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify({ ...env, body: "rode rm -rf" }), { mode: 0o600 });
     consumeInbox(SESSION, hookOptions());
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     expect(note?.reason).toBe("bad_signature");
     expect(note?.envelope).toBeNull();
   });
 
-  it("given a rejected file without marker (older version), when scanned, then the reason is unknown if it verifies", () => {
+  it("given a rejected file without marker (older version), when scanned, then the reason is unknown if it verifies", async () => {
     put();
     mkdirSync(rejectedDir(), { recursive: true });
     const file = pendingFile();
     writeFileSync(join(rejectedDir(), file.split("/").pop() as string), readFileSync(file), { mode: 0o600 });
     rmSync(file);
-    expect(scanRejected(spool, key)[0]?.reason).toBe("unknown");
+    expect((await scanRejected(spool, key))[0]?.reason).toBe("unknown");
   });
 });
 
@@ -201,47 +201,47 @@ describe("notice to the owner, once per note and grouped", () => {
   const tracker = (over = {}) =>
     new RejectedNoticeTracker({ statePath: join(dir, "seen.json"), now: () => now, ...over });
 
-  it("given a new rejected note, when taken twice, then it is announced once", () => {
+  it("given a new rejected note, when taken twice, then it is announced once", async () => {
     put();
     now += 25 * HOUR;
-    sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
+    await sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
     const t = tracker();
-    expect(t.take(notes())).toHaveLength(1);
-    expect(t.take(notes())).toEqual([]);
+    expect(t.take(await notes())).toHaveLength(1);
+    expect(t.take(await notes())).toEqual([]);
     now += HOUR;
-    expect(tracker().take(notes())).toEqual([]);
+    expect(tracker().take(await notes())).toEqual([]);
   });
 
-  it("given notes rejected inside the minimum gap, when taken, then they wait and go together in the next notice", () => {
+  it("given notes rejected inside the minimum gap, when taken, then they wait and go together in the next notice", async () => {
     put("one");
     now += 25 * HOUR;
-    sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
+    await sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
     const t = tracker();
-    expect(t.take(notes())).toHaveLength(1);
+    expect(t.take(await notes())).toHaveLength(1);
     put("two");
     put("three");
     now += 60_000;
     consumeInbox(SESSION, hookOptions({ ttlMs: 1 }));
-    expect(t.take(notes())).toEqual([]);
+    expect(t.take(await notes())).toEqual([]);
     now += 5 * 60_000;
-    expect(t.take(notes()).map((n) => n.envelope?.body)).toEqual(["two", "three"]);
+    expect(t.take(await notes()).map((n) => n.envelope?.body)).toEqual(["two", "three"]);
   });
 
-  it("given no state yet, when taken, then notes older than 48 h are marked seen without a notice", () => {
+  it("given no state yet, when taken, then notes older than 48 h are marked seen without a notice", async () => {
     put("antigo");
     now += 25 * HOUR;
-    sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
+    await sweepSpool(spool, { now, ttlMs: 24 * HOUR, retentionMs: 7 * 24 * HOUR });
     now += 3 * 24 * HOUR;
     put("new");
     consumeInbox(SESSION, hookOptions({ ttlMs: 1, now: now + 5 }));
     expect(
       tracker()
-        .take(notes())
+        .take(await notes())
         .map((n) => n.envelope?.body),
     ).toEqual(["new"]);
   });
 
-  it("given a verified and an unverified note, when the text is built, then only the verified one shows text and a number", () => {
+  it("given a verified and an unverified note, when the text is built, then only the verified one shows text and a number", async () => {
     put("tell me about the deploy");
     put("another");
     const second = join(spool, SESSION, "pending", readdirSync(join(spool, SESSION, "pending"))[1] as string);
@@ -249,7 +249,7 @@ describe("notice to the owner, once per note and grouped", () => {
     writeFileSync(second, JSON.stringify({ ...env, body: "planted text" }), { mode: 0o600 });
     now += 25 * HOUR;
     consumeInbox(SESSION, hookOptions());
-    const items: NoticeItem[] = notes().map((note, i) => ({
+    const items: NoticeItem[] = (await await notes()).map((note, i) => ({
       note,
       sessionName: 'Acme "Pay"',
       option: note.envelope ? i + 1 : null,
@@ -271,11 +271,11 @@ describe("resend of a rejected note", () => {
     consumeInbox(SESSION, hookOptions());
   };
 
-  it("given an expired verified note, when resent by the owner, then a new v3 envelope keeps body, contexts and the original time", () => {
+  it("given an expired verified note, when resent by the owner, then a new v3 envelope keeps body, contexts and the original time", async () => {
     put("tell me about the deploy");
     const createdAt = now;
     expire();
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     const out = resendRejected({
       root: spool,
       writer: writer(),
@@ -296,12 +296,12 @@ describe("resend of a rejected note", () => {
     expect(text).toContain("resent by the owner after being rejected; originally written on");
   });
 
-  it("given a note already resent, when resent again, then it is refused and the notice says so", () => {
+  it("given a note already resent, when resent again, then it is refused and the notice says so", async () => {
     put();
     expire();
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     resendRejected({ root: spool, writer: writer(), note: note as never, ownerOrigin: ownerProof(), now });
-    const [again] = scanRejected(spool, key);
+    const [again] = await scanRejected(spool, key);
     expect(again?.resent).toBe(true);
     expect(
       resendRejected({ root: spool, writer: writer(), note: again as never, ownerOrigin: ownerProof(), now }),
@@ -311,13 +311,13 @@ describe("resend of a rejected note", () => {
     });
   });
 
-  it("given a tampered rejected note, when resent, then it is refused and nothing new is signed", () => {
+  it("given a tampered rejected note, when resent, then it is refused and nothing new is signed", async () => {
     put();
     const file = pendingFile();
     const env = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify({ ...env, body: "plantado" }), { mode: 0o600 });
     consumeInbox(SESSION, hookOptions());
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     const out = resendRejected({
       root: spool,
       writer: writer(),
@@ -329,18 +329,18 @@ describe("resend of a rejected note", () => {
     expect(readdirSync(join(spool, SESSION, "pending"))).toEqual([]);
   });
 
-  it("given no owner proof, when resent, then the writer refuses it", () => {
+  it("given no owner proof, when resent, then the writer refuses it", async () => {
     put();
     expire();
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     const out = resendRejected({ root: spool, writer: writer(), note: note as never, ownerOrigin: {}, now });
     expect(out).toEqual({ ok: false, reason: "no_owner_proof" });
   });
 
-  it("given the terminal proof after the gate, when resent, then it is accepted; without the gate it is not built", () => {
+  it("given the terminal proof after the gate, when resent, then it is accepted; without the gate it is not built", async () => {
     put();
     expire();
-    const [note] = scanRejected(spool, key);
+    const [note] = await scanRejected(spool, key);
     expect(
       buildOwnerTerminalProof({ gateApproved: false, sourceRef: "x", bodyIsOwnerVerbatim: true }),
     ).toBeNull();
@@ -354,12 +354,12 @@ describe("resend of a rejected note", () => {
     ).toBe(true);
   });
 
-  it("given ids, when looked up by full id or 8+ char prefix, then one is found; short or shared prefixes are not", () => {
+  it("given ids, when looked up by full id or 8+ char prefix, then one is found; short or shared prefixes are not", async () => {
     put("a");
     put("b");
     now += 25 * HOUR;
     consumeInbox(SESSION, hookOptions());
-    const notes = scanRejected(spool, key);
+    const notes = await scanRejected(spool, key);
     expect(findRejected(notes, "id00000002").status).toBe("found");
     expect(findRejected(notes, "id0000").status).toBe("not_found");
     expect(findRejected(notes, "id000000").status).toBe("ambiguous");
