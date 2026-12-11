@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Fixed
 
 - The CLI no longer reports "launchd manages the daemon and it has not answered" when the daemon is only busy. A silent but connected socket now means a live daemon with an occupied event loop: commands wait for it (30 s, in 3 s attempts) instead of timing out after 1 s, never kickstart launchd for it, never spawn a second daemon, and `wa db` guards and the daemon lock treat it as running. A refused or missing socket still means "down", as before.
@@ -81,6 +83,8 @@ Initial public release.
 - TypeScript (strict, ESM) on Node 24 or newer, layered modules that talk through `src/core` contracts with the rule enforced by a test, Biome, Vitest with fakes (no live WhatsApp), madge cycle check, lefthook hooks, Conventional Commits enforced by commitlint, and CI.
 - Documentation: README, MCP reference, assistant guide, configuration reference, troubleshooting, development guide, architecture, security model and encryption runbook.
 
-[Unreleased]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/alexandrehpiva/wa-agent-assistant/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/alexandrehpiva/wa-agent-assistant/releases/tag/v0.1.0
