@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- The assistant can read and swap the Claude Code accounts through the `cca` MCP server (`cca mcp`, from claude-code-account-switcher), when `cca` is installed. The server is added to the assistant's `--mcp-config` next to `wa` and `wa-perm` and never to delegated or group runs; a run does not fail if it does not start. `cca_status` and `cca_recommend` are pre-approved (T0); `cca_swap` and `cca_undo` are T1 in an untainted run and T2 (a card to the owner) in a tainted one. The server itself only swaps to a registered account measured now with real headroom and tells the owner on every swap. The persona asks for `requestedBy: "whatsapp-assistant"`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

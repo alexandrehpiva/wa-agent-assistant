@@ -20,6 +20,8 @@ const ASSISTED_SESSION_PLANNED = [
   "wa_unlock_revoke",
   "wa_unlock_list",
 ];
+/** Tools of the account switcher's MCP server (`cca mcp`, server `cca`): not part of the wa registry. */
+const CCA_TOOLS = ["cca_status", "cca_recommend", "cca_swap", "cca_undo"];
 const BUILT_INS = [
   "Read",
   "Glob",
@@ -72,12 +74,20 @@ describe("tier table coverage", () => {
 
   it("Given the planned-only tool and built-ins, when checking the table, then each has an explicit tier", () => {
     expect(
-      [...PLANNED_EXTRAS, ...ASSISTED_SESSION_PLANNED, ...BUILT_INS].filter((n) => !(n in TIER_TABLE)),
+      [...PLANNED_EXTRAS, ...ASSISTED_SESSION_PLANNED, ...CCA_TOOLS, ...BUILT_INS].filter(
+        (n) => !(n in TIER_TABLE),
+      ),
     ).toEqual([]);
   });
 
   it("Given the table, when comparing with known tools, then it has no stale entries", () => {
-    const known = new Set([...registered, ...PLANNED_EXTRAS, ...ASSISTED_SESSION_PLANNED, ...BUILT_INS]);
+    const known = new Set([
+      ...registered,
+      ...PLANNED_EXTRAS,
+      ...ASSISTED_SESSION_PLANNED,
+      ...CCA_TOOLS,
+      ...BUILT_INS,
+    ]);
     expect(Object.keys(TIER_TABLE).filter((n) => !known.has(n))).toEqual([]);
   });
 
@@ -357,5 +367,26 @@ describe("hard-deny rules", () => {
   it("Given the permission tool itself, when asked as a normal tool, then it is hard denied", () => {
     expect(denied("mcp__wa-perm__wa_agent_permission", {})).not.toBeNull();
     expect(denied("wa_agent_permission", {})).not.toBeNull();
+  });
+});
+
+describe("account switcher tools (server cca)", () => {
+  const tierOf = (name: string, ctx = {}) => policy.classify(`mcp__cca__${name}`, {}, ctx).tier;
+
+  it("Given the read tools, when classifying, then they are T0 whatever the taint", () => {
+    expect(tierOf("cca_status", { tainted: true })).toBe("T0");
+    expect(tierOf("cca_recommend")).toBe("T0");
+  });
+
+  it("Given a swap or an undo, when the run is untainted then T1, when tainted then T2 (a card to the owner)", () => {
+    for (const name of ["cca_swap", "cca_undo"]) {
+      expect(tierOf(name, { tainted: false }), name).toBe("T1");
+      expect(tierOf(name, { tainted: true }), name).toBe("T2");
+    }
+  });
+
+  it("Given the prefix, when stripping it, then only the wa and cca servers are stripped", () => {
+    expect(bareToolName("mcp__cca__cca_swap")).toBe("cca_swap");
+    expect(bareToolName("mcp__other__cca_swap")).toBe("mcp__other__cca_swap");
   });
 });

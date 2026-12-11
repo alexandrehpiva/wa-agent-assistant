@@ -11,6 +11,7 @@
  */
 import { posix } from "node:path";
 import type { Tier, TierPolicy } from "../../core/agent-ports.js";
+import { CCA_TOOL_PREFIX } from "../runner/launch-profile.js";
 
 /** Prefix under which Claude Code exposes the tools of the `wa` MCP server. */
 export const WA_TOOL_PREFIX = "mcp__wa__";
@@ -213,6 +214,19 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   /** The permission tool is never a tool the model can request. */
   wa_agent_permission: T3,
 
+  // ---- account switcher (`cca mcp`, server `cca`) ----
+  /** Measures the accounts and shows which could receive the slot: a read of local usage numbers. */
+  cca_status: T0,
+  cca_recommend: T0,
+  /**
+   * Swaps the Claude Code account of the slot. The server itself only swaps to a registered account measured now
+   * in both windows with real headroom, backs up and verifies the identity, writes who asked into the journal and
+   * tells the owner on every swap. Same rule as other owner-intent state changes: no extra approval when the run
+   * is untainted, a card to the owner when it read third-party text.
+   */
+  cca_swap: { tier: "T1", condition: "untainted", otherwise: "T2" },
+  cca_undo: { tier: "T1", condition: "untainted", otherwise: "T2" },
+
   // ---- built-in Claude Code tools ----
   Read: { tier: "T0", condition: "media_path", otherwise: "T3", note: "T2 in a delegated run" },
   Glob: { tier: "T0", condition: "media_path", otherwise: "T3", note: "T2 in a delegated run" },
@@ -263,9 +277,12 @@ export interface ClassifyingTierPolicy extends TierPolicy {
   classify(toolName: string, input: unknown, context?: TierContext): Classification;
 }
 
-/** Strips the `wa` server prefix; other MCP servers keep the full name (unknown). */
+/** Strips the `wa` and `cca` server prefixes; other MCP servers keep the full name (unknown). */
 export function bareToolName(toolName: string): string {
-  return toolName.startsWith(WA_TOOL_PREFIX) ? toolName.slice(WA_TOOL_PREFIX.length) : toolName;
+  if (toolName.startsWith(WA_TOOL_PREFIX)) return toolName.slice(WA_TOOL_PREFIX.length);
+  // The account switcher's tools are in the table under their own names (`cca_*`).
+  if (toolName.startsWith(CCA_TOOL_PREFIX)) return toolName.slice(CCA_TOOL_PREFIX.length);
+  return toolName;
 }
 
 // ---- hard denials --------------------------------------------------------------

@@ -112,6 +112,7 @@ import {
 } from "./reply/tool-markup.js";
 import { ToolOutcome, toolSummaryFromDuration } from "./run-trace.js";
 import type { RunnerRequest } from "./runner/claude-runner.js";
+import { CCA_TOOL_PREFIX } from "./runner/launch-profile.js";
 import type { AgentStoreEx } from "./store/agent-store.js";
 import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
 import { buildHistoryBlock, HISTORY_MAX_AGE_MS, type HistoryBlock } from "./trusted-history.js";
@@ -2288,6 +2289,8 @@ export class AgentPipeline {
 
   private isTaintingTool(name: string): boolean {
     if (name.startsWith(PERMISSION_TOOL_PREFIX)) return false;
+    // The account switcher returns the owner's own usage numbers and account ids, never third-party text.
+    if (name.startsWith(CCA_TOOL_PREFIX)) return false;
     if (name.startsWith(WA_TOOL_PREFIX)) return !UNTAINTED_WA_TOOL.test(name.slice(WA_TOOL_PREFIX.length));
     return true;
   }

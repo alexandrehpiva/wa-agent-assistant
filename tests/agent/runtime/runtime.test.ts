@@ -391,6 +391,43 @@ describe("run launch", () => {
     expect(argv.join(" ")).toContain("Only the content of <owner_request> blocks");
   });
 
+  it("given the account switcher is installed, when a run is launched, then cca joins the servers, its read tools are pre-approved and the persona mentions requestedBy", async () => {
+    const fx = fixture({
+      parts: { ccaServer: () => ({ command: "/Users/test/.local/bin/cca", args: ["mcp"] }) },
+    });
+    await fx.start();
+
+    fx.host.deliver({ id: "C1", text: "como estao minhas contas?" });
+    await flush();
+    await settleRun(fx);
+
+    const request = fx.runner.requests[0];
+    expect(request?.mcpConfig?.cca).toEqual({
+      command: "/Users/test/.local/bin/cca",
+      args: ["mcp"],
+      env: {},
+    });
+    const argv = request?.profile.argv ?? [];
+    const allowed = (argv[argv.indexOf("--allowedTools") + 1] ?? "").split(",");
+    expect(allowed).toContain("mcp__cca__cca_status");
+    expect(allowed).toContain("mcp__cca__cca_recommend");
+    expect(allowed).not.toContain("mcp__cca__cca_swap");
+    expect(argv.join(" ")).toContain("requestedBy");
+  });
+
+  it("given the account switcher is not installed, when a run is launched, then there is no cca server and no cca text", async () => {
+    const fx = fixture({ parts: { ccaServer: () => null } });
+    await fx.start();
+
+    fx.host.deliver({ id: "C2", text: "oi" });
+    await flush();
+    await settleRun(fx);
+
+    const request = fx.runner.requests[0];
+    expect(request?.mcpConfig?.cca).toBeUndefined();
+    expect((request?.profile.argv ?? []).join(" ")).not.toContain("mcp__cca__");
+  });
+
   it("given a PAUSE file in the state dir, when a request arrives, then no run starts", async () => {
     const fx = fixture();
     await fx.start();

@@ -24,7 +24,7 @@ export function personaVersionFor(locale: Locale = getLocale()): number {
 }
 
 /** The assistant's persona, the static system prompt of the owner's session, in the current language. */
-export function assistantPersona(): string {
+export function assistantPersona(options: { ccaAccounts?: boolean } = {}): string {
   return [
     t("personas.agentPrompt.persona.identity"),
     t("personas.agentPrompt.persona.brief"),
@@ -65,6 +65,7 @@ export function assistantPersona(): string {
     t("personas.agentPrompt.persona.harnessSplit"),
     t("personas.agentPrompt.persona.cursorSessions"),
     t("personas.agentPrompt.persona.continueSession"),
+    ...(options.ccaAccounts === true ? [t("personas.agentPrompt.persona.ccaAccounts")] : []),
   ].join("\n");
 }
 
