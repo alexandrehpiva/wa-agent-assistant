@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WaError } from "../../src/core/types.js";
 import { UNTRUSTED_MEMORY_CLOSE, UNTRUSTED_MEMORY_OPEN } from "../../src/core/untrusted.js";
 import { createMcpServer } from "../../src/mcp/server.js";
-import { PANEL_UNEXPECTED_MESSAGE, PANEL_UNREACHABLE_MESSAGE } from "../../src/panel/client.js";
 import { panelModule } from "../../src/panel/descriptor.js";
 import { FakeWaApi } from "../helpers/fake-api.js";
 import { McpTestClient } from "../helpers/mcp-test-client.js";
@@ -14,6 +13,8 @@ import {
   makePanelHome,
   moduleFor,
   subjectRecord,
+  UNEXPECTED,
+  UNREACHABLE,
   viewRecord,
 } from "./helpers.js";
 
@@ -469,7 +470,7 @@ describe("failing closed", () => {
     const error = await failure(call("panelSubjects", {}));
 
     expect(error.code).toBe("UNSUPPORTED");
-    expect(error.message).toBe(PANEL_UNREACHABLE_MESSAGE);
+    expect(error.message).toBe(UNREACHABLE);
     expect(JSON.stringify(error)).not.toContain(AGENT_TOKEN);
     panel = await FakePanel.start();
   });
@@ -481,7 +482,7 @@ describe("failing closed", () => {
 
     const error = await failure(slow("panelSubjects", {}));
 
-    expect(error.message).toBe(PANEL_UNREACHABLE_MESSAGE);
+    expect(error.message).toBe(UNREACHABLE);
   });
 
   it("Given a caller that aborts, When a tool runs, Then the call stops", async () => {
@@ -490,7 +491,7 @@ describe("failing closed", () => {
     const pending = failure(call("panelSubjects", {}, "assistant", controller.signal));
     setTimeout(() => controller.abort(), 30);
 
-    expect((await pending).message).toBe(PANEL_UNREACHABLE_MESSAGE);
+    expect((await pending).message).toBe(UNREACHABLE);
   });
 
   it("Given a panel that answers with an error the token is part of, When a tool runs, Then the token is scrubbed from the message", async () => {
@@ -540,14 +541,14 @@ describe("failing closed", () => {
       panel.handler = () => reply;
       const error = await failure(call("panelSubjects", {}));
       expect(error.code).toBe("UNSUPPORTED");
-      expect(error.message).toBe(PANEL_UNEXPECTED_MESSAGE);
+      expect(error.message).toBe(UNEXPECTED);
     }
   });
 
   it("Given an oversized answer, When a tool runs, Then it is discarded", async () => {
     panel.handler = () => ({ raw: JSON.stringify({ subjects: [], pad: "x".repeat(2_100_000) }) });
 
-    expect((await failure(call("panelSubjects", {}))).message).toBe(PANEL_UNEXPECTED_MESSAGE);
+    expect((await failure(call("panelSubjects", {}))).message).toBe(UNEXPECTED);
   });
 
   it("Given a panel whose health probe is not ok, When a tool runs, Then nothing else is requested", async () => {
@@ -569,7 +570,7 @@ describe("failing closed", () => {
 
     const error = await failure(call("panelSubjects", {}));
 
-    expect(error.message).toBe(PANEL_UNREACHABLE_MESSAGE);
+    expect(error.message).toBe(UNREACHABLE);
     expect(elsewhere.requests).toEqual([]);
     await elsewhere.stop();
   });

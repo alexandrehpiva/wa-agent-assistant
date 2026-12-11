@@ -3,14 +3,18 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WaError } from "../../src/core/types.js";
+import { withLocale } from "../../src/i18n/index.js";
+import { loadPanelEndpoint, panelHome } from "../../src/panel/config.js";
 import {
-  loadPanelEndpoint,
-  PANEL_BAD_FILE_MESSAGE,
-  PANEL_NOT_INSTALLED_MESSAGE,
-  PANEL_NOT_LOCAL_MESSAGE,
-  panelHome,
-} from "../../src/panel/config.js";
-import { AGENT_TOKEN, caller, FakePanel, makePanelHome, moduleFor } from "./helpers.js";
+  AGENT_TOKEN,
+  BAD_FILE,
+  caller,
+  FakePanel,
+  makePanelHome,
+  moduleFor,
+  NOT_INSTALLED,
+  NOT_LOCAL,
+} from "./helpers.js";
 
 const disposers: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -69,14 +73,22 @@ describe("panel discovery", () => {
     ] as const) {
       const error = await failure(call(method, input));
       expect(error.code, method).toBe("UNSUPPORTED");
-      expect(error.message, method).toBe(PANEL_NOT_INSTALLED_MESSAGE);
+      expect(error.message, method).toBe(NOT_INSTALLED);
     }
+  });
+
+  it("Given the owner's language is pt-BR, When the panel is not installed, Then the refusal is in Portuguese and still names the fix", () => {
+    const h = home();
+
+    withLocale("pt-BR", () => {
+      expect(() => loadPanelEndpoint(h.env())).toThrowError(/não está instalado.*wa-panel setup/);
+    });
   });
 
   it("Given a file that is not JSON, When loading it, Then it fails closed with the invalid-file message", () => {
     const h = home("not json");
 
-    expect(() => loadPanelEndpoint(h.env())).toThrowError(PANEL_BAD_FILE_MESSAGE);
+    expect(() => loadPanelEndpoint(h.env())).toThrowError(BAD_FILE);
   });
 
   it("Given a file without a token or with a bad URL, When loading it, Then it fails closed with the invalid-file message", () => {
@@ -87,7 +99,7 @@ describe("panel discovery", () => {
       JSON.stringify([]),
     ]) {
       const h = home(content);
-      expect(() => loadPanelEndpoint(h.env()), content).toThrowError(PANEL_BAD_FILE_MESSAGE);
+      expect(() => loadPanelEndpoint(h.env()), content).toThrowError(BAD_FILE);
     }
   });
 
@@ -95,15 +107,13 @@ describe("panel discovery", () => {
     const h = home();
     mkdirSync(join(h.dir, "agent.json"));
 
-    expect(() => loadPanelEndpoint(h.env())).toThrowError(PANEL_BAD_FILE_MESSAGE);
+    expect(() => loadPanelEndpoint(h.env())).toThrowError(BAD_FILE);
   });
 
   it("Given a panel home that sits under a regular file, When loading it, Then it counts as not installed", () => {
     const h = home("{}");
 
-    expect(() => loadPanelEndpoint({ WA_PANEL_HOME: join(h.dir, "agent.json") })).toThrowError(
-      PANEL_NOT_INSTALLED_MESSAGE,
-    );
+    expect(() => loadPanelEndpoint({ WA_PANEL_HOME: join(h.dir, "agent.json") })).toThrowError(NOT_INSTALLED);
   });
 
   it("Given an address that is not plain http on this computer, When loading the file, Then it is refused without echoing the address or the token", () => {
@@ -123,7 +133,7 @@ describe("panel discovery", () => {
       } catch (error) {
         message = (error as Error).message;
       }
-      expect(message, url).toBe(PANEL_NOT_LOCAL_MESSAGE);
+      expect(message, url).toBe(NOT_LOCAL);
       expect(message).not.toContain(AGENT_TOKEN);
       expect(message).not.toContain("example.com");
     }

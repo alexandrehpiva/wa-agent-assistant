@@ -10,16 +10,10 @@ import { join } from "node:path";
 import { z } from "zod";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 
 export const PANEL_HOME_DIRNAME = ".wa-agent-panel";
 export const PANEL_AGENT_FILE = "agent.json";
-
-export const PANEL_NOT_INSTALLED_MESSAGE =
-  "The subjects panel is not installed on this computer, so nothing was read or written. It is an optional add-on (the wa-agent-assistant-panel repository); install it and run `wa-panel setup`, then try again.";
-export const PANEL_BAD_FILE_MESSAGE =
-  "The subjects panel connection file is not valid, so nothing was read or written. Run `wa-panel setup` again to recreate it.";
-export const PANEL_NOT_LOCAL_MESSAGE =
-  "The subjects panel address is not on this computer (only http://127.0.0.1 or http://localhost is accepted), so nothing was read or written. Run `wa-panel setup` again to recreate the connection file.";
 
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
 
@@ -43,7 +37,7 @@ function localOrigin(raw: string): string {
   try {
     url = new URL(raw);
   } catch {
-    throw new WaError("UNSUPPORTED", PANEL_BAD_FILE_MESSAGE);
+    throw new WaError("UNSUPPORTED", t("panel.errors.badFile"));
   }
   if (
     url.protocol !== "http:" ||
@@ -51,7 +45,7 @@ function localOrigin(raw: string): string {
     url.username !== "" ||
     url.password !== ""
   ) {
-    throw new WaError("UNSUPPORTED", PANEL_NOT_LOCAL_MESSAGE);
+    throw new WaError("UNSUPPORTED", t("panel.errors.notLocal"));
   }
   return url.origin;
 }
@@ -65,16 +59,16 @@ export function loadPanelEndpoint(env: NodeJS.ProcessEnv = processEnv()): PanelE
     const code = (error as NodeJS.ErrnoException).code;
     throw new WaError(
       "UNSUPPORTED",
-      code === "ENOENT" || code === "ENOTDIR" ? PANEL_NOT_INSTALLED_MESSAGE : PANEL_BAD_FILE_MESSAGE,
+      code === "ENOENT" || code === "ENOTDIR" ? t("panel.errors.notInstalled") : t("panel.errors.badFile"),
     );
   }
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch {
-    throw new WaError("UNSUPPORTED", PANEL_BAD_FILE_MESSAGE);
+    throw new WaError("UNSUPPORTED", t("panel.errors.badFile"));
   }
   const parsed = agentFileSchema.safeParse(json);
-  if (!parsed.success) throw new WaError("UNSUPPORTED", PANEL_BAD_FILE_MESSAGE);
+  if (!parsed.success) throw new WaError("UNSUPPORTED", t("panel.errors.badFile"));
   return { origin: localOrigin(parsed.data.url), token: parsed.data.token };
 }

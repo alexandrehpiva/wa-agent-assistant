@@ -13,6 +13,7 @@ import installOps from "./install-ops.js";
 import lang from "./lang.js";
 import memory from "./memory.js";
 import misc from "./misc.js";
+import panel from "./panel.js";
 import personas from "./personas.js";
 import sessions from "./sessions.js";
 import sessionsNotify from "./sessions-notify.js";
@@ -44,5 +45,6 @@ export const enUS = {
   voice,
   memory,
   misc,
+  panel,
   installOps,
 } as const;

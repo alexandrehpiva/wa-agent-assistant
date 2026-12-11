@@ -5,6 +5,7 @@
  */
 import type { z } from "zod";
 import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
 import type { PanelEndpoint } from "./config.js";
 import {
   eventResponseSchema,
@@ -27,11 +28,6 @@ export const PANEL_TIMEOUT_MS = 5000;
 /** Largest answer read from the panel (events and subjects are short summaries; views are never read back). */
 const MAX_RESPONSE_BYTES = 2_000_000;
 const MAX_PANEL_MESSAGE_CHARS = 300;
-
-export const PANEL_UNREACHABLE_MESSAGE =
-  "The subjects panel did not respond, so nothing was read or written. Check that it is running and try again.";
-export const PANEL_UNEXPECTED_MESSAGE =
-  "The subjects panel answered in a way this assistant does not understand, so the result was discarded. The panel may be a different version; update both.";
 
 type HttpMethod = "GET" | "POST" | "PUT";
 
@@ -131,12 +127,12 @@ export class PanelClient {
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
     } catch {
-      throw new WaError("UNSUPPORTED", PANEL_UNREACHABLE_MESSAGE);
+      throw new WaError("UNSUPPORTED", t("panel.errors.unreachable"));
     }
     const payload = await this.readJson(response);
     if (!response.ok) throw this.failure(payload);
     const parsed = schema.safeParse(payload);
-    if (!parsed.success) throw new WaError("UNSUPPORTED", PANEL_UNEXPECTED_MESSAGE);
+    if (!parsed.success) throw new WaError("UNSUPPORTED", t("panel.errors.unexpected"));
     return parsed.data;
   }
 
@@ -165,10 +161,10 @@ export class PanelClient {
   /** Panel error (`{ error: { code, message } }`) as an assistant error, with the token scrubbed out of the text. */
   private failure(payload: unknown): WaError {
     const parsed = panelErrorSchema.safeParse(payload);
-    if (!parsed.success) return new WaError("UNSUPPORTED", PANEL_UNEXPECTED_MESSAGE);
+    if (!parsed.success) return new WaError("UNSUPPORTED", t("panel.errors.unexpected"));
     const { code, message } = parsed.data.error;
     const text = message.replaceAll(this.endpoint.token, "[redacted]").slice(0, MAX_PANEL_MESSAGE_CHARS);
-    return new WaError(ERROR_CODE_OF_PANEL[code] ?? "INTERNAL", `The subjects panel said: ${text}`);
+    return new WaError(ERROR_CODE_OF_PANEL[code] ?? "INTERNAL", t("panel.errors.said", { message: text }));
   }
 }
 

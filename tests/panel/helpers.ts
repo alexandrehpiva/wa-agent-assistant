@@ -10,7 +10,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantModuleDescriptor, ModuleRpcContext } from "../../src/core/agent-ports.js";
 import type { ActorKind } from "../../src/core/types.js";
+import { t } from "../../src/i18n/index.js";
 import { createPanelModule } from "../../src/panel/descriptor.js";
+
+/** The refusal texts in the default language (en-US). */
+export const NOT_INSTALLED = t("panel.errors.notInstalled");
+export const BAD_FILE = t("panel.errors.badFile");
+export const NOT_LOCAL = t("panel.errors.notLocal");
+export const UNREACHABLE = t("panel.errors.unreachable");
+export const UNEXPECTED = t("panel.errors.unexpected");
 
 export const AGENT_TOKEN = "agent-token-for-tests-0123456789";
 
