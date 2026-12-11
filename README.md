@@ -103,7 +103,7 @@ The package is not published to npm; install from source.
    ```bash
    pnpm link --global                       # links the checkout
    # or build a tarball and install it
-   npm pack && npm install -g ./wa-agent-assistant-0.2.0.tgz
+   npm pack && npm install -g ./wa-agent-assistant-0.3.0.tgz
    ```
 
 3. Start the daemon and link your phone:
