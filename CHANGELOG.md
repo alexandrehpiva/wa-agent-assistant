@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The CLI no longer reports "launchd manages the daemon and it has not answered" when the daemon is only busy. A silent but connected socket now means a live daemon with an occupied event loop: commands wait for it (30 s, in 3 s attempts) instead of timing out after 1 s, never kickstart launchd for it, never spawn a second daemon, and `wa db` guards and the daemon lock treat it as running. A refused or missing socket still means "down", as before.
+- The daemon no longer leaves clients without an answer for seconds. The once-a-minute inbox sweep (expiry, retention, rejected notices, waiting-note doorbells) now lists directories asynchronously and never overlaps itself, and a session scan reads the assistant's own session ids and the archived ids once per scan instead of once per transcript (about 1,000 queries of 800 rows each per scan).
+
+### Added
+
+- The daemon logs `event_loop_stall` (with `lagMs`) when its event loop is blocked for a second or more, so a stall can be tied to the minute it happened.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

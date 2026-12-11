@@ -79,6 +79,7 @@ import { createDeniedRequestMemory } from "./gate-denied-requests.js";
 import { applyLanguage } from "./language-config.js";
 import { acquireDaemonLock } from "./lock.js";
 import { createDaemonLogger } from "./logging.js";
+import { type LoopLagMonitor, startLoopLagMonitor } from "./loop-lag.js";
 import { notifyMac } from "./mac-notify.js";
 import { openListAlreadyApplied } from "./open-list-stale.js";
 import { type DaemonPaths, ensureStateDirs, resolveDaemonPaths, restrictFile } from "./paths.js";
@@ -227,6 +228,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   let server: ReturnType<typeof createDaemonServer> | undefined;
   let pruneTimer: NodeJS.Timeout | undefined;
   let watchdogTimer: NodeJS.Timeout | undefined;
+  let loopLag: LoopLagMonitor | undefined;
   let assistant: AssistantRuntime | null = null;
   try {
     const loaded = await loadDaemonConfig(paths);
@@ -828,6 +830,14 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     }
     await server.listen();
     await chmod(paths.socketPath, 0o600);
+    // A stretch of synchronous work leaves every client (and `/health`) waiting: say when and for how long.
+    loopLag = startLoopLagMonitor({
+      onStall: (lagMs) =>
+        logger.warn(
+          { event: "event_loop_stall", lagMs },
+          "the daemon event loop was blocked and could not answer",
+        ),
+    });
     if (options.autoStartDriver !== false) {
       await wa.start().catch((error: unknown) => {
         logger.error(
@@ -905,6 +915,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         gateBridge.cancelAll();
         clearInterval(pruneTimer);
         clearInterval(watchdogTimer);
+        loopLag?.stop();
         // The assistant stops first: cancels runs and releases subscriptions before the service and the server exit.
         bindDaemonAdmin(null);
         await stopAssistant();
@@ -920,6 +931,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   } catch (error) {
     clearInterval(pruneTimer);
     clearInterval(watchdogTimer);
+    loopLag?.stop();
     bindDaemonAdmin(null);
     await (assistant as AssistantRuntime | null)?.stop().catch(() => undefined);
     await service?.stop().catch(() => undefined);
