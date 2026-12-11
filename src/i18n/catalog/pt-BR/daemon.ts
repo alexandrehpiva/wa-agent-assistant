@@ -209,6 +209,25 @@ const ptBR: Shape<typeof en> = {
     couldNotRead: "não consegui ler as tabelas das vigílias: {reason}",
   },
   assistantParts: {
+    ownerWords: {
+      exact: "Passei a sua mensagem exatamente como você escreveu.",
+      earlier: "Passei {what} de {when}, {how}{images}.",
+      whatVoiceOne: "o seu áudio",
+      whatVoiceMany: "os seus áudios",
+      whatTypedOne: "a sua mensagem",
+      whatTypedMany: "as suas mensagens",
+      howTranscript: "pela transcrição",
+      howExact: "exatamente como você escreveu",
+      withImageOne: ", com a imagem anexada",
+      withImagesMany: ", com as {count} imagens anexadas",
+    },
+    relayRefusal: {
+      rateLimited: "A caixa dessa sessão recebeu recados demais na última hora. Tente de novo daqui a pouco.",
+      bodyTooLong: "A sua mensagem passou do limite de tamanho da caixa ({max} caracteres). Mande em partes.",
+      contextTooLong:
+        "O contexto que eu ia mandar junto passou do limite de tamanho da caixa, então não enviei. Tente de novo.",
+      generic: "Não consegui deixar a sua mensagem na caixa da sessão agora.",
+    },
     cards: {
       noLongerOpen: "Esse cartão não está mais aberto.",
       lateDiscarded: "Tudo bem, descartei as mensagens atrasadas.",

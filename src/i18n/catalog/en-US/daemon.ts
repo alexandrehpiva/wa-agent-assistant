@@ -209,6 +209,25 @@ export default {
     couldNotRead: "could not read the watch tables: {reason}",
   },
   assistantParts: {
+    ownerWords: {
+      exact: "I took your message exactly as you wrote it.",
+      earlier: "I took {what} from {when}, {how}{images}.",
+      whatVoiceOne: "your voice note",
+      whatVoiceMany: "your voice notes",
+      whatTypedOne: "your message",
+      whatTypedMany: "your messages",
+      howTranscript: "from the transcript",
+      howExact: "exactly as you wrote it",
+      withImageOne: ", with the image attached",
+      withImagesMany: ", with the {count} images attached",
+    },
+    relayRefusal: {
+      rateLimited: "That session's box received too many notes in the last hour. Try again shortly.",
+      bodyTooLong: "Your message exceeded the box size limit ({max} characters). Send it in parts.",
+      contextTooLong:
+        "The context I was going to send along exceeded the box size limit, so I did not send it. Try again.",
+      generic: "I could not leave your message in the session's box right now.",
+    },
     cards: {
       noLongerOpen: "That card is no longer open.",
       lateDiscarded: "Okay, I discarded the late messages.",
