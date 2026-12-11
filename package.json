@@ -35,8 +35,8 @@
     "prepare": "node scripts/prepare.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
-    "baileys": "7.0.0-rc14",
+    "@modelcontextprotocol/server": "2.5.0",
+    "baileys": "7.1.1",
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "commander": "15.1.0",
     "pino": "10.4.0",
