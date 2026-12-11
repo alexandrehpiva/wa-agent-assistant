@@ -43,7 +43,7 @@ import type {
   PolicyConfig,
 } from "../core/types.js";
 import { WaError } from "../core/types.js";
-import { probeHealth } from "../daemon/lock.js";
+import { probeHealth, probeHealthPatient, probeHealthState } from "../daemon/lock.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
 import { t } from "../i18n/index.js";
 import type { LaunchdStartResult, LaunchdState } from "./launchd-managed.js";
@@ -55,6 +55,11 @@ const LOGIN_TIMEOUT_MS = 45_000;
 const SPAWN_POLL_MS = 100;
 const SPAWN_WAIT_MS = 10_000;
 const LAUNCHD_LABEL_HINT = "com.wa-agent-assistant.daemon";
+
+/** How long `isDaemonRunning` waits for the answer before calling the daemon busy (still running). */
+const RUNNING_PROBE_MS = 3_000;
+/** How long a command waits for a busy daemon (alive, silent) before giving up with a clear message. */
+const BUSY_DAEMON_WAIT_MS = 30_000;
 
 export const DAEMON_CMD_ENV = EnvKey.DaemonCmd;
 
@@ -426,8 +431,10 @@ export class DaemonClient implements WaApi {
 
 // --- ciclo de vida do daemon -------------------------------------------------
 
-export function isDaemonRunning(homeDir?: string): Promise<boolean> {
-  return probeHealth(resolveDaemonPaths({ homeDir }).socketPath);
+/** Is a daemon running? A busy one (it accepted the connection but is slow to answer) is running too. */
+export async function isDaemonRunning(homeDir?: string): Promise<boolean> {
+  const state = await probeHealthState(resolveDaemonPaths({ homeDir }).socketPath, RUNNING_PROBE_MS);
+  return state !== "down";
 }
 
 export interface EnsureDaemonOptions {
@@ -438,6 +445,8 @@ export interface EnsureDaemonOptions {
   command?: string[];
   /** How long to wait for /health after the spawn. */
   waitMs?: number;
+  /** How long to wait for a daemon that is alive but silent (busy) before failing without restarting it. */
+  busyWaitMs?: number;
   /**
    * Does launchd manage the daemon? `state` says whether the LaunchAgent is installed and loaded; `start` asks
    * launchd to start its daemon. With the plist installed the CLI never creates a daemon of its own.
@@ -473,7 +482,19 @@ export function defaultDaemonCommand(): string[] {
 /** Ensures a daemon is up: if stopped and `spawn` is set, starts it detached and waits for /health. */
 export async function ensureDaemon(options: EnsureDaemonOptions): Promise<void> {
   const paths = resolveDaemonPaths({ homeDir: options.homeDir });
-  if (await probeHealth(paths.socketPath)) return;
+  // A daemon that accepts the connection but is slow to answer is alive, only busy (a sweep, a loaded machine): wait
+  // for it instead of kickstarting launchd or spawning another one. Only a refused or missing socket means "down".
+  const first = await probeHealthPatient(paths.socketPath, {
+    budgetMs: options.busyWaitMs ?? BUSY_DAEMON_WAIT_MS,
+  });
+  if (first === "up") return;
+  if (first === "busy") {
+    throw new WaError(
+      "NOT_CONNECTED",
+      `The daemon is running but did not answer within ${options.busyWaitMs ?? BUSY_DAEMON_WAIT_MS} ms (busy). Nothing was restarted. Check ${paths.logPath}; if it stays silent, run "wa daemon restart".`,
+      { reason: "daemon_busy" },
+    );
+  }
   if (!options.spawn) throw new DaemonUnreachableError(paths.socketPath);
 
   const launchd = options.launchd ? await options.launchd.state() : "absent";

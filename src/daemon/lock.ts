@@ -11,6 +11,8 @@ import type { DaemonPaths } from "./paths.js";
 
 /** A live pid whose socket does not answer yet is only considered "starting up" within this window. */
 const STARTUP_GRACE_MS = 15_000;
+/** A live pid whose socket stays silent keeps its lock for this long before it counts as stuck. */
+const BUSY_LOCK_PATIENCE_MS = 10_000;
 
 function isProcessAlive(pid: number): boolean {
   try {
@@ -21,17 +23,60 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-/** `GET /health` on the socket; true if it answered 200. */
-export function probeHealth(socketPath: string, timeoutMs = 1000): Promise<boolean> {
+/**
+ * What a `GET /health` found. `down`: nothing listens (socket missing or refused) or the answer was not a 200.
+ * `busy`: something accepted the connection but did not answer in time, which is a live daemon whose event loop is
+ * occupied (a slow sweep, a stalled disk, a loaded machine), not a stopped one.
+ */
+export type HealthState = "up" | "down" | "busy";
+
+/** `GET /health` on the socket, telling a stopped daemon from a busy one. */
+export function probeHealthState(socketPath: string, timeoutMs = 1000): Promise<HealthState> {
   return new Promise((resolve) => {
     const req = request({ socketPath, path: "/health", method: "GET", timeout: timeoutMs }, (res) => {
       res.resume();
-      res.on("end", () => resolve(res.statusCode === 200));
+      res.on("end", () => resolve(res.statusCode === 200 ? "up" : "down"));
     });
-    req.on("timeout", () => req.destroy());
-    req.on("error", () => resolve(false));
+    req.on("timeout", () => {
+      resolve("busy");
+      req.destroy();
+    });
+    req.on("error", () => resolve("down"));
     req.end();
   });
+}
+
+/** `GET /health` on the socket; true if it answered 200. */
+export async function probeHealth(socketPath: string, timeoutMs = 1000): Promise<boolean> {
+  return (await probeHealthState(socketPath, timeoutMs)) === "up";
+}
+
+export interface PatientProbeOptions {
+  /** Total time to keep asking while the daemon is busy. */
+  budgetMs: number;
+  /** Time each single attempt waits for the answer. */
+  attemptMs?: number;
+}
+
+/** Longest a single `/health` waits in the patient probe. */
+const PATIENT_ATTEMPT_MS = 3_000;
+
+/**
+ * Asks `/health` again while the daemon is busy, until it answers or the budget ends. A stopped daemon (`down`) is
+ * reported at once: only a daemon that accepted the connection and stayed silent earns the patience. Returns the last
+ * state seen (`busy` means the budget ran out with the daemon still silent).
+ */
+export async function probeHealthPatient(
+  socketPath: string,
+  options: PatientProbeOptions,
+): Promise<HealthState> {
+  const deadline = Date.now() + options.budgetMs;
+  const attemptMs = options.attemptMs ?? PATIENT_ATTEMPT_MS;
+  for (;;) {
+    const left = deadline - Date.now();
+    const state = await probeHealthState(socketPath, Math.max(1, Math.min(attemptMs, left)));
+    if (state !== "busy" || Date.now() >= deadline) return state;
+  }
 }
 
 async function readPid(pidPath: string): Promise<{ pid: number; ageMs: number } | null> {
@@ -130,8 +175,9 @@ export async function acquireDaemonLock(paths: DaemonPaths): Promise<DaemonLock>
     const recovered = await withRecoveryLock(paths.pidPath, async () => {
       const existing = await readPid(paths.pidPath);
       if (existing && isProcessAlive(existing.pid)) {
-        const healthy = await probeHealth(paths.socketPath);
-        if (healthy || existing.ageMs < STARTUP_GRACE_MS) {
+        // A busy daemon (live pid, silent socket) gets a few seconds of patience before its lock counts as stuck.
+        const state = await probeHealthPatient(paths.socketPath, { budgetMs: BUSY_LOCK_PATIENCE_MS });
+        if (state === "up" || existing.ageMs < STARTUP_GRACE_MS) {
           throw new DaemonAlreadyRunningError(paths.stateDir, existing.pid);
         }
       }
