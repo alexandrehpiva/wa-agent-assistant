@@ -256,7 +256,7 @@ describe("pending items a message points at", () => {
     expect(dossier).toMatchObject({
       status: "open",
       subject: { title: "Reforma da cozinha" },
-      detail: { text: "Suggested answer: the stone one.", by: "assistant" },
+      detail: { text: "Suggested answer: the stone one.", by: "assistant", verified: false },
       origin: { type: "agent", summaryVerified: false },
       historyTruncated: false,
     });

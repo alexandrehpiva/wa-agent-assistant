@@ -149,13 +149,18 @@ export async function loadPendingContext(deps: PendingContextDeps, eventId: stri
     detail:
       pending.detail === undefined
         ? null
-        : { text: pending.detail, ...(pending.detailBy === undefined ? {} : { by: pending.detailBy }) },
+        : {
+            text: pending.detail,
+            verified: false,
+            ...(pending.detailBy === undefined ? {} : { by: pending.detailBy }),
+          },
     origin: {
       type: event.source.type,
       at: event.at,
       summary: event.summary,
       summaryVerified: event.createdBy === "owner",
       messageText,
+      messageTextVerified: false,
     },
     history,
     historyTruncated: entries.length > cap,
