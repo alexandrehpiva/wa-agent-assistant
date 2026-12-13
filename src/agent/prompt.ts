@@ -13,7 +13,7 @@ import { isoLocal } from "../core/text.js";
 import { getLocale, type Locale, SUPPORTED_LOCALES, t } from "../i18n/index.js";
 
 /** Bumped when the persona changes: the Claude session is rotated so the new persona takes effect. */
-export const PERSONA_VERSION = 34;
+export const PERSONA_VERSION = 35;
 
 /**
  * The persona version in a language. The Claude session is rotated when it changes, so a language change takes effect
@@ -21,6 +21,24 @@ export const PERSONA_VERSION = 34;
  */
 export function personaVersionFor(locale: Locale = getLocale()): number {
   return PERSONA_VERSION + SUPPORTED_LOCALES.indexOf(locale) * 100000;
+}
+
+/**
+ * The panel duty (ADR 0007, layer 1): what the subjects panel is, when to update and reorganize it, the method and the
+ * error branches. Part of the fixed instructions of every channel; it does not depend on the panel being up. Changing
+ * any of these texts changes what the session was started with, so `PERSONA_VERSION` must be bumped with it.
+ */
+export const PANEL_DUTY_PERSONA_KEYS = [
+  "panel.duty.persona.what",
+  "panel.duty.persona.whenToUpdate",
+  "panel.duty.persona.whenToReorganize",
+  "panel.duty.persona.method",
+  "panel.duty.persona.unsure",
+  "panel.duty.persona.errors",
+] as const;
+
+function panelDutyPersona(): string[] {
+  return PANEL_DUTY_PERSONA_KEYS.map((key) => t(key));
 }
 
 /** The assistant's persona, the static system prompt of the owner's session, in the current language. */
@@ -66,6 +84,7 @@ export function assistantPersona(options: { ccaAccounts?: boolean } = {}): strin
     t("personas.agentPrompt.persona.harnessSplit"),
     t("personas.agentPrompt.persona.cursorSessions"),
     t("personas.agentPrompt.persona.continueSession"),
+    ...panelDutyPersona(),
     ...(options.ccaAccounts === true ? [t("personas.agentPrompt.persona.ccaAccounts")] : []),
   ].join("\n");
 }
