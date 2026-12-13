@@ -768,6 +768,7 @@ export const t = {
     loadingSteps: "Carregando os passos",
     lockedStep: "Mexe em algo travado: só você pode alterar.",
     dependsStep: "Depende de um passo desmarcado.",
+    stepNotApplied: "Não aplicado",
     stepNoLongerValid: (message: string) => `Não vale mais: ${message}`,
     stepSkipped: "Depende de um passo que não vale mais.",
     lockedCard: "Parte desta sugestão mexe em algo que você travou. Você pode aplicar mesmo assim.",

@@ -1,4 +1,4 @@
-import type { Proposal } from "@wa-agent/contracts";
+import { type Proposal, ProposalState } from "@wa-agent/contracts";
 import type { ClientSession } from "mongodb";
 import type { ProposalStore } from "../contracts/organize.js";
 import type { Collections } from "./collections.js";
@@ -31,12 +31,19 @@ export function createProposalStore(
       return documents.map((document) => fromDocument<Proposal>(document));
     },
 
-    countPending: () => proposals.countDocuments({ state: "pending" }, options),
+    countPending: () => proposals.countDocuments({ state: ProposalState.Pending }, options),
 
-    async decide(id, { state, at, appliedBatchId }) {
+    async decide(id, { state, at, appliedBatchId, skippedSteps }) {
       const updated = await proposals.findOneAndUpdate(
-        { _id: id, state: "pending" },
-        { $set: { state, decidedAt: at, appliedBatchId } },
+        { _id: id, state: ProposalState.Pending },
+        {
+          $set: {
+            state,
+            decidedAt: at,
+            appliedBatchId,
+            ...(skippedSteps === undefined ? {} : { skippedSteps: [...skippedSteps] }),
+          },
+        },
         { returnDocument: "after", ...options },
       );
       return updated === null ? null : fromDocument<Proposal>(updated);

@@ -110,6 +110,8 @@ describe("proposing (AC-O-44)", () => {
 
     expect(blocked.statusCode).toBe(429);
     expect(blocked.json().error.code).toBe("rate_limited");
+    expect(blocked.json().error.details).toMatchObject({ limit: 30 });
+    expect(blocked.json().error.details.retryAfterSec).toBeGreaterThan(0);
     expect(accepted.statusCode).toBe(200);
   });
 
@@ -164,7 +166,7 @@ describe("applying (AC-O-45, AC-O-46)", () => {
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.actor === "owner")).toBe(true);
     const stored = (await server.actions.listProposals(undefined))[0];
-    expect(stored).toMatchObject({ state: "applied", appliedBatchId: body.batchId });
+    expect(stored).toMatchObject({ state: "applied", appliedBatchId: body.batchId, skippedSteps: [] });
     expect(stored?.decidedAt).toEqual(expect.any(Number));
   });
 
@@ -195,7 +197,65 @@ describe("applying (AC-O-45, AC-O-46)", () => {
     expect((await server.actions.getSubject(c.id)).title).toBe("C novo");
   });
 
-  it("Given a skipped creation that a later step cites, When applied, Then the batch fails as proposal_stale and nothing is written", async () => {
+  it("Given a proposal applied with a step left out, When it is read, Then skippedSteps lists the left-out indexes, ascending", async () => {
+    const a = await world.subject("A");
+    const b = await world.subject("B");
+    const c = await world.subject("C");
+    const { proposal } = (
+      await propose([rename(a.id, "A novo"), rename(b.id, "B novo"), rename(c.id, "C novo")])
+    ).json();
+
+    await apply(proposal.id, { skipSteps: [2, 0] });
+
+    const stored = (await server.asOwner({ method: "GET", url: "/api/proposals?state=applied" })).json()
+      .proposals[0];
+    expect(proposalSchema.parse(stored).skippedSteps).toEqual([0, 2]);
+    expect((await server.actions.getSubject(b.id)).title).toBe("B novo");
+  });
+
+  it("Given a pending proposal and a rejected one, When read, Then neither carries skippedSteps", async () => {
+    const subject = await world.subject("Reforma");
+    const pending = (await propose([rename(subject.id, "Cozinha")])).json().proposal;
+    const rejected = (await propose([rename(subject.id, "Outro")])).json().proposal;
+    await server.asOwner({ method: "POST", url: `/api/proposals/${rejected.id}/reject` });
+
+    const all = (await server.asOwner({ method: "GET", url: "/api/proposals" })).json().proposals as {
+      id: string;
+      skippedSteps?: number[];
+    }[];
+
+    expect(all.find((p) => p.id === pending.id)?.skippedSteps).toBeUndefined();
+    expect(all.find((p) => p.id === rejected.id)?.skippedSteps).toBeUndefined();
+  });
+
+  it("Given an index beyond the steps of the proposal, When applied, Then invalid_input names it and nothing is written", async () => {
+    const subject = await world.subject("Reforma");
+    const { proposal } = (await propose([rename(subject.id, "Cozinha")])).json();
+    const before = await changeCount();
+
+    const response = await apply(proposal.id, { skipSteps: [7] });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: "invalid_input", details: { stepIndex: 7 } });
+    expect(await changeCount()).toBe(before);
+    expect((await server.actions.getSubject(subject.id)).title).toBe("Reforma");
+    expect((await server.actions.listProposals("pending")).length).toBe(1);
+  });
+
+  it("Given the same index twice, When applied, Then invalid_input and nothing is written", async () => {
+    const a = await world.subject("A");
+    const b = await world.subject("B");
+    const { proposal } = (await propose([rename(a.id, "A novo"), rename(b.id, "B novo")])).json();
+    const before = await changeCount();
+
+    const response = await apply(proposal.id, { skipSteps: [0, 0] });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: "invalid_input", details: { stepIndex: 0 } });
+    expect(await changeCount()).toBe(before);
+  });
+
+  it("Given a skipped creation that a later step cites, When applied, Then invalid_input names the dependent step and nothing is written", async () => {
     const { proposal } = (
       await propose([
         { tool: "group_create", as: "g", input: { title: "Obras" } },
@@ -206,10 +266,27 @@ describe("applying (AC-O-45, AC-O-46)", () => {
 
     const response = await apply(proposal.id, { skipSteps: [0] });
 
-    expect(response.statusCode).toBe(409);
-    expect(response.json().error.code).toBe("proposal_stale");
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: "invalid_input", details: { stepIndex: 1 } });
     expect(await changeCount()).toBe(before);
     expect((await server.actions.listProposals("pending")).length).toBe(1);
+  });
+
+  it("Given a skipped creation and the step that cites it also skipped, When applied, Then the rest applies", async () => {
+    const subject = await world.subject("Reforma");
+    const { proposal } = (
+      await propose([
+        { tool: "group_create", as: "g", input: { title: "Obras" } },
+        { tool: "subject_move", input: { subjectId: subject.id, groupId: { ref: "g" } } },
+        rename(subject.id, "Cozinha"),
+      ])
+    ).json();
+
+    const response = await apply(proposal.id, { skipSteps: [0, 1] });
+
+    expect(response.statusCode).toBe(200);
+    expect((await server.actions.getSubject(subject.id)).title).toBe("Cozinha");
+    expect((await server.actions.listGroups("active")).length).toBe(0);
   });
 
   it("Given the agent token, When it applies or rejects, Then 403 and the proposal stays pending", async () => {

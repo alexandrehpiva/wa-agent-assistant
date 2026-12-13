@@ -35,6 +35,11 @@ function isRef(value: unknown): value is { ref: string } {
   );
 }
 
+/** The aliases a step's input cites with `{ ref }`, in the order of its keys. */
+export function citedAliases(input: Record<string, unknown>): string[] {
+  return Object.values(input).flatMap((value) => (isRef(value) ? [value.ref] : []));
+}
+
 /** The aliases of a batch, in the order its steps are evaluated. */
 export class Aliases {
   private readonly known = new Map<string, Alias>();
