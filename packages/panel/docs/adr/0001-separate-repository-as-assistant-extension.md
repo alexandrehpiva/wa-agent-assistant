@@ -6,7 +6,7 @@ Note: the panel now lives in `packages/panel` of the wa-agent-assistant reposito
 
 ## Context
 
-The owner wants a subjects panel for the traffic of his WhatsApp assistant and asked whether it should live in the assistant repository or in its own repository that plugs into the assistant, preferring to avoid a monolith. The assistant (`wa-agent-assistant`) is already large: a daemon that owns the WhatsApp session, a layered module system enforced by an import-boundary test, an encrypted SQLite store, a human approval gate and a release process. The panel brings things the assistant does not have and should not carry: a web server, a browser UI, a document database in Docker.
+The WhatsApp assistant needs a subjects panel for its traffic, and the question was whether it should live in the assistant repository or in its own repository that plugs into the assistant, avoiding one large program. The assistant (`wa-agent-assistant`) is already large: a daemon that owns the WhatsApp session, a layered module system enforced by an import-boundary test, an encrypted SQLite store, a human approval gate and a release process. The panel brings things the assistant does not have and should not carry: a web server, a browser UI, a document database in Docker.
 
 What the assistant already offers to other local programs: HTTP RPC over its unix socket (`POST /rpc/<method>`, actor header), the `wa` CLI with `--json`, `wa notify`, and MCP. Its integration guide says other programs must ask the daemon and never touch its state directory.
 

@@ -4,7 +4,7 @@ Date: 2026-12-13. Status: Accepted. Builds on [0001](0001-separate-repository-as
 
 ## Context
 
-The message box of the panel sends a request to the assistant as a simulated owner message, and the answer appears only on WhatsApp. The owner wants a chat inside the panel with the same assistant: answer text appearing while it is written, tools visible while they run, approvals with a button, formatted Markdown, files, voice and photos, and replying by quoting a message.
+The message box of the panel sends a request to the assistant as a simulated owner message, and the answer appears only on WhatsApp. The panel should offer a chat with the same assistant: answer text appearing while it is written, tools visible while they run, approvals with a button, formatted Markdown, files, voice and photos, and replying by quoting a message.
 
 The assistant must remain the only owner of the conversation, the tools and the safety gates. The panel must stay optional and must not make WhatsApp depend on it (0001).
 

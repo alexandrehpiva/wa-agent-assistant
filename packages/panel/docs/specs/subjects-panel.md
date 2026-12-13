@@ -1,10 +1,10 @@
 # Spec: subjects panel
 
-Status: approved for v1. The owner reviews the running product and asks for changes.
+Status: approved for v1.
 
 Note: this spec records the original requirements. The panel now lives in `packages/panel` of the wa-agent-assistant repository (see ADR 0004 of that repository), so R10 and AC-14 describe the first delivery, when it was a separate repository.
 
-Summary of the original request: the single chat with the assistant receives many unrelated messages about different topics, and one topic can span two or more coding sessions. The owner wants the assistant to map the status of each topic, link each message or resource to its topic, show everything in a local panel ordered by the date of the latest update, let the assistant render pages of its own there, mark a pending item as done when it is resolved (hiding it from the list while keeping it viewable), and send a message to the assistant from the panel.
+Summary of the problem: the single chat with the assistant receives many unrelated messages about different topics, and one topic can span two or more coding sessions. The assistant should map the status of each topic, link each message or resource to its topic, show everything in a local panel ordered by the date of the latest update, let the assistant render pages of its own there, mark a pending item as done when it is resolved (hiding it from the list while keeping it viewable), and send a message to the assistant from the panel.
 
 ## Objective
 
@@ -15,12 +15,12 @@ The account owner, who receives many unrelated things in the single chat he keep
 - Users: the owner of a WhatsApp Agent Assistant install, on the same computer as the daemon. One owner, one account. Volume: hundreds of messages a day in the self chat; dozens of subjects alive at once.
 - The owner's goal: a single place to see what is going on per subject and what is pending, and a way to act from there.
 - Reach: any install of the assistant with the daemon socket available; nothing in the product names the owner's clients, groups, people or sessions. Subjects, names and sessions are data produced at run time.
-- Examples in the request (a client name, a person's first name, a group question waiting for an answer) are examples only.
+- The examples in this document (a client name, a person's first name, a group question waiting for an answer) are examples only.
 - Language of the interface and of the summaries: configurable, default pt-BR.
 
-## Requirements (from the request)
+## Requirements
 
-- R1. Identify subjects in the self-chat traffic and name them (the owner asked for a better name than "temas": the product says "Assuntos").
+- R1. Identify subjects in the self-chat traffic and name them (the product says "Assuntos" instead of "temas").
 - R2. Link every message, resource or pending item to a subject; a subject can involve more than one coding session.
 - R3. Keep a status for each subject.
 - R4. Store this in a database (non-relational accepted, served in Docker).
@@ -48,7 +48,7 @@ The account owner, who receives many unrelated things in the single chat he keep
 - AC-13 (robustness). Given the daemon is down or WhatsApp disconnected, when the panel runs, then the panel keeps serving stored data, shows the ingest state, and resumes from the saved cursor without losing or duplicating events.
 - AC-14 (R10). Given the assistant repository, when the panel adapter module is added (separate branch), then the assistant's own model can list subjects, post events or pending items, resolve them and publish views through MCP tools, which fail closed with a clear message when the panel is not installed.
 
-- AC-15 (R3, R7, R8). Request: the assistant must always know the state of the panel and keep it up to date, whether an item was resolved in the panel or by a text message, including when the context changed or the situation reversed. Given open pending items, when a batch arrives, then the classifier, which sees the open items, the items finished in the last 48 hours and the latest events of the subjects involved, can close an item that was settled (including one opened and settled in the same batch), reopen one that is pending again and retitle one whose missing piece changed; given no new messages, then a review of all open items runs every 30 minutes and after 10 quiet minutes when a batch came in since the last review (both configurable), does not run when nothing is open, and a failing review does not stop the ingestion; given an item the classifier closed, then the panel shows "Resolvida automaticamente" with "Reabrir", while an item closed by the owner still reads "por você"; given a change that points at an unknown or stale target, then it is dropped and counted, and an item the owner closed in the panel meanwhile is left as he left it.
+- AC-15 (R3, R7, R8). The assistant must always know the state of the panel and keep it up to date, whether an item was resolved in the panel or by a text message, including when the context changed or the situation reversed. Given open pending items, when a batch arrives, then the classifier, which sees the open items, the items finished in the last 48 hours and the latest events of the subjects involved, can close an item that was settled (including one opened and settled in the same batch), reopen one that is pending again and retitle one whose missing piece changed; given no new messages, then a review of all open items runs every 30 minutes and after 10 quiet minutes when a batch came in since the last review (both configurable), does not run when nothing is open, and a failing review does not stop the ingestion; given an item the classifier closed, then the panel shows "Resolvida automaticamente" with "Reabrir", while an item closed by the owner still reads "por você"; given a change that points at an unknown or stale target, then it is dropped and counted, and an item the owner closed in the panel meanwhile is left as he left it.
 - AC-16 (security, ADR 0005). Given no `remoteHosts`, then the panel behaves as in AC-12; given a configured `host[:port]`, then exactly it is accepted in `Host` and as `https://` `Origin`; given a link from `wa-panel open --print --once`, then it signs in once, within 30 minutes, and never carries the owner token.
 
 ## Out of scope (v1)

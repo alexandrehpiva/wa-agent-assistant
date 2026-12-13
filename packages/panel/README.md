@@ -120,7 +120,7 @@ docs/            architecture.md, specs/, adr/
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](../../LICENSE).
 
 ## Web UI
 

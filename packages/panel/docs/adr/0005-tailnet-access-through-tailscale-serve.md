@@ -4,7 +4,7 @@ Date: 2026-12-12. Status: accepted. Amends [0004](0004-local-only-security.md).
 
 ## Context
 
-The owner wants to open the panel on his phone. His devices are in a private Tailscale network (tailnet). ADR 0004 binds the server to 127.0.0.1 and refuses any other `Host` and `Origin`, and `wa-panel open --print` shows a URL with the permanent owner token, which must not travel through a chat.
+A user wants to open the panel on a phone. Their devices are in a private Tailscale network (tailnet). ADR 0004 binds the server to 127.0.0.1 and refuses any other `Host` and `Origin`, and `wa-panel open --print` shows a URL with the permanent owner token, which must not travel through a chat.
 
 ## Decision
 
@@ -17,7 +17,7 @@ The owner wants to open the panel on his phone. His devices are in a private Tai
 
 ### Why the answer is a page and not a redirect
 
-A first version answered `/auth/tailnet` with a 303 to `/`. In Chrome on Android, opening the address from another app (a link in a chat) looped until `ERR_TOO_MANY_REDIRECTS`. Reproduced with Chrome on the Mac, through the real `tailscale serve`: a navigation started from another site keeps the whole redirect chain cross-site, Chrome stores the `SameSite=Strict` cookie but does not send it on the next hop of that chain, and `/` kept redirecting. Typing the address worked, which is why `curl` did not reproduce it. A page that the browser itself navigates away from is a new, same-origin navigation, and the cookie is sent. The session cookie stays `Strict`; it was not weakened to `Lax`.
+A first version answered `/auth/tailnet` with a 303 to `/`. In Chrome on Android, opening the address from another app (a link in a chat) looped until `ERR_TOO_MANY_REDIRECTS`. Reproduced with desktop Chrome, through the real `tailscale serve`: a navigation started from another site keeps the whole redirect chain cross-site, Chrome stores the `SameSite=Strict` cookie but does not send it on the next hop of that chain, and `/` kept redirecting. Typing the address worked, which is why `curl` did not reproduce it. A page that the browser itself navigates away from is a new, same-origin navigation, and the cookie is sent. The session cookie stays `Strict`; it was not weakened to `Lax`.
 
 ## What does not change
 

@@ -4,7 +4,7 @@ Date: 2026-12-13. Status: Accepted. See also the repository [ADR 0004](../../../
 
 ## Context
 
-The panel shows subjects as a flat list. A subject has a title, a status, a state (open or closed), linked sessions and a pending count. Nothing sits above a subject, two subjects cannot be merged, a rename overwrites the title without a trace, and the assistant can only read, post a note or a pending item, resolve a pending item and publish views. The owner wants subjects inside folders (a level above, optional), and wants both the owner and the assistant to create folders, move, rename, edit and merge subjects, with every change recorded and reversible.
+The panel shows subjects as a flat list. A subject has a title, a status, a state (open or closed), linked sessions and a pending count. Nothing sits above a subject, two subjects cannot be merged, a rename overwrites the title without a trace, and the assistant can only read, post a note or a pending item, resolve a pending item and publish views. Subjects should live inside folders (a level above, optional), and both the owner and the assistant should be able to create folders, move, rename, edit and merge subjects, with every change recorded and reversible.
 
 Cases of organization differ: two subjects that are the same, two that only overlap, a subject whose work session is running, a title that only makes sense after joining. A single "merge" operation would have to foresee all of them and would be wrong in the ones it did not.
 

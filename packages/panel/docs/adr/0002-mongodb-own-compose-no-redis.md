@@ -4,9 +4,9 @@ Date: 2026-12-11. Status: accepted.
 
 ## Context
 
-The owner suggested a non-relational database served from Docker, possibly reusing MongoDB and Redis containers that already run on the machine. Those containers belong to an unrelated project and hold its data. The panel stores documents with nested parts (a subject with its sessions, an event with an optional pending item) and needs ordered listing, small updates and counters.
+A non-relational database served from Docker fits the data. MongoDB and Redis containers that already run on a machine may belong to unrelated projects and hold their data, so they are not reused. The panel stores documents with nested parts (a subject with its sessions, an event with an optional pending item) and needs ordered listing, small updates and counters.
 
-Options considered: SQLite in a file (simplest, but the owner asked for a served database and the document shape fits Mongo better); MongoDB plus Redis (Redis for pub/sub or a queue); MongoDB alone.
+Options considered: SQLite in a file (simplest, but a served database was a requirement and the document shape fits Mongo better); MongoDB plus Redis (Redis for pub/sub or a queue); MongoDB alone.
 
 ## Decision
 

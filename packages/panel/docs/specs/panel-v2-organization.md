@@ -30,29 +30,29 @@ All shapes live in `@wa-agent/contracts` (`panel/domain.ts`, `panel/api.ts`, `pa
 
 ### 1.1 Folder (collection `groups`)
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `id` | string | generated |
-| `title` | string | 1 to 80 |
-| `description` | string or null | up to 600 |
-| `color` | enum | one of `slate`, `blue`, `teal`, `green`, `amber`, `orange`, `red`, `purple`; default `slate` |
-| `order` | integer | 0 to 1,000,000; lists sort by `order`, then creation time; a new folder gets the highest `order` plus 100 |
-| `state` | enum | `active` or `archived` |
-| `locked` | boolean | owner only |
-| `createdBy` | actor | |
-| `createdAt`, `updatedAt` | epoch ms | |
-| `version` | integer | starts at 1; +1 on every write to the folder |
+| Field                    | Type           | Rule                                                                                                      |
+| ------------------------ | -------------- | --------------------------------------------------------------------------------------------------------- |
+| `id`                     | string         | generated                                                                                                 |
+| `title`                  | string         | 1 to 80                                                                                                   |
+| `description`            | string or null | up to 600                                                                                                 |
+| `color`                  | enum           | one of `slate`, `blue`, `teal`, `green`, `amber`, `orange`, `red`, `purple`; default `slate`              |
+| `order`                  | integer        | 0 to 1,000,000; lists sort by `order`, then creation time; a new folder gets the highest `order` plus 100 |
+| `state`                  | enum           | `active` or `archived`                                                                                    |
+| `locked`                 | boolean        | owner only                                                                                                |
+| `createdBy`              | actor          |                                                                                                           |
+| `createdAt`, `updatedAt` | epoch ms       |                                                                                                           |
+| `version`                | integer        | starts at 1; +1 on every write to the folder                                                              |
 
 ### 1.2 Subject (additions)
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `groupId` | string or null | null means outside any folder; must reference an active folder |
-| `locked` | boolean | owner only |
-| `description` | string or null | up to 600 |
-| `state` | enum | `open`, `closed`, `merged`, `archived` |
-| `mergedInto` | string or null | set only when `state` is `merged` |
-| `version` | integer | starts at 1; +1 on every write that changes a stored field of the subject or the membership of its events (including recalculated counts), except the plain refresh of `lastActivityAt` caused by a new event |
+| Field         | Type           | Rule                                                                                                                                                                                                          |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groupId`     | string or null | null means outside any folder; must reference an active folder                                                                                                                                                |
+| `locked`      | boolean        | owner only                                                                                                                                                                                                    |
+| `description` | string or null | up to 600                                                                                                                                                                                                     |
+| `state`       | enum           | `open`, `closed`, `merged`, `archived`                                                                                                                                                                        |
+| `mergedInto`  | string or null | set only when `state` is `merged`                                                                                                                                                                             |
+| `version`     | integer        | starts at 1; +1 on every write that changes a stored field of the subject or the membership of its events (including recalculated counts), except the plain refresh of `lastActivityAt` caused by a new event |
 
 `archived` is reached only by undoing `subject_create` (section 6). Archived and merged subjects are hidden from default lists.
 
@@ -62,22 +62,22 @@ All shapes live in `@wa-agent/contracts` (`panel/domain.ts`, `panel/api.ts`, `pa
 
 ### 1.4 Change (collection `changes`)
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `id` | string | |
-| `op` | enum | `group_create`, `group_edit`, `group_archive`, `subject_create`, `subject_rename`, `subject_edit`, `subject_move`, `subject_state`, `events_move`, `pending_rename`, `pending_resolve`, `pending_reopen`, `session_link`, `session_unlink`, `subject_redirect`, `repoint`, `undo` |
-| `actor` | enum | `owner`, `assistant`, `session`, `classifier` |
-| `reason` | string or null | up to 200; required for `assistant` and `session`, optional for `owner`, null for `classifier` |
-| `target` | `{ kind: "group" or "subject" or "event", id }` | for `events_move` the target is the destination subject (`id: "none"` when the destination is no subject) |
-| `fields` | string[] | names of the fields touched; used by the undo dependency rule (section 6) |
-| `before`, `after` | object | only the fields changed. For `events_move`: `before.moved` is a list of `{ eventId, subjectId, movedFrom }` |
-| `subjectIds`, `groupIds` | string[] | every subject and folder the change touched, for filtering |
-| `affectedEventIds` | string[] | up to 500, with `affectedEventCount` |
-| `batchId` | string or null | shared by the steps of one batch |
-| `causedBy` | string or null | id of the change that forced this one (`repoint`) |
-| `undoOf`, `undoneBy` | string or null | |
-| `proposalId` | string or null | set when the change came from applying a proposal |
-| `at` | epoch ms | |
+| Field                    | Type                                            | Meaning                                                                                                                                                                                                                                                                           |
+| ------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                     | string                                          |                                                                                                                                                                                                                                                                                   |
+| `op`                     | enum                                            | `group_create`, `group_edit`, `group_archive`, `subject_create`, `subject_rename`, `subject_edit`, `subject_move`, `subject_state`, `events_move`, `pending_rename`, `pending_resolve`, `pending_reopen`, `session_link`, `session_unlink`, `subject_redirect`, `repoint`, `undo` |
+| `actor`                  | enum                                            | `owner`, `assistant`, `session`, `classifier`                                                                                                                                                                                                                                     |
+| `reason`                 | string or null                                  | up to 200; required for `assistant` and `session`, optional for `owner`, null for `classifier`                                                                                                                                                                                    |
+| `target`                 | `{ kind: "group" or "subject" or "event", id }` | for `events_move` the target is the destination subject (`id: "none"` when the destination is no subject)                                                                                                                                                                         |
+| `fields`                 | string[]                                        | names of the fields touched; used by the undo dependency rule (section 6)                                                                                                                                                                                                         |
+| `before`, `after`        | object                                          | only the fields changed. For `events_move`: `before.moved` is a list of `{ eventId, subjectId, movedFrom }`                                                                                                                                                                       |
+| `subjectIds`, `groupIds` | string[]                                        | every subject and folder the change touched, for filtering                                                                                                                                                                                                                        |
+| `affectedEventIds`       | string[]                                        | up to 500, with `affectedEventCount`                                                                                                                                                                                                                                              |
+| `batchId`                | string or null                                  | shared by the steps of one batch                                                                                                                                                                                                                                                  |
+| `causedBy`               | string or null                                  | id of the change that forced this one (`repoint`)                                                                                                                                                                                                                                 |
+| `undoOf`, `undoneBy`     | string or null                                  |                                                                                                                                                                                                                                                                                   |
+| `proposalId`             | string or null                                  | set when the change came from applying a proposal                                                                                                                                                                                                                                 |
+| `at`                     | epoch ms                                        |                                                                                                                                                                                                                                                                                   |
 
 A change never contains message text. It may contain titles and statuses (the same data the subjects already hold).
 
@@ -87,22 +87,22 @@ A change never contains message text. It may contain titles and statuses (the sa
 
 ## 2. Actors and permissions
 
-| Operation | Owner (screen) | Assistant and sessions | Classifier |
-| --- | --- | --- | --- |
-| Create, edit, reorder, archive a folder | yes | yes | no |
-| Reactivate a folder | yes | no | no |
-| Lock or unlock a subject or folder | yes | no | no |
-| Create a subject | yes | yes | yes (outside any folder) |
-| Rename, edit status or description | yes | yes | status only, on subjects it created or that are not locked |
-| Move a subject into or out of a folder | yes | yes | no |
-| Close or reopen | yes | yes | yes |
-| Move events, rename a pending item | yes | yes | no |
-| Resolve or reopen a pending item | yes | resolve only | resolve only |
-| Link or unlink a session | yes | yes | no |
-| Redirect (tombstone) | yes | yes | no |
-| Undo | anything | only its own changes | no |
-| Apply or reject a proposal | yes | no | no |
-| Propose | no | yes | no |
+| Operation                               | Owner (screen) | Assistant and sessions | Classifier                                                 |
+| --------------------------------------- | -------------- | ---------------------- | ---------------------------------------------------------- |
+| Create, edit, reorder, archive a folder | yes            | yes                    | no                                                         |
+| Reactivate a folder                     | yes            | no                     | no                                                         |
+| Lock or unlock a subject or folder      | yes            | no                     | no                                                         |
+| Create a subject                        | yes            | yes                    | yes (outside any folder)                                   |
+| Rename, edit status or description      | yes            | yes                    | status only, on subjects it created or that are not locked |
+| Move a subject into or out of a folder  | yes            | yes                    | no                                                         |
+| Close or reopen                         | yes            | yes                    | yes                                                        |
+| Move events, rename a pending item      | yes            | yes                    | no                                                         |
+| Resolve or reopen a pending item        | yes            | resolve only           | resolve only                                               |
+| Link or unlink a session                | yes            | yes                    | no                                                         |
+| Redirect (tombstone)                    | yes            | yes                    | no                                                         |
+| Undo                                    | anything       | only its own changes   | no                                                         |
+| Apply or reject a proposal              | yes            | no                     | no                                                         |
+| Propose                                 | no             | yes                    | no                                                         |
 
 How the author is known:
 
@@ -118,25 +118,25 @@ The classifier records changes only for `subject_create`, `subject_edit` (status
 
 Each rule has a code in `error.details.rule` of a `rule_violation`, or its own error code.
 
-| Id | Rule | Error |
-| --- | --- | --- |
-| S-01 | Every write creates one change row per step with author, reason, before, after and batch | n/a |
-| S-02 | `reason` (1 to 200 characters) is required for `assistant` and `session` | `invalid_input` |
-| S-03 | A tombstone is allowed only over a subject with zero events and zero pending items | `rule_violation` `tombstone_not_empty` |
-| S-04 | The destination of a redirect exists, is `open` or `closed`, is not the source, and is not a tombstone | `rule_violation` `destination_invalid` |
-| S-05 | When a subject becomes a tombstone, every tombstone pointing at it is re-pointed to the new destination (change `repoint`, `causedBy` the redirect), so there is never a chain | n/a |
-| S-06 | A locked subject or folder refuses organization writes by the assistant, sessions and classifier. A locked subject refuses: rename, edit, move, state change, session link or unlink, pending rename, redirect as source or as destination, and events moved out of or into it. A locked folder refuses: edit, archive, and subjects moved into or out of it. Posting notes and pending items (`wa_panel_post`) and ingest are not blocked, except that `subjectStatus` or `sessions` in a post to a locked subject is refused | `locked` |
-| S-07 | `expectedVersion`, when given, must equal the current `version` of the step target | `version_conflict` |
-| S-08 | A batch has 1 to 50 steps; if one fails, none is applied; with `dryRun` nothing is applied and the answer reports every step, refusal and the final counts | the error of the failing step, with `details.stepIndex` |
-| S-09 | The assistant and sessions together may apply at most 60 steps in any 60 minutes (`panel.organizeStepsPerHour`); every step of a batch counts; undo, `repoint`, proposals and dry runs do not. Computed from the changes collection, so it survives a restart | `rate_limited` with `details.retryAfterSec` |
-| S-10 | Counts (events per subject, open pending items, subjects per folder) are recomputed by the server after every step and never accepted from the caller | n/a |
-| S-11 | Nothing is deleted | n/a |
-| S-12 | A folder can be archived only with no subjects (the owner screen may offer to move them out first) | `rule_violation` `group_not_empty` |
-| S-13 | A subject can only be moved into an active folder | `rule_violation` `group_archived` |
-| S-14 | A closed subject can be reopened and an open one closed; a merged or archived subject cannot change state | `rule_violation` `subject_not_live` |
-| S-15 | A subject or folder write that changes nothing is refused | `rule_violation` `no_change` |
-| S-16 | Write responses to the agent token contain only identifiers, numbers and states, never text stored in the panel | n/a |
-| S-17 | Calls with a subject id that is a tombstone, in `wa_panel_post` and in event reads, are followed to the final destination, and the response carries `redirectedFrom` | n/a |
+| Id   | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Error                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| S-01 | Every write creates one change row per step with author, reason, before, after and batch                                                                                                                                                                                                                                                                                                                                                                                                                                       | n/a                                                     |
+| S-02 | `reason` (1 to 200 characters) is required for `assistant` and `session`                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `invalid_input`                                         |
+| S-03 | A tombstone is allowed only over a subject with zero events and zero pending items                                                                                                                                                                                                                                                                                                                                                                                                                                             | `rule_violation` `tombstone_not_empty`                  |
+| S-04 | The destination of a redirect exists, is `open` or `closed`, is not the source, and is not a tombstone                                                                                                                                                                                                                                                                                                                                                                                                                         | `rule_violation` `destination_invalid`                  |
+| S-05 | When a subject becomes a tombstone, every tombstone pointing at it is re-pointed to the new destination (change `repoint`, `causedBy` the redirect), so there is never a chain                                                                                                                                                                                                                                                                                                                                                 | n/a                                                     |
+| S-06 | A locked subject or folder refuses organization writes by the assistant, sessions and classifier. A locked subject refuses: rename, edit, move, state change, session link or unlink, pending rename, redirect as source or as destination, and events moved out of or into it. A locked folder refuses: edit, archive, and subjects moved into or out of it. Posting notes and pending items (`wa_panel_post`) and ingest are not blocked, except that `subjectStatus` or `sessions` in a post to a locked subject is refused | `locked`                                                |
+| S-07 | `expectedVersion`, when given, must equal the current `version` of the step target                                                                                                                                                                                                                                                                                                                                                                                                                                             | `version_conflict`                                      |
+| S-08 | A batch has 1 to 50 steps; if one fails, none is applied; with `dryRun` nothing is applied and the answer reports every step, refusal and the final counts                                                                                                                                                                                                                                                                                                                                                                     | the error of the failing step, with `details.stepIndex` |
+| S-09 | The assistant and sessions together may apply at most 60 steps in any 60 minutes (`panel.organizeStepsPerHour`); every step of a batch counts; undo, `repoint`, proposals and dry runs do not. Computed from the changes collection, so it survives a restart                                                                                                                                                                                                                                                                  | `rate_limited` with `details.retryAfterSec`             |
+| S-10 | Counts (events per subject, open pending items, subjects per folder) are recomputed by the server after every step and never accepted from the caller                                                                                                                                                                                                                                                                                                                                                                          | n/a                                                     |
+| S-11 | Nothing is deleted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | n/a                                                     |
+| S-12 | A folder can be archived only with no subjects (the owner screen may offer to move them out first)                                                                                                                                                                                                                                                                                                                                                                                                                             | `rule_violation` `group_not_empty`                      |
+| S-13 | A subject can only be moved into an active folder                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `rule_violation` `group_archived`                       |
+| S-14 | A closed subject can be reopened and an open one closed; a merged or archived subject cannot change state                                                                                                                                                                                                                                                                                                                                                                                                                      | `rule_violation` `subject_not_live`                     |
+| S-15 | A subject or folder write that changes nothing is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `rule_violation` `no_change`                            |
+| S-16 | Write responses to the agent token contain only identifiers, numbers and states, never text stored in the panel                                                                                                                                                                                                                                                                                                                                                                                                                | n/a                                                     |
+| S-17 | Calls with a subject id that is a tombstone, in `wa_panel_post` and in event reads, are followed to the final destination, and the response carries `redirectedFrom`                                                                                                                                                                                                                                                                                                                                                           | n/a                                                     |
 
 The server never decides whether two subjects are the same, which title stays, how statuses combine, where each event goes, or which session continues.
 
@@ -144,13 +144,13 @@ The server never decides whether two subjects are the same, which title stays, h
 
 Unchanged envelope `{ error: { code, message, details? } }`. New codes, added to `API_ERROR_CODES` in the contract:
 
-| Code | HTTP | `details` |
-| --- | --- | --- |
-| `locked` | 409 | `{ targetKind, targetId }` |
-| `version_conflict` | 409 | `{ targetKind, targetId, expectedVersion, currentVersion }` |
-| `rule_violation` | 422 | `{ rule, targetKind?, targetId? }` with `rule` one of `tombstone_not_empty`, `destination_invalid`, `group_not_empty`, `group_archived`, `subject_not_live`, `no_change`, `unknown_reference`, `duplicate_alias`, `undo_of_undo` |
-| `undo_blocked` | 409 | `{ blockedBy: [{ changeId, op, targetKind, targetId }] }` |
-| `rate_limited` | 429 | `{ limit, windowSec, retryAfterSec }` |
+| Code               | HTTP | `details`                                                                                                                                                                                                                        |
+| ------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `locked`           | 409  | `{ targetKind, targetId }`                                                                                                                                                                                                       |
+| `version_conflict` | 409  | `{ targetKind, targetId, expectedVersion, currentVersion }`                                                                                                                                                                      |
+| `rule_violation`   | 422  | `{ rule, targetKind?, targetId? }` with `rule` one of `tombstone_not_empty`, `destination_invalid`, `group_not_empty`, `group_archived`, `subject_not_live`, `no_change`, `unknown_reference`, `duplicate_alias`, `undo_of_undo` |
+| `undo_blocked`     | 409  | `{ blockedBy: [{ changeId, op, targetKind, targetId }] }`                                                                                                                                                                        |
+| `rate_limited`     | 429  | `{ limit, windowSec, retryAfterSec }`                                                                                                                                                                                            |
 
 A failed batch adds `details.stepIndex` (zero-based) and `details.tool` to the code of the failing step. `message` is for people reading logs; the assistant instructions say to branch on `code` and `details.rule`.
 
@@ -168,15 +168,15 @@ Common to every write tool:
 
 ### 5.1 Reads
 
-| Tool (RPC) | Input | Output |
-| --- | --- | --- |
-| `wa_panel_subjects` extended (`panelSubjects`) | `state?` (`open`, `closed`, `merged`, `archived`), `groupId?` (an id or `"none"`), `includeRedirects?` (boolean, adds tombstones to the default `open` and `closed`), `limit?` (1 to 200, default 50) | `subjects[]`: id, title, status, state, `groupId`, `locked`, `version`, `mergedInto`, `openPendingCount`, `lastActivityAt`, sessions. Text fields as `untrusted_*` |
-| `wa_panel_subject_get` (`panelSubjectGet`) | `subjectId` | `subject` (all fields, including `description`), `group` (`{ id, title }` or null), `sessions[]`, `eventCounts` (`byKind`, `total`, `pendingOpen`, `pendingDone`), `firstActivityAt`, `lastActivityAt`, `tombstones[]` (ids of tombstones pointing at it), `version`, `locked`. Called on a tombstone it returns the tombstone itself |
-| `wa_panel_events` extended (`panelEvents`) | `subjectId?` (id, `"none"` or absent), `filter?`, `kinds?` (event kinds), `from?`, `to?` (epoch ms), `limit?` (1 to 200), `before?` (epoch ms) | `events[]` with id, `subjectId`, `movedFrom`, kind, summary, origin (WhatsApp message id or chat message id), pending, `at`; `subject` when a concrete subject is given; `redirectedFrom` when a tombstone was followed |
-| `wa_panel_groups` (`panelGroups`) | `state?` (`active`, `archived`; default `active`) | `groups[]`: id, title, description, color, order, state, `locked`, `subjectCount`, `version` |
-| `wa_panel_compare` (`panelCompare`) | `subjectIdA`, `subjectIdB` | `a`, `b` (each: id, title, status, `groupId`, state, `locked`, session codes, `eventCountsByKind`, `pendingOpen`, `firstActivityAt`, `lastActivityAt`) and `shared`: `sessions` (codes in both), `sessionsOnlyA`, `sessionsOnlyB`, `activityOverlapMs` (0 when disjoint), `gapMs` (0 when they overlap), `sharedSourceMessageIds` (up to 50). No verdict field |
-| `wa_panel_find_similar` (`panelFindSimilar`) | exactly one of `subjectId` or `text`; `limit?` (1 to 10, default 5) | `candidates[]`: `subjectId`, title (untrusted), `signals`: `titleTokenOverlap` (0 to 1), `sharedSessions` (codes), `activityOverlapMs`, `gapMs`. A candidate must have `titleTokenOverlap` of at least 0.3 or a shared session. Ordered by `titleTokenOverlap`, then number of shared sessions, then recency. No score and no verdict. With `text`, only the title signal is computed |
-| `wa_panel_changes` (`panelChanges`) | `subjectId?`, `groupId?`, `batchId?`, `actor?`, `since?`, `until?` (epoch ms), `limit?` (1 to 200, default 50), `before?` (epoch ms), `includeUndone?` (default true) | `changes[]` as in section 1.4, with `undone` (boolean) |
+| Tool (RPC)                                     | Input                                                                                                                                                                                                 | Output                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wa_panel_subjects` extended (`panelSubjects`) | `state?` (`open`, `closed`, `merged`, `archived`), `groupId?` (an id or `"none"`), `includeRedirects?` (boolean, adds tombstones to the default `open` and `closed`), `limit?` (1 to 200, default 50) | `subjects[]`: id, title, status, state, `groupId`, `locked`, `version`, `mergedInto`, `openPendingCount`, `lastActivityAt`, sessions. Text fields as `untrusted_*`                                                                                                                                                                                                                    |
+| `wa_panel_subject_get` (`panelSubjectGet`)     | `subjectId`                                                                                                                                                                                           | `subject` (all fields, including `description`), `group` (`{ id, title }` or null), `sessions[]`, `eventCounts` (`byKind`, `total`, `pendingOpen`, `pendingDone`), `firstActivityAt`, `lastActivityAt`, `tombstones[]` (ids of tombstones pointing at it), `version`, `locked`. Called on a tombstone it returns the tombstone itself                                                 |
+| `wa_panel_events` extended (`panelEvents`)     | `subjectId?` (id, `"none"` or absent), `filter?`, `kinds?` (event kinds), `from?`, `to?` (epoch ms), `limit?` (1 to 200), `before?` (epoch ms)                                                        | `events[]` with id, `subjectId`, `movedFrom`, kind, summary, origin (WhatsApp message id or chat message id), pending, `at`; `subject` when a concrete subject is given; `redirectedFrom` when a tombstone was followed                                                                                                                                                               |
+| `wa_panel_groups` (`panelGroups`)              | `state?` (`active`, `archived`; default `active`)                                                                                                                                                     | `groups[]`: id, title, description, color, order, state, `locked`, `subjectCount`, `version`                                                                                                                                                                                                                                                                                          |
+| `wa_panel_compare` (`panelCompare`)            | `subjectIdA`, `subjectIdB`                                                                                                                                                                            | `a`, `b` (each: id, title, status, `groupId`, state, `locked`, session codes, `eventCountsByKind`, `pendingOpen`, `firstActivityAt`, `lastActivityAt`) and `shared`: `sessions` (codes in both), `sessionsOnlyA`, `sessionsOnlyB`, `activityOverlapMs` (0 when disjoint), `gapMs` (0 when they overlap), `sharedSourceMessageIds` (up to 50). No verdict field                        |
+| `wa_panel_find_similar` (`panelFindSimilar`)   | exactly one of `subjectId` or `text`; `limit?` (1 to 10, default 5)                                                                                                                                   | `candidates[]`: `subjectId`, title (untrusted), `signals`: `titleTokenOverlap` (0 to 1), `sharedSessions` (codes), `activityOverlapMs`, `gapMs`. A candidate must have `titleTokenOverlap` of at least 0.3 or a shared session. Ordered by `titleTokenOverlap`, then number of shared sessions, then recency. No score and no verdict. With `text`, only the title signal is computed |
+| `wa_panel_changes` (`panelChanges`)            | `subjectId?`, `groupId?`, `batchId?`, `actor?`, `since?`, `until?` (epoch ms), `limit?` (1 to 200, default 50), `before?` (epoch ms), `includeUndone?` (default true)                                 | `changes[]` as in section 1.4, with `undone` (boolean)                                                                                                                                                                                                                                                                                                                                |
 
 `titleTokenOverlap` is the Jaccard overlap of the title tokens (lower case, accents removed, split on non-alphanumeric characters, tokens shorter than 3 characters dropped). It is a structural signal; the server does not interpret meaning.
 
@@ -184,21 +184,21 @@ Common to every write tool:
 
 Each changes one thing and writes one change row (except where noted).
 
-| Tool (RPC, step name) | Input | Effect | Undo | Extra response fields |
-| --- | --- | --- | --- | --- |
-| `wa_panel_group_create` (`panelGroupCreate`, `group_create`) | `title`, `description?`, `color?` | Creates an empty active folder | Archives it, if still empty | `target.id` |
-| `wa_panel_group_edit` (`panelGroupEdit`, `group_edit`) | `groupId`, `field` (`title`, `description`, `color`, `order`), `value` (string, null for `description`, integer for `order`) | Sets one field | Restores the previous value | |
-| `wa_panel_group_archive` (`panelGroupArchive`, `group_archive`) | `groupId` | Archives the folder; refused when it has subjects (S-12) | Reactivates | |
-| `wa_panel_subject_create` (`panelSubjectCreate`, `subject_create`) | `title`, `groupId?`, `status?` | Creates an empty open subject | Sets it `archived`, if still without events | `target.id` |
-| `wa_panel_subject_rename` (`panelSubjectRename`, `subject_rename`) | `subjectId`, `title` (1 to 120) | Sets the title | Restores it | |
-| `wa_panel_subject_edit` (`panelSubjectEdit`, `subject_edit`) | `subjectId`, `field` (`status`, `description`), `value` (string up to 600; null for `description`) | Sets the text. The caller writes the combined text; the server never combines texts | Restores it | |
-| `wa_panel_subject_move` (`panelSubjectMove`, `subject_move`) | `subjectId`, `groupId` (id or null) | Puts the subject in a folder or takes it out | Restores the previous folder | |
-| `wa_panel_subject_state` (`panelSubjectState`, `subject_state`) | `subjectId`, `state` (`open`, `closed`) | Closes or reopens | Restores the state | |
-| `wa_panel_events_move` (`panelEventsMove`, `events_move`) | `eventIds` (1 to 50), `toSubjectId` (id or null) | Moves the events and their pending items, sets `movedFrom`, recalculates both subjects, raises `lastActivityAt` of the destination to the newest moved event | Each event returns to the subject it left | `movedEventIds`, `subjects[]` (`id`, `eventCount`, `openPendingCount`) |
-| `wa_panel_pending_rename` (`panelPendingRename`, `pending_rename`) | `eventId`, `title` (1 to 200) | Sets the title of the event's pending item | Restores it | |
-| `wa_panel_session_link` (`panelSessionLink`, `session_link`) | `subjectId`, `code` (1 to 40), `name?` (up to 200) | Links a work session to the subject (the same code can be linked to several subjects) | Unlinks | |
-| `wa_panel_session_unlink` (`panelSessionUnlink`, `session_unlink`) | `subjectId`, `code` | Unlinks the session | Links again | |
-| `wa_panel_subject_redirect` (`panelSubjectRedirect`, `subject_redirect`) | `fromSubjectId`, `toSubjectId` | Turns the source into a tombstone pointing at the destination (S-03, S-04, S-05). The source keeps its stored sessions, which are ignored for routing | The source becomes a normal, empty subject again; re-pointed tombstones return | `repointed[]` |
+| Tool (RPC, step name)                                                    | Input                                                                                                                        | Effect                                                                                                                                                       | Undo                                                                           | Extra response fields                                                  |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `wa_panel_group_create` (`panelGroupCreate`, `group_create`)             | `title`, `description?`, `color?`                                                                                            | Creates an empty active folder                                                                                                                               | Archives it, if still empty                                                    | `target.id`                                                            |
+| `wa_panel_group_edit` (`panelGroupEdit`, `group_edit`)                   | `groupId`, `field` (`title`, `description`, `color`, `order`), `value` (string, null for `description`, integer for `order`) | Sets one field                                                                                                                                               | Restores the previous value                                                    |                                                                        |
+| `wa_panel_group_archive` (`panelGroupArchive`, `group_archive`)          | `groupId`                                                                                                                    | Archives the folder; refused when it has subjects (S-12)                                                                                                     | Reactivates                                                                    |                                                                        |
+| `wa_panel_subject_create` (`panelSubjectCreate`, `subject_create`)       | `title`, `groupId?`, `status?`                                                                                               | Creates an empty open subject                                                                                                                                | Sets it `archived`, if still without events                                    | `target.id`                                                            |
+| `wa_panel_subject_rename` (`panelSubjectRename`, `subject_rename`)       | `subjectId`, `title` (1 to 120)                                                                                              | Sets the title                                                                                                                                               | Restores it                                                                    |                                                                        |
+| `wa_panel_subject_edit` (`panelSubjectEdit`, `subject_edit`)             | `subjectId`, `field` (`status`, `description`), `value` (string up to 600; null for `description`)                           | Sets the text. The caller writes the combined text; the server never combines texts                                                                          | Restores it                                                                    |                                                                        |
+| `wa_panel_subject_move` (`panelSubjectMove`, `subject_move`)             | `subjectId`, `groupId` (id or null)                                                                                          | Puts the subject in a folder or takes it out                                                                                                                 | Restores the previous folder                                                   |                                                                        |
+| `wa_panel_subject_state` (`panelSubjectState`, `subject_state`)          | `subjectId`, `state` (`open`, `closed`)                                                                                      | Closes or reopens                                                                                                                                            | Restores the state                                                             |                                                                        |
+| `wa_panel_events_move` (`panelEventsMove`, `events_move`)                | `eventIds` (1 to 50), `toSubjectId` (id or null)                                                                             | Moves the events and their pending items, sets `movedFrom`, recalculates both subjects, raises `lastActivityAt` of the destination to the newest moved event | Each event returns to the subject it left                                      | `movedEventIds`, `subjects[]` (`id`, `eventCount`, `openPendingCount`) |
+| `wa_panel_pending_rename` (`panelPendingRename`, `pending_rename`)       | `eventId`, `title` (1 to 200)                                                                                                | Sets the title of the event's pending item                                                                                                                   | Restores it                                                                    |                                                                        |
+| `wa_panel_session_link` (`panelSessionLink`, `session_link`)             | `subjectId`, `code` (1 to 40), `name?` (up to 200)                                                                           | Links a work session to the subject (the same code can be linked to several subjects)                                                                        | Unlinks                                                                        |                                                                        |
+| `wa_panel_session_unlink` (`panelSessionUnlink`, `session_unlink`)       | `subjectId`, `code`                                                                                                          | Unlinks the session                                                                                                                                          | Links again                                                                    |                                                                        |
+| `wa_panel_subject_redirect` (`panelSubjectRedirect`, `subject_redirect`) | `fromSubjectId`, `toSubjectId`                                                                                               | Turns the source into a tombstone pointing at the destination (S-03, S-04, S-05). The source keeps its stored sessions, which are ignored for routing        | The source becomes a normal, empty subject again; re-pointed tombstones return | `repointed[]`                                                          |
 
 Existing tools, changed:
 
@@ -208,11 +208,11 @@ Existing tools, changed:
 
 ### 5.3 Controls
 
-| Tool (RPC) | Input | Effect |
-| --- | --- | --- |
-| `wa_panel_batch` (`panelBatch`) | `steps` (1 to 50: `{ tool, input, as?, expectedVersion? }` where `tool` is a step name from 5.2), `reason`, `dryRun?` | See section 5.4 |
-| `wa_panel_undo` (`panelUndo`) | exactly one of `changeId` or `batchId`; `reason?` | Section 6 |
-| `wa_panel_propose` (`panelPropose`) | `title` (up to 120), `explanation` (up to 600), `steps` (as in the batch) | Creates a proposal and its preview; changes nothing else. Returns `{ proposalId, preview }`. The assistant then tells the owner in the channel of the conversation. Proposals do not count for S-09 and may include steps that would be refused now (locked targets, over the hourly limit) |
+| Tool (RPC)                          | Input                                                                                                                 | Effect                                                                                                                                                                                                                                                                                      |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wa_panel_batch` (`panelBatch`)     | `steps` (1 to 50: `{ tool, input, as?, expectedVersion? }` where `tool` is a step name from 5.2), `reason`, `dryRun?` | See section 5.4                                                                                                                                                                                                                                                                             |
+| `wa_panel_undo` (`panelUndo`)       | exactly one of `changeId` or `batchId`; `reason?`                                                                     | Section 6                                                                                                                                                                                                                                                                                   |
+| `wa_panel_propose` (`panelPropose`) | `title` (up to 120), `explanation` (up to 600), `steps` (as in the batch)                                             | Creates a proposal and its preview; changes nothing else. Returns `{ proposalId, preview }`. The assistant then tells the owner in the channel of the conversation. Proposals do not count for S-09 and may include steps that would be refused now (locked targets, over the hourly limit) |
 
 ### 5.4 Batch format
 
@@ -222,7 +222,15 @@ Existing tools, changed:
   "dryRun": true,
   "steps": [
     { "tool": "events_move", "input": { "eventIds": ["e1", "e2"], "toSubjectId": "s_tickets" } },
-    { "tool": "subject_edit", "input": { "subjectId": "s_tickets", "field": "status", "value": "Window approved; Saturday to confirm" }, "expectedVersion": 7 },
+    {
+      "tool": "subject_edit",
+      "input": {
+        "subjectId": "s_tickets",
+        "field": "status",
+        "value": "Window approved; Saturday to confirm"
+      },
+      "expectedVersion": 7
+    },
     { "tool": "subject_redirect", "input": { "fromSubjectId": "s_dup", "toSubjectId": "s_tickets" } }
   ]
 }
@@ -240,12 +248,50 @@ Response:
   "ok": true,
   "batchId": null,
   "steps": [
-    { "index": 0, "tool": "events_move", "status": "would_apply", "effect": { "movedEventIds": ["e1", "e2"] }, "error": null },
-    { "index": 1, "tool": "subject_edit", "status": "would_apply", "effect": { "target": { "kind": "subject", "id": "s_tickets" }, "fields": { "status": { "changed": true } } }, "error": null },
-    { "index": 2, "tool": "subject_redirect", "status": "would_apply", "effect": { "target": { "kind": "subject", "id": "s_dup" }, "repointed": [] }, "error": null }
+    {
+      "index": 0,
+      "tool": "events_move",
+      "status": "would_apply",
+      "effect": { "movedEventIds": ["e1", "e2"] },
+      "error": null
+    },
+    {
+      "index": 1,
+      "tool": "subject_edit",
+      "status": "would_apply",
+      "effect": {
+        "target": { "kind": "subject", "id": "s_tickets" },
+        "fields": { "status": { "changed": true } }
+      },
+      "error": null
+    },
+    {
+      "index": 2,
+      "tool": "subject_redirect",
+      "status": "would_apply",
+      "effect": { "target": { "kind": "subject", "id": "s_dup" }, "repointed": [] },
+      "error": null
+    }
   ],
   "totals": {
-    "subjects": [{ "id": "s_tickets", "eventCount": 16, "openPendingCount": 3, "state": "open", "groupId": "g_atlas", "mergedInto": null }, { "id": "s_dup", "eventCount": 0, "openPendingCount": 0, "state": "merged", "groupId": null, "mergedInto": "s_tickets" }],
+    "subjects": [
+      {
+        "id": "s_tickets",
+        "eventCount": 16,
+        "openPendingCount": 3,
+        "state": "open",
+        "groupId": "g_atlas",
+        "mergedInto": null
+      },
+      {
+        "id": "s_dup",
+        "eventCount": 0,
+        "openPendingCount": 0,
+        "state": "merged",
+        "groupId": null,
+        "mergedInto": "s_tickets"
+      }
+    ],
     "groups": [{ "id": "g_atlas", "subjectCount": 3 }]
   }
 }
@@ -271,28 +317,28 @@ Response:
 
 Paths under `/api`. Auth: `owner` is the owner cookie (with an accepted `Origin` on writes), `agent` is the agent token. Bodies and responses are the contract schemas. Errors as in section 4.
 
-| Method | Path | Auth | Body or query | Response |
-| --- | --- | --- | --- | --- |
-| GET | `/api/groups` | owner, agent | `?state=` | `{ groups: Group[] }` |
-| POST | `/api/groups` | owner | `{ title, description?, color? }` | `{ group, change }` (owner screen; same action as `group_create`) |
-| PATCH | `/api/groups/:id` | owner | `{ field, value, expectedVersion?, reason? }` where `field` also accepts `locked` (boolean) and `state` (`active`, `archived`) | `{ group, change }` |
-| GET | `/api/subjects` | owner, agent | `?state=&groupId=&includeRedirects=&limit=` | `{ subjects }` |
-| GET | `/api/subjects/:id` | owner, agent | | `{ subject }` (tombstones returned as such) |
-| GET | `/api/subjects/:id/detail` | owner, agent | | the `wa_panel_subject_get` output |
-| PATCH | `/api/subjects/:id` | owner | `{ title?, state?, status?, description?, groupId?, locked?, expectedVersion?, reason? }` | `{ subject, changes }`; each field is its own change in one batch |
-| GET | `/api/events` | owner, agent | existing query plus `?kinds=&from=&to=` | `{ events, subject?, redirectedFrom? }` |
-| PATCH | `/api/events/:id` | owner | `{ subjectId }` | `{ event }`; goes through `events_move` with history |
-| GET | `/api/compare` | owner, agent | `?a=&b=` | `wa_panel_compare` output |
-| GET | `/api/similar` | owner, agent | `?subjectId=` or `?text=`, `&limit=` | `wa_panel_find_similar` output |
-| GET | `/api/changes` | owner, agent | the `wa_panel_changes` filters | `{ changes }` |
-| GET | `/api/changes/:id/undo-preview` | owner | | `{ ok, blockedBy[] }` |
-| POST | `/api/organize/<step>` | owner, agent | one per step name, with dashes (`group-create`, `group-edit`, `group-archive`, `subject-create`, `subject-rename`, `subject-edit`, `subject-move`, `subject-state`, `events-move`, `pending-rename`, `session-link`, `session-unlink`, `subject-redirect`): the tool input plus `reason` and `expectedVersion?` | the tool response |
-| POST | `/api/organize/batch` | owner, agent | batch body | batch response |
-| POST | `/api/organize/undo` | owner, agent | `{ changeId }` or `{ batchId }`, `dryRun?` | `{ undoChangeIds, revertedChangeIds }` or `{ ok, blockedBy[] }` |
-| GET | `/api/proposals` | owner, agent | `?state=` | `{ proposals }` |
-| POST | `/api/proposals` | agent | `{ title, explanation, steps }` | `{ proposal }` |
-| POST | `/api/proposals/:id/apply` | owner | `{ skipSteps?: number[] }` (indexes the owner unchecked) | batch response; the proposal becomes `applied` |
-| POST | `/api/proposals/:id/reject` | owner | | `{ proposal }` |
+| Method | Path                            | Auth         | Body or query                                                                                                                                                                                                                                                                                                   | Response                                                          |
+| ------ | ------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| GET    | `/api/groups`                   | owner, agent | `?state=`                                                                                                                                                                                                                                                                                                       | `{ groups: Group[] }`                                             |
+| POST   | `/api/groups`                   | owner        | `{ title, description?, color? }`                                                                                                                                                                                                                                                                               | `{ group, change }` (owner screen; same action as `group_create`) |
+| PATCH  | `/api/groups/:id`               | owner        | `{ field, value, expectedVersion?, reason? }` where `field` also accepts `locked` (boolean) and `state` (`active`, `archived`)                                                                                                                                                                                  | `{ group, change }`                                               |
+| GET    | `/api/subjects`                 | owner, agent | `?state=&groupId=&includeRedirects=&limit=`                                                                                                                                                                                                                                                                     | `{ subjects }`                                                    |
+| GET    | `/api/subjects/:id`             | owner, agent |                                                                                                                                                                                                                                                                                                                 | `{ subject }` (tombstones returned as such)                       |
+| GET    | `/api/subjects/:id/detail`      | owner, agent |                                                                                                                                                                                                                                                                                                                 | the `wa_panel_subject_get` output                                 |
+| PATCH  | `/api/subjects/:id`             | owner        | `{ title?, state?, status?, description?, groupId?, locked?, expectedVersion?, reason? }`                                                                                                                                                                                                                       | `{ subject, changes }`; each field is its own change in one batch |
+| GET    | `/api/events`                   | owner, agent | existing query plus `?kinds=&from=&to=`                                                                                                                                                                                                                                                                         | `{ events, subject?, redirectedFrom? }`                           |
+| PATCH  | `/api/events/:id`               | owner        | `{ subjectId }`                                                                                                                                                                                                                                                                                                 | `{ event }`; goes through `events_move` with history              |
+| GET    | `/api/compare`                  | owner, agent | `?a=&b=`                                                                                                                                                                                                                                                                                                        | `wa_panel_compare` output                                         |
+| GET    | `/api/similar`                  | owner, agent | `?subjectId=` or `?text=`, `&limit=`                                                                                                                                                                                                                                                                            | `wa_panel_find_similar` output                                    |
+| GET    | `/api/changes`                  | owner, agent | the `wa_panel_changes` filters                                                                                                                                                                                                                                                                                  | `{ changes }`                                                     |
+| GET    | `/api/changes/:id/undo-preview` | owner        |                                                                                                                                                                                                                                                                                                                 | `{ ok, blockedBy[] }`                                             |
+| POST   | `/api/organize/<step>`          | owner, agent | one per step name, with dashes (`group-create`, `group-edit`, `group-archive`, `subject-create`, `subject-rename`, `subject-edit`, `subject-move`, `subject-state`, `events-move`, `pending-rename`, `session-link`, `session-unlink`, `subject-redirect`): the tool input plus `reason` and `expectedVersion?` | the tool response                                                 |
+| POST   | `/api/organize/batch`           | owner, agent | batch body                                                                                                                                                                                                                                                                                                      | batch response                                                    |
+| POST   | `/api/organize/undo`            | owner, agent | `{ changeId }` or `{ batchId }`, `dryRun?`                                                                                                                                                                                                                                                                      | `{ undoChangeIds, revertedChangeIds }` or `{ ok, blockedBy[] }`   |
+| GET    | `/api/proposals`                | owner, agent | `?state=`                                                                                                                                                                                                                                                                                                       | `{ proposals }`                                                   |
+| POST   | `/api/proposals`                | agent        | `{ title, explanation, steps }`                                                                                                                                                                                                                                                                                 | `{ proposal }`                                                    |
+| POST   | `/api/proposals/:id/apply`      | owner        | `{ skipSteps?: number[] }` (indexes the owner unchecked)                                                                                                                                                                                                                                                        | batch response; the proposal becomes `applied`                    |
+| POST   | `/api/proposals/:id/reject`     | owner        |                                                                                                                                                                                                                                                                                                                 | `{ proposal }`                                                    |
 
 Rules for the routes:
 
@@ -358,30 +404,30 @@ Keys already in the assistant configuration keep their names and the existing lo
 
 Assistant configuration (loosening rule of `config-diff`):
 
-| Key | Default | Range | Applies | Rule |
-| --- | --- | --- | --- | --- |
-| `assistant.limits.runsPerHour` (turns per hour) | 20 | 1 to 120 | at once | raising asks for the code; cannot be turned off |
-| `assistant.limits.dailyBudgetUsd` (daily limit) | off (null) | 1 to 500, or off | at once | turning off or raising asks for the code; turning on or lowering is free |
-| `assistant.runner.maxBudgetUsdPerRun` | off | 0.5 to 50, or off | at once | same |
-| `assistant.limits.repliesPerMinute` | 12 | 1 to 60 | at once | raising asks for the code |
-| `assistant.limits.circuitBreakerFailures` | 3 | 1 to 10 | at once | raising asks for the code |
-| `assistant.runner.maxTurns` (steps per reply) | 250 | 10 to 1000 | next reply | raising asks for the code |
-| `assistant.runner.wallClockSec` | 600 | 60 to 1800 | next reply | raising asks for the code |
-| `assistant.runner.idleSec` | 120 | 30 to 600 | next reply | raising asks for the code |
-| `assistant.approvals.ttlSec` | 600 | 60 to 1800 | next card | raising asks for the code |
-| `assistant.session.rotateAfterTurns` | 40 | 5 to 200 | next rotation | neutral, no code |
-| `assistant.session.rotateAfterIdleHours` | 12 | 1 to 72 | next rotation | neutral, no code |
-| `assistant.alerts.planUsagePercent` (new) | 80 | 50 to 100, or off | at once | neutral (only warns) |
-| `assistant.alerts.dailyTurns` (new) | 150 | 20 to 1000, or off | at once | neutral (only warns) |
+| Key                                             | Default    | Range              | Applies       | Rule                                                                     |
+| ----------------------------------------------- | ---------- | ------------------ | ------------- | ------------------------------------------------------------------------ |
+| `assistant.limits.runsPerHour` (turns per hour) | 20         | 1 to 120           | at once       | raising asks for the code; cannot be turned off                          |
+| `assistant.limits.dailyBudgetUsd` (daily limit) | off (null) | 1 to 500, or off   | at once       | turning off or raising asks for the code; turning on or lowering is free |
+| `assistant.runner.maxBudgetUsdPerRun`           | off        | 0.5 to 50, or off  | at once       | same                                                                     |
+| `assistant.limits.repliesPerMinute`             | 12         | 1 to 60            | at once       | raising asks for the code                                                |
+| `assistant.limits.circuitBreakerFailures`       | 3          | 1 to 10            | at once       | raising asks for the code                                                |
+| `assistant.runner.maxTurns` (steps per reply)   | 250        | 10 to 1000         | next reply    | raising asks for the code                                                |
+| `assistant.runner.wallClockSec`                 | 600        | 60 to 1800         | next reply    | raising asks for the code                                                |
+| `assistant.runner.idleSec`                      | 120        | 30 to 600          | next reply    | raising asks for the code                                                |
+| `assistant.approvals.ttlSec`                    | 600        | 60 to 1800         | next card     | raising asks for the code                                                |
+| `assistant.session.rotateAfterTurns`            | 40         | 5 to 200           | next rotation | neutral, no code                                                         |
+| `assistant.session.rotateAfterIdleHours`        | 12         | 1 to 72            | next rotation | neutral, no code                                                         |
+| `assistant.alerts.planUsagePercent` (new)       | 80         | 50 to 100, or off  | at once       | neutral (only warns)                                                     |
+| `assistant.alerts.dailyTurns` (new)             | 150        | 20 to 1000, or off | at once       | neutral (only warns)                                                     |
 
 The default of the daily dollar limit: setup writes `null` for a subscription login and `5` for an API-key login (the installer asks when the login type cannot be determined with certainty). The schema's fallback for a configuration that lacks the key stays `5`, so no existing installation becomes looser on its own. The per-reply limit is already off by default.
 
 Panel configuration (affects only the panel; everything reversible; no code; recorded in the history):
 
-| Key | Default | Range | Applies |
-| --- | --- | --- | --- |
-| `panel.organizeStepsPerHour` (steps per hour of the assistant and sessions, S-09) | 60 | 0 to 300 (0 means proposals only) | at once |
-| `panel.undoToastSeconds` | 10 | 5 to 30 | at once |
+| Key                                                                               | Default | Range                             | Applies |
+| --------------------------------------------------------------------------------- | ------- | --------------------------------- | ------- |
+| `panel.organizeStepsPerHour` (steps per hour of the assistant and sessions, S-09) | 60      | 0 to 300 (0 means proposals only) | at once |
+| `panel.undoToastSeconds`                                                          | 10      | 5 to 30                           | at once |
 
 Read only (shown, never editable there): send policy (mode, recipients, groups), the authenticator gate, shell access, accounts and backends queue, permission mode, tool tiers, and whether the web channel is enabled.
 
@@ -503,4 +549,4 @@ Fixture names are fictional: folder "Atlas project", subjects "Production ticket
 
 ## 12. Definitions added by this specification
 
-The earlier design left these open; this specification fixes them so that the implementation slices share one contract: the exact HTTP routes (`/api/organize/*`, `/api/groups`, `/api/changes`, `/api/proposals`, `/api/settings*`, `/api/health/duty`); the list of change operations; the shape of the batch, of `{ ref }` and of the preview; the error codes and details; the `version` semantics; the `X-Panel-Actor` header; the dependency rule of undo; the proposal states and limit; the palette; the similarity signals; the corrections metric; the settings routes, their bodies and the assistant RPC names.
+This specification fixes the following details so that every implementation part shares one contract: the exact HTTP routes (`/api/organize/*`, `/api/groups`, `/api/changes`, `/api/proposals`, `/api/settings*`, `/api/health/duty`); the list of change operations; the shape of the batch, of `{ ref }` and of the preview; the error codes and details; the `version` semantics; the `X-Panel-Actor` header; the dependency rule of undo; the proposal states and limit; the palette; the similarity signals; the corrections metric; the settings routes, their bodies and the assistant RPC names.

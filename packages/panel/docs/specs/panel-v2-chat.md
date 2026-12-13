@@ -10,12 +10,12 @@ A floating button in the panel opens a conversation with the same assistant that
 
 ## Scope by phase
 
-| Phase | What | Where |
-| --- | --- | --- |
-| 3 | Channel core: adapter interface, WhatsApp behind it unchanged, conversation per channel, event journal, chat RPC routes with a continuous stream, partial messages in the harness | assistant |
-| 4 | Minimal chat with SSE: button, sheet, live text, queue, tools, stop, approvals, authenticator code, resume | panel |
-| 5 | Markdown and CSP, view cards, photo, document and audio upload, files from the assistant, download, file storage, quote replies, pins | panel and assistant |
-| 6 | Long history: continuity summary, context trigger, summary screen, search, infinite scroll, summary also on WhatsApp | panel and assistant |
+| Phase | What                                                                                                                                                                              | Where               |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| 3     | Channel core: adapter interface, WhatsApp behind it unchanged, conversation per channel, event journal, chat RPC routes with a continuous stream, partial messages in the harness | assistant           |
+| 4     | Minimal chat with SSE: button, sheet, live text, queue, tools, stop, approvals, authenticator code, resume                                                                        | panel               |
+| 5     | Markdown and CSP, view cards, photo, document and audio upload, files from the assistant, download, file storage, quote replies, pins                                             | panel and assistant |
+| 6     | Long history: continuity summary, context trigger, summary screen, search, infinite scroll, summary also on WhatsApp                                                              | panel and assistant |
 
 Out: the health screen, observability numbers, the phone end-to-end run and release notes (phase 7); many conversations; sharing the history with WhatsApp; antivirus scanning (a hook exists, off by default); an S3 adapter; a panel actor with smaller permissions.
 
@@ -43,11 +43,11 @@ The queue stays global: one turn at a time across channels. A web request made w
 
 New tables for the web channel (names fixed, columns indicative and finalized in the migration):
 
-| Table | Holds |
-| --- | --- |
+| Table              | Holds                                                                                                                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `channel_messages` | `id`, `conversation_id`, `seq` (increasing per conversation), `role`, `text`, `reply_to_id`, `reply_excerpt`, `pinned_at`, `subject_id`, `client_id` (unique per conversation), `turn_id`, `cards_json`, `attachments_json`, `at` |
-| `channel_events` | `conversation_id`, `seq`, `type`, `payload_json`, `at`; structural events only, kept 7 days |
-| `channel_files` | `id`, `sha256`, `name`, `mime`, `size`, `kind`, `origin`, `conversation_id`, `message_id`, `created_at`, `last_used_at`, `available` |
+| `channel_events`   | `conversation_id`, `seq`, `type`, `payload_json`, `at`; structural events only, kept 7 days                                                                                                                                       |
+| `channel_files`    | `id`, `sha256`, `name`, `mime`, `size`, `kind`, `origin`, `conversation_id`, `message_id`, `created_at`, `last_used_at`, `available`                                                                                              |
 
 All tables live in the encrypted database of the assistant.
 
@@ -59,31 +59,31 @@ All tables live in the encrypted database of the assistant.
 
 Control routes use the existing `POST /rpc/<method>` envelope and accept only the command-line actor (the panel acts as `cli`). Inputs and outputs are contract schemas (`chat/rpc.ts`).
 
-| RPC method | Input | Output |
-| --- | --- | --- |
-| `chatSend` | `{ clientId, text, subjectId?, replyToId?, attachmentIds? }` | `{ message, duplicate }` |
-| `chatHistory` | `{ before?: seq, around?: messageId, limit? (1 to 100, default 50) }` | `{ messages, hasMoreBefore, hasMoreAfter }` |
-| `chatSearch` | `{ q (1 to 200), limit? (1 to 50, default 20) }` | `{ results: [{ messageId, seq, at, role, excerpt }] }` |
-| `chatState` | `{}` | `{ lastEventId, status, queuePosition, turnId, pins, pendingApprovals, pendingGate, contextPercent, summary: { at, edited } or null, resetAt }` |
-| `chatCommands` | `{}` | `{ commands: [{ name, description }] }` |
-| `chatCancel` | `{}` | `{ cancelled }` |
-| `chatApprovalDecide` | `{ approvalId, decision: "approve" or "reject" }` | `{ state }` |
-| `chatGateSubmit` | `{ gateId, code }` | `{ result: "accepted" or "rejected", attemptsLeft }` |
-| `chatNewConversation` | `{}` | `{ rotatedAt }` (same effect as `/new`) |
-| `chatSummaryGet`, `chatSummarySet` (`{ text }`), `chatSummaryClear` | | `{ summary }` |
-| `chatPin`, `chatUnpin` | `{ messageId }` | `{ pins }` |
-| `chatPresence` | `{ openTabs }` | `{}` |
-| `chatFileList` (phase 5) | `{ direction: "received" or "sent", before?, limit? }` | `{ files }` |
-| `chatFileLink` (phase 5) | `{ fileId }` | `{ token, expiresAt }` |
-| `chatFileCleanup` (phase 5) | `{ olderThanDays, dryRun }` | `{ files, bytes }` |
+| RPC method                                                          | Input                                                                 | Output                                                                                                                                          |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chatSend`                                                          | `{ clientId, text, subjectId?, replyToId?, attachmentIds? }`          | `{ message, duplicate }`                                                                                                                        |
+| `chatHistory`                                                       | `{ before?: seq, around?: messageId, limit? (1 to 100, default 50) }` | `{ messages, hasMoreBefore, hasMoreAfter }`                                                                                                     |
+| `chatSearch`                                                        | `{ q (1 to 200), limit? (1 to 50, default 20) }`                      | `{ results: [{ messageId, seq, at, role, excerpt }] }`                                                                                          |
+| `chatState`                                                         | `{}`                                                                  | `{ lastEventId, status, queuePosition, turnId, pins, pendingApprovals, pendingGate, contextPercent, summary: { at, edited } or null, resetAt }` |
+| `chatCommands`                                                      | `{}`                                                                  | `{ commands: [{ name, description }] }`                                                                                                         |
+| `chatCancel`                                                        | `{}`                                                                  | `{ cancelled }`                                                                                                                                 |
+| `chatApprovalDecide`                                                | `{ approvalId, decision: "approve" or "reject" }`                     | `{ state }`                                                                                                                                     |
+| `chatGateSubmit`                                                    | `{ gateId, code }`                                                    | `{ result: "accepted" or "rejected", attemptsLeft }`                                                                                            |
+| `chatNewConversation`                                               | `{}`                                                                  | `{ rotatedAt }` (same effect as `/new`)                                                                                                         |
+| `chatSummaryGet`, `chatSummarySet` (`{ text }`), `chatSummaryClear` |                                                                       | `{ summary }`                                                                                                                                   |
+| `chatPin`, `chatUnpin`                                              | `{ messageId }`                                                       | `{ pins }`                                                                                                                                      |
+| `chatPresence`                                                      | `{ openTabs }`                                                        | `{}`                                                                                                                                            |
+| `chatFileList` (phase 5)                                            | `{ direction: "received" or "sent", before?, limit? }`                | `{ files }`                                                                                                                                     |
+| `chatFileLink` (phase 5)                                            | `{ fileId }`                                                          | `{ token, expiresAt }`                                                                                                                          |
+| `chatFileCleanup` (phase 5)                                         | `{ olderThanDays, dryRun }`                                           | `{ files, bytes }`                                                                                                                              |
 
 Streaming routes, beside `/rpc`, same socket, command-line actor only:
 
-| Route | Behavior |
-| --- | --- |
-| `GET /stream/chat-events?after=<id>` | `application/x-ndjson`. First replays journal events with id greater than `after`; then, if a turn is running, one `assistant.snapshot` line; then live events, one JSON object per line, plus `{ "type": "ping" }` every 15 s. Closes when the client closes |
-| `PUT /stream/chat-files?name=&conversation=web` | request body is the file bytes (phase 5); returns the `FileRef` as JSON after validation |
-| `GET /stream/chat-files/<id>` | file bytes, honors `Range`, `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` (phase 5) |
+| Route                                           | Behavior                                                                                                                                                                                                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /stream/chat-events?after=<id>`            | `application/x-ndjson`. First replays journal events with id greater than `after`; then, if a turn is running, one `assistant.snapshot` line; then live events, one JSON object per line, plus `{ "type": "ping" }` every 15 s. Closes when the client closes |
+| `PUT /stream/chat-files?name=&conversation=web` | request body is the file bytes (phase 5); returns the `FileRef` as JSON after validation                                                                                                                                                                      |
+| `GET /stream/chat-files/<id>`                   | file bytes, honors `Range`, `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` (phase 5)                                                                                                                                                 |
 
 ### 1.6 Journal
 
@@ -103,20 +103,20 @@ Section of the fixed instructions active only in the `web` conversation (catalog
 
 Owner cookie only (the agent token is refused with `forbidden`); writes need an accepted `Origin`. Errors use the common envelope; new codes: `channel_disabled` (409), `already_resolved` (409), `too_many_pins` (409), `message_not_found` (404), `unsupported_type` (415), `file_too_large` (413), `quota_exceeded` (507), `link_expired` (410), `invalid_signature` (403), plus `rule_violation` with `rule` `reply_other_conversation`.
 
-| Method | Path | Body or query | Response |
-| --- | --- | --- | --- |
-| POST | `/api/chat/messages` | `{ clientId (1 to 64), text (up to 8000), subjectId?, replyToId?, attachmentIds? (up to 10) }` | 202 `{ message }`; the same `clientId` again returns 200 with the same message and no new turn |
-| GET | `/api/chat/messages` | `?before=<seq>&around=<messageId>&limit=` | `{ messages, hasMoreBefore, hasMoreAfter }` |
-| GET | `/api/chat/search` | `?q=&limit=` | `{ results }` |
-| GET | `/api/chat/state` | | the `chatState` output |
-| GET | `/api/chat/commands` | | `{ commands }` |
-| POST | `/api/chat/cancel` | | `{ cancelled }` |
-| POST | `/api/chat/approvals/:id/decision` | `{ decision }` | `{ state }`; a second decision is `already_resolved` |
-| POST | `/api/chat/gates/:id/code` | `{ code (6 digits) }` | `{ result, attemptsLeft }`; the code is never logged or stored |
-| POST | `/api/chat/new` | | `{ rotatedAt }` |
-| GET, PUT, DELETE | `/api/chat/summary` | PUT `{ text }` | `{ summary }` (phase 6) |
-| POST, DELETE | `/api/chat/messages/:id/pin` | | `{ pins }` (phase 5) |
-| GET | `/api/stream` | `?lastEventId=` or header `Last-Event-ID` | `text/event-stream` with `change` and `chat` events |
+| Method           | Path                               | Body or query                                                                                  | Response                                                                                       |
+| ---------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| POST             | `/api/chat/messages`               | `{ clientId (1 to 64), text (up to 8000), subjectId?, replyToId?, attachmentIds? (up to 10) }` | 202 `{ message }`; the same `clientId` again returns 200 with the same message and no new turn |
+| GET              | `/api/chat/messages`               | `?before=<seq>&around=<messageId>&limit=`                                                      | `{ messages, hasMoreBefore, hasMoreAfter }`                                                    |
+| GET              | `/api/chat/search`                 | `?q=&limit=`                                                                                   | `{ results }`                                                                                  |
+| GET              | `/api/chat/state`                  |                                                                                                | the `chatState` output                                                                         |
+| GET              | `/api/chat/commands`               |                                                                                                | `{ commands }`                                                                                 |
+| POST             | `/api/chat/cancel`                 |                                                                                                | `{ cancelled }`                                                                                |
+| POST             | `/api/chat/approvals/:id/decision` | `{ decision }`                                                                                 | `{ state }`; a second decision is `already_resolved`                                           |
+| POST             | `/api/chat/gates/:id/code`         | `{ code (6 digits) }`                                                                          | `{ result, attemptsLeft }`; the code is never logged or stored                                 |
+| POST             | `/api/chat/new`                    |                                                                                                | `{ rotatedAt }`                                                                                |
+| GET, PUT, DELETE | `/api/chat/summary`                | PUT `{ text }`                                                                                 | `{ summary }` (phase 6)                                                                        |
+| POST, DELETE     | `/api/chat/messages/:id/pin`       |                                                                                                | `{ pins }` (phase 5)                                                                           |
+| GET              | `/api/stream`                      | `?lastEventId=` or header `Last-Event-ID`                                                      | `text/event-stream` with `change` and `chat` events                                            |
 
 The panel relay keeps one subscription to `GET /stream/chat-events` while at least one browser stream is open or the assistant has pending approvals, reports `chatPresence` (`openTabs`) when the count changes (debounced 2 s) and every 30 s, and keeps a ring of the last 1000 events. A reconnection older than the ring is served by asking the assistant to replay from the journal.
 
@@ -124,28 +124,28 @@ The panel relay keeps one subscription to `GET /stream/chat-events` while at lea
 
 `/api/stream` carries two event names. `change` is as today and has no `id`. `chat` has `id: <event id>` and `data: <json>`. The data envelope is `{ id, at, conversationId: "web", type, ... }`; the types and their fields:
 
-| Type | Fields |
-| --- | --- |
-| `message.accepted` | `message` (with `replyTo: { id, excerpt }` when quoting), `clientId` |
-| `message.updated` | `messageId`, `fields` (for example `transcript` once an audio is transcribed) |
-| `turn.queued` | `turnId`, `position` |
-| `turn.started` | `turnId` |
-| `assistant.delta` | `turnId`, `offset`, `text` (text appended since the previous delta, batched every 80 ms; `offset` is the character offset where it starts) |
-| `assistant.snapshot` | `turnId`, `text` (full text so far) |
-| `assistant.message` | `turnId`, `message` (final Markdown and cards; replaces the deltas) |
-| `tool.started` | `turnId`, `toolCallId`, `tool`, `label` (readable, localized by the assistant catalog; never arguments or content) |
-| `tool.finished` | `turnId`, `toolCallId`, `ok`, `durationMs` |
-| `approval.requested` | `approvalId`, `summary`, `destination` or null, `expiresAt`, `messageId` |
-| `approval.resolved` | `approvalId`, `decision` (`approved`, `rejected`, `expired`), `via` (`web` or `whatsapp`) |
-| `gate.requested` | `gateId`, `reason`, `attemptsLeft`, `expiresAt` |
-| `gate.resolved` | `gateId`, `result` (`accepted`, `rejected`, `expired`) |
-| `file.ready` | `messageId`, `file` (FileRef) |
-| `notice` | `code` (`account_switched`, `usage_wait`, `paused`, `plan_usage_high`, `files_quota_warning`, and others), `text` |
-| `turn.finished` | `turnId`, `durationMs` |
-| `turn.failed` | `turnId`, `reason` (`cancelled`, `timeout`, `limit`, `error`) |
-| `context.rotated` | `summaryAt` or null |
-| `message.pinned`, `message.unpinned` | `messageId` |
-| `summary.updated` | `at` |
+| Type                                 | Fields                                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `message.accepted`                   | `message` (with `replyTo: { id, excerpt }` when quoting), `clientId`                                                                       |
+| `message.updated`                    | `messageId`, `fields` (for example `transcript` once an audio is transcribed)                                                              |
+| `turn.queued`                        | `turnId`, `position`                                                                                                                       |
+| `turn.started`                       | `turnId`                                                                                                                                   |
+| `assistant.delta`                    | `turnId`, `offset`, `text` (text appended since the previous delta, batched every 80 ms; `offset` is the character offset where it starts) |
+| `assistant.snapshot`                 | `turnId`, `text` (full text so far)                                                                                                        |
+| `assistant.message`                  | `turnId`, `message` (final Markdown and cards; replaces the deltas)                                                                        |
+| `tool.started`                       | `turnId`, `toolCallId`, `tool`, `label` (readable, localized by the assistant catalog; never arguments or content)                         |
+| `tool.finished`                      | `turnId`, `toolCallId`, `ok`, `durationMs`                                                                                                 |
+| `approval.requested`                 | `approvalId`, `summary`, `destination` or null, `expiresAt`, `messageId`                                                                   |
+| `approval.resolved`                  | `approvalId`, `decision` (`approved`, `rejected`, `expired`), `via` (`web` or `whatsapp`)                                                  |
+| `gate.requested`                     | `gateId`, `reason`, `attemptsLeft`, `expiresAt`                                                                                            |
+| `gate.resolved`                      | `gateId`, `result` (`accepted`, `rejected`, `expired`)                                                                                     |
+| `file.ready`                         | `messageId`, `file` (FileRef)                                                                                                              |
+| `notice`                             | `code` (`account_switched`, `usage_wait`, `paused`, `plan_usage_high`, `files_quota_warning`, and others), `text`                          |
+| `turn.finished`                      | `turnId`, `durationMs`                                                                                                                     |
+| `turn.failed`                        | `turnId`, `reason` (`cancelled`, `timeout`, `limit`, `error`)                                                                              |
+| `context.rotated`                    | `summaryAt` or null                                                                                                                        |
+| `message.pinned`, `message.unpinned` | `messageId`                                                                                                                                |
+| `summary.updated`                    | `at`                                                                                                                                       |
 
 Transport rules:
 
@@ -179,13 +179,13 @@ Floating button 56 px, bottom right above the Android gesture area, with a badge
 
 ### 3.2 Files
 
-| Case | Behavior |
-| --- | --- |
-| Photo from the owner | upload, then passed to the model as WhatsApp photos are; up to `assistant.webChannel.maxImageMb` (default 10); allowed types: JPEG, PNG, WebP, GIF; the phone camera reduces before sending |
-| Document | PDF, Word, spreadsheet, presentation, plain text, CSV, ZIP, up to `assistant.webChannel.maxDocumentMb` (default 25, at most 64); read on demand by the existing media reader; its content counts as third-party text |
-| Audio | recorded in the browser (Opus), converted and transcribed by the same path as WhatsApp voice notes, transcript shown under the audio through `message.updated`; the request text is the transcript |
+| Case                    | Behavior                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Photo from the owner    | upload, then passed to the model as WhatsApp photos are; up to `assistant.webChannel.maxImageMb` (default 10); allowed types: JPEG, PNG, WebP, GIF; the phone camera reduces before sending                                                                                                                                                                     |
+| Document                | PDF, Word, spreadsheet, presentation, plain text, CSV, ZIP, up to `assistant.webChannel.maxDocumentMb` (default 25, at most 64); read on demand by the existing media reader; its content counts as third-party text                                                                                                                                            |
+| Audio                   | recorded in the browser (Opus), converted and transcribed by the same path as WhatsApp voice notes, transcript shown under the audio through `message.updated`; the request text is the transcript                                                                                                                                                              |
 | File from the assistant | tool `wa_chat_send_file` (`{ path, name?, caption? }` returns `{ fileId }`), only for a turn of the web conversation, only for files under the outbox folder (real path checked), registered by hash and moved or hard-linked into the file store, appears as a card with name, size and download; approval tier T0 (it only delivers to the owner's own panel) |
-| Voice reply | same voice as WhatsApp, with a player in the chat |
+| Voice reply             | same voice as WhatsApp, with a player in the chat                                                                                                                                                                                                                                                                                                               |
 
 Validation: the type is detected from the content against an allowlist, never from the extension; the stored name is cleaned and never used as a path; an executable renamed as a document is refused with `unsupported_type`; sizes above the per-kind limit are `file_too_large`.
 
@@ -193,13 +193,13 @@ Validation: the type is detected from the content against an allowlist, never fr
 
 Implements panel ADR 0008. Files are in `<state>/files/sha256/<2 hex>/<hash>.<ext>`, folder 0700, file 0600, written to a temporary file then renamed. The same bytes stored twice make one file. A file from WhatsApp media cited in the chat is a `FileRef` whose `hash` is null and whose id starts with `wa:` followed by the WhatsApp message id; it is served from the media folder and never copied. Quota `assistant.webChannel.fileQuotaGb` (default 5); at `assistant.webChannel.fileWarnPercent` (default 80) a `files_quota_warning` notice; at 100% new uploads and assistant files are refused with `quota_exceeded`. Nothing is deleted by itself; `POST /api/chat/files/cleanup` (owner, `{ olderThanDays, dryRun }`, only files unused for that long) deletes on request and its screen belongs to phase 7. The existing backup of the database gains the list of hashes; a restore checks each hash and marks missing files `available: false` without breaking the conversation.
 
-| Method | Path | Behavior |
-| --- | --- | --- |
-| POST | `/api/chat/files` | multipart upload streamed to `PUT /stream/chat-files`; response `{ file: FileRef }` |
-| GET | `/api/chat/files` | `?direction=` (`received` or `sent`), `&before=`, `&limit=` |
-| GET | `/api/chat/files/:id` | streams through the assistant with `Range`; auth is the owner cookie, or `?token=` from `GET /api/chat/files/:id/link`; always `Content-Disposition: attachment` (inline for the audio player's `media` requests only when `?inline=1` and the type is audio) and `nosniff` |
-| GET | `/api/chat/files/:id/link` | `{ url, expiresAt }`; the token is signed by the assistant, valid 5 minutes for one file and one conversation |
-| POST | `/api/chat/files/cleanup` | as above |
+| Method | Path                       | Behavior                                                                                                                                                                                                                                                                    |
+| ------ | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/chat/files`          | multipart upload streamed to `PUT /stream/chat-files`; response `{ file: FileRef }`                                                                                                                                                                                         |
+| GET    | `/api/chat/files`          | `?direction=` (`received` or `sent`), `&before=`, `&limit=`                                                                                                                                                                                                                 |
+| GET    | `/api/chat/files/:id`      | streams through the assistant with `Range`; auth is the owner cookie, or `?token=` from `GET /api/chat/files/:id/link`; always `Content-Disposition: attachment` (inline for the audio player's `media` requests only when `?inline=1` and the type is audio) and `nosniff` |
+| GET    | `/api/chat/files/:id/link` | `{ url, expiresAt }`; the token is signed by the assistant, valid 5 minutes for one file and one conversation                                                                                                                                                               |
+| POST   | `/api/chat/files/cleanup`  | as above                                                                                                                                                                                                                                                                    |
 
 `FileRef` (contract `chat/messages.ts`): `id`, `hash` (sha256 hex or null), `name`, `mime`, `size`, `kind` (`image`, `document`, `audio`, `other`), `origin` (`owner`, `assistant`, `whatsapp`), `available`.
 
@@ -236,18 +236,18 @@ Menu "Resumo da conversa": shows the current text and date; the owner may edit i
 
 Registered in the `@wa-agent/contracts` settings list and shown in Settings (organization spec, section 10). Loosening follows `config-diff`: a larger size limit loosens (asks for the code), conversation parameters and alerts are neutral.
 
-| Key | Phase | Default | Range | Applies | Rule |
-| --- | --- | --- | --- | --- | --- |
-| `assistant.webChannel.enabled` | 3 | false | boolean | at reload | true is loosening; read only on screen, set from the terminal |
-| `assistant.webChannel.approvalFallbackSec` | 4 | 60 | 15 to 600, or null (never) | at once | neutral |
-| `assistant.webChannel.maxImageMb` | 5 | 10 | 1 to 25 | at once | raising asks for the code |
-| `assistant.webChannel.maxDocumentMb` | 5 | 25 | 1 to 64 | at once | raising asks for the code |
-| `assistant.webChannel.fileQuotaGb` | 5 | 5 | 0.5 to 50 | at once | neutral |
-| `assistant.webChannel.fileWarnPercent` | 5 | 80 | 50 to 100 | at once | neutral |
-| `assistant.session.rotateAtContextPercent` | 6 | 60 | 40 to 85 | next turn | neutral |
-| `assistant.continuity.recentMessages` | 6 | 20 | 5 to 50 | next rotation | neutral |
-| `assistant.continuity.maxSummaryChars` | 6 | 3000 | 1000 to 8000 | next rotation | neutral |
-| `assistant.continuity.inWhatsapp` | 6 | true | boolean | next rotation | neutral |
+| Key                                        | Phase | Default | Range                      | Applies       | Rule                                                          |
+| ------------------------------------------ | ----- | ------- | -------------------------- | ------------- | ------------------------------------------------------------- |
+| `assistant.webChannel.enabled`             | 3     | false   | boolean                    | at reload     | true is loosening; read only on screen, set from the terminal |
+| `assistant.webChannel.approvalFallbackSec` | 4     | 60      | 15 to 600, or null (never) | at once       | neutral                                                       |
+| `assistant.webChannel.maxImageMb`          | 5     | 10      | 1 to 25                    | at once       | raising asks for the code                                     |
+| `assistant.webChannel.maxDocumentMb`       | 5     | 25      | 1 to 64                    | at once       | raising asks for the code                                     |
+| `assistant.webChannel.fileQuotaGb`         | 5     | 5       | 0.5 to 50                  | at once       | neutral                                                       |
+| `assistant.webChannel.fileWarnPercent`     | 5     | 80      | 50 to 100                  | at once       | neutral                                                       |
+| `assistant.session.rotateAtContextPercent` | 6     | 60      | 40 to 85                   | next turn     | neutral                                                       |
+| `assistant.continuity.recentMessages`      | 6     | 20      | 5 to 50                    | next rotation | neutral                                                       |
+| `assistant.continuity.maxSummaryChars`     | 6     | 3000    | 1000 to 8000               | next rotation | neutral                                                       |
+| `assistant.continuity.inWhatsapp`          | 6     | true    | boolean                    | next rotation | neutral                                                       |
 
 ## 6. Acceptance criteria
 
@@ -331,4 +331,4 @@ Registered in the `@wa-agent/contracts` settings list and shown in Settings (org
 
 ## 7. Definitions added by this specification
 
-The earlier design left these open; this specification fixes them so that the implementation slices share one contract: the exact panel routes under `/api/chat/*` and their bodies; the daemon RPC method names and the `/stream/*` routes; the SSE envelope and the extra types `message.updated`, `message.pinned`, `message.unpinned`, `summary.updated`; the `assistant.delta` offset semantics and the snapshot id rule; the error codes; the `chatPresence` mechanism for the WhatsApp fallback; the message and card shapes and `FileRef`; the table names of the web channel; the file kinds, allowed types and the signed-link rules; the `wa_chat_send_file` tool; the CSP; the settings keys and ranges of phases 4 to 6 (the document limit is capped at 64 MB, the size ceiling of the assistant, and the quota default is 5 GB with a warning at 80%).
+This specification fixes the following details so that every implementation part shares one contract: the exact panel routes under `/api/chat/*` and their bodies; the daemon RPC method names and the `/stream/*` routes; the SSE envelope and the extra types `message.updated`, `message.pinned`, `message.unpinned`, `summary.updated`; the `assistant.delta` offset semantics and the snapshot id rule; the error codes; the `chatPresence` mechanism for the WhatsApp fallback; the message and card shapes and `FileRef`; the table names of the web channel; the file kinds, allowed types and the signed-link rules; the `wa_chat_send_file` tool; the CSP; the settings keys and ranges of phases 4 to 6 (the document limit is capped at 64 MB, the size ceiling of the assistant, and the quota default is 5 GB with a warning at 80%).
