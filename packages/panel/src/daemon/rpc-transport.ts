@@ -6,10 +6,11 @@ import { request } from "node:http";
 import { z } from "zod";
 import { BAD_RESPONSE_CODE, DaemonRpcError, DaemonUnavailableError, UnavailableReason } from "./errors.js";
 
-const ACTOR_HEADER = "x-wa-actor";
-const ACTOR = "cli";
+/** The panel acts as the command-line actor on every route of the daemon. */
+export const ACTOR_HEADER = "x-wa-actor";
+export const ACTOR = "cli";
 
-const envelopeSchema = z.discriminatedUnion("ok", [
+export const envelopeSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), data: z.unknown() }),
   z.object({
     ok: z.literal(false),
@@ -29,7 +30,7 @@ export interface RpcCall {
   timeoutMs: number;
 }
 
-function unavailableFrom(error: NodeJS.ErrnoException, socketPath: string): DaemonUnavailableError {
+export function unavailableFrom(error: NodeJS.ErrnoException, socketPath: string): DaemonUnavailableError {
   if (error.code === "ENOENT") {
     return new DaemonUnavailableError(UnavailableReason.SocketMissing, `no socket at ${socketPath}`);
   }

@@ -70,6 +70,8 @@ import { organizeUndo, undoPreview } from "./undo.js";
 import { createView, getView, listViews, updateView, type ViewBody, type ViewUpdate } from "./views.js";
 
 export type { AgentEventBody, AgentPostResult } from "./agent.js";
+export type { ChatActionDeps, ChatActions, ChatSendResult } from "./chat.js";
+export { createChatActions } from "./chat.js";
 export type { ActionDeps } from "./context.js";
 export { ActionError } from "./errors.js";
 export type { EventsView } from "./events.js";

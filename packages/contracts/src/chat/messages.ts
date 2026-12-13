@@ -50,11 +50,15 @@ export type ChatFileEntry = z.infer<typeof chatFileEntrySchema>;
 
 /**
  * A pending item the owner pointed at while typing (a chip in the message box). `title` is what the owner saw; the
- * assistant resolves the item by `eventId` and does not trust the title.
+ * assistant resolves the item by `eventId` and does not trust the title. The panel replaces the title the browser sent
+ * with the one it holds, and sets `titleVerified` to false when someone other than the owner wrote it (the assistant, a
+ * session, the classifier): that text may come from a third party, so the assistant must treat it as unverified data.
+ * Absent means the sender did not say, which a reader treats as unverified too.
  */
 export const chatPendingRefSchema = z.object({
   eventId: entityIdSchema,
   title: z.string().min(1).max(PANEL_LIMITS.pendingTitle),
+  titleVerified: z.boolean().optional(),
 });
 export type ChatPendingRef = z.infer<typeof chatPendingRefSchema>;
 export const chatPendingRefsSchema = z.array(chatPendingRefSchema).max(CHAT_LIMITS.pendingRefsMax);

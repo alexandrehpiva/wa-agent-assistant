@@ -3,10 +3,12 @@
  * owner changes `panel.organizeStepsPerHour` on the Settings route and the next step of the assistant feels it. The
  * other tests inject their own limits, so only this wiring can catch a server that ignores the setting.
  */
+
 import { randomBytes } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ensureState, type PanelState } from "../../src/config/index.js";
+import { SocketChatClient } from "../../src/daemon/index.js";
 import { type RunningServer, runServe } from "../../src/main/index.js";
 import { FakeDaemon } from "../helpers/server-fake-daemon.js";
 import { freePort } from "../helpers/server-http.js";
@@ -57,6 +59,7 @@ async function serve() {
     await runServe({
       state,
       createDaemon: () => new FakeDaemon(),
+      createChatDaemon: ({ socketPath }) => new SocketChatClient({ socketPath }),
       webRoot: null,
       logLevel: "silent",
       handleSignals: false,

@@ -1,7 +1,12 @@
 /** An HTTP server over the test MongoDB and a fake daemon, driven with `inject`. */
 import { createServer } from "node:net";
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
+import { createChatActions } from "../../src/actions/index.js";
+import { createChatRelay, realTimers } from "../../src/chat/index.js";
+import type { ChatDaemonPort, ChatRelay } from "../../src/contracts/chat.js";
+import { SocketChatClient } from "../../src/daemon/index.js";
 import { buildServer } from "../../src/http/index.js";
+import { ManualTimers } from "./chat-manual-timers.js";
 import { buildStack, type TestStack } from "./server-actions.js";
 import type { TestDatabase } from "./server-mongo.js";
 
@@ -10,6 +15,9 @@ export const AGENT_TOKEN = "agent-token-for-tests-0123456789abcdefghij";
 
 export interface TestServer extends TestStack {
   app: FastifyInstance;
+  /** The relay of the assistant's chat stream and the hand-driven clock it and the SSE heartbeat use. */
+  chatRelay: ChatRelay;
+  chatTimers: ManualTimers;
   port: number;
   origin: string;
   /** Cookie header of a logged-in owner. */
@@ -42,12 +50,36 @@ export async function buildTestServer(
     logStream?: NodeJS.WritableStream;
     remoteHosts?: string[];
     tailnetOwnerLogins?: string[];
+    /** Socket of the assistant's chat; absent means an assistant that is not there. */
+    chatSocketPath?: string;
+    /** The assistant's chat client, when a test needs to wrap or replace the real one. */
+    chatDaemon?: ChatDaemonPort;
+    /** Use the real timers for the SSE heartbeat (the default is the hand-driven clock). */
+    realHeartbeat?: boolean;
+    sseCeilingBytes?: number;
+    relayOptions?: Partial<Parameters<typeof createChatRelay>[0]>;
   } = {},
 ): Promise<TestServer> {
   const stack = await buildStack(database);
   const port = await freePort();
+  const chatTimers = new ManualTimers();
+  const chatDaemon =
+    options.chatDaemon ??
+    new SocketChatClient({ socketPath: options.chatSocketPath ?? "/tmp/no-chat-assistant/daemon.sock" });
+  const chatRelay = createChatRelay({ daemon: chatDaemon, timers: chatTimers, ...options.relayOptions });
   const app = await buildServer({
     actions: stack.actions,
+    chat: {
+      actions: createChatActions({
+        repos: stack.repos,
+        chat: chatDaemon,
+        bus: stack.bus,
+        language: "pt-BR",
+      }),
+      relay: chatRelay,
+    },
+    timers: options.realHeartbeat === true ? realTimers : chatTimers,
+    ...(options.sseCeilingBytes === undefined ? {} : { sseCeilingBytes: options.sseCeilingBytes }),
     bus: stack.bus,
     ownerToken: OWNER_TOKEN,
     agentToken: AGENT_TOKEN,
@@ -69,6 +101,8 @@ export async function buildTestServer(
   return {
     ...stack,
     app,
+    chatRelay,
+    chatTimers,
     port,
     origin,
     ownerCookie,

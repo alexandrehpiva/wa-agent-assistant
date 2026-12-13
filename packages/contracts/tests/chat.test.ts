@@ -17,6 +17,7 @@ import {
   ChatEventType,
   chatApprovalDecisionBodySchema,
   chatCardSchema,
+  chatConnectionEventSchema,
   chatEventSchema,
   chatEventsStreamQuerySchema,
   chatFilePutQuerySchema,
@@ -28,6 +29,7 @@ import {
   chatPendingRefSchema,
   chatSearchInputSchema,
   chatSendInputSchema,
+  chatSseDataSchema,
   chatStateOutputSchema,
   chatStreamLineSchema,
   fileRefSchema,
@@ -96,6 +98,30 @@ describe("pending references (the owner points at a pending item while typing)",
     }));
     expect(chatSendInputSchema.safeParse({ ...sendBody, pendingRefs: refs }).success).toBe(false);
     expect(chatPendingRefSchema.safeParse({ eventId: "event-1", title: "" }).success).toBe(false);
+  });
+});
+
+describe("the authorship mark of a referenced title", () => {
+  it("Given a reference with and without the mark, When parsed, Then both are read and the mark is kept", () => {
+    const marked = { eventId: "event-1", title: "Answer Ana", titleVerified: false };
+    expect(roundTrip(chatPendingRefSchema, marked)).toEqual(marked);
+    expect(chatPendingRefSchema.parse({ eventId: "event-1", title: "Answer Ana" })).toEqual({
+      eventId: "event-1",
+      title: "Answer Ana",
+    });
+    expect(chatPendingRefSchema.safeParse({ ...marked, titleVerified: "no" }).success).toBe(false);
+  });
+});
+
+describe("the connection event of the panel", () => {
+  it("Given the panel connection event, When parsed with the SSE data schema, Then it is read next to assistant events", () => {
+    const down = { type: "chat.connection", at: 1_700_000_000_000, connected: false, reason: "unavailable" };
+    const up = { type: "chat.connection", at: 1_700_000_000_000, connected: true, reason: null };
+    expect(roundTrip(chatConnectionEventSchema, down)).toEqual(down);
+    expect(chatSseDataSchema.parse(up)).toEqual(up);
+    for (const ev of chatEvents) expect(chatSseDataSchema.parse(JSON.parse(JSON.stringify(ev)))).toEqual(ev);
+    expect(chatEventSchema.safeParse(up).success).toBe(false);
+    expect(chatConnectionEventSchema.safeParse({ ...down, reason: "tired" }).success).toBe(false);
   });
 });
 
