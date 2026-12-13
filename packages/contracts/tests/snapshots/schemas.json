@@ -469,6 +469,23 @@
       },
       "subjectId": {
         "type": ["string", "null"]
+      },
+      "pendingRefs": {
+        "default": [],
+        "maxItems": 5,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "eventId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": ["eventId"],
+          "additionalProperties": false
+        }
       }
     },
     "required": ["text"],
@@ -16187,6 +16204,12 @@
                   "titleBy": {
                     "type": "string",
                     "enum": ["owner", "assistant", "session", "classifier"]
+                  },
+                  "linkedOutgoingIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
@@ -16399,6 +16422,12 @@
               "titleBy": {
                 "type": "string",
                 "enum": ["owner", "assistant", "session", "classifier"]
+              },
+              "linkedOutgoingIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": ["title", "status", "openedAt", "doneAt", "doneBy"],
@@ -16740,6 +16769,12 @@
                     "titleBy": {
                       "type": "string",
                       "enum": ["owner", "assistant", "session", "classifier"]
+                    },
+                    "linkedOutgoingIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
@@ -19093,6 +19128,28 @@
       "runId": {
         "type": ["string", "null"]
       },
+      "pendingRefs": {
+        "default": [],
+        "maxItems": 5,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "eventId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": ["eventId", "title"],
+          "additionalProperties": false
+        }
+      },
       "createdAt": {
         "type": "integer",
         "minimum": -9007199254740991,
@@ -19657,6 +19714,12 @@
               "titleBy": {
                 "type": "string",
                 "enum": ["owner", "assistant", "session", "classifier"]
+              },
+              "linkedOutgoingIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
@@ -20169,6 +20232,37 @@
     },
     "required": ["gateId", "reason", "attemptsLeft", "expiresAt", "messageId"]
   },
+  "pendingRefInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "eventId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "required": ["eventId"],
+    "additionalProperties": false
+  },
+  "pendingRefSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "eventId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "required": ["eventId", "title"],
+    "additionalProperties": false
+  },
   "pendingSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -20213,6 +20307,12 @@
       "titleBy": {
         "type": "string",
         "enum": ["owner", "assistant", "session", "classifier"]
+      },
+      "linkedOutgoingIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
       }
     },
     "required": ["title", "status", "openedAt", "doneAt", "doneBy"],
@@ -37100,6 +37200,12 @@
                   "titleBy": {
                     "type": "string",
                     "enum": ["owner", "assistant", "session", "classifier"]
+                  },
+                  "linkedOutgoingIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": ["title", "status", "openedAt", "doneAt", "doneBy"]

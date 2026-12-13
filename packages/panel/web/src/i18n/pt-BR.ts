@@ -131,6 +131,7 @@ export const t = {
     doneHeading: "Concluídas",
     doneEmpty: "Nenhuma pendência concluída.",
     openedAt: (relative: string) => `Aberta ${relative}`,
+    linked: (n: number) => (n === 1 ? "Ligada a 1 mensagem sua" : `Ligada a ${n} mensagens suas`),
     doneAt: (relative: string, by: string) => `Concluída ${relative} (${by})`,
     doneAutomatically: (relative: string) => `Resolvida automaticamente ${relative}`,
     doneByOwner: "por você",
@@ -205,7 +206,28 @@ export const t = {
     failed: (reason: string) => `Não foi possível entregar: ${reason}`,
     failedNoReason: "Não foi possível entregar a mensagem.",
     unreachable: "Não foi possível falar com o painel. Tente de novo.",
-    hint: "Ctrl ou Cmd + Enter envia",
+    hint: "Ctrl ou Cmd + Enter envia. # referencia uma pendência.",
+    pendingButton: "Pendência",
+    pendingSearchLabel: "Buscar pendência aberta",
+    pendingListLabel: "Pendências abertas",
+    pendingLoading: "Carregando pendências",
+    pendingLoadError: "Não foi possível carregar as pendências.",
+    pendingEmpty: "Nenhuma pendência aberta.",
+    pendingNoMatch: "Nenhuma pendência combina com o que foi digitado.",
+    pendingNoSubject: "Sem assunto",
+    pendingOtherSubject: "Outro assunto",
+    pendingFound: (n: number) => countOf(n, "pendência encontrada", "pendências encontradas"),
+    pendingMore: (shown: number, total: number) => `Mostrando ${shown} de ${total}. Digite para filtrar.`,
+    pendingChipsLabel: "Pendências referenciadas",
+    pendingRemove: (title: string) => `Remover pendência: ${title}`,
+    pendingAdded: (title: string) => `Pendência adicionada: ${title}`,
+    pendingRemoved: (title: string) => `Pendência removida: ${title}`,
+    pendingLimit: (max: number) => `No máximo ${max} pendências por mensagem.`,
+    pendingDropped: (n: number) =>
+      n === 1
+        ? "Uma pendência de outro assunto foi removida."
+        : `${n} pendências de outros assuntos foram removidas.`,
+    pendingStale: "Uma das pendências não está mais aberta. Remova o chip dela e envie de novo.",
   },
 
   // Configurações: limites do assistente e ajustes do painel. Cada ajuste novo do registro ganha o seu texto em `keys`.

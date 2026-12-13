@@ -9,13 +9,13 @@ const SUBJECT_LIMIT = 200;
 export const UNPLACED_COUNT_LIMIT = 100;
 
 /** Subjects of one state, newest activity first. */
-export function useSubjects(state: "open" | "closed") {
+export function useSubjects(state: "open" | "closed", enabled = true) {
   const api = useApi();
   const fetcher = useCallback(async () => {
     const subjects = await api.listSubjects(state, SUBJECT_LIMIT);
     return [...subjects].sort((a: Subject, b: Subject) => b.lastActivityAt - a.lastActivityAt);
   }, [api, state]);
-  return useQuery(queryKeys.subjects(state), fetcher);
+  return useQuery(enabled ? queryKeys.subjects(state) : null, fetcher);
 }
 
 export function useSubject(id: string) {

@@ -23,7 +23,7 @@ import type {
   UndoDone,
   UndoPreview,
 } from "@wa-agent/contracts";
-import type { AskResponse, HealthResponse, MessageView } from "../contracts/api.js";
+import type { AskResponse, HealthResponse, MessageView, PendingRefInput } from "../contracts/api.js";
 import type {
   Actor,
   ChangeView,
@@ -115,7 +115,11 @@ export interface Actions {
   applyProposal(proposalId: string, body: ProposalApplyBody): Promise<BatchResponse>;
   rejectProposal(proposalId: string): Promise<Proposal>;
   messageOf(eventId: string, before: number, after: number): Promise<MessageView[]>;
-  askAssistant(text: string, subjectId: string | null): Promise<AskResponse>;
+  askAssistant(
+    text: string,
+    subjectId: string | null,
+    pendingRefs?: readonly PendingRefInput[],
+  ): Promise<AskResponse>;
   agentPostEvent(
     body: AgentEventBody,
     actor: Extract<OrganizeActor, "assistant" | "session">,
@@ -178,7 +182,7 @@ export function createActions(deps: ActionDeps): Actions {
     applyProposal: (proposalId, body) => applyProposalAction(context, proposalId, body),
     rejectProposal: (proposalId) => rejectProposalAction(context, proposalId),
     messageOf: (eventId, before, after) => messageOf(context, eventId, before, after),
-    askAssistant: (text, subjectId) => askAssistant(context, text, subjectId),
+    askAssistant: (text, subjectId, pendingRefs) => askAssistant(context, text, subjectId, pendingRefs),
     agentPostEvent: (body, actor) => agentPostEvent(context, body, actor),
     listViews: (query) => listViews(context, query),
     getView: (id) => getView(context, id),

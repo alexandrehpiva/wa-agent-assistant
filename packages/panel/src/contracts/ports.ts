@@ -257,6 +257,12 @@ export interface EventRepository {
   /** Pending items finished at or after `since` (epoch ms), most recently finished first. */
   recentlyDone(since: number, limit: number): Promise<PanelEvent[]>;
   countOpenPendings(subjectId: string): Promise<number>;
+  /**
+   * Records that an outgoing message references the pending item of this event: its id is added to
+   * `pending.linkedOutgoingIds` once, whatever the status of the item. Not an organization change, so it has no
+   * history entry. Does nothing when the event has no pending item.
+   */
+  linkOutgoing(eventId: string, outgoingId: string): Promise<void>;
 }
 
 export interface ViewRepository {

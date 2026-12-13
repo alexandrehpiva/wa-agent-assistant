@@ -242,6 +242,13 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
     async countOpenPendings(subjectId) {
       return countOpen(subjectId);
     },
+    async linkOutgoing(id, outgoingId) {
+      const event = requireEvent(id);
+      if (event.pending === null) return;
+      const linked = event.pending.linkedOutgoingIds ?? [];
+      if (linked.includes(outgoingId)) return;
+      events.set(id, { ...event, pending: { ...event.pending, linkedOutgoingIds: [...linked, outgoingId] } });
+    },
   };
 
   const ingestRepo: IngestStateRepository = {

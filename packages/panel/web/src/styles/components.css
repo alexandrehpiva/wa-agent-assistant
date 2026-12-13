@@ -666,6 +666,137 @@
   max-height: 30vh;
 }
 
+.composer-field {
+  position: relative;
+}
+
+.composer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+/* Pending items referenced in the message: chips above the box and the list that offers them */
+.pending-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 auto 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding-left: 12px;
+  border-radius: 999px;
+  background: var(--attention-soft);
+  color: var(--attention);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.pending-chip-title {
+  min-width: 0;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pending-chip-remove {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.pending-chip-remove:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.08);
+}
+
+.pending-picker {
+  position: relative;
+}
+
+.pending-picker-button {
+  min-height: 44px;
+}
+
+.pending-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(50vh, 360px);
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.pending-pop-hash {
+  bottom: calc(100% + 4px);
+}
+
+.pending-search {
+  min-height: 44px;
+}
+
+.pending-list-note {
+  padding: 6px 4px;
+  color: var(--ink-faint);
+  font-size: var(--text-sm);
+}
+
+.pending-group {
+  display: block;
+  padding: 8px 8px 2px;
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.pending-option {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.pending-option[data-active="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.pending-linked {
+  color: var(--ink-faint);
+}
+
 .composer-foot {
   display: flex;
   justify-content: space-between;

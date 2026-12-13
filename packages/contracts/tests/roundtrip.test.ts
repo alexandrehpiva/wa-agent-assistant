@@ -64,7 +64,11 @@ const cases: ReadonlyArray<readonly [string, z.ZodType, unknown]> = [
   ["panelHealthSchema", panelHealthSchema, { ok: true }],
   ["eventFilterSchema", eventFilterSchema, "pending_open"],
   ["subjectPatchSchema", subjectPatchSchema, { title: "New title", state: "closed" }],
-  ["askBodySchema", askBodySchema, { text: "Status?", subjectId: null }],
+  [
+    "askBodySchema",
+    askBodySchema,
+    { text: "Status?", subjectId: null, pendingRefs: [{ eventId: "event-1" }] },
+  ],
   [
     "agentEventBodySchema",
     agentEventBodySchema,
@@ -132,6 +136,38 @@ describe("contract schemas: strict records refuse what they do not know", () => 
 
   it("Given an empty patch, When parsed, Then it is refused", () => {
     expect(subjectPatchSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("contract schemas: pending references", () => {
+  it("Given an outgoing message stored before pendingRefs existed, When read, Then it has no references", () => {
+    const { pendingRefs: _refs, ...old } = outgoing;
+    expect(outgoingSchema.parse(old).pendingRefs).toEqual([]);
+  });
+
+  it("Given an ask body without references, When parsed, Then they default to none", () => {
+    expect(askBodySchema.parse({ text: "Status?" }).pendingRefs).toEqual([]);
+  });
+
+  it("Given an ask body with a title in a reference, When parsed, Then it is refused (the title comes from the panel)", () => {
+    const body = { text: "x", pendingRefs: [{ eventId: "e1", title: "Forged" }] };
+    expect(askBodySchema.safeParse(body).success).toBe(false);
+  });
+
+  it("Given more than five references, When parsed, Then the ask body and the outgoing record are refused", () => {
+    const six = Array.from({ length: 6 }, (_, index) => ({ eventId: `e${index}` }));
+    expect(askBodySchema.safeParse({ text: "x", pendingRefs: six }).success).toBe(false);
+    const stored = six.map((ref) => ({ ...ref, title: "t" }));
+    expect(outgoingSchema.safeParse({ ...outgoing, pendingRefs: stored }).success).toBe(false);
+  });
+
+  it("Given a pending item linked to messages, When it crosses JSON, Then the strict and the tolerant event keep the link", () => {
+    const linked = {
+      ...event,
+      pending: { ...(event.pending as NonNullable<typeof event.pending>), linkedOutgoingIds: ["out-1"] },
+    };
+    expect(roundTrip(eventSchema, linked)).toEqual(linked);
+    expect(roundTrip(panelEventSchema, linked).pending?.linkedOutgoingIds).toEqual(["out-1"]);
   });
 });
 

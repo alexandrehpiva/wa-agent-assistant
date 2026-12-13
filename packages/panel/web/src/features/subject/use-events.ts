@@ -2,18 +2,25 @@ import { useCallback, useRef, useState } from "react";
 import type { PanelEvent } from "../../api/types.js";
 import { useApi, useCache } from "../../data/context.js";
 import type { EventPage } from "../../data/event-patches.js";
-import { queryKeys } from "../../data/keys.js";
+import { ALL_SUBJECTS_SCOPE, queryKeys } from "../../data/keys.js";
 import { useQuery } from "../../data/use-query.js";
 
 const PAGE_SIZE = 30;
 const REFRESH_LIMIT = 200;
 const PENDING_LIMIT = 200;
 
-/** Pending items of a scope (a subject id or `none`), open or done. Pass `enabled=false` to skip the query. */
+/**
+ * Pending items of a scope (a subject id, `none`, or `ALL_SUBJECTS_SCOPE` for every subject), open or done. Pass
+ * `enabled=false` to skip the query.
+ */
 export function usePendingEvents(scope: string, variant: "pending_open" | "pending_done", enabled = true) {
   const api = useApi();
   const fetcher = useCallback(async (): Promise<EventPage> => {
-    const events = await api.listEvents({ subjectId: scope, filter: variant, limit: PENDING_LIMIT });
+    const events = await api.listEvents({
+      ...(scope === ALL_SUBJECTS_SCOPE ? {} : { subjectId: scope }),
+      filter: variant,
+      limit: PENDING_LIMIT,
+    });
     return { events, hasMore: false };
   }, [api, scope, variant]);
   return useQuery(enabled ? queryKeys.events(scope, variant) : null, fetcher);
