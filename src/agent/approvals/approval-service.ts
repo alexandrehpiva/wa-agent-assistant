@@ -750,6 +750,7 @@ export class DefaultApprovalService implements ApprovalService {
         audit,
         summarized.redactions,
         decision,
+        tainted,
       );
     }
 
@@ -794,6 +795,7 @@ export class DefaultApprovalService implements ApprovalService {
     audit: { runId: string; toolUseId: string; toolName: string; tier: Tier },
     redactions: number,
     decision: Promise<ApprovalDecision>,
+    tainted: boolean,
   ): Promise<ApprovalDecision> {
     const entry = this.entries.get(id);
     if (!entry) return decision;
@@ -831,6 +833,10 @@ export class DefaultApprovalService implements ApprovalService {
       summary: record.summary,
       destination,
       expiresAt: record.expiresAt,
+      // The same facts the WhatsApp card words as notes: the chat words them from its own catalog.
+      thirdPartyContext: tainted,
+      delegatedSession: req.context?.delegatedSessionId !== undefined,
+      strictRoute: entry.strictRoute,
     });
     return decision;
   }

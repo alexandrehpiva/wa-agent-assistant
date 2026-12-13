@@ -485,6 +485,7 @@ export class WebTurn implements ChatTurnPort {
           expiresAt: event.expiresAt,
           state: "pending",
           via: null,
+          ...warningsOf(event),
         },
       });
       record.messageId = receipt.messageId;
@@ -503,6 +504,7 @@ export class WebTurn implements ChatTurnPort {
       expiresAt: event.expiresAt,
       state: "pending",
       via: null,
+      ...warningsOf(event),
     });
     this.scheduleFallback(record);
   }
@@ -633,4 +635,17 @@ export function bindWebChannelHost(host: WebChannelHost | null): void {
 /** The host of the running assistant, or `null` while it is not running (the web channel then refuses). */
 export function liveWebChannelHost(): WebChannelHost | null {
   return bound;
+}
+
+/** The warnings of an approval card, only those that are on (an absent field reads as off). */
+function warningsOf(event: {
+  thirdPartyContext?: boolean;
+  delegatedSession?: boolean;
+  strictRoute?: boolean;
+}): { thirdPartyContext?: true; delegatedSession?: true; strictRoute?: true } {
+  return {
+    ...(event.thirdPartyContext ? { thirdPartyContext: true as const } : {}),
+    ...(event.delegatedSession ? { delegatedSession: true as const } : {}),
+    ...(event.strictRoute ? { strictRoute: true as const } : {}),
+  };
 }

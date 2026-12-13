@@ -358,6 +358,15 @@
             "type": "null"
           }
         ]
+      },
+      "thirdPartyContext": {
+        "type": "boolean"
+      },
+      "delegatedSession": {
+        "type": "boolean"
+      },
+      "strictRoute": {
+        "type": "boolean"
       }
     },
     "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -1042,6 +1051,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -8075,6 +8093,15 @@
                 "type": "null"
               }
             ]
+          },
+          "thirdPartyContext": {
+            "type": "boolean"
+          },
+          "delegatedSession": {
+            "type": "boolean"
+          },
+          "strictRoute": {
+            "type": "boolean"
           }
         },
         "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -8465,6 +8492,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -8790,6 +8826,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -9280,6 +9325,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -10874,6 +10928,15 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "thirdPartyContext": {
+                        "type": "boolean"
+                      },
+                      "delegatedSession": {
+                        "type": "boolean"
+                      },
+                      "strictRoute": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -11174,6 +11237,15 @@
                       "type": "null"
                     }
                   ]
+                },
+                "thirdPartyContext": {
+                  "type": "boolean"
+                },
+                "delegatedSession": {
+                  "type": "boolean"
+                },
+                "strictRoute": {
+                  "type": "boolean"
                 }
               },
               "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -11512,6 +11584,15 @@
                       "type": "null"
                     }
                   ]
+                },
+                "thirdPartyContext": {
+                  "type": "boolean"
+                },
+                "delegatedSession": {
+                  "type": "boolean"
+                },
+                "strictRoute": {
+                  "type": "boolean"
                 }
               },
               "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -11939,6 +12020,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -12334,6 +12424,15 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "thirdPartyContext": {
+                        "type": "boolean"
+                      },
+                      "delegatedSession": {
+                        "type": "boolean"
+                      },
+                      "strictRoute": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -13413,6 +13512,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -14297,6 +14405,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "thirdPartyContext": {
+                              "type": "boolean"
+                            },
+                            "delegatedSession": {
+                              "type": "boolean"
+                            },
+                            "strictRoute": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -14631,6 +14748,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "thirdPartyContext": {
+                              "type": "boolean"
+                            },
+                            "delegatedSession": {
+                              "type": "boolean"
+                            },
+                            "strictRoute": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -15130,6 +15256,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "thirdPartyContext": {
+                              "type": "boolean"
+                            },
+                            "delegatedSession": {
+                              "type": "boolean"
+                            },
+                            "strictRoute": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -16532,6 +16667,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -16857,6 +17001,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -17347,6 +17500,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -21138,6 +21300,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -21516,6 +21687,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]

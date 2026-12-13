@@ -160,6 +160,20 @@ export const approvalCardSchema = z.object({
   expiresAt: epochMsSchema,
   state: z.enum(CHAT_APPROVAL_STATES),
   via: z.enum(CHAT_APPROVAL_VIAS).nullable(),
+  /**
+   * The warnings the card of the same request carries on WhatsApp, as data: the panel words them from its catalog.
+   * Absent reads as false (a card written before they existed, or by a client that does not set them).
+   * `thirdPartyContext`: the turn read text written by third parties (a document, a photo, a forwarded message), so
+   * the request may have been steered by it.
+   */
+  thirdPartyContext: z.boolean().optional(),
+  /** The request comes from a session the assistant delegated the work to, not from the assistant's own turn. */
+  delegatedSession: z.boolean().optional(),
+  /**
+   * On WhatsApp this request is only accepted when the owner quotes its message (the turn read third parties, or the
+   * request is delegated). The buttons of the card are bound to this exact request, so they stand for that quote.
+   */
+  strictRoute: z.boolean().optional(),
 });
 export type ApprovalCard = z.infer<typeof approvalCardSchema>;
 

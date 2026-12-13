@@ -120,6 +120,10 @@ export type TurnEvent =
       /** Set on `resolved`: how it ended and where. `via` is `null` when nobody decided (expired). */
       state: ChatApprovalState;
       via: ChatApprovalVia | null;
+      /** Set on `requested`: the warnings the WhatsApp card of the same request carries, as data. */
+      thirdPartyContext?: boolean;
+      delegatedSession?: boolean;
+      strictRoute?: boolean;
     }
   | {
       kind: "gate";

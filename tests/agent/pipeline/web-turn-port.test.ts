@@ -9,7 +9,16 @@ import { counterAt, hotp } from "../../../src/secrets/totp.js";
 import { MAX_FAILED_ATTEMPTS, MemoryTotpStateStore, TotpGate } from "../../../src/secrets/totp-gate.js";
 import { FakeSeedKeychain } from "../../helpers/fake-keychain.js";
 import { candidate, flush } from "./helpers.js";
-import { askDuringTurn, depsOf, request, settle, setup, webTurnOf } from "./web-turn-fixture.js";
+import {
+  askDuringTurn,
+  depsOf,
+  request,
+  SEND,
+  sendToAlice,
+  settle,
+  setup,
+  webTurnOf,
+} from "./web-turn-fixture.js";
 
 const SEED = Buffer.from("synthetic-seed-0001!!", "ascii").subarray(0, 20);
 
@@ -301,6 +310,26 @@ describe("approval by button (AC-C-17 to 20)", () => {
       state: "approved",
       via: "whatsapp",
     });
+  });
+
+  it("Given a turn that read third-party text, when it asks, then the card in the chat carries the warnings as data", async () => {
+    const s = setup();
+    const turn = webTurnOf(s);
+    turn.setPresence(1, s.h.clock.now());
+    s.h.runner.hold = true;
+    turn.submit(request("send it", "m-ask"));
+    await settle(s);
+    const runId = s.h.runner.requests[0]?.runId as string;
+    s.runs.start(runId, true);
+    s.runs.see(runId, "tu-1", SEND, sendToAlice);
+    void s.service.request({ runId, toolUseId: "tu-1", toolName: SEND, input: sendToAlice });
+    await flush();
+
+    const card = s.web.items.find((item) => item.kind === "card");
+    expect(card).toMatchObject({
+      card: { kind: "approval", state: "pending", thirdPartyContext: true, strictRoute: true },
+    });
+    expect(card).not.toMatchObject({ card: { delegatedSession: true } });
   });
 
   it("Given a tab is open, when nobody answers for approvalFallbackSec, then the card goes to WhatsApp", async () => {
