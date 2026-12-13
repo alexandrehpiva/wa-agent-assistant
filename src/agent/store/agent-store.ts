@@ -115,7 +115,7 @@ export interface TurnStatRow {
 }
 
 /** Trigger kinds that are not turns of the owner's conversation, so the duty measurement leaves them out. */
-const NON_TURN_TRIGGERS = ["transcript_fix", "group_reply", "card_reply"] as const;
+const NON_TURN_TRIGGERS = ["transcript_fix", "group_reply", "card_reply", "context_summary"] as const;
 
 /** A row of `agent_run_tools` read back. */
 export interface RunToolRow {
@@ -1250,13 +1250,14 @@ export class SqliteAgentStore implements AgentStoreEx {
             .prepare("SELECT * FROM agent_runs ORDER BY started_at DESC, rowid DESC LIMIT ?")
             .all(limit) as Row[]
         ).map(runFromRow),
-      // A transcription correction is not a request: it does not count toward the hourly ceiling (its cost counts in the daily one).
+      // A transcription correction or a continuity summary is not a request: it does not count toward the hourly ceiling
+      // (its cost counts in the daily one).
       countSince: (since) =>
         Number(
           (
             db
               .prepare(
-                "SELECT COUNT(*) AS n FROM agent_runs WHERE started_at >= ? AND trigger_kind != 'transcript_fix'",
+                "SELECT COUNT(*) AS n FROM agent_runs WHERE started_at >= ? AND trigger_kind NOT IN ('transcript_fix', 'context_summary')",
               )
               .get(since) as Row
           ).n,

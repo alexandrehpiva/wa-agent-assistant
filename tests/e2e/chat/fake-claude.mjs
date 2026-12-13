@@ -19,6 +19,9 @@
  * - `sleep`: ms.
  * - `hang`: true  waits until the process is stopped (Stop, restart).
  * - `fail`: `{ text }`  ends the run with an error result.
+ * `scenario.contextTokens` (number) makes the stream report that many tokens in the last assistant message and a
+ * window of `scenario.contextWindow` (default 200000) in the result, as the real stream does, so the assistant can
+ * read how full the context is.
  * `{{approval}}`, `{{session}}` and `{{prompt}}` are replaced in every string.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -53,7 +56,13 @@ const runToken = waEnv.WA_RUN_TOKEN ?? permEnv.WA_RUN_TOKEN ?? "";
 const stateDir = waEnv.WA_AGENT_HOME ?? permEnv.WA_AGENT_HOME ?? "";
 
 const scenario = JSON.parse(readFileSync(join(here, "scenario.json"), "utf8"));
-const rule = (scenario.rules ?? []).find((r) => ownerText.includes(r.match));
+// A rule matches the owner's request blocks (`match`) or, for a turn that has none (the summarizing turn of a
+// rotation), a piece of the whole prompt (`promptMatch`).
+const rule = (scenario.rules ?? []).find((r) =>
+  r.promptMatch === undefined
+    ? r.match !== undefined && ownerText.includes(r.match)
+    : prompt.includes(r.promptMatch),
+);
 const steps = rule ? rule.steps : (scenario.default ?? [{ say: { text: "ok" } }]);
 
 appendFileSync(
@@ -126,6 +135,11 @@ emit({
   permissionMode: "default",
 });
 
+const usageOf = () =>
+  scenario.contextTokens === undefined
+    ? {}
+    : { model: "claude-sonnet-5-5", usage: { input_tokens: scenario.contextTokens, output_tokens: 0 } };
+
 let messages = 0;
 let toolSeq = 0;
 let finalText = "";
@@ -158,7 +172,10 @@ async function say({ text, chunks = 4, chunkMs = 40 }) {
     emit({ type: "stream_event", event: { type: "content_block_stop", index: 0 } });
     emit({ type: "stream_event", event: { type: "message_stop" } });
   }
-  emit({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: full }] } });
+  emit({
+    type: "assistant",
+    message: { role: "assistant", content: [{ type: "text", text: full }], ...usageOf() },
+  });
 }
 
 function toolUse(name, input) {
@@ -243,5 +260,8 @@ emit({
   permission_denials: [],
   terminal_reason: "completed",
   stop_reason: "end_turn",
+  ...(scenario.contextTokens === undefined
+    ? {}
+    : { modelUsage: { "claude-sonnet-5-5": { contextWindow: scenario.contextWindow ?? 200000 } } }),
 });
 process.exit(0);

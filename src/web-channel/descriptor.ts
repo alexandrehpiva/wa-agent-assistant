@@ -6,10 +6,10 @@
  * when it starts; without one they fail closed. Every output is read through the contract schema before it leaves, so
  * what the panel gets is exactly what the contract says.
  *
- * The file routes (list, link, cleanup, the upload and download streams) and the pin routes are served here; the summary
- * routes are reserved for phase 6. `RESERVED_CHAT_RPC` keeps their names so nothing else takes them; a test fails if a
- * contract method is neither served nor reserved. The module declares one tool for the model, `wa_chat_send_file`, which
- * only a turn of the chat may use.
+ * The file routes (list, link, cleanup, the upload and download streams), the pin routes and the summary routes are
+ * served here. `RESERVED_CHAT_RPC` keeps the names of contract methods the module does not serve yet so nothing else
+ * takes them; a test fails if a contract method is neither served nor reserved. The module declares one tool for the
+ * model, `wa_chat_send_file`, which only a turn of the chat may use.
  */
 import {
   CHAT_LIMITS,
@@ -50,11 +50,7 @@ function service(): WebChannelService {
 export const WEB_CHANNEL_ACTORS = ["cli"] as const;
 
 /** Methods of the contract that this module reserves and does not serve yet. */
-export const RESERVED_CHAT_RPC: readonly ChatRpcMethod[] = [
-  CHAT_RPC.summaryGet,
-  CHAT_RPC.summarySet,
-  CHAT_RPC.summaryClear,
-];
+export const RESERVED_CHAT_RPC: readonly ChatRpcMethod[] = [];
 
 const route = <M extends ChatRpcMethod>(
   method: M,
@@ -85,6 +81,9 @@ const rpcRoutes: Record<string, ModuleRpcRoute> = Object.fromEntries([
   served(CHAT_RPC.gateSubmit, (input) => service().submitGateCode(input)),
   served(CHAT_RPC.newConversation, () => service().newConversation()),
   served(CHAT_RPC.presence, (input) => service().presence(input)),
+  served(CHAT_RPC.summaryGet, () => service().summaryGet()),
+  served(CHAT_RPC.summarySet, (input) => service().summarySet(input)),
+  served(CHAT_RPC.summaryClear, () => service().summaryClear()),
   served(CHAT_RPC.pin, (input) => service().pin(input)),
   served(CHAT_RPC.unpin, (input) => service().unpin(input)),
   served(CHAT_RPC.fileList, (input) => service().fileList(input)),

@@ -31,6 +31,7 @@ import {
   type ChatSearchQuery,
   type ChatSendInput,
   type ChatStateOutput,
+  type ChatSummaryOutput,
   type FileRef,
   PanelErrorCode,
 } from "@wa-agent/contracts";
@@ -81,6 +82,12 @@ export interface ChatActions {
   newConversation(): Promise<ChatNewConversationOutput>;
   pin(messageId: string): Promise<ChatPinOutput>;
   unpin(messageId: string): Promise<ChatPinOutput>;
+  /** The continuity summary: `{ summary: null }` when the conversation has none. */
+  summary(): Promise<ChatSummaryOutput>;
+  /** The owner's correction, saved as written (the assistant bounds its size). */
+  setSummary(text: string): Promise<ChatSummaryOutput>;
+  /** The next rotation then starts without a summary. */
+  clearSummary(): Promise<ChatSummaryOutput>;
   /** Streams one uploaded file to the assistant; no byte stays in the panel. */
   uploadFile(name: string, body: AsyncIterable<Uint8Array>): Promise<FileRef>;
   listFiles(query: ChatFilesQuery): Promise<ChatFileListOutput>;
@@ -204,6 +211,9 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     newConversation: () => call(() => chat.newConversation()),
     pin: (messageId) => call(() => chat.pin(messageId)),
     unpin: (messageId) => call(() => chat.unpin(messageId)),
+    summary: () => call(() => chat.summaryGet()),
+    setSummary: (text) => call(() => chat.summarySet({ text })),
+    clearSummary: () => call(() => chat.summaryClear()),
     uploadFile: async (name, body) => (await call(() => chat.putFile(name, body))).file,
     listFiles: (query) =>
       call(() =>

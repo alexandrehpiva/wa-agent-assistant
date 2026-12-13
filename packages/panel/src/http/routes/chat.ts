@@ -11,6 +11,7 @@ import {
   chatMessagesPostBodySchema,
   chatMessagesQuerySchema,
   chatSearchQuerySchema,
+  chatSummaryPutBodySchema,
 } from "@wa-agent/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -69,6 +70,12 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   app.delete(CHAT_ROUTES.unpin.path, OWNER_ONLY, async (request) =>
     actions.unpin(idParams.parse(request.params).id),
   );
+
+  app.get(CHAT_ROUTES.summaryGet.path, OWNER_ONLY, async () => actions.summary());
+  app.put(CHAT_ROUTES.summaryPut.path, OWNER_ONLY, async (request) =>
+    actions.setSummary(chatSummaryPutBodySchema.parse(request.body).text),
+  );
+  app.delete(CHAT_ROUTES.summaryDelete.path, OWNER_ONLY, async () => actions.clearSummary());
 
   // The upload is read from the raw request and handed on as it arrives: no byte of the file is kept here.
   app.post(CHAT_ROUTES.filesPost.path, OWNER_ONLY, async (request, reply) => {

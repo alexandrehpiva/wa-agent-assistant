@@ -176,7 +176,10 @@ export const turnFailedEventSchema = event(ChatEventType.TurnFailed, {
   reason: z.enum(CHAT_TURN_FAIL_REASONS),
 });
 
-/** The session was replaced; `summaryAt` is when the new summary was written, or `null` when there is none. */
+/**
+ * The session was replaced. `summaryAt` is when a new summary was written at this rotation, or `null` when none was
+ * (`/new`, or the summarizing turn failed): the summary the conversation already had, if any, is `chatState.summary`.
+ */
 export const contextRotatedEventSchema = event(ChatEventType.ContextRotated, {
   summaryAt: epochMsSchema.nullable(),
 });

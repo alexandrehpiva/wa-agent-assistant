@@ -340,6 +340,7 @@ export class SpawnAgentCliRunner implements ClaudeRunner {
           costUsdDelta: parsed ? Math.max(0, total - previousTotal) : 0,
           costUsdTotal: total,
           permissionDenials: parsed?.permissionDenials ?? [],
+          ...(parsed?.contextPercent != null ? { contextPercent: parsed.contextPercent } : {}),
           ...(failure
             ? {
                 failure: failure.failure,

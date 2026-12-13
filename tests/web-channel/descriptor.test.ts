@@ -117,6 +117,9 @@ const VALID_INPUT: Record<string, unknown> = {
   [CHAT_RPC.gateSubmit]: { gateId: "g1", code: "123456" },
   [CHAT_RPC.newConversation]: {},
   [CHAT_RPC.presence]: { openTabs: 1 },
+  [CHAT_RPC.summaryGet]: {},
+  [CHAT_RPC.summarySet]: { text: "Corrected summary" },
+  [CHAT_RPC.summaryClear]: {},
   get [CHAT_RPC.pin]() {
     return { messageId: seededMessageId };
   },
@@ -137,9 +140,10 @@ describe("the route table", () => {
     expect(Object.keys(VALID_INPUT).sort()).toEqual([...SERVED_CHAT_RPC].sort());
   });
 
-  it("Given the reserved names, when listing them, then they are the summary routes of a later phase", () => {
-    expect([...RESERVED_CHAT_RPC].sort()).toEqual(
-      [CHAT_RPC.summaryGet, CHAT_RPC.summarySet, CHAT_RPC.summaryClear].sort(),
+  it("Given the summary routes, when listing the reserved names, then none is left: the contract is served whole", () => {
+    expect([...RESERVED_CHAT_RPC]).toEqual([]);
+    expect(SERVED_CHAT_RPC).toEqual(
+      expect.arrayContaining([CHAT_RPC.summaryGet, CHAT_RPC.summarySet, CHAT_RPC.summaryClear]),
     );
   });
 

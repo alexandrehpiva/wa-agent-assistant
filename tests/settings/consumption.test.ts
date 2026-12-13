@@ -93,6 +93,52 @@ async function resumesAfter(
   return h.runner.requests.at(-1)?.resume === true;
 }
 
+/**
+ * What the pipeline does with a conversation that goes past its limit once the key moved: whether the next turn
+ * resumes, how many summarizing turns ran, and the size of what the new session was given. WhatsApp is used (the
+ * summary is on there for these probes), the model is the scripted one and answers the summary with `summaryChars`.
+ */
+async function rotationWith(
+  key: string,
+  value: number | null,
+  scenario: { turns: number; percent?: number; summaryChars?: number },
+): Promise<unknown> {
+  const h = createHarness({
+    config: {
+      limits: { runsPerHour: 1000, repliesPerMinute: 1000 },
+      ...(scenario.percent === undefined ? { session: { rotateAfterTurns: 40 } } : {}),
+    },
+  });
+  applyLive(
+    h.config,
+    "assistant.continuity.inWhatsapp",
+    key === "assistant.continuity.inWhatsapp" ? value : 1,
+  );
+  applyLive(h.config, key, value);
+  for (let i = 0; i < scenario.turns; i += 1) {
+    if (scenario.percent !== undefined) h.runner.enqueue({ contextPercent: scenario.percent });
+    await h.send(candidate({ text: `request number ${i}` }, h.clock.now()));
+    await h.drain();
+  }
+  h.runner.enqueue({
+    text: "we agreed to pay the invoice on friday. ".repeat(Math.ceil((scenario.summaryChars ?? 200) / 39)),
+  });
+  await h.send(candidate({ text: "the last request" }, h.clock.now()));
+  await h.drain();
+  const requests = h.runner.requests;
+  const summarizing = requests.findIndex((request) => request.prompt.includes("<conversation_log>"));
+  // The turn right after the summarizing one is the one that reaches the new session; with none, the last turn.
+  const turn =
+    summarizing === -1
+      ? requests.filter((request) => request.prompt.includes("the last request")).at(-1)
+      : requests[summarizing + 1];
+  return {
+    resumed: turn?.resume === true,
+    summarized: summarizing !== -1,
+    promptChars: turn?.prompt.length ?? 0,
+  };
+}
+
 function refused(limiter: SelfSendRateLimiter): boolean {
   try {
     limiter.check();
@@ -259,6 +305,14 @@ const PROBES: Readonly<Record<string, Probe>> = {
     fileStoreWith("assistant.webChannel.fileQuotaGb", value, pdfBytes(1000), { size: GIB }),
   "assistant.webChannel.fileWarnPercent": (value) =>
     fileStoreWith("assistant.webChannel.fileWarnPercent", value, pdfBytes(1000), { size: 3 * GIB }),
+  "assistant.session.rotateAtContextPercent": (value) =>
+    rotationWith("assistant.session.rotateAtContextPercent", value, { turns: 2, percent: 62 }),
+  "assistant.continuity.recentMessages": (value) =>
+    rotationWith("assistant.continuity.recentMessages", value, { turns: 40 }),
+  "assistant.continuity.maxSummaryChars": (value) =>
+    rotationWith("assistant.continuity.maxSummaryChars", value, { turns: 40, summaryChars: 9000 }),
+  "assistant.continuity.inWhatsapp": (value) =>
+    rotationWith("assistant.continuity.inWhatsapp", value, { turns: 40 }),
   "assistant.alerts.planUsagePercent": (value) => alertsSaid("assistant.alerts.planUsagePercent", value, 0),
   "assistant.alerts.dailyTurns": (value) => alertsSaid("assistant.alerts.dailyTurns", value, 30),
 };
@@ -270,14 +324,9 @@ const PROBES: Readonly<Record<string, Probe>> = {
  * built are a Settings field that does nothing.
  */
 const AWAITING_CONSUMER: Readonly<Record<string, string>> = {
-  "assistant.session.rotateAtContextPercent":
-    "the rotation trigger on the context usage a turn reports (phase 6)",
-  "assistant.continuity.recentMessages": "the literal messages the new session receives (phase 6)",
-  "assistant.continuity.maxSummaryChars": "the cut of the generated summary (phase 6)",
-  "assistant.continuity.inWhatsapp": "the summary also applied to the WhatsApp conversation (phase 6)",
   "assistant.webChannel.approvalFallbackSec": "the approval card that also goes to WhatsApp (phase 4)",
 };
-const MAX_AWAITING = 5;
+const MAX_AWAITING = 1;
 
 function entriesOfTheAssistant(): SettingEntry[] {
   return ASSISTANT_SETTING_KEYS.flatMap((key) => {

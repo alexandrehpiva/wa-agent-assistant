@@ -254,3 +254,76 @@ describe("StreamParser with partial messages (recorded shape of `--include-parti
     expect(parser.state.partialDeltas).toBe(1);
   });
 });
+
+describe("StreamParser context use", () => {
+  const assistant = (usage: unknown, model = "model-a", parent: string | null = null) =>
+    JSON.stringify({
+      type: "assistant",
+      parent_tool_use_id: parent,
+      message: { model, content: [{ type: "text", text: "hi" }], usage },
+    });
+  const result = (modelUsage: unknown) =>
+    JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok", modelUsage });
+
+  it("Given the usage of the last message and the window of its model, When the result arrives, Then the percent is the share of the window", () => {
+    const stream = [
+      assistant({
+        input_tokens: 10,
+        cache_read_input_tokens: 40_000,
+        cache_creation_input_tokens: 5_000,
+        output_tokens: 990,
+      }),
+      result({ "model-a": { contextWindow: 200_000 } }),
+    ].join("\n");
+
+    const { state } = parse(`${stream}\n`);
+
+    expect(state.result?.contextPercent).toBe(23);
+  });
+
+  it("Given tool calls before the answer, When the result arrives, Then only the last message of the main thread sizes the context", () => {
+    const stream = [
+      assistant({ input_tokens: 1000, output_tokens: 10 }),
+      assistant({ input_tokens: 9_000, output_tokens: 10 }, "model-a", "toolu_sub"),
+      assistant({ input_tokens: 2000, output_tokens: 20 }),
+      result({ "model-a": { contextWindow: 10_000 } }),
+    ].join("\n");
+
+    const { state } = parse(`${stream}\n`);
+
+    expect(state.result?.contextPercent).toBe(20.2);
+  });
+
+  it("Given several models in the result, When one of them answered the last message, Then its own window is used", () => {
+    const stream = [
+      assistant({ input_tokens: 500 }, "small"),
+      result({ big: { contextWindow: 1_000_000 }, small: { contextWindow: 1000 } }),
+    ].join("\n");
+
+    expect(parse(`${stream}\n`).state.result?.contextPercent).toBe(50);
+  });
+
+  it("Given a window smaller than the use, When the result arrives, Then the percent stops at 100", () => {
+    const stream = [assistant({ input_tokens: 5000 }), result({ "model-a": { contextWindow: 1000 } })].join(
+      "\n",
+    );
+
+    expect(parse(`${stream}\n`).state.result?.contextPercent).toBe(100);
+  });
+
+  it.each([
+    ["no usage on the message", [assistant(undefined), result({ "model-a": { contextWindow: 1000 } })]],
+    ["no per-model usage in the result", [assistant({ input_tokens: 5 }), result(undefined)]],
+    ["no window size", [assistant({ input_tokens: 5 }), result({ "model-a": { costUSD: 1 } })]],
+    [
+      "several windows and none for the model that answered",
+      [
+        assistant({ input_tokens: 5 }, "other"),
+        result({ a: { contextWindow: 10 }, b: { contextWindow: 20 } }),
+      ],
+    ],
+    ["no assistant message", [result({ "model-a": { contextWindow: 1000 } })]],
+  ])("Given %s, When the result arrives, Then the percent is not reported", (_label, lines) => {
+    expect(parse(`${lines.join("\n")}\n`).state.result?.contextPercent).toBeNull();
+  });
+});

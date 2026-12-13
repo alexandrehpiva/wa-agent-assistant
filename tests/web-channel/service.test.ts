@@ -50,6 +50,9 @@ describe("the channel is off (AC-C-07)", () => {
       ["gate", () => a.service.submitGateCode({ gateId: "g", code: "123456" })],
       ["new", () => a.service.newConversation()],
       ["presence", () => a.service.presence({ openTabs: 1 })],
+      ["summaryGet", () => a.service.summaryGet()],
+      ["summarySet", () => a.service.summarySet({ text: "x" })],
+      ["summaryClear", () => a.service.summaryClear()],
       ["pin", () => a.service.pin({ messageId: "m" })],
       ["unpin", () => a.service.unpin({ messageId: "m" })],
       ["fileList", () => a.service.fileList({ direction: "received" })],
@@ -527,13 +530,16 @@ describe("state and control", () => {
     expect(a.store.conversations.get("web")).not.toBeNull();
   });
 
-  it("Given a new conversation, when the pipeline said nothing, then the other tabs are told", () => {
+  it("Given a new conversation, when the pipeline said nothing, then the other tabs are told, with no summary written at this rotation", () => {
     const a = assemble();
     a.turns.summaryValue = { text: "s", at: 55, edited: false };
     const seen = collector();
     a.journal.subscribe(null, seen.push);
     a.service.newConversation();
-    expect(seen.lines).toMatchObject([{ type: "context.rotated", summaryAt: 55 }]);
+    expect(seen.lines).toMatchObject([{ type: "context.rotated", summaryAt: null }]);
+    expect(a.store.channelMessages.page("web", { limit: 5 }).messages).toMatchObject([
+      { role: "system", text: "", cards: [{ kind: "notice", code: "context_rotated" }] },
+    ]);
   });
 
   it("Given the number of open tabs, when reporting presence, then the pipeline gets it with the time", () => {

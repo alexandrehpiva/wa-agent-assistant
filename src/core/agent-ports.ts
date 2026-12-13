@@ -359,6 +359,11 @@ export interface ClaudeRunResult {
   /** Accumulated total of the session that answered (only its own: it is what the next resume subtracts). */
   costUsdTotal: number;
   permissionDenials: { toolName: string; toolUseId: string }[];
+  /**
+   * How full the context window of the session is after this turn, in percent. Absent when the runner could not tell
+   * (the stream carried no usage or no window size); the rotation by context use stays inactive then.
+   */
+  contextPercent?: number;
   failure?:
     | "not_logged_in"
     | "usage_limit"
@@ -1045,6 +1050,8 @@ export type RunTriggerKind =
   | "group_reply"
   | "card_reply"
   | "transcript_fix"
+  /** The short no-tools turn that writes the continuity summary when a conversation's session is replaced. */
+  | "context_summary"
   /**
    * Recovery turn for the owner's own messages that arrived late (daemon was down). They are his words, read as
    * `fromMe` of the own chat, so they count as authorized by the owner for passing on to sessions.

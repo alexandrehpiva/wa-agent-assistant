@@ -176,6 +176,7 @@ function toResult(
     costUsdTotal: total,
     permissionDenials: parsed?.permissionDenials ?? [],
   };
+  if (parsed?.contextPercent != null) out.contextPercent = parsed.contextPercent;
   if (failure) out.failure = failure.failure;
   if (failure?.usageLimitResetsAt !== undefined) out.usageLimitResetsAt = failure.usageLimitResetsAt;
   return out;

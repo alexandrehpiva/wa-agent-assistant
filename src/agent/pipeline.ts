@@ -96,6 +96,14 @@ import {
   WhatsAppAdapter,
 } from "./channels/index.js";
 import { type CommandActions, CommandRouter, type RetryOutcome } from "./commands.js";
+import {
+  buildSummaryBlock,
+  buildSummaryPrompt,
+  continuityApplies,
+  finishSummary,
+  type StoredSummary,
+  summaryMaterial,
+} from "./continuity/summary.js";
 import { loadModelImage } from "./conversation/images.js";
 import {
   buildPendingQuestionBlock,
@@ -415,7 +423,14 @@ export interface PipelineDeps {
 
 export interface DetachedRunRequest {
   prompt: string;
-  kind: "notify_wake" | "revival" | "watch_fire" | "card_reply" | "transcript_fix" | "group_reply";
+  kind:
+    | "notify_wake"
+    | "revival"
+    | "watch_fire"
+    | "card_reply"
+    | "transcript_fix"
+    | "group_reply"
+    | "context_summary";
   /** Tainted from the first token (wake). Revival is not tainted. */
   tainted: boolean;
   /** Already known run id (revival: the pre-authorization is tied to it). */
@@ -427,6 +442,8 @@ export interface DetachedRunRequest {
   returnText?: boolean;
   /** No tools at all (neither the `wa` MCP nor the built-in ones): the model only reads the prompt. */
   noTools?: boolean;
+  /** The run does not show the "typing" presence (the summarizing turn of a rotation is not an answer). */
+  quiet?: boolean;
   /** Own model and effort of this run (voice fix); absent = the assistant's own. */
   model?: string;
   effort?: string;
@@ -702,6 +719,7 @@ export class AgentPipeline {
       config: () => deps.config().session,
       personaVersion: () => personaVersionFor(),
       instructionsHash: (id) => deps.conversationInstructions?.(id)?.hash ?? null,
+      contextTrigger: (id) => continuityApplies(id, deps.config().continuity),
       isTainted: (sessionId) => this.isSessionTainted(sessionId),
       onTaintedRotation: () =>
         deps.logger.info({ event: "main_conversation_rotated" }, "tainted main conversation rotated"),
@@ -1015,7 +1033,7 @@ export class AgentPipeline {
     const hash = this.deps.runTokens.hashOf(runId);
     if (hash) this.deps.store.runs.setTokenHash(runId, hash);
     this.observe(() => this.deps.runObserver?.begin(runId));
-    this.whatsapp.setActivity("working");
+    if (request.quiet !== true) this.whatsapp.setActivity("working");
     const turn: { account: string | null; ranTools: boolean } = { account: null, ranTools: false };
     let result: ClaudeRunResult;
     try {
@@ -1077,7 +1095,7 @@ export class AgentPipeline {
     } finally {
       this.deps.runTokens.revoke(runId);
       this.observe(() => this.deps.runObserver?.end(runId));
-      this.whatsapp.setActivity("idle");
+      if (request.quiet !== true) this.whatsapp.setActivity("idle");
     }
     this.deps.approvals?.cancelRun(runId, "run ended");
     const cancelled = signal.aborted && !result.ok;
@@ -1520,6 +1538,14 @@ export class AgentPipeline {
       const config = this.deps.config();
       const now = this.deps.clock.now();
       const session = this.sessions.prepare(conversationId);
+      // A session that is being replaced gets its continuity summary first (ADR 0006); a failure only means the new
+      // session starts without a fresh one, as rotation always did.
+      const continuity = continuityApplies(conversationId, config.continuity);
+      const summaryWrittenAt =
+        continuity && session.rotated
+          ? await this.writeSummary(conversationId, session.previousStartedAt, signal)
+          : null;
+      const summary = continuity ? this.storedSummary(conversationId) : null;
       const runId = `run_${randomUUID()}`;
       // Images of the turn and the quote chain (text, transcript and image of each link).
       const quote = await this.quoteContext(batch);
@@ -1565,9 +1591,12 @@ export class AgentPipeline {
       );
       // Restarted conversation (rotation by contamination, turns, idleness or persona): the trusted history
       // goes in the prompt. Built BEFORE recording this batch's requests, so as not to repeat them.
-      const history = session.resume ? null : this.historyBlock(now, conversationId);
+      const history = session.resume ? null : this.historyBlock(now, conversationId, summary !== null);
       // A retry in a new process (marker emitted twice) starts a new conversation and needs the history.
-      const retryHistory = session.resume ? this.historyBlock(now, conversationId) : history;
+      const retryHistory = session.resume
+        ? this.historyBlock(now, conversationId, summary !== null)
+        : history;
+      const summaryBlock = summary === null ? null : buildSummaryBlock(summary);
       const otherChannel = this.otherChannelRequests(conversationId);
       const promptInput: Parameters<typeof buildTurnPrompt>[0] = {
         requests,
@@ -1580,6 +1609,7 @@ export class AgentPipeline {
         ...(panel ? { subjectsPanelBlock: panel.text } : {}),
         ...(ownerMessages ? { ownerMessagesBlock: ownerMessages } : {}),
         ...(history ? { historyBlock: history.text } : {}),
+        ...(summaryBlock && !session.resume ? { summaryBlock } : {}),
         ...(otherChannel ? { otherChannelRequestsBlock: otherChannel } : {}),
         ...(quotedBlock ? { quotedBlock } : {}),
         ...(pending ? { pendingQuestionBlock: buildPendingQuestionBlock(pending) } : {}),
@@ -1604,6 +1634,7 @@ export class AgentPipeline {
           prompt: buildTurnPrompt({
             ...promptInput,
             ...(retryHistory ? { historyBlock: retryHistory.text } : {}),
+            ...(summaryBlock ? { summaryBlock } : {}),
             ...(fullMemory ? { memoryBlock: fullMemory.block } : {}),
           }),
           memoryHash: fullMemory?.hash ?? null,
@@ -1672,7 +1703,7 @@ export class AgentPipeline {
       const channel = this.channels.get(conversationId);
       channel?.setActivity("working");
       if (session.rotated) {
-        this.emitTurn(conversationId, { kind: "rotated", summaryAt: session.conversation.summaryAt });
+        this.emitTurn(conversationId, { kind: "rotated", summaryAt: summaryWrittenAt });
       }
       const track = this.beginTurn(runId, batch, conversationId);
       if (track) tracked = runId;
@@ -1903,6 +1934,7 @@ export class AgentPipeline {
       costUsdTotal: result.costUsdTotal,
       fresh: answered.fresh,
       memoryHash: answered.memoryHash,
+      contextPercent: result.contextPercent ?? null,
     });
 
     if (result.ok) {
@@ -2084,8 +2116,97 @@ export class AgentPipeline {
     }
   }
 
-  private historyBlock(now: number, conversationId: ConversationId): HistoryBlock | null {
+  /** The summary the conversation has now, or `null`. */
+  private storedSummary(conversationId: ConversationId): StoredSummary | null {
+    const row = this.deps.store.conversations.get(conversationId);
+    return row?.summaryText != null && row.summaryAt !== null
+      ? { text: row.summaryText, at: row.summaryAt }
+      : null;
+  }
+
+  /**
+   * The short turn that writes the continuity summary of a conversation whose session is being replaced. It runs on its
+   * own ephemeral session with no tools at all, and its prompt is built only from the owner's messages and the clean
+   * answers of the assistant in this conversation (the trusted log), plus the summary it had. Returns when the new
+   * summary was stored, or `null` when none was written (nothing new to say, the turn failed, was refused by a limit,
+   * or was cancelled): the caller then rotates as it always did.
+   */
+  private async writeSummary(
+    conversationId: ConversationId,
+    previousStartedAt: number | null,
+    signal: AbortSignal,
+  ): Promise<number | null> {
+    const store = this.deps.store;
+    const settings = this.deps.config().continuity;
     try {
+      const now = this.deps.clock.now();
+      const previous = this.storedSummary(conversationId);
+      const edited = store.conversations.get(conversationId)?.summaryEdited === true;
+      // What the previous summary has not covered: from the start of the session that is ending (or from the summary,
+      // when that is older), or everything the log kept when there was no summary.
+      const since = previous === null ? 0 : Math.min(previous.at, previousStartedAt ?? previous.at);
+      const material = summaryMaterial(store.trustedLog.recent(since, 400, conversationId), since);
+      const prompt = buildSummaryPrompt({
+        material,
+        previous,
+        edited,
+        maxChars: settings.maxSummaryChars,
+        now,
+      });
+      if (prompt === null) return null;
+      const handle = this.startDetached({
+        prompt,
+        kind: "context_summary",
+        tainted: false,
+        noTools: true,
+        returnText: true,
+        quiet: true,
+      });
+      const cancel = (): void => handle.cancel();
+      signal.addEventListener("abort", cancel, { once: true });
+      let outcome: DetachedRunOutcome;
+      try {
+        outcome = await handle.outcome;
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+      const text =
+        outcome.status === "completed" ? finishSummary(outcome.text ?? "", settings.maxSummaryChars) : null;
+      if (text === null) {
+        this.deps.logger.warn(
+          { event: "context_summary_failed", conversationId, status: outcome.status },
+          "the continuity summary was not written",
+        );
+        return null;
+      }
+      const at = this.deps.clock.now();
+      store.conversations.patch(conversationId, { summaryText: text, summaryAt: at, summaryEdited: false });
+      return at;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error), conversationId }, "the continuity summary failed");
+      return null;
+    }
+  }
+
+  /**
+   * The history a restarted conversation receives. With a continuity summary it holds the configured number of last
+   * literal messages with no age limit (the summary covers what the 24-hour window drops); without one it is the block
+   * a restart always had.
+   */
+  private historyBlock(
+    now: number,
+    conversationId: ConversationId,
+    withSummary = false,
+  ): HistoryBlock | null {
+    try {
+      if (withSummary) {
+        const { recentMessages } = this.deps.config().continuity;
+        return buildHistoryBlock(
+          this.deps.store.trustedLog.recent(0, Math.max(80, recentMessages * 4), conversationId),
+          now,
+          { lastMessages: recentMessages, maxAgeMs: Number.POSITIVE_INFINITY },
+        );
+      }
       return buildHistoryBlock(
         this.deps.store.trustedLog.recent(now - HISTORY_MAX_AGE_MS, 80, conversationId),
         now,

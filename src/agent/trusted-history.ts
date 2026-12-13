@@ -34,6 +34,17 @@ export interface HistoryBlock {
   carriesTaintedText: boolean;
 }
 
+/**
+ * What a conversation with a continuity summary changes about the block: the block holds the configured number of
+ * the last literal messages, and the 24-hour window is lifted (the summary covers what the window would have dropped). Without
+ * options the block is exactly the one a restart always had.
+ */
+export interface HistoryOptions {
+  /** Keep the last N literal messages, the owner's and the assistant's together. */
+  lastMessages?: number;
+  maxAgeMs?: number;
+}
+
 /** How many of the owner's literal messages are included. */
 export const HISTORY_OWNER_MESSAGES = 12;
 /** How many daemon notices are included. */
@@ -75,16 +86,30 @@ function clip(text: string, max: number): string {
  * Builds the `<recent_history>` block, or returns `null` when there is no owner message to remember. `entries` may
  * come in any order; `now` bounds the age.
  */
-export function buildHistoryBlock(entries: readonly TrustedEntry[], now: number): HistoryBlock | null {
+export function buildHistoryBlock(
+  entries: readonly TrustedEntry[],
+  now: number,
+  options: HistoryOptions = {},
+): HistoryBlock | null {
+  const maxAge = options.maxAgeMs ?? HISTORY_MAX_AGE_MS;
   const fresh = entries
-    .filter((e) => e.text.trim() !== "" && now - e.at <= HISTORY_MAX_AGE_MS)
+    .filter((e) => e.text.trim() !== "" && now - e.at <= maxAge)
     .sort((a, b) => a.at - b.at);
-  const owners = fresh.filter((e) => e.kind === "owner").slice(-HISTORY_OWNER_MESSAGES);
+  const spoken = fresh.filter((e) => e.kind === "owner" || e.kind === "assistant");
+  // With a summary the block is the last N literal messages of both sides; without one, the owner's last messages and
+  // every answer since the oldest of them, as a restart always had.
+  const tail = options.lastMessages === undefined ? null : spoken.slice(-options.lastMessages);
+  const owners = tail
+    ? tail.filter((e) => e.kind === "owner")
+    : fresh.filter((e) => e.kind === "owner").slice(-HISTORY_OWNER_MESSAGES);
   const first = owners[0];
   if (!first) return null;
-  const daemon = fresh.filter((e) => e.kind === "daemon" && e.at >= first.at).slice(-HISTORY_DAEMON_NOTICES);
+  const from = tail ? (tail[0] as TrustedEntry).at : first.at;
+  const daemon = fresh.filter((e) => e.kind === "daemon" && e.at >= from).slice(-HISTORY_DAEMON_NOTICES);
   // All answers since the oldest owner message that made it in (the total cap drops the oldest first).
-  const assistant = fresh.filter((e) => e.kind === "assistant" && e.at >= first.at);
+  const assistant = tail
+    ? tail.filter((e) => e.kind === "assistant")
+    : fresh.filter((e) => e.kind === "assistant" && e.at >= first.at);
   const chosen = [...owners, ...daemon, ...assistant].sort((a, b) => a.at - b.at);
   const label = (e: TrustedEntry): string =>
     e.kind !== "assistant" ? e.kind : e.tainted ? taintedAssistantLabel() : assistantLabel();
