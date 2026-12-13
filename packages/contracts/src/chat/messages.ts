@@ -10,14 +10,14 @@ import { CHAT_LIMITS, chatIdSchema, conversationIdSchema, epochMsSchema } from "
 
 /* ---------- files ---------- */
 
-export const FileKind = { Image: "image", Document: "document", Audio: "audio", Other: "other" } as const;
-export type FileKind = (typeof FileKind)[keyof typeof FileKind];
-export const FILE_KINDS = Object.values(FileKind) as [FileKind, ...FileKind[]];
+export const ChatFileKind = { Image: "image", Document: "document", Audio: "audio", Other: "other" } as const;
+export type ChatFileKind = (typeof ChatFileKind)[keyof typeof ChatFileKind];
+export const CHAT_FILE_KINDS = Object.values(ChatFileKind) as [ChatFileKind, ...ChatFileKind[]];
 
 /** Where a file came from: the owner's upload, a file the assistant produced, or WhatsApp media cited in the chat. */
-export const FileOrigin = { Owner: "owner", Assistant: "assistant", WhatsApp: "whatsapp" } as const;
-export type FileOrigin = (typeof FileOrigin)[keyof typeof FileOrigin];
-export const FILE_ORIGINS = Object.values(FileOrigin) as [FileOrigin, ...FileOrigin[]];
+export const ChatFileOrigin = { Owner: "owner", Assistant: "assistant", WhatsApp: "whatsapp" } as const;
+export type ChatFileOrigin = (typeof ChatFileOrigin)[keyof typeof ChatFileOrigin];
+export const CHAT_FILE_ORIGINS = Object.values(ChatFileOrigin) as [ChatFileOrigin, ...ChatFileOrigin[]];
 
 /**
  * A file in the chat. `hash` is the sha256 in hex, or `null` for WhatsApp media (its id then starts with `wa:` and it is
@@ -33,8 +33,8 @@ export const fileRefSchema = z.object({
   name: z.string().min(1).max(CHAT_LIMITS.fileNameMax),
   mime: z.string().min(1).max(255),
   size: z.number().int().min(0),
-  kind: z.enum(FILE_KINDS),
-  origin: z.enum(FILE_ORIGINS),
+  kind: z.enum(CHAT_FILE_KINDS),
+  origin: z.enum(CHAT_FILE_ORIGINS),
   available: z.boolean(),
 });
 export type FileRef = z.infer<typeof fileRefSchema>;
@@ -104,27 +104,30 @@ export const ChatCardKind = {
 export type ChatCardKind = (typeof ChatCardKind)[keyof typeof ChatCardKind];
 
 /** Where an approval was decided: in the chat or on WhatsApp. */
-export const ApprovalVia = { Web: "web", WhatsApp: "whatsapp" } as const;
-export type ApprovalVia = (typeof ApprovalVia)[keyof typeof ApprovalVia];
-export const APPROVAL_VIAS = Object.values(ApprovalVia) as [ApprovalVia, ...ApprovalVia[]];
+export const ChatApprovalVia = { Web: "web", WhatsApp: "whatsapp" } as const;
+export type ChatApprovalVia = (typeof ChatApprovalVia)[keyof typeof ChatApprovalVia];
+export const CHAT_APPROVAL_VIAS = Object.values(ChatApprovalVia) as [ChatApprovalVia, ...ChatApprovalVia[]];
 
-export const ApprovalState = {
+export const ChatApprovalState = {
   Pending: "pending",
   Approved: "approved",
   Rejected: "rejected",
   Expired: "expired",
 } as const;
-export type ApprovalState = (typeof ApprovalState)[keyof typeof ApprovalState];
-export const APPROVAL_STATES = Object.values(ApprovalState) as [ApprovalState, ...ApprovalState[]];
+export type ChatApprovalState = (typeof ChatApprovalState)[keyof typeof ChatApprovalState];
+export const CHAT_APPROVAL_STATES = Object.values(ChatApprovalState) as [
+  ChatApprovalState,
+  ...ChatApprovalState[],
+];
 
-export const GateState = {
+export const ChatGateState = {
   Pending: "pending",
   Accepted: "accepted",
   Rejected: "rejected",
   Expired: "expired",
 } as const;
-export type GateState = (typeof GateState)[keyof typeof GateState];
-export const GATE_STATES = Object.values(GateState) as [GateState, ...GateState[]];
+export type ChatGateState = (typeof ChatGateState)[keyof typeof ChatGateState];
+export const CHAT_GATE_STATES = Object.values(ChatGateState) as [ChatGateState, ...ChatGateState[]];
 
 /**
  * A request for the owner's yes. The Approve and Reject buttons call the decision route; the result stays on the card
@@ -137,8 +140,8 @@ export const approvalCardSchema = z.object({
   /** Where the action goes (a person, a group, a path), or `null` when it has no destination. */
   destination: z.string().nullable(),
   expiresAt: epochMsSchema,
-  state: z.enum(APPROVAL_STATES),
-  via: z.enum(APPROVAL_VIAS).nullable(),
+  state: z.enum(CHAT_APPROVAL_STATES),
+  via: z.enum(CHAT_APPROVAL_VIAS).nullable(),
 });
 export type ApprovalCard = z.infer<typeof approvalCardSchema>;
 
@@ -150,7 +153,7 @@ export const gateCardSchema = z.object({
   reason: z.string().min(1).max(64),
   attemptsLeft: z.number().int().min(0),
   expiresAt: epochMsSchema,
-  state: z.enum(GATE_STATES),
+  state: z.enum(CHAT_GATE_STATES),
 });
 export type GateCard = z.infer<typeof gateCardSchema>;
 

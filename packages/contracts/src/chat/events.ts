@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema, WEB_CONVERSATION_ID } from "./constants.js";
-import { APPROVAL_VIAS, chatMessageFieldsSchema, chatMessageSchema, fileRefSchema } from "./messages.js";
+import { CHAT_APPROVAL_VIAS, chatMessageFieldsSchema, chatMessageSchema, fileRefSchema } from "./messages.js";
 
 export const ChatEventType = {
   MessageAccepted: "message.accepted",
@@ -35,24 +35,34 @@ export type ChatEventType = (typeof ChatEventType)[keyof typeof ChatEventType];
 export const CHAT_EVENT_TYPES = Object.values(ChatEventType) as [ChatEventType, ...ChatEventType[]];
 
 /** Why a turn ended without finishing. */
-export const TurnFailReason = {
+export const ChatTurnFailReason = {
   Cancelled: "cancelled",
   Timeout: "timeout",
   Limit: "limit",
   Error: "error",
 } as const;
-export type TurnFailReason = (typeof TurnFailReason)[keyof typeof TurnFailReason];
-export const TURN_FAIL_REASONS = Object.values(TurnFailReason) as [TurnFailReason, ...TurnFailReason[]];
+export type ChatTurnFailReason = (typeof ChatTurnFailReason)[keyof typeof ChatTurnFailReason];
+export const CHAT_TURN_FAIL_REASONS = Object.values(ChatTurnFailReason) as [
+  ChatTurnFailReason,
+  ...ChatTurnFailReason[],
+];
 
 /** How an approval ended. */
-export const ApprovalOutcome = { Approved: "approved", Rejected: "rejected", Expired: "expired" } as const;
-export type ApprovalOutcome = (typeof ApprovalOutcome)[keyof typeof ApprovalOutcome];
-export const APPROVAL_OUTCOMES = Object.values(ApprovalOutcome) as [ApprovalOutcome, ...ApprovalOutcome[]];
+export const ChatApprovalOutcome = {
+  Approved: "approved",
+  Rejected: "rejected",
+  Expired: "expired",
+} as const;
+export type ChatApprovalOutcome = (typeof ChatApprovalOutcome)[keyof typeof ChatApprovalOutcome];
+export const CHAT_APPROVAL_OUTCOMES = Object.values(ChatApprovalOutcome) as [
+  ChatApprovalOutcome,
+  ...ChatApprovalOutcome[],
+];
 
 /** How a gate ended. */
-export const GateOutcome = { Accepted: "accepted", Rejected: "rejected", Expired: "expired" } as const;
-export type GateOutcome = (typeof GateOutcome)[keyof typeof GateOutcome];
-export const GATE_OUTCOMES = Object.values(GateOutcome) as [GateOutcome, ...GateOutcome[]];
+export const ChatGateOutcome = { Accepted: "accepted", Rejected: "rejected", Expired: "expired" } as const;
+export type ChatGateOutcome = (typeof ChatGateOutcome)[keyof typeof ChatGateOutcome];
+export const CHAT_GATE_OUTCOMES = Object.values(ChatGateOutcome) as [ChatGateOutcome, ...ChatGateOutcome[]];
 
 /** Fields every event carries. */
 const envelope = {
@@ -130,8 +140,8 @@ export const approvalRequestedEventSchema = event(ChatEventType.ApprovalRequeste
 /** `via` is `null` when nobody decided (the approval expired). */
 export const approvalResolvedEventSchema = event(ChatEventType.ApprovalResolved, {
   approvalId: chatIdSchema,
-  decision: z.enum(APPROVAL_OUTCOMES),
-  via: z.enum(APPROVAL_VIAS).nullable(),
+  decision: z.enum(CHAT_APPROVAL_OUTCOMES),
+  via: z.enum(CHAT_APPROVAL_VIAS).nullable(),
 });
 
 export const gateRequestedEventSchema = event(ChatEventType.GateRequested, {
@@ -143,7 +153,7 @@ export const gateRequestedEventSchema = event(ChatEventType.GateRequested, {
 
 export const gateResolvedEventSchema = event(ChatEventType.GateResolved, {
   gateId: chatIdSchema,
-  result: z.enum(GATE_OUTCOMES),
+  result: z.enum(CHAT_GATE_OUTCOMES),
 });
 
 export const fileReadyEventSchema = event(ChatEventType.FileReady, {
@@ -163,7 +173,7 @@ export const turnFinishedEventSchema = event(ChatEventType.TurnFinished, {
 
 export const turnFailedEventSchema = event(ChatEventType.TurnFailed, {
   turnId,
-  reason: z.enum(TURN_FAIL_REASONS),
+  reason: z.enum(CHAT_TURN_FAIL_REASONS),
 });
 
 /** The session was replaced; `summaryAt` is when the new summary was written, or `null` when there is none. */

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { entityIdSchema } from "../panel/domain.js";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema, WEB_CONVERSATION_ID } from "./constants.js";
 import {
-  APPROVAL_STATES,
+  CHAT_APPROVAL_STATES,
   chatFileEntrySchema,
   chatMessageSchema,
   chatPendingRefsSchema,
@@ -161,20 +161,20 @@ export const chatCancelInputSchema = z.strictObject({});
 export const chatCancelOutputSchema = z.object({ cancelled: z.boolean() });
 export type ChatCancelOutput = z.infer<typeof chatCancelOutputSchema>;
 
-export const ApprovalDecision = { Approve: "approve", Reject: "reject" } as const;
-export type ApprovalDecision = (typeof ApprovalDecision)[keyof typeof ApprovalDecision];
-export const APPROVAL_DECISIONS = Object.values(ApprovalDecision) as [
-  ApprovalDecision,
-  ...ApprovalDecision[],
+export const ChatApprovalDecision = { Approve: "approve", Reject: "reject" } as const;
+export type ChatApprovalDecision = (typeof ChatApprovalDecision)[keyof typeof ChatApprovalDecision];
+export const CHAT_APPROVAL_DECISIONS = Object.values(ChatApprovalDecision) as [
+  ChatApprovalDecision,
+  ...ChatApprovalDecision[],
 ];
 
 export const chatApprovalDecideInputSchema = z.strictObject({
   approvalId: chatIdSchema,
-  decision: z.enum(APPROVAL_DECISIONS),
+  decision: z.enum(CHAT_APPROVAL_DECISIONS),
 });
 export type ChatApprovalDecideInput = z.infer<typeof chatApprovalDecideInputSchema>;
 /** The state the approval is in after the call. A second decision is the error `already_resolved`, not an output. */
-export const chatApprovalDecideOutputSchema = z.object({ state: z.enum(APPROVAL_STATES) });
+export const chatApprovalDecideOutputSchema = z.object({ state: z.enum(CHAT_APPROVAL_STATES) });
 export type ChatApprovalDecideOutput = z.infer<typeof chatApprovalDecideOutputSchema>;
 
 /** The authenticator code: exactly six digits. Never logged, stored or sent to the model. */
@@ -182,11 +182,11 @@ export const gateCodeSchema = z.string().regex(new RegExp(`^\\d{${CHAT_LIMITS.ga
 
 export const chatGateSubmitInputSchema = z.strictObject({ gateId: chatIdSchema, code: gateCodeSchema });
 export type ChatGateSubmitInput = z.infer<typeof chatGateSubmitInputSchema>;
-export const GateResult = { Accepted: "accepted", Rejected: "rejected" } as const;
-export type GateResult = (typeof GateResult)[keyof typeof GateResult];
-export const GATE_RESULTS = Object.values(GateResult) as [GateResult, ...GateResult[]];
+export const ChatGateResult = { Accepted: "accepted", Rejected: "rejected" } as const;
+export type ChatGateResult = (typeof ChatGateResult)[keyof typeof ChatGateResult];
+export const CHAT_GATE_RESULTS = Object.values(ChatGateResult) as [ChatGateResult, ...ChatGateResult[]];
 export const chatGateSubmitOutputSchema = z.object({
-  result: z.enum(GATE_RESULTS),
+  result: z.enum(CHAT_GATE_RESULTS),
   attemptsLeft: z.number().int().min(0),
 });
 export type ChatGateSubmitOutput = z.infer<typeof chatGateSubmitOutputSchema>;
@@ -218,13 +218,16 @@ export type ChatPinOutput = z.infer<typeof chatPinOutputSchema>;
 
 /* ---------- files ---------- */
 
-export const FileDirection = { Received: "received", Sent: "sent" } as const;
-export type FileDirection = (typeof FileDirection)[keyof typeof FileDirection];
-export const FILE_DIRECTIONS = Object.values(FileDirection) as [FileDirection, ...FileDirection[]];
+export const ChatFileDirection = { Received: "received", Sent: "sent" } as const;
+export type ChatFileDirection = (typeof ChatFileDirection)[keyof typeof ChatFileDirection];
+export const CHAT_FILE_DIRECTIONS = Object.values(ChatFileDirection) as [
+  ChatFileDirection,
+  ...ChatFileDirection[],
+];
 
 /** `before` is the `createdAt` of the last file of the previous page. */
 export const chatFileListInputSchema = z.strictObject({
-  direction: z.enum(FILE_DIRECTIONS),
+  direction: z.enum(CHAT_FILE_DIRECTIONS),
   before: epochMsSchema.optional(),
   limit: z.number().int().min(1).max(CHAT_LIMITS.fileListLimitMax).optional(),
 });

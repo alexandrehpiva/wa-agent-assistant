@@ -8,7 +8,8 @@ import { z } from "zod";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema } from "./constants.js";
 import { chatMessageSchema, fileRefSchema } from "./messages.js";
 import {
-  APPROVAL_DECISIONS,
+  CHAT_APPROVAL_DECISIONS,
+  CHAT_FILE_DIRECTIONS,
   chatApprovalDecideOutputSchema,
   chatCancelOutputSchema,
   chatCommandsOutputSchema,
@@ -24,7 +25,6 @@ import {
   chatStateOutputSchema,
   chatSummaryOutputSchema,
   chatSummarySetInputSchema,
-  FILE_DIRECTIONS,
   gateCodeSchema,
 } from "./rpc.js";
 
@@ -94,7 +94,7 @@ export const chatCancelResponseSchema = chatCancelOutputSchema;
 export const chatNewConversationResponseSchema = chatNewConversationOutputSchema;
 
 /** `POST /api/chat/approvals/:id/decision` `{ decision }`: `{ state }`; a second decision is `already_resolved`. */
-export const chatApprovalDecisionBodySchema = z.strictObject({ decision: z.enum(APPROVAL_DECISIONS) });
+export const chatApprovalDecisionBodySchema = z.strictObject({ decision: z.enum(CHAT_APPROVAL_DECISIONS) });
 export type ChatApprovalDecisionBody = z.infer<typeof chatApprovalDecisionBodySchema>;
 export const chatApprovalDecisionResponseSchema = chatApprovalDecideOutputSchema;
 
@@ -115,7 +115,7 @@ export const chatFilesPostResponseSchema = z.object({ file: fileRefSchema });
 
 /** `GET /api/chat/files?direction=&before=&limit=`. */
 export const chatFilesQuerySchema = z.strictObject({
-  direction: z.enum(FILE_DIRECTIONS),
+  direction: z.enum(CHAT_FILE_DIRECTIONS),
   before: queryInt(0).optional(),
   limit: queryInt(1, CHAT_LIMITS.fileListLimitMax).optional(),
 });
