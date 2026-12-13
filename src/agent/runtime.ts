@@ -30,6 +30,8 @@ import type {
   RunTrace,
   SimulateResult,
 } from "../core/agent-ports.js";
+import type { ChannelRegistry, ChatTurnPort, ConversationId } from "../core/channel-ports.js";
+import type { ChannelStores } from "../core/channel-store.js";
 import { processEnv } from "../core/env.js";
 import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
@@ -69,6 +71,27 @@ import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_LIST_LIMIT = 20;
+
+/** What the panel chat's composition needs of the runtime: the stores, the way into the pipeline and the way out. */
+export interface WebChannelContext {
+  stores: ChannelStores;
+  /** The chat's way into the pipeline (`submit`, `cancel`, `state`, approvals and code requests). */
+  turns: ChatTurnPort;
+  /** How the chat's adapter becomes known to the pipeline (it also starts carrying approvals and code requests). */
+  registry: ChannelRegistry;
+  /** The live `assistant.webChannel` settings. */
+  config: () => AssistantConfig["webChannel"];
+  clock: AssistantRuntimeDeps["clock"];
+  logger: AssistantRuntimeDeps["logger"];
+  /** Did the run that answered this chat turn read third-party text? `null`: unknown (read as tainted). */
+  isTurnTainted: (turnId: string) => boolean | null;
+}
+
+/** The panel chat once composed: it binds its routes and registers its adapter on `start`, and undoes both on `stop`. */
+export interface WebChannelHandle {
+  start(): void;
+  stop(): void;
+}
 
 /** What the runtime hands to the parts when creating them. */
 export interface PartsContext {
@@ -131,6 +154,18 @@ export interface AssistantParts {
    * request of one of its turns as a card and hands the typed code to that same gate. Absent or `null`: no code card.
    */
   webGate?(): WebGateHost | null;
+  /**
+   * The panel chat's composition (the daemon supplies it: the module `web-channel` is not visible to the agent). The
+   * runtime builds the turn port and hands it over; it starts the result once the pipeline is up and stops it with the
+   * assistant. Whether the chat is on is `assistant.webChannel.enabled`, read when the assistant starts.
+   */
+  createWebChannel?(ctx: WebChannelContext): WebChannelHandle;
+  /**
+   * The instructions only one conversation has (the chat's pack for `web`, none for `whatsapp`): the text goes after the
+   * fixed instructions of that conversation's turns and its hash is stored with the session, so a changed pack starts a
+   * new session.
+   */
+  conversationInstructions?(conversationId: ConversationId): { text: string; hash: string } | null;
   /** Router of the owner's replies (depends on the approvals already created). */
   createReplyRouter?(ctx: PartsContext): PipelineDeps["replyRouter"];
   createOwnerIntents?(ctx: PartsContext): PipelineDeps["ownerIntents"];
@@ -186,6 +221,11 @@ export interface AssistantParts {
   setTyping?: (state: "composing" | "paused") => Promise<unknown>;
 }
 
+/** The fixed instructions, followed by the instructions of the channel the turn came from (when it has any). */
+function withExtraInstructions(persona: string, extra: string | undefined): string {
+  return extra === undefined || extra === "" ? persona : `${persona}\n\n${extra}`;
+}
+
 export function createAssistantRuntimeFactory(
   parts: AssistantParts,
 ): AssistantRuntimeFactory<AssistantConfig> {
@@ -205,6 +245,7 @@ class AgentRuntime implements AssistantRuntime {
   private teardown: (() => void)[] = [];
   private cancelPrune: (() => void) | null = null;
   private partsContext: PartsContext | null = null;
+  private webChannel: WebChannelHandle | null = null;
 
   constructor(
     private readonly deps: AssistantRuntimeDeps<AssistantConfig>,
@@ -253,6 +294,8 @@ class AgentRuntime implements AssistantRuntime {
       // again in the background, now and every 15 minutes.
       pipeline.voice.start();
       await (this.watcher as InboxWatcher).start();
+      // The chat's routes open only now: a request that arrives finds the pipeline recovered and the inbox running.
+      this.webChannel?.start();
       if (parts.afterStart && this.partsContext) {
         await parts
           .afterStart(this.partsContext)
@@ -537,6 +580,9 @@ class AgentRuntime implements AssistantRuntime {
       clock: deps.clock,
       logger: log,
       workspaceDir,
+      ...(parts.conversationInstructions
+        ? { conversationInstructions: (id: ConversationId) => parts.conversationInstructions?.(id) ?? null }
+        : {}),
       buildLaunch: (_runId, token, launchOptions) =>
         launchOptions?.group
           ? {
@@ -569,7 +615,10 @@ class AgentRuntime implements AssistantRuntime {
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
                 allowedTools: [...(parts.allowedTools ?? []), ...(parts.ccaServer?.() ? CCA_READ_TOOLS : [])],
-                appendSystemPrompt: assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
+                appendSystemPrompt: withExtraInstructions(
+                  assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
+                  launchOptions?.extraInstructions,
+                ),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
@@ -702,6 +751,22 @@ class AgentRuntime implements AssistantRuntime {
       bindWebChannelHost(null);
       webGate?.stop();
     });
+    const webChannel =
+      parts.createWebChannel?.({
+        stores: store,
+        turns: port,
+        registry: {
+          register: (adapter) => port.registerChannel(adapter),
+          get: (id) => pipeline.channelFor(id),
+        },
+        config: () => config.webChannel,
+        clock: deps.clock,
+        logger: log,
+        isTurnTainted: (turnId) => pipeline.isTurnTainted(turnId),
+      }) ?? null;
+    this.webChannel = webChannel;
+    // After the pipeline stopped: its approvals are already cancelled, so unregistering the adapter sends nothing to WhatsApp.
+    if (webChannel) this.teardown.push(() => webChannel.stop());
   }
 
   private defaultRunner(store: AgentStoreEx): ClaudeRunner {

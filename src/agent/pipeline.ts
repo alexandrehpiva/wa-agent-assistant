@@ -204,6 +204,8 @@ const PANEL_CLEAN_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind !== PanelToolKi
 const UNTAINTED_WA_TOOL = new RegExp(
   `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|${PANEL_CLEAN_TOOLS.join("|")})$`,
 );
+/** Web turns remembered with the run that answered them (a bounded memory, oldest first out). */
+const WEB_TURN_MEMORY = 1000;
 const WA_TOOL_PREFIX = "mcp__wa__";
 const PERMISSION_TOOL_PREFIX = "mcp__wa-perm__";
 
@@ -230,6 +232,8 @@ export interface LaunchOptions {
   groupBrowser?: boolean;
   /** The group run gets the shopping-list tools (`mcp__gbrowser__list_*`). */
   groupList?: boolean;
+  /** Text appended to the fixed instructions of this run (the channel's own instructions, for a web turn). */
+  extraInstructions?: string;
 }
 
 export interface LaunchParts {
@@ -259,6 +263,12 @@ export interface PipelineDeps {
   logger: AssistantRuntimeDeps["logger"];
   /** Working directory of `claude` (already created by the runtime). */
   workspaceDir: string;
+  /**
+   * The instructions only one channel's conversation has (the panel chat's pack): their text and hash. The text is
+   * appended to the fixed instructions of that conversation's turns and a different hash starts a new session.
+   * `null`: the conversation has none (WhatsApp).
+   */
+  conversationInstructions?(conversationId: ConversationId): { text: string; hash: string } | null;
   /** Builds the profile and `--mcp-config` of ONE run (the token goes in the MCP child's environment). */
   buildLaunch(runId: string, token: string, options?: LaunchOptions): LaunchParts;
   commands?: CommandRouter;
@@ -642,6 +652,8 @@ export class AgentPipeline {
 
   /** The turn events of the runs of the panel chat that are in progress, by run id. */
   private readonly turns = new Map<string, TurnTrack>();
+  /** The run that answered each web turn, so a later quote can ask whether that turn read third-party text. */
+  private readonly runOfWebTurn = new Map<string, string>();
 
   /** The channels the owner is answered on, and the WhatsApp one the pipeline builds from its own dependencies. */
   private readonly channels: ChannelRegistry;
@@ -688,6 +700,7 @@ export class AgentPipeline {
       clock: deps.clock,
       config: () => deps.config().session,
       personaVersion: () => personaVersionFor(),
+      instructionsHash: (id) => deps.conversationInstructions?.(id)?.hash ?? null,
       isTainted: (sessionId) => this.isSessionTainted(sessionId),
       onTaintedRotation: () =>
         deps.logger.info({ event: "main_conversation_rotated" }, "tainted main conversation rotated"),
@@ -1658,7 +1671,12 @@ export class AgentPipeline {
       let autoRetry: AutoRetryState = "none";
       let callsOfRun: ToolCallRecord[] = [];
       try {
-        const launch = this.deps.buildLaunch(runId, token);
+        const extraInstructions = this.deps.conversationInstructions?.(conversationId)?.text;
+        const launch = this.deps.buildLaunch(
+          runId,
+          token,
+          extraInstructions === undefined ? undefined : { extraInstructions },
+        );
         const request: RunnerRequest = {
           runId,
           prompt,
@@ -2470,7 +2488,14 @@ export class AgentPipeline {
       toolStarts: new Map(),
     };
     this.turns.set(runId, track);
-    for (const turnId of ids) this.emitTurn(conversationId, { kind: "started", turnId });
+    for (const turnId of ids) {
+      this.runOfWebTurn.set(turnId, runId);
+      if (this.runOfWebTurn.size > WEB_TURN_MEMORY) {
+        const oldest = this.runOfWebTurn.keys().next().value;
+        if (oldest !== undefined) this.runOfWebTurn.delete(oldest);
+      }
+      this.emitTurn(conversationId, { kind: "started", turnId });
+    }
     return track;
   }
 
@@ -2571,6 +2596,20 @@ export class AgentPipeline {
     return { running: run ? run.primary : null, waiting };
   }
 
+  /**
+   * Did the run that answered this web turn read third-party text? `null` when the turn is unknown (after a restart):
+   * the caller treats that as tainted.
+   */
+  isTurnTainted(turnId: string): boolean | null {
+    const runId = this.runOfWebTurn.get(turnId);
+    return runId === undefined ? null : this.isRunTainted(runId);
+  }
+
+  /** The adapter of a channel, when one is registered (the panel chat's composition registers through the host port). */
+  channelFor(id: ConversationId): ChannelAdapter | null {
+    return this.channels.get(id);
+  }
+
   /** Items waiting in the shared queue (the running turn is not counted). */
   queueDepth(): number {
     return this.queue.depth;
@@ -2636,6 +2675,30 @@ export class AgentPipeline {
     return this.cancelAll("user");
   }
 
+  /**
+   * Stop in the panel chat, or `/cancel` typed there: cancels only the turns of that conversation (the one running, if it
+   * is of the conversation, and the ones waiting). A turn of another channel keeps running and keeps its place. The
+   * cancel hook (delegations and code requests) runs only when something of this conversation was in flight.
+   */
+  cancelConversation(conversationId: ConversationId): { cancelledRun: boolean; dropped: number } {
+    const runId = this.currentRunId;
+    const { cancelledRun, dropped } = this.queue.cancelGroup(conversationId);
+    if (cancelledRun || dropped.length > 0) {
+      try {
+        this.deps.onCancel?.();
+      } catch (error) {
+        this.deps.logger.error({ err: errorMessage(error) }, "cancel hook failed");
+      }
+    }
+    if (cancelledRun && runId) this.deps.approvals?.cancelRun(runId, "cancelled");
+    for (const item of dropped) {
+      this.finishRow(item.candidate, "cancelled", null);
+      item.settle();
+    }
+    this.failTurns(dropped, "cancelled");
+    return { cancelledRun, dropped: dropped.length };
+  }
+
   /** `wa agent kill`: cancels everything and leaves the agent paused. */
   kill(): { cancelledRuns: number } {
     const wasRunning = this.currentRunId !== null;
@@ -2673,30 +2736,6 @@ export class AgentPipeline {
       pendingApprovals: this.deps.approvals?.listPending().length ?? 0,
       session: { id: state.claudeSessionId, turns: state.sessionTurns, startedAt: state.sessionStartedAt },
     };
-  }
-
-  /**
-   * Stop in the panel chat, or `/cancel` typed there: cancels only the turns of that conversation (the one running, if it
-   * is of the conversation, and the ones waiting). A turn of another channel keeps running and keeps its place. The
-   * cancel hook (delegations and code requests) runs only when something of this conversation was in flight.
-   */
-  cancelConversation(conversationId: ConversationId): { cancelledRun: boolean; dropped: number } {
-    const runId = this.currentRunId;
-    const { cancelledRun, dropped } = this.queue.cancelGroup(conversationId);
-    if (cancelledRun || dropped.length > 0) {
-      try {
-        this.deps.onCancel?.();
-      } catch (error) {
-        this.deps.logger.error({ err: errorMessage(error) }, "cancel hook failed");
-      }
-    }
-    if (cancelledRun && runId) this.deps.approvals?.cancelRun(runId, "cancelled");
-    for (const item of dropped) {
-      this.finishRow(item.candidate, "cancelled", null);
-      item.settle();
-    }
-    this.failTurns(dropped, "cancelled");
-    return { cancelledRun, dropped: dropped.length };
   }
 
   private statusText(): string {
