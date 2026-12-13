@@ -1,4 +1,5 @@
 import {
+  CHAT_LIMITS,
   ChatApprovalState,
   ChatEventType,
   ChatGateState,
@@ -40,6 +41,9 @@ export interface SendInput {
   attachments?: readonly FileRef[];
 }
 
+/** Reading older messages above the ones shown. */
+export type OlderStatus = "idle" | "loading" | "error";
+
 export type PinOutcome = "done" | "too_many_pins" | "failed";
 
 export interface ChatController {
@@ -62,6 +66,12 @@ export interface ChatController {
   jumpTo(messageId: string): Promise<boolean>;
   pin(messageId: string): Promise<PinOutcome>;
   unpin(messageId: string): Promise<PinOutcome>;
+  /** The state of the read of older messages (the page of 50 above the first one shown). */
+  olderStatus: OlderStatus;
+  /** Loads the page before the oldest message shown; resolves when it is in the list (or failed). */
+  loadOlder(): Promise<void>;
+  /** Goes back to the newest messages after the list showed a window around an old one. */
+  toEnd(): Promise<void>;
 }
 
 function newClientId(): string {
@@ -103,6 +113,8 @@ export function useChatController(): ChatController {
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const [announcement, setAnnouncement] = useState("");
   const [stopping, setStopping] = useState(false);
+  const [olderStatus, setOlderStatus] = useState<OlderStatus>("idle");
+  const olderBusy = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
   const loadingRef = useRef(false);
@@ -170,6 +182,10 @@ export function useChatController(): ChatController {
         setStopping(false);
       }
       if (data.type === ChatEventType.TurnFailed) setStopping(false);
+      // The rotation moved the context use back down and the summary changed: the facts come from the state.
+      if (data.type === ChatEventType.ContextRotated || data.type === ChatEventType.SummaryUpdated) {
+        void refreshState();
+      }
       // A pin made in another tab: the strip comes from the assistant, which also knows messages not loaded here.
       if (data.type === ChatEventType.MessagePinned || data.type === ChatEventType.MessageUnpinned) {
         void refreshState();
@@ -221,8 +237,14 @@ export function useChatController(): ChatController {
     [api],
   );
 
+  const toEnd = useCallback(async () => {
+    await load(false);
+  }, [load]);
+
   const send = useCallback(
     (input: SendInput) => {
+      // A window around an old message has a hole above the newest ones: the new message goes after the newest.
+      if (stateRef.current.hasMoreAfter) void load(false);
       const item: OutboxItem = {
         clientId: newClientId(),
         text: input.text,
@@ -237,7 +259,7 @@ export function useChatController(): ChatController {
       dispatch({ type: "outboxAdd", item });
       void post(item);
     },
-    [post],
+    [post, load],
   );
 
   const resend = useCallback(
@@ -362,6 +384,22 @@ export function useChatController(): ChatController {
     },
     [api],
   );
+  const loadOlder = useCallback(async () => {
+    const first = stateRef.current.messages[0];
+    if (olderBusy.current || first === undefined || !stateRef.current.hasMoreBefore) return;
+    olderBusy.current = true;
+    setOlderStatus("loading");
+    try {
+      const page = await api.chatMessages({ before: first.seq, limit: CHAT_LIMITS.historyLimitDefault });
+      dispatch({ type: "olderLoaded", page });
+      setOlderStatus("idle");
+    } catch {
+      setOlderStatus("error");
+    } finally {
+      olderBusy.current = false;
+    }
+  }, [api]);
+
   const pin = useCallback((messageId: string) => changePin(messageId, true), [changePin]);
   const unpin = useCallback((messageId: string) => changePin(messageId, false), [changePin]);
 
@@ -381,6 +419,9 @@ export function useChatController(): ChatController {
     jumpTo,
     pin,
     unpin,
+    olderStatus,
+    loadOlder,
+    toEnd,
   };
 }
 

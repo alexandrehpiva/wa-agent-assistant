@@ -701,17 +701,19 @@ describe("the options menu", () => {
     );
     await waitFor(() => expect(chat.newConversations).toBe(1));
     page.push(event(1, { type: "context.rotated", summaryAt: null }));
-    expect(await screen.findByText(/Conversa nova: o assistente começou do zero/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Nova conversa às \d\d:\d\d$/)).toBeInTheDocument();
     expect(dialog).not.toBeInTheDocument();
   });
 
-  it("Given the menu, Then it offers the files and starting over, and nothing that is not built yet (no search or summary)", async () => {
+  it("Given the menu, Then it offers the search, the summary, the files and starting over", async () => {
     const page = renderChat(createFakeChat());
     await screen.findByText("Reforma da cozinha");
     await page.openStream();
     await openSheet(page);
     await page.user.click(screen.getByRole("button", { name: "Opções do chat" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Buscar na conversa",
+      "Resumo da conversa",
       "Arquivos",
       "Começar do zero",
     ]);

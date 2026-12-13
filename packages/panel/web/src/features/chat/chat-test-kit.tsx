@@ -1,5 +1,13 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import type { ChatFileEntry, ChatMessage, ChatPin, ChatSseData, ChatStateOutput } from "@wa-agent/contracts";
+import type {
+  ChatFileEntry,
+  ChatMessage,
+  ChatPin,
+  ChatSearchResult,
+  ChatSseData,
+  ChatStateOutput,
+  ChatSummary,
+} from "@wa-agent/contracts";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 import {
@@ -50,6 +58,20 @@ export interface FakeChat {
   /** `GET /api/chat/files` answers these by direction. */
   files: { received: ChatFileEntry[]; sent: ChatFileEntry[] };
   fileQueries: Array<Record<string, string>>;
+  /** The newest page holds at most this many messages (a test makes it small to have older ones to fetch). */
+  pageSize: number;
+  /** The queries `GET /api/chat/messages` received, in order. */
+  historyQueries: Array<Record<string, string>>;
+  /** `GET /api/chat/messages?before=` answers this error instead of the page (to try again afterwards). */
+  olderError: boolean;
+  /** The summary the fake holds, and what `GET`, `PUT` and `DELETE /api/chat/summary` did to it. */
+  summary: ChatSummary | null;
+  summaryPuts: string[];
+  summaryDeletes: number;
+  summaryError: boolean;
+  /** `GET /api/chat/search` answers by the query (the words are matched as a plain substring). */
+  searches: string[];
+  searchError: boolean;
 }
 
 export function createFakeChat(
@@ -77,18 +99,75 @@ export function createFakeChat(
     pinsMax: 3,
     files: { received: [], sent: [] },
     fileQueries: [],
+    pageSize: 1000,
+    historyQueries: [],
+    olderError: false,
+    summary: null,
+    summaryPuts: [],
+    summaryDeletes: 0,
+    summaryError: false,
+    searches: [],
+    searchError: false,
   };
   const fail = (status: number, code: string, details: Record<string, unknown> = {}) =>
     json({ error: { code, message: code, details } }, status);
   chat.routes["GET /api/chat/state"] = () =>
     chat.stateError ? fail(chat.stateError.status, chat.stateError.code) : json(chat.state);
   chat.routes["GET /api/chat/messages"] = ({ url }) => {
+    chat.historyQueries.push(Object.fromEntries(url.searchParams));
     const around = url.searchParams.get("around");
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? chat.pageSize), chat.pageSize);
     if (around !== null) {
       const found = chat.around[around];
-      return found ? json(page(found)) : fail(404, "message_not_found");
+      if (found) return json(page(found));
+      const index = chat.messages.findIndex((known) => known.id === around);
+      if (index < 0) return fail(404, "message_not_found");
+      const from = Math.max(0, index - Math.floor(limit / 2));
+      const to = Math.min(chat.messages.length, index + Math.floor(limit / 2) + 1);
+      return json(
+        page(chat.messages.slice(from, to), {
+          hasMoreBefore: from > 0,
+          hasMoreAfter: to < chat.messages.length,
+        }),
+      );
     }
-    return json(page(chat.messages));
+    const before = url.searchParams.get("before");
+    if (before !== null && chat.olderError) return fail(503, "daemon_unavailable");
+    const older =
+      before === null ? chat.messages : chat.messages.filter((known) => known.seq < Number(before));
+    const slice = older.slice(Math.max(0, older.length - limit));
+    return json(page(slice, { hasMoreBefore: slice.length < older.length }));
+  };
+  chat.routes["GET /api/chat/search"] = ({ url }) => {
+    const q = url.searchParams.get("q") ?? "";
+    chat.searches.push(q);
+    if (chat.searchError) return fail(503, "daemon_unavailable");
+    const results: ChatSearchResult[] = chat.messages
+      .filter((known) => known.text.toLowerCase().includes(q.toLowerCase()))
+      .sort((x, y) => y.seq - x.seq)
+      .map((known) => ({
+        messageId: known.id,
+        seq: known.seq,
+        at: known.at,
+        role: known.role,
+        excerpt: known.text.slice(0, 300),
+      }));
+    return json({ results });
+  };
+  chat.routes["GET /api/chat/summary"] = () =>
+    chat.summaryError ? fail(503, "daemon_unavailable") : json({ summary: chat.summary });
+  chat.routes["PUT /api/chat/summary"] = ({ body }) => {
+    const text = (body as { text: string }).text;
+    chat.summaryPuts.push(text);
+    if (chat.summaryError) return fail(503, "daemon_unavailable");
+    chat.summary = { text, at: chat.summary?.at ?? 1_700_000_000_000, edited: true };
+    return json({ summary: chat.summary });
+  };
+  chat.routes["DELETE /api/chat/summary"] = () => {
+    chat.summaryDeletes += 1;
+    if (chat.summaryError) return fail(503, "daemon_unavailable");
+    chat.summary = null;
+    return json({ summary: null });
   };
   chat.routes["GET /api/chat/commands"] = () => json({ commands: chat.commands });
   chat.routes["POST /api/chat/messages"] = ({ body }) => {

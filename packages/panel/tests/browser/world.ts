@@ -11,6 +11,7 @@ import { FakeChatAssistant } from "../helpers/chat-fake-assistant.js";
 import { createWorld } from "../helpers/organize-world.js";
 import { buildTestServer, OWNER_TOKEN, type TestServer } from "../helpers/server-http.js";
 import { openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
+import { registerChatSummaryRoutes } from "./chat-summary-routes.js";
 
 export const WEB_ROOT = join(import.meta.dirname, "..", "..", "dist", "web");
 
@@ -57,7 +58,12 @@ export async function startBrowserWorld(options: BrowserWorldOptions = {}): Prom
     webRoot: WEB_ROOT,
     ...(chat === null
       ? {}
-      : { chatSocketPath: chat.socketPath, realHeartbeat: true, relayOptions: { timers: realTimers } }),
+      : {
+          chatSocketPath: chat.socketPath,
+          realHeartbeat: true,
+          relayOptions: { timers: realTimers },
+          extend: (app) => registerChatSummaryRoutes(app, chat),
+        }),
   });
   const world = createWorld(server);
   const start = Date.now() - 2 * DAY_MS;

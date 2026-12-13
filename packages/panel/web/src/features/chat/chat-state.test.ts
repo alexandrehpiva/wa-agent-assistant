@@ -662,10 +662,77 @@ describe("chat state: pins, transcripts and a page around a quote", () => {
     const state = ready({ messages: [message({ id: "m10", seq: 10 })], hasMoreBefore: true });
     const next = chatReducer(state, {
       type: "pageMerged",
-      page: page([message({ id: "m4", seq: 4 }), message({ id: "m10", seq: 10, text: "other" })]),
+      page: page([message({ id: "m4", seq: 4 }), message({ id: "m10", seq: 10, text: "other" })], {
+        hasMoreBefore: true,
+        hasMoreAfter: false,
+      }),
     });
     expect(next.messages.map((one) => one.id)).toEqual(["m4", "m10"]);
     expect(next.messages[1]?.text).toBe("");
     expect(next.hasMoreBefore).toBe(true);
+    expect(next.hasMoreAfter).toBe(false);
+  });
+
+  it("Given a page around a message that lies away from the loaded ones, Then the window is replaced and the newest are marked as not loaded", () => {
+    const state = ready({
+      messages: [message({ id: "m100", seq: 100 }), message({ id: "m101", seq: 101 })],
+      hasMoreBefore: true,
+    });
+    const next = chatReducer(state, {
+      type: "pageMerged",
+      page: page([message({ id: "m4", seq: 4 }), message({ id: "m5", seq: 5 })], {
+        hasMoreBefore: true,
+        hasMoreAfter: true,
+      }),
+    });
+    expect(next.messages.map((one) => one.id)).toEqual(["m4", "m5"]);
+    expect(next.hasMoreAfter).toBe(true);
+    expect(next.hasMoreBefore).toBe(true);
+  });
+
+  it("Given the newest messages are read again, Then the window is over", () => {
+    const away = ready({ messages: [message({ id: "m4", seq: 4 })], hasMoreAfter: true });
+    const next = chatReducer(away, {
+      type: "loaded",
+      state: chatState(),
+      page: page([message({ id: "m100", seq: 100 })], { hasMoreBefore: true }),
+    });
+    expect(next.hasMoreAfter).toBe(false);
+    expect(next.messages.map((one) => one.id)).toEqual(["m100"]);
+  });
+
+  it("Given an older page, Then it goes above the loaded messages and says whether more exist", () => {
+    const state = ready({ messages: [message({ id: "m60", seq: 60 })], hasMoreBefore: true });
+    const next = chatReducer(state, {
+      type: "olderLoaded",
+      page: page([message({ id: "m10", seq: 10 }), message({ id: "m11", seq: 11 })], {
+        hasMoreBefore: false,
+      }),
+    });
+    expect(next.messages.map((one) => one.id)).toEqual(["m10", "m11", "m60"]);
+    expect(next.hasMoreBefore).toBe(false);
+  });
+
+  it("Given an older page that repeats a message already shown, Then it is not shown twice", () => {
+    const state = ready({ messages: [message({ id: "m60", seq: 60 })], hasMoreBefore: true });
+    const next = chatReducer(state, {
+      type: "olderLoaded",
+      page: page([message({ id: "m60", seq: 60 })], { hasMoreBefore: true }),
+    });
+    expect(next.messages).toHaveLength(1);
+  });
+
+  it("Given a rotation event, Then the line keeps when it happened and whether a summary came with it", () => {
+    const withSummary = apply(ready(), { ...event(9, { type: "context.rotated", summaryAt: 5 }), at: 700 });
+    expect(withSummary.quiet.at(-1)).toMatchObject({ kind: "rotated", at: 700, summaryAt: 5 });
+    const fresh = apply(ready(), { ...event(9, { type: "context.rotated", summaryAt: null }), at: 800 });
+    expect(fresh.quiet.at(-1)).toMatchObject({ kind: "rotated", at: 800, summaryAt: null });
+  });
+
+  it("Given the state, Then the summary facts and the context use come from it", () => {
+    const state = chatState({ summary: { at: 5, edited: true }, contextPercent: 42 });
+    const next = chatReducer(ready(), { type: "stateRefreshed", state });
+    expect(next.summary).toEqual({ at: 5, edited: true });
+    expect(next.contextPercent).toBe(42);
   });
 });

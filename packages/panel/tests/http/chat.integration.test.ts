@@ -360,11 +360,12 @@ describe("reading the conversation", () => {
   it("Given a conversation, When history, search, state and commands are read, Then the assistant's answers pass through", async () => {
     await send("c1", "Hello");
     const history = (await server.asOwner({ method: "GET", url: "/api/chat/messages?limit=10" })).json() as {
-      messages: unknown[];
+      messages: Array<{ id: string }>;
     };
     expect(history.messages).toHaveLength(1);
-    expect((await server.asOwner({ method: "GET", url: "/api/chat/search?q=Hello" })).json()).toEqual({
-      results: [],
+    // The fake assistant finds the message by its words; the panel passes the answer through untouched.
+    expect((await server.asOwner({ method: "GET", url: "/api/chat/search?q=Hello" })).json()).toMatchObject({
+      results: [{ messageId: history.messages[0]?.id, excerpt: "Hello" }],
     });
     const state = (await server.asOwner({ method: "GET", url: "/api/chat/state" })).json() as Record<
       string,

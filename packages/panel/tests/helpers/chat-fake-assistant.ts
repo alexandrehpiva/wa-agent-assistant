@@ -19,8 +19,10 @@ import {
   type ChatFileEntry,
   type ChatMessage,
   type ChatPin,
+  type ChatSearchResult,
   type ChatSendInput,
   type ChatStateOutput,
+  type ChatSummary,
   chatEventSchema,
   chatMessageSchema,
   type FileRef,
@@ -149,10 +151,12 @@ export class FakeChatAssistant {
   quotaFull = false;
   /** The pinned messages, newest pin first (as the assistant lists them). */
   pins: ChatPin[] = [];
-  /** The continuity summary the fake keeps (null: none), as the daemon would. */
-  summary: { text: string; at: number; edited: boolean } | null = null;
   /** The newest page of history holds this many messages (a test makes it small to have older messages to fetch). */
   pageSize = 100;
+  /** The continuity summary the conversation has (a rotation writes it; the owner may edit or delete it). */
+  summary: ChatSummary | null = null;
+  /** The context use the state reports, or `null` for "not reported". */
+  contextPercent: number | null = null;
   /** The text a voice note gets as its transcript (`message.updated`), after a short wait; `null` sends none. */
   transcript: string | null = "Transcrição de teste do áudio.";
   private readonly pingMs: number;
@@ -372,8 +376,8 @@ export class FakeChatAssistant {
         messageId: "msg-1",
       })),
       pendingGate: this.pendingGate,
-      contextPercent: null,
-      summary: this.summary,
+      contextPercent: this.contextPercent,
+      summary: this.summary === null ? null : { at: this.summary.at, edited: this.summary.edited },
       resetAt: null,
     };
   }
@@ -566,17 +570,6 @@ export class FakeChatAssistant {
         return { data: this.state() };
       case CHAT_RPC.history:
         return this.runHistory(input as { before?: number; around?: string; limit?: number });
-      case CHAT_RPC.summaryGet:
-        return { data: { summary: this.summary } };
-      case CHAT_RPC.summarySet: {
-        this.summary = { text: (input as { text: string }).text, at: NOW, edited: true };
-        this.publish({ type: "summary.updated" });
-        return { data: { summary: this.summary } };
-      }
-      case CHAT_RPC.summaryClear:
-        this.summary = null;
-        this.publish({ type: "summary.updated" });
-        return { data: { summary: null } };
       case CHAT_RPC.pin:
         return this.runPin((input as { messageId: string }).messageId, true);
       case CHAT_RPC.unpin:
@@ -588,7 +581,18 @@ export class FakeChatAssistant {
           ? { data: { token: LINK_TOKEN, expiresAt: NOW + 300_000 } }
           : { refusal: { status: 404, code: "NOT_FOUND", reason: "not_found", message: "no such file" } };
       case CHAT_RPC.search:
-        return { data: { results: [] } };
+        return { data: { results: this.runSearch(input as { q: string; limit?: number }) } };
+      case CHAT_RPC.summaryGet:
+        return { data: { summary: this.summary } };
+      case CHAT_RPC.summarySet: {
+        this.summary = { text: (input as { text: string }).text, at: this.summary?.at ?? NOW, edited: true };
+        this.publish({ type: "summary.updated" });
+        return { data: { summary: this.summary } };
+      }
+      case CHAT_RPC.summaryClear:
+        this.summary = null;
+        this.publish({ type: "summary.updated" });
+        return { data: { summary: null } };
       case CHAT_RPC.commands:
         return { data: { commands: [{ name: "new", description: "Start from scratch" }] } };
       case CHAT_RPC.cancel: {
@@ -655,6 +659,59 @@ export class FakeChatAssistant {
     const older = before === undefined ? this.messages : this.messages.filter((m) => m.seq < before);
     const page = older.slice(Math.max(0, older.length - limit));
     return { data: { messages: page, hasMoreBefore: page.length < older.length, hasMoreAfter: false } };
+  }
+
+  /** A plain case-insensitive match over the whole history, newest first (the real assistant searches its store). */
+  private runSearch(input: { q: string; limit?: number }): ChatSearchResult[] {
+    const wanted = input.q.toLowerCase();
+    return this.messages
+      .filter((message) => message.role !== "system" && message.text.toLowerCase().includes(wanted))
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, input.limit ?? 20)
+      .map((message) => ({
+        messageId: message.id,
+        seq: message.seq,
+        at: message.at,
+        role: message.role,
+        excerpt: message.text.replace(/\s+/g, " ").trim().slice(0, 300),
+      }));
+  }
+
+  /**
+   * The session was replaced: the summary is written (or not), `context.rotated` goes out and, when asked, the point is
+   * also stored as a system message with a notice card (what loaded history shows on a later visit).
+   */
+  rotate(options: { summaryText?: string | null; storeMarker?: boolean } = {}): void {
+    const text = options.summaryText ?? null;
+    this.summary = text === null ? null : { text, at: NOW + this.lastId + 1, edited: false };
+    this.contextPercent = null;
+    if (options.storeMarker === true) {
+      const seq = this.messages.length + 1;
+      this.messages.push(
+        chatMessageSchema.parse({
+          id: `msg-${seq}`,
+          seq,
+          role: "system",
+          text: "",
+          replyTo: null,
+          pinnedAt: null,
+          subjectId: null,
+          clientId: null,
+          turnId: null,
+          cards: [
+            {
+              kind: "notice",
+              code: text === null ? "context_restarted" : "context_rotated",
+              text: "",
+            },
+          ],
+          attachments: [],
+          pendingRefs: [],
+          at: NOW + this.lastId + 1,
+        }),
+      );
+    }
+    this.publish({ type: "context.rotated", summaryAt: this.summary?.at ?? null });
   }
 
   private runPin(messageId: string, pin: boolean): { data: unknown } | { refusal: Refusal } {

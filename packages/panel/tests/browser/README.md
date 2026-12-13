@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `chat-rich`, `sheet` (default: all).                                                               |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `chat-rich`, `chat-history`, `sheet` (default: all).                                               |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -96,6 +96,18 @@ and keeps the isolated panel up until Ctrl+C.
    actions and "Ver no assunto". The file and pin routes are the panel's real ones, talking to the fake assistant
    over its socket. The microphone flags (`--use-fake-device-for-media-stream`,
    `--use-fake-ui-for-media-stream`) are in `launch.ts`.
+
+   `chat-history` (Pixel 7 by touch, plus a desktop context; its own panel and fake assistant with 131 messages, a
+   stored rotation marker in the middle and a page of 50): the newest 50 show with the way to older ones; scrolling to
+   the top loads the page before with `before` and `limit` 50 while the first message on screen stays where it was
+   (followed frame by frame, drift at most 2 px); a finger drag to the top reads every page until "Início da conversa",
+   with the rotation line between the right two messages; search finds a message that is not loaded, the hit opens it
+   through `around`, highlights it and brings it on screen, and one tap returns to the newest messages; the summary
+   window shows the text as written by the assistant, edits (the assistant holds the new text, marked as edited),
+   asks before deleting and then shows the empty state; a new rotation adds "Conversa resumida" or "Nova conversa"
+   at the end, after the message that came between; on the desktop the search works from the keyboard and Esc closes
+   the summary window without closing the chat. The summary routes are the panel's real ones when they exist, and a
+   test-only translation to the fake assistant's socket (`chat-summary-routes.ts`) until then.
 
 8. `install` (Pixel 7, a fresh context): the app is installable. Over `http://127.0.0.1`, which Chrome treats as a
    secure context like the HTTPS of the tailnet, the check reads `Page.getInstallabilityErrors` through the DevTools
