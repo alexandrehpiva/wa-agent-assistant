@@ -9,7 +9,14 @@ export {
   type WebContextBlocks,
   type WebTurnInput,
 } from "./web-context.js";
-export { type GateCardEvent, WebGate, type WebGateOptions, type WebGateSource } from "./web-gate.js";
+export {
+  type GateCardEvent,
+  WebGate,
+  type WebGateHost,
+  type WebGateOptions,
+  WebGateReason,
+  type WebGateSource,
+} from "./web-gate.js";
 export {
   bindWebChannelHost,
   liveWebChannelHost,

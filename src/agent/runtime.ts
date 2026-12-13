@@ -44,6 +44,7 @@ import type { OpenAiKeyProbe } from "./backend-login-probe.js";
 import type { AccountAdvisor } from "./backends/account-advisor.js";
 import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/account-registry.js";
 import { BackendQueue, createClaudeCliRouter } from "./backends/index.js";
+import { bindWebChannelHost, WebGate, type WebGateHost, WebTurn } from "./channels/index.js";
 import { ConversationService } from "./conversation/service.js";
 import { DefaultTriggerPolicy, InboxWatcher, LateMessages, LoopGuard } from "./inbox/index.js";
 import { LATE_MAX_AGE_MS } from "./inbox/late-types.js";
@@ -125,6 +126,11 @@ export interface AssistantParts {
   /** Observer of the run lifecycle (the record the `ApprovalService` consults). */
   createRunObserver?(ctx: PartsContext): NonNullable<PipelineDeps["runObserver"]>;
   createApprovals?(ctx: PartsContext): ApprovalService;
+  /**
+   * The code gate as the panel chat uses it (read after `bindModules`, when the gate exists): the chat shows the code
+   * request of one of its turns as a card and hands the typed code to that same gate. Absent or `null`: no code card.
+   */
+  webGate?(): WebGateHost | null;
   /** Router of the owner's replies (depends on the approvals already created). */
   createReplyRouter?(ctx: PartsContext): PipelineDeps["replyRouter"];
   createOwnerIntents?(ctx: PartsContext): PipelineDeps["ownerIntents"];
@@ -666,6 +672,36 @@ class AgentRuntime implements AssistantRuntime {
     });
 
     bindAgent(this.api(store, pipeline));
+
+    // The panel chat's way into the pipeline. The web channel module reaches it through the late binding; it is on
+    // only while this runtime runs (the module itself checks `assistant.webChannel.enabled`).
+    const gateHost = parts.webGate?.() ?? null;
+    let webTurn: WebTurn | null = null;
+    const webGate = gateHost
+      ? new WebGate({
+          gate: gateHost.gate,
+          maxAttempts: gateHost.maxAttempts,
+          clock: deps.clock,
+          runningTurn: () => pipeline.webQueue().running,
+          reasonOf: gateHost.reasonOf,
+          dispatch: gateHost.dispatch,
+          onEvent: (event) => webTurn?.enqueueGateCard(event),
+        })
+      : null;
+    const port = new WebTurn({
+      pipeline,
+      approvals: approvals ?? null,
+      gate: webGate,
+      conversations: store.conversations,
+      clock: deps.clock,
+      config: () => config,
+    });
+    webTurn = port;
+    bindWebChannelHost({ turn: port, registerChannel: (adapter) => port.registerChannel(adapter) });
+    this.teardown.push(() => {
+      bindWebChannelHost(null);
+      webGate?.stop();
+    });
   }
 
   private defaultRunner(store: AgentStoreEx): ClaudeRunner {

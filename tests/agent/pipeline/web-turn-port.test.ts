@@ -9,7 +9,7 @@ import type { ApprovalDecision } from "../../../src/core/agent-ports.js";
 import type { ChatTurnRequest } from "../../../src/core/channel-ports.js";
 import { type CodeIntakeEvent, isLoneCode } from "../../../src/secrets/secret-screen.js";
 import { counterAt, hotp } from "../../../src/secrets/totp.js";
-import { MemoryTotpStateStore, TotpGate } from "../../../src/secrets/totp-gate.js";
+import { MAX_FAILED_ATTEMPTS, MemoryTotpStateStore, TotpGate } from "../../../src/secrets/totp-gate.js";
 import { FakeSeedKeychain } from "../../helpers/fake-keychain.js";
 import { FakeLedger, FakeSelfSender } from "../../helpers/fake-self-sender.js";
 import { FakeChats, FakeRuns, makeTiers, SELF_JID } from "../approvals/harness.js";
@@ -412,6 +412,7 @@ describe("authenticator gate (AC-C-18)", () => {
     let turn!: WebTurn;
     const webGate = new WebGate({
       gate,
+      maxAttempts: MAX_FAILED_ATTEMPTS,
       clock: s.h.clock,
       runningTurn: () => s.h.pipeline.webQueue().running,
       reasonOf: (id) => (id.startsWith("gate.") ? "settings_change" : "grant"),

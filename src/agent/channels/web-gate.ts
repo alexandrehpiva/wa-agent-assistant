@@ -11,13 +11,67 @@ import { randomUUID } from "node:crypto";
 import { ChatGateResult, ChatReason } from "@wa-agent/contracts";
 import type { Clock } from "../../core/agent-ports.js";
 import { WaError } from "../../core/types.js";
-import type { CodeIntakeEvent } from "../../secrets/secret-screen.js";
-import {
-  type GateRequestEvent,
-  type GateResult,
-  MAX_FAILED_ATTEMPTS,
-  type PendingCodeRequest,
-} from "../../secrets/totp-gate.js";
+
+// The gate lives in `secrets`, which the agent does not import: these are the shapes it uses, and the daemon hands over
+// the real gate, which has them.
+
+/** What a code did at the gate. */
+export type GateOutcome =
+  | "accepted"
+  | "wrong"
+  | "replayed"
+  | "locked"
+  | "not_enrolled"
+  | "malformed"
+  | "no_request"
+  | "expired"
+  | "unavailable";
+
+export interface GateAnswer {
+  outcome: GateOutcome;
+  requestId: string | null;
+  failedCount?: number;
+  attemptsLeft?: number;
+  lockedUntil?: number | null;
+  justLocked?: boolean;
+}
+
+/** The outcome of a code, without the code, as the module that owns the request receives it. */
+export interface GateCodeOutcome extends GateAnswer {
+  chatJid: string;
+  messageId: string;
+}
+
+export interface PendingCodeRequest {
+  id: string;
+  validUntil: number;
+}
+
+/** What happens to the pending request (ids and deadlines only, never a code). */
+export type GateRequestEvent =
+  | { phase: "opened"; id: string; validUntil: number }
+  | { phase: "closed"; id: string; reason: "accepted" | "cancelled" | "expired" | "superseded" };
+
+/** Why a code is asked, as the card carries it (the panel words each one). */
+export const WebGateReason = {
+  /** A loosening of the settings. */
+  SettingsChange: "settings_change",
+  /** A restart of the daemon over WhatsApp. */
+  DaemonRestart: "daemon_restart",
+  /** An unlock the assistant asked for. */
+  Grant: "grant",
+} as const;
+
+/** What the daemon hands the runtime to show code requests in the chat: the gate and how outcomes reach their owners. */
+export interface WebGateHost {
+  gate: WebGateSource;
+  /** Wrong codes in a row that lock the gate. */
+  maxAttempts: number;
+  /** Hands the outcome of a code (never the code) to the module that owns the request, as for a code typed on WhatsApp. */
+  dispatch: (event: GateCodeOutcome) => void;
+  /** Machine reason of a request, from its id. */
+  reasonOf: (requestId: string) => string;
+}
 
 /** What the chat shows about a code request, in two moments. */
 export type GateCardEvent =
@@ -41,19 +95,21 @@ export type GateCardEvent =
 export interface WebGateSource {
   observe(listener: (event: GateRequestEvent) => void): () => void;
   pendingRequest(now?: number): PendingCodeRequest | null;
-  submitSync(input: { proposalId: string | null; code: string; at: number }): GateResult;
+  submitSync(input: { proposalId: string | null; code: string; at: number }): GateAnswer;
   status(): { failedCount: number };
 }
 
 export interface WebGateOptions {
   gate: WebGateSource;
+  /** Wrong codes in a row that lock the gate (the gate's own limit). */
+  maxAttempts: number;
   clock: Clock;
   /** The turn the chat conversation is running now, or `null` (a request opened outside a chat turn is not shown). */
   runningTurn: () => string | null;
   /** Machine reason of a request, from its id (the daemon knows the prefixes of each owner module). */
   reasonOf: (requestId: string) => string;
   /** Hands the outcome (never the code) to the module that owns the request, as a WhatsApp code does. */
-  dispatch: (event: CodeIntakeEvent) => void;
+  dispatch: (event: GateCodeOutcome) => void;
   onEvent: (event: GateCardEvent) => void;
 }
 
@@ -119,7 +175,7 @@ export class WebGate {
     }
     const result = this.opts.gate.submitSync({ proposalId: input.gateId, code: input.code, at: now });
     // The module that owns the request answers the owner the way it does for a code typed on WhatsApp.
-    const event: CodeIntakeEvent = {
+    const event: GateCodeOutcome = {
       requestId: result.requestId,
       outcome: result.outcome,
       chatJid: "web",
@@ -139,10 +195,10 @@ export class WebGate {
     return this.answerOf(result, now);
   }
 
-  private answerOf(result: GateResult, now: number): { result: ChatGateResult; attemptsLeft: number } {
+  private answerOf(result: GateAnswer, now: number): { result: ChatGateResult; attemptsLeft: number } {
     switch (result.outcome) {
       case "accepted":
-        return { result: ChatGateResult.Accepted, attemptsLeft: MAX_FAILED_ATTEMPTS };
+        return { result: ChatGateResult.Accepted, attemptsLeft: this.opts.maxAttempts };
       case "wrong":
         if (result.justLocked === true) throw this.locked(result.lockedUntil ?? null, now);
         throw this.denied(result.attemptsLeft ?? this.attemptsLeft());
@@ -179,7 +235,7 @@ export class WebGate {
   }
 
   private attemptsLeft(): number {
-    return Math.max(0, MAX_FAILED_ATTEMPTS - this.opts.gate.status().failedCount);
+    return Math.max(0, this.opts.maxAttempts - this.opts.gate.status().failedCount);
   }
 
   /** A request cancelled at its own deadline (the owner module's timer fires first) is an expiry, not a refusal. */

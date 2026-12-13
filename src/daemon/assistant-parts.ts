@@ -47,6 +47,7 @@ import {
   type CardChoice,
   parseCardVerdict,
 } from "../agent/cards/interpreter.js";
+import { type WebGateHost, WebGateReason } from "../agent/channels/web-gate.js";
 import { bindAliasTool } from "../agent/conversation/alias-tool.js";
 import { type QuoteHop, walkQuoteChain } from "../agent/conversation/quote-chain.js";
 import type { RelayContext } from "../agent/conversation/service.js";
@@ -193,8 +194,8 @@ import {
 import type { SeedKeychain } from "../secrets/keychain.js";
 import { MacNineRouterKeychain } from "../secrets/ninerouter-keychain.js";
 import { OwnerChannelSecretScreen } from "../secrets/owner-channel-screen.js";
-import { isLoneCode, TotpSecretScreen } from "../secrets/secret-screen.js";
-import { SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
+import { type CodeIntakeEvent, isLoneCode, TotpSecretScreen } from "../secrets/secret-screen.js";
+import { MAX_FAILED_ATTEMPTS, SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
 import { chainSecretScreens, VaultSecretScreen } from "../secrets/vault-code-screen.js";
 import type { Logger } from "../service/ports.js";
 import type { WaService } from "../service/wa-service.js";
@@ -255,7 +256,7 @@ import { bindUnlockChat } from "../unlock/unlock-tools.js";
 import { watchMigration, watchTeamsMigration, watchV2Migration } from "../watch/index.js";
 import { watchTeamsReplyMigration } from "../watch/teams/reply-store.js";
 import { createDaemonStateSource } from "./daemon-state-source.js";
-import type { GateCodeBridge } from "./gate-code.js";
+import { GATE_REQUEST_PREFIX, type GateCodeBridge } from "./gate-code.js";
 import {
   bindGroupAssistant,
   createGroupAssistantParts,
@@ -416,6 +417,9 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     null;
   // Effective mode and bypass of a session request's target, for the approval card (set in `bindModules`).
   let totpGateRef: TotpGate | null = null;
+  // The code gate as the panel chat uses it: the gate, the dispatch of an outcome to the module that owns the request,
+  // and the machine reason of a request (set in `bindModules`, cleared with the cycle).
+  let webGateSource: WebGateHost | null = null;
   let sessionLaunchOf: ((toolName: string, input: unknown) => LaunchInfo | null) | null = null;
   let routineCardOf: ((toolName: string, input: unknown) => Promise<LaunchInfo | null>) | null = null;
   let answerQuestion: (
@@ -3106,26 +3110,42 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       );
       options.gateCode?.bind({ gate: totpGate, sendToOwner: hostSend });
       cleanups.push(() => options.gateCode?.bind(null));
+      // What happens to the outcome of a code, whether it was typed on WhatsApp or in the panel chat.
+      const onCodeOutcome = (event: CodeIntakeEvent): void => {
+        if (options.gateCode?.owns(event.requestId)) {
+          void options.gateCode.onCodeResult(event).catch(() => {
+            deps.logger.warn({ event: "gate_code_result_failed" }, "could not handle the gate code result");
+          });
+          return;
+        }
+        if (event.requestId?.startsWith(DAEMON_RESTART_REQUEST_PREFIX)) {
+          void restart?.handleIntake(event).catch(() => {
+            deps.logger.warn({ event: "restart_intake_failed" }, "could not handle the restart code");
+          });
+          return;
+        }
+        void chatGrant.onCodeResult(event).catch(() => {
+          deps.logger.warn({ event: "totp_result_failed" }, "could not handle the code result");
+        });
+      };
+      webGateSource = {
+        gate: totpGate,
+        maxAttempts: MAX_FAILED_ATTEMPTS,
+        dispatch: onCodeOutcome,
+        reasonOf: (requestId) =>
+          requestId.startsWith(GATE_REQUEST_PREFIX)
+            ? WebGateReason.SettingsChange
+            : requestId.startsWith(DAEMON_RESTART_REQUEST_PREFIX)
+              ? WebGateReason.DaemonRestart
+              : WebGateReason.Grant,
+      };
+      cleanups.push(() => {
+        webGateSource = null;
+      });
       const screen = new TotpSecretScreen({
         gate: totpGate,
         clock: () => deps.clock.now(),
-        onResult: (event) => {
-          if (options.gateCode?.owns(event.requestId)) {
-            void options.gateCode.onCodeResult(event).catch(() => {
-              deps.logger.warn({ event: "gate_code_result_failed" }, "could not handle the gate code result");
-            });
-            return;
-          }
-          if (event.requestId?.startsWith(DAEMON_RESTART_REQUEST_PREFIX)) {
-            void restart?.handleIntake(event).catch(() => {
-              deps.logger.warn({ event: "restart_intake_failed" }, "could not handle the restart code");
-            });
-            return;
-          }
-          void chatGrant.onCodeResult(event).catch(() => {
-            deps.logger.warn({ event: "totp_result_failed" }, "could not handle the code result");
-          });
-        },
+        onResult: onCodeOutcome,
       });
       // Owner channel: its screen comes BEFORE the vault's and the gate's. While a channel request is
       // open, the vault treats it as a pending gate request (it only claims what carries its own code).
@@ -3542,6 +3562,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       return handle;
     },
 
+    webGate: () => webGateSource,
+
     createApprovals: (ctx) => {
       const live = registry as RunRegistry;
       // Revival: late reply -> human question -> second confirmation -> revived run with a single-use
@@ -3606,6 +3628,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         }),
         plainReplyMaxTier: () => ctx.config.approvals.plainReplyMaxTier,
         reactionApprove: () => ctx.config.approvals.reactionApprove,
+        // A run of the panel chat asks in the chat (a card with buttons); the others ask on WhatsApp.
+        chatOf: (runId) => ctx.pipeline()?.webTurnOfRun(runId)?.conversationId ?? null,
         // With conditional group release and the card enabled, the group card is the confirmation.
         groupSendCardActive: async () => {
           const policy = await wa.getPolicy();

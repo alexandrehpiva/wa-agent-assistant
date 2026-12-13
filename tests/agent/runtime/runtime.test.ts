@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { liveWebChannelHost } from "../../../src/agent/channels/index.js";
 import {
   type AssistantParts,
   agentModule,
@@ -235,6 +236,22 @@ describe("runtime lifecycle", () => {
 
     expect(added.source).toBe("owner_cli");
     expect(listed.map((e) => e.id)).toContain(added.id);
+  });
+});
+
+describe("the panel chat host", () => {
+  it("given the runtime, when started, then the web channel can reach the turn port, and after stop it cannot", async () => {
+    const fx = fixture({ config: { webChannel: { enabled: true } } });
+    expect(liveWebChannelHost()).toBeNull();
+    const runtime = await fx.start();
+
+    const host = liveWebChannelHost();
+    expect(host).not.toBeNull();
+    expect(host?.turn.state().status).toBe("ready");
+    expect(host?.turn.commands().length).toBeGreaterThan(0);
+
+    await runtime.stop();
+    expect(liveWebChannelHost()).toBeNull();
   });
 });
 
