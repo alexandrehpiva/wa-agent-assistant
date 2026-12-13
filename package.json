@@ -37,7 +37,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
-    "@wa-agent/contracts": "workspace:*",
     "baileys": "7.0.0-rc14",
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "commander": "15.1.0",
@@ -52,6 +51,7 @@
     "@types/node": "26.6.6",
     "@types/qrcode": "1.5.6",
     "@vitest/coverage-v8": "5.1.1",
+    "@wa-agent/contracts": "workspace:*",
     "lefthook": "2.2.2",
     "madge": "8.0.0",
     "tsx": "4.23.15",

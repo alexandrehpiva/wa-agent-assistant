@@ -11,9 +11,6 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
-      '@wa-agent/contracts':
-        specifier: workspace:*
-        version: link:packages/contracts
       baileys:
         specifier: 7.0.0-rc14
         version: 7.0.0-rc14(sharp@0.35.5(@types/node@26.6.6))
@@ -51,6 +48,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.1.1
         version: 5.1.1(vitest@5.1.1)
+      '@wa-agent/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
       lefthook:
         specifier: 2.2.2
         version: 2.2.2
