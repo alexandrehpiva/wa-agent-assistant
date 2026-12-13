@@ -70,6 +70,28 @@ export class PanelClient {
       }
     >("GET", "/api/chat/state");
   }
+  summary() {
+    return this.call<{ summary: { text: string; at: number; edited: boolean } | null }>(
+      "GET",
+      "/api/chat/summary",
+    );
+  }
+  setSummary(text: string) {
+    return this.call<{ summary: { text: string; at: number; edited: boolean } | null }>(
+      "PUT",
+      "/api/chat/summary",
+      { text },
+    );
+  }
+  clearSummary() {
+    return this.call<{ summary: null }>("DELETE", "/api/chat/summary");
+  }
+  search(query: string) {
+    return this.call<{ results: { messageId: string; seq: number; excerpt: string }[] }>(
+      "GET",
+      `/api/chat/search?q=${encodeURIComponent(query)}`,
+    );
+  }
   cancel() {
     return this.call<{ cancelled: boolean }>("POST", "/api/chat/cancel", {});
   }

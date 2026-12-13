@@ -56,7 +56,10 @@ export const AGENT_TOKEN = "agent-token-for-e2e-0123456789abcdefghijkl";
 /** A step list of the fake `claude`; see `fake-claude.mjs` for the steps. */
 export type ClaudeStep = Record<string, unknown>;
 export interface ClaudeScenario {
-  rules?: { match: string; steps: ClaudeStep[] }[];
+  /** Tokens the stream reports in the last assistant message (how full the context is), with `contextWindow`. */
+  contextTokens?: number;
+  contextWindow?: number;
+  rules?: { match?: string; promptMatch?: string; steps: ClaudeStep[] }[];
   default?: ClaudeStep[];
 }
 
