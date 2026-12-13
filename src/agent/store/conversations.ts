@@ -456,12 +456,16 @@ export function buildChannelFileStore(db: SqlDatabase): ChannelFileStore {
     setAvailable: (id, available) => {
       db.prepare("UPDATE channel_files SET available = ? WHERE id = ?").run(available ? 1 : 0, id);
     },
+    setAvailableByHash: (hash, available) => {
+      db.prepare("UPDATE channel_files SET available = ? WHERE sha256 = ?").run(available ? 1 : 0, hash);
+    },
     delete: (id) => Number(db.prepare("DELETE FROM channel_files WHERE id = ?").run(id).changes) === 1,
+    all: () => db.prepare("SELECT * FROM channel_files ORDER BY created_at, id").all().map(fileFromRow),
     usage: () => {
       const row = db
         .prepare(
           `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files FROM
-             (SELECT MAX(size) AS size FROM channel_files WHERE sha256 IS NOT NULL GROUP BY sha256)`,
+             (SELECT MAX(size) AS size FROM channel_files WHERE sha256 IS NOT NULL AND available = 1 GROUP BY sha256)`,
         )
         .get();
       return { bytes: Number(row?.bytes ?? 0), files: Number(row?.files ?? 0) };

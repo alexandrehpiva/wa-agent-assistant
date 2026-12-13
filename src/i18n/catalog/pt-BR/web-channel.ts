@@ -29,6 +29,11 @@ const ptBR: Shape<typeof en> = {
     empty: "Não havia nada para enviar.",
     failed: "O pedido foi guardado, mas o assistente não conseguiu iniciá-lo. Envie de novo.",
   },
+  files: {
+    defaultName: "arquivo",
+    quotaWarning:
+      "O espaço de arquivos do chat está {percent}% cheio. Nada foi apagado; limpe os arquivos que você não usa mais antes que encha.",
+  },
 };
 
 export default ptBR;

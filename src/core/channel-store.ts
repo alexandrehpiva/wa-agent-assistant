@@ -142,8 +142,12 @@ export interface ChannelFileStore {
   attachToMessage(id: string, messageId: string): boolean;
   touch(id: string, at: number): void;
   setAvailable(id: string, available: boolean): void;
+  /** Marks every row that carries the content hash (the bytes are shared, so is their availability). */
+  setAvailableByHash(hash: string, available: boolean): void;
   delete(id: string): boolean;
-  /** Bytes counted once per content hash, and the number of distinct files. */
+  /** Every indexed file, oldest first (the cleanup, the backup manifest and the restore check read them all). */
+  all(): ChannelFileRecord[];
+  /** Bytes counted once per content hash, and the number of distinct files; files whose bytes are gone do not count. */
   usage(): { bytes: number; files: number };
 }
 

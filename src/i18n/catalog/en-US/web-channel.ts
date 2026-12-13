@@ -27,4 +27,9 @@ export default {
     empty: "There was nothing to send.",
     failed: "The request was saved but the assistant could not start it. Send it again.",
   },
+  files: {
+    defaultName: "file",
+    quotaWarning:
+      "The file space of the chat is {percent}% full. Nothing was deleted; clean up files you no longer need before it fills.",
+  },
 } as const;
