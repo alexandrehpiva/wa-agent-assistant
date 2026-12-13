@@ -152,19 +152,28 @@ describe("pending items the owner points at while typing", () => {
       createdBy: "owner",
       at: Date.now(),
     });
-    const pending = (title: string, createdBy: "owner" | "agent") => ({
+    const pending = (title: string, createdBy: "owner" | "agent", detail?: string) => ({
       subjectId: subject.id,
       kind: "note" as const,
       at: Date.now(),
       summary: title,
       sessions: [],
-      pending: { title, status: "open" as const, openedAt: Date.now(), doneAt: null, doneBy: null },
+      pending: {
+        title,
+        status: "open" as const,
+        openedAt: Date.now(),
+        doneAt: null,
+        doneBy: null,
+        ...(detail === undefined ? {} : { detail, detailBy: "assistant" as const }),
+      },
       source: { type: "agent" as const },
       viewId: null,
       createdBy,
     });
     const ownerMade = await repos.events.insert(pending("Call the carpenter", "owner"));
-    const assistantMade = await repos.events.insert(pending("Choose the countertop", "agent"));
+    const assistantMade = await repos.events.insert(
+      pending("Choose the countertop", "agent", "Suggested answer: take the stone one."),
+    );
     s.claude.setScenario({ default: [{ say: { text: "Noted." } }] });
 
     const sent = await client.send("decide these two", {
@@ -192,5 +201,13 @@ describe("pending items the owner points at while typing", () => {
     );
     const line = (id: string): string => block.split("\n").find((l) => l.includes(id)) ?? "";
     expect(line(ownerMade.id)).not.toBe(line(assistantMade.id));
+    // The panel's own record of the item travels with it: the detail the assistant attached reaches the turn as
+    // labeled data, right under the line of that item.
+    const lines = block.split("\n");
+    const at = lines.findIndex((l) => l.includes(assistantMade.id));
+    const under = lines.slice(at + 1, at + 8).join("\n");
+    expect(under).toContain("Suggested answer: take the stone one.");
+    expect(under).toContain("not verified");
+    expect(block).toContain("indented lines under an item");
   });
 });

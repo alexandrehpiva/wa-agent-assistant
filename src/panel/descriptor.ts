@@ -78,11 +78,15 @@ const postInput = z
     kind: z.enum(PANEL_EVENT_KINDS).optional(),
     summary: z.string().trim().min(1).max(PANEL_LIMITS.eventSummary),
     pendingTitle: z.string().trim().min(1).max(PANEL_LIMITS.pendingTitle).optional(),
+    pendingDetail: z.string().trim().min(1).max(PANEL_LIMITS.pendingDetail).optional(),
     sessions: z.array(sessionField).max(10).optional(),
     subjectStatus: z.string().trim().min(1).max(PANEL_LIMITS.subjectStatus).optional(),
   })
   .refine((body) => (body.subjectId === undefined) !== (body.newSubjectTitle === undefined), {
     message: "give exactly one of subjectId or newSubjectTitle",
+  })
+  .refine((body) => body.pendingDetail === undefined || body.pendingTitle !== undefined, {
+    message: "pendingDetail needs pendingTitle",
   });
 
 const resolveInput = z.strictObject({ id: idField });
@@ -167,6 +171,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
       kind: input.kind ?? NOTE_EVENT_KIND,
       summary: input.summary,
       ...(input.pendingTitle !== undefined ? { pendingTitle: input.pendingTitle } : {}),
+      ...(input.pendingDetail !== undefined ? { pendingDetail: input.pendingDetail } : {}),
       sessions: input.sessions ?? [],
       ...(input.subjectStatus !== undefined ? { subjectStatus: input.subjectStatus } : {}),
     });

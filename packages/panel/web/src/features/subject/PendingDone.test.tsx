@@ -59,7 +59,9 @@ describe("done pending items by origin (AC-15)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Reabrir: Escolher a bancada" }));
 
-    expect(await screen.findByRole("button", { name: "Resolver: Escolher a bancada" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Marcar como feita: Escolher a bancada" }),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Reabrir: Escolher a bancada" })).not.toBeInTheDocument(),
     );

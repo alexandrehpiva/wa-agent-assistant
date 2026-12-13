@@ -13,6 +13,8 @@ export const ChangeField = {
   Events: "events",
   PendingTitle: "pendingTitle",
   PendingStatus: "pendingStatus",
+  PendingDetail: "pendingDetail",
+  DetailBy: "detailBy",
   DoneAt: "doneAt",
   DoneBy: "doneBy",
   TitleBy: "titleBy",

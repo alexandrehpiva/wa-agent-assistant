@@ -10,9 +10,9 @@ import {
   CHAT_APPROVAL_STATES,
   chatFileEntrySchema,
   chatMessageSchema,
-  chatPendingRefsSchema,
   chatPinsSchema,
   chatSearchResultSchema,
+  chatSendPendingRefsSchema,
   chatSummarySchema,
   fileRefSchema,
 } from "./messages.js";
@@ -59,7 +59,7 @@ export const chatSendInputSchema = z.strictObject({
   subjectId: entityIdSchema.optional(),
   replyToId: chatIdSchema.optional(),
   attachmentIds: z.array(chatIdSchema).max(CHAT_LIMITS.attachmentsMax).optional(),
-  pendingRefs: chatPendingRefsSchema.optional(),
+  pendingRefs: chatSendPendingRefsSchema.optional(),
 });
 export type ChatSendInput = z.infer<typeof chatSendInputSchema>;
 /** `duplicate` is true when the `clientId` was already taken: the same message comes back and no new turn starts. */

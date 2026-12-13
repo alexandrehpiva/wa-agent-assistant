@@ -24,6 +24,7 @@ import {
   type ChatSearchOutput,
   type ChatSendInput,
   type ChatSendOutput,
+  type ChatSendPendingRef,
   type ChatStateOutput,
   type FileRef,
   WEB_CONVERSATION_ID,
@@ -119,7 +120,8 @@ export class WebChannelService {
       turnId: null,
       cards: [],
       attachments,
-      pendingRefs: input.pendingRefs ?? [],
+      // The message keeps the plain reference; the dossier of the panel goes to the turn only.
+      pendingRefs: (input.pendingRefs ?? []).map(({ dossier: _dossier, ...plain }) => plain),
       at: this.clock.now(),
     });
     if (inserted.duplicate) return { message: inserted.message, duplicate: true };
@@ -127,7 +129,7 @@ export class WebChannelService {
     for (const file of attachments) this.stores.channelFiles.attachToMessage(file.id, message.id);
 
     this.journal.publish({ type: "message.accepted", message, clientId: input.clientId });
-    this.startTurn(message, reply?.quoted ?? null, attachments);
+    this.startTurn(message, reply?.quoted ?? null, attachments, input.pendingRefs ?? []);
     return { message, duplicate: false };
   }
 
@@ -135,6 +137,7 @@ export class WebChannelService {
     message: ChatMessage,
     quoted: Awaited<ReturnType<WebChannelAdapter["quoteOf"]>>,
     attachments: readonly FileRef[],
+    pendingRefs: readonly ChatSendPendingRef[],
   ): void {
     try {
       const result = this.turns.submit({
@@ -144,7 +147,7 @@ export class WebChannelService {
         subjectId: message.subjectId,
         quoted,
         attachments,
-        pendingRefs: message.pendingRefs,
+        pendingRefs,
         receivedAt: message.at,
       });
       if (!result.accepted) {

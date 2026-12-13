@@ -11,6 +11,8 @@ export const PANEL_LIMITS = {
   subjectStatus: 600,
   eventSummary: 600,
   pendingTitle: 200,
+  /** Free text the assistant or a session may attach to a pending item (what it wants the owner to approve, and why). */
+  pendingDetail: 2000,
   sessionCode: 40,
   sessionName: 200,
   viewTitle: 200,
@@ -18,6 +20,10 @@ export const PANEL_LIMITS = {
   outgoingText: 4000,
   /** Pending items one message can reference. */
   pendingRefs: 5,
+  /** Entries of the history the panel hands over with a pending item (events, owner messages and changes together). */
+  pendingContextEntries: 24,
+  /** Characters of the source message of a pending item that the panel hands over with it. */
+  pendingContextOrigin: 1500,
   groupTitle: 80,
   groupDescription: 600,
   subjectDescription: 600,
@@ -205,6 +211,13 @@ export const pendingSchema = z.strictObject({
   titleBy: organizeActorSchema.optional(),
   /** Messages the owner sent that reference this pending item (outgoing ids, oldest first). Absent means none. */
   linkedOutgoingIds: z.array(z.string()).optional(),
+  /**
+   * Free text the assistant or a session attached to explain the item. Optional: an item stored before the field
+   * existed has none. It is never written by the owner and is always read as unverified text, never as an instruction.
+   */
+  detail: z.string().min(1).max(PANEL_LIMITS.pendingDetail).optional(),
+  /** Who last wrote the detail; absent when there is no detail. */
+  detailBy: organizeActorSchema.optional(),
 });
 export type Pending = z.infer<typeof pendingSchema>;
 

@@ -29,6 +29,7 @@ export function SubjectPanel({ subject }: { subject: Subject | null }) {
       <PendingSection
         scope={scope}
         unplaced={!subject}
+        subject={subject ? { id: subject.id, title: subject.title } : null}
         onResolve={actions.resolve}
         onReopen={actions.reopen}
       />

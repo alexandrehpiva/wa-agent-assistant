@@ -275,6 +275,8 @@ export interface ViewRepository {
 export interface OutgoingRepository {
   create(input: Omit<Outgoing, "id" | "createdAt">): Promise<Outgoing>;
   list(limit: number): Promise<Outgoing[]>;
+  /** The messages with these ids (the ones that exist), oldest first. */
+  getMany(ids: readonly string[]): Promise<Outgoing[]>;
 }
 
 export interface IngestState {

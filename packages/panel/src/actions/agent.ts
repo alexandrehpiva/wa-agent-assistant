@@ -106,6 +106,7 @@ export async function agentPostEvent(
             : {
                 title: body.pendingTitle,
                 titleBy: actor,
+                ...(body.pendingDetail === undefined ? {} : { detail: body.pendingDetail, detailBy: actor }),
                 status: "open",
                 openedAt: at,
                 doneAt: null,

@@ -32,12 +32,17 @@ export function eventRoutes(app: FastifyInstance, actions: Actions): void {
 
   app.post("/api/events/:id/resolve", { config: { access: ["owner", "agent"] } }, async (request) => {
     const { id } = idParams.parse(request.params);
-    return { event: await actions.resolvePending(id, organizeActorOf(request)) };
+    return actions.resolvePending(id, organizeActorOf(request));
   });
 
   app.post("/api/events/:id/reopen", { config: { access: ["owner"] } }, async (request) => {
     const { id } = idParams.parse(request.params);
-    return { event: await actions.reopenPending(id, organizeActorOf(request)) };
+    return actions.reopenPending(id, organizeActorOf(request));
+  });
+
+  app.get("/api/events/:id/pending-context", { config: { access: ["owner"] } }, async (request) => {
+    const { id } = idParams.parse(request.params);
+    return { context: await actions.pendingContext(id) };
   });
 
   app.patch("/api/events/:id", { config: { access: ["owner"] } }, async (request) => {

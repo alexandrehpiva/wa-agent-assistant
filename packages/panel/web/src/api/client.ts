@@ -22,6 +22,7 @@ import type {
   PanelEvent,
   PanelGroupColor,
   PanelSettingsView,
+  PendingContext,
   Proposal,
   ProposalState,
   SettingChangeRecord,
@@ -104,6 +105,19 @@ export interface ChatSendBody {
   pendingRefs?: ReadonlyArray<Pick<ChatPendingRef, "eventId" | "title">>;
 }
 
+/** What resolving or reopening answers: the event and the change it recorded. */
+export interface PendingStatusResult {
+  event: PanelEvent;
+  changeId: string | null;
+}
+
+type PendingStatusAnswer = { event: PanelEvent; changeId?: string | null };
+
+const statusResultOf = (answer: PendingStatusAnswer): PendingStatusResult => ({
+  event: answer.event,
+  changeId: answer.changeId ?? null,
+});
+
 export interface ApiClient {
   health(): Promise<HealthResponse>;
   /** How the assistant keeps the panel current, by week (owner only). */
@@ -125,8 +139,11 @@ export interface ApiClient {
   applyProposal(id: string, skipSteps: readonly number[]): Promise<BatchResponse>;
   rejectProposal(id: string): Promise<Proposal>;
   listEvents(params: ListEventsParams): Promise<PanelEvent[]>;
-  resolveEvent(id: string): Promise<PanelEvent>;
-  reopenEvent(id: string): Promise<PanelEvent>;
+  /** The event after the call and the id of the change it recorded (`null` when nothing changed); the id is what undo takes. */
+  resolveEvent(id: string): Promise<PendingStatusResult>;
+  reopenEvent(id: string): Promise<PendingStatusResult>;
+  /** What the panel holds about one pending item: detail, origin and history (owner only). */
+  pendingContext(id: string): Promise<PendingContext>;
   moveEvent(id: string, subjectId: string | null): Promise<PanelEvent>;
   eventMessages(id: string, around: number): Promise<MessageView[]>;
   ask(input: AskInput): Promise<AskResponse>;
@@ -256,9 +273,11 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
         )
       ).events,
     resolveEvent: async (id) =>
-      (await request<{ event: PanelEvent }>("POST", `${eventPath(id)}/resolve`)).event,
+      statusResultOf(await request<PendingStatusAnswer>("POST", `${eventPath(id)}/resolve`)),
     reopenEvent: async (id) =>
-      (await request<{ event: PanelEvent }>("POST", `${eventPath(id)}/reopen`)).event,
+      statusResultOf(await request<PendingStatusAnswer>("POST", `${eventPath(id)}/reopen`)),
+    pendingContext: async (id) =>
+      (await request<{ context: PendingContext }>("GET", `${eventPath(id)}/pending-context`)).context,
     moveEvent: async (id, subjectId) =>
       (await request<{ event: PanelEvent }>("PATCH", eventPath(id), { subjectId })).event,
     eventMessages: async (id, around) =>

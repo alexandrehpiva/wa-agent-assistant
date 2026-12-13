@@ -92,7 +92,10 @@ export function describeChange(change: ChangeView, titles: TitleLookup): string 
             titles.subject(change.target.id) ?? words.unnamedSubject,
           );
     case ChangeOp.PendingRename:
-      return words.pendingRename;
+      // A change that wrote only the detail is not a rename. Rows from before the detail list the title.
+      return change.fields.includes("pendingDetail") && !change.fields.includes("pendingTitle")
+        ? words.pendingDetail
+        : words.pendingRename;
     case ChangeOp.PendingResolve:
       return words.pendingResolve;
     case ChangeOp.PendingReopen:

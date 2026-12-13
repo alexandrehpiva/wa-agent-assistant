@@ -27,6 +27,7 @@ function filterOf(query: ChangeQuery): Filter<ChangeDocument> {
   if (query.changeId !== undefined) filter._id = query.changeId;
   if (query.subjectId !== undefined) filter.subjectIds = query.subjectId;
   if (query.groupId !== undefined) filter.groupIds = query.groupId;
+  if (query.eventId !== undefined) filter.affectedEventIds = query.eventId;
   if (query.batchId !== undefined) filter.batchId = query.batchId;
   if (query.actor !== undefined) filter.actor = query.actor;
   if (!query.includeUndone) filter.undoneBy = null;

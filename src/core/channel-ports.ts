@@ -16,7 +16,7 @@ import type {
   ChatCommand,
   ChatGateResult,
   ChatMessageRef,
-  ChatPendingRef,
+  ChatSendPendingRef,
   ChatStatus,
   ChatSummary,
   ChatTurnFailReason,
@@ -186,8 +186,11 @@ export interface ChatTurnRequest {
   quoted: QuotedText | null;
   /** Files sent with the message, already validated and stored. */
   attachments: readonly FileRef[];
-  /** Pending items the owner pointed at; the pipeline resolves them by `eventId` and does not trust `title`. */
-  pendingRefs: readonly ChatPendingRef[];
+  /**
+   * Pending items the owner pointed at; the pipeline resolves them by `eventId` and does not trust `title`. A reference
+   * may carry the dossier the panel read (detail, origin, history): it reaches the prompt as labeled data and is not stored.
+   */
+  pendingRefs: readonly ChatSendPendingRef[];
   receivedAt: number;
 }
 

@@ -338,7 +338,10 @@ export async function startPanel(database: TestDatabase, socketPath: string, por
   const relay = createChatRelay({ daemon: chatDaemon, timers: realTimers });
   const app = await buildServer({
     actions,
-    chat: { actions: createChatActions({ repos, chat: chatDaemon, bus, language: "pt-BR" }), relay },
+    chat: {
+      actions: createChatActions({ repos, organize, daemon, chat: chatDaemon, bus, language: "pt-BR" }),
+      relay,
+    },
     timers: realTimers,
     bus,
     ownerToken: OWNER_TOKEN,

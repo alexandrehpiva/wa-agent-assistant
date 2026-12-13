@@ -13,7 +13,7 @@ import { isoLocal } from "../core/text.js";
 import { getLocale, type Locale, SUPPORTED_LOCALES, t } from "../i18n/index.js";
 
 /** Bumped when the persona changes: the Claude session is rotated so the new persona takes effect. */
-export const PERSONA_VERSION = 35;
+export const PERSONA_VERSION = 36;
 
 /**
  * The persona version in a language. The Claude session is rotated when it changes, so a language change takes effect

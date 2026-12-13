@@ -4,14 +4,22 @@
  * words to find out what the owner means; the model does that. Text a person wrote reaches the prompt neutralized, inside
  * a labeled block, and what someone other than the owner wrote is marked as data.
  */
-import type { ChatPendingRef, QuotedText } from "@wa-agent/contracts";
+import type { ChatSendPendingRef, PendingDossier, QuotedText } from "@wa-agent/contracts";
 import { clipWithMarker } from "../../core/text.js";
-import { t } from "../../i18n/index.js";
+import { t, tn } from "../../i18n/index.js";
 import { QUOTED_CHARS } from "../conversation/service.js";
 import { neutralize } from "../prompt.js";
 
 /** How long a file name or a pending title may be in the prompt. */
 const LABEL_CHARS = 160;
+
+/** What all the dossiers of one request may take in the prompt, shared among the items; the oldest history goes first. */
+const DOSSIER_TOTAL_CHARS = 12_000;
+/** Newest entries of an item's history that are shown, and how long each text, the detail and the source message may be. */
+const DOSSIER_ENTRIES = 12;
+const DOSSIER_TEXT_CHARS = 240;
+const DOSSIER_DETAIL_CHARS = 1200;
+const DOSSIER_ORIGIN_CHARS = 600;
 
 /** One line, neutralized, cut at `max` characters. */
 function oneLine(text: string, max: number): string {
@@ -57,13 +65,13 @@ export interface WebTurnInput {
   turnId: string;
   subjectId: string | null;
   quoted: QuotedText | null;
-  pendingRefs: readonly ChatPendingRef[];
+  pendingRefs: readonly ChatSendPendingRef[];
 }
 
 export interface WebContext {
   /** The subject open on the screen, or `null`. */
   subjectId: string | null;
-  pendingRefs: readonly ChatPendingRef[];
+  pendingRefs: readonly ChatSendPendingRef[];
 }
 
 export interface WebContextBlocks {
@@ -71,6 +79,126 @@ export interface WebContextBlocks {
   text: string | null;
   /** A pending title was not written by the owner (or the sender did not say): the turn saw unverified text. */
   includesUnverified: boolean;
+}
+
+const iso = (at: number): string => new Date(at).toISOString();
+
+interface RenderedDossier {
+  /** The lines before the history (state, subject, detail, origin) and after it (links); never dropped. */
+  head: string[];
+  /** One line per history entry, oldest first, so the oldest can be dropped to fit the budget. */
+  history: string[];
+  tail: string[];
+  /** The panel has older history than the entries listed (cut here or by the panel). */
+  olderCut: boolean;
+  includesUnverified: boolean;
+}
+
+/**
+ * The lines the panel's record of an item adds under its line. Every text is flattened to one line and neutralized (a
+ * line break or a tag in it cannot forge a line or a block), and what someone other than the owner wrote carries the
+ * unverified mark, chosen only by the author fields the panel sent. The detail an assistant attached is always marked.
+ */
+function renderDossier(dossier: PendingDossier): RenderedDossier {
+  const mark = t("agentRuntime.webTurn.context.dossier.unverified");
+  let includesUnverified = false;
+  const marked = (text: string, verified: boolean, max: number): string => {
+    if (!verified) includesUnverified = true;
+    return `${oneLine(text, max)}${verified ? "" : ` ${mark}`}`;
+  };
+  const head: string[] = [
+    t(
+      dossier.status === "open"
+        ? "agentRuntime.webTurn.context.dossier.stateOpen"
+        : "agentRuntime.webTurn.context.dossier.stateDone",
+      { openedAt: iso(dossier.openedAt) },
+    ),
+  ];
+  if (dossier.subject !== null) {
+    head.push(
+      t("agentRuntime.webTurn.context.dossier.subject", {
+        id: oneLine(dossier.subject.id, LABEL_CHARS),
+        title: marked(dossier.subject.title, dossier.subject.titleVerified, LABEL_CHARS),
+      }),
+    );
+  }
+  if (dossier.detail !== null) {
+    includesUnverified = true;
+    head.push(
+      t("agentRuntime.webTurn.context.dossier.detail", {
+        author: oneLine(dossier.detail.by ?? "?", LABEL_CHARS),
+        text: oneLine(dossier.detail.text, DOSSIER_DETAIL_CHARS),
+      }),
+    );
+  }
+  const { origin } = dossier;
+  head.push(
+    t("agentRuntime.webTurn.context.dossier.origin", {
+      type: oneLine(origin.type, LABEL_CHARS),
+      at: iso(origin.at),
+      text: marked(origin.summary, origin.summaryVerified, DOSSIER_TEXT_CHARS),
+    }),
+  );
+  if (origin.messageText !== null) {
+    includesUnverified = true;
+    head.push(
+      t("agentRuntime.webTurn.context.dossier.originMessage", {
+        text: oneLine(origin.messageText, DOSSIER_ORIGIN_CHARS),
+      }),
+    );
+  }
+  const shown = dossier.history.slice(-DOSSIER_ENTRIES);
+  const history = shown.map((entry) => {
+    if (entry.type === "event") {
+      return t("agentRuntime.webTurn.context.dossier.entryEvent", {
+        at: iso(entry.at),
+        kind: oneLine(entry.kind, LABEL_CHARS),
+        by: oneLine(entry.by, LABEL_CHARS),
+        text: marked(entry.summary, entry.verified, DOSSIER_TEXT_CHARS),
+      });
+    }
+    if (entry.type === "message") {
+      return t("agentRuntime.webTurn.context.dossier.entryMessage", {
+        at: iso(entry.at),
+        status: oneLine(entry.status, LABEL_CHARS),
+        text: oneLine(entry.text, DOSSIER_TEXT_CHARS),
+      });
+    }
+    return t(
+      entry.text === undefined
+        ? "agentRuntime.webTurn.context.dossier.entryChange"
+        : "agentRuntime.webTurn.context.dossier.entryChangeTitle",
+      {
+        at: iso(entry.at),
+        op: oneLine(entry.op, LABEL_CHARS),
+        by: oneLine(entry.by, LABEL_CHARS),
+        text: entry.text === undefined ? "" : marked(entry.text, entry.verified === true, DOSSIER_TEXT_CHARS),
+      },
+    );
+  });
+  const tail: string[] = [];
+  const olderCut = dossier.history.length > shown.length || dossier.historyTruncated;
+  if (dossier.chatLinks > 0) {
+    tail.push(tn("agentRuntime.webTurn.context.dossier.chatLinks", dossier.chatLinks));
+  }
+  return { head, history, tail, olderCut, includesUnverified };
+}
+
+/** The dossier lines that fit `budget` characters: the oldest history entries are dropped first, then the whole is cut. */
+function fitDossier(rendered: RenderedDossier, budget: number): string[] {
+  const history = [...rendered.history];
+  const size = () => [...rendered.head, ...history, ...rendered.tail].join("\n").length;
+  let dropped = rendered.olderCut;
+  while (history.length > 0 && size() > budget) {
+    history.shift();
+    dropped = true;
+  }
+  const header = history.length > 0 ? [t("agentRuntime.webTurn.context.dossier.historyHeading")] : [];
+  const note = dropped ? [t("agentRuntime.webTurn.context.dossier.olderHidden")] : [];
+  const lines = [...rendered.head, ...header, ...note, ...history, ...rendered.tail];
+  const joined = lines.join("\n");
+  if ([...joined].length <= budget) return lines;
+  return clipWithMarker(joined, budget, t("agentRuntime.webTurn.context.dossier.readRest")).split("\n");
 }
 
 /**
@@ -91,18 +219,25 @@ export function buildWebContextBlocks(context: WebContext): WebContextBlocks {
   }
   let includesUnverified = false;
   if (context.pendingRefs.length > 0) {
-    const lines = context.pendingRefs.map((ref) => {
+    const budget = Math.floor(DOSSIER_TOTAL_CHARS / context.pendingRefs.length);
+    const lines = context.pendingRefs.flatMap((ref) => {
       const verified = ref.titleVerified === true;
       if (!verified) includesUnverified = true;
       const params = { id: neutralize(ref.eventId), title: oneLine(ref.title, LABEL_CHARS) };
-      return verified
+      const line = verified
         ? t("agentRuntime.webTurn.context.pendingVerified", params)
         : t("agentRuntime.webTurn.context.pendingUnverified", params);
+      if (ref.dossier === undefined) return [line];
+      const rendered = renderDossier(ref.dossier);
+      if (rendered.includesUnverified) includesUnverified = true;
+      return [line, ...fitDossier(rendered, budget).map((extra) => `  ${extra}`)];
     });
+    const hasDossier = context.pendingRefs.some((ref) => ref.dossier !== undefined);
     parts.push(
       [
         "<referenced_pending>",
         t("agentRuntime.webTurn.context.pendingRule"),
+        ...(hasDossier ? [t("agentRuntime.webTurn.context.dossier.rule")] : []),
         ...lines,
         "</referenced_pending>",
       ].join("\n"),

@@ -3,13 +3,20 @@ import type { PanelEvent } from "../../api/types.js";
 import { t } from "../../i18n/pt-BR.js";
 import { ErrorNotice, LoadingLine } from "../../ui/Notice.js";
 import { TimeStamp } from "../../ui/TimeStamp.js";
+import { useChatSheet } from "../chat/ChatProvider.js";
+import { PendingSheet } from "../pending/PendingSheet.js";
+import { choiceOf } from "../pending/pending-choice.js";
+import { usePendingDone } from "../pending/use-pending-done.js";
+import type { StatusOutcome } from "./use-event-actions.js";
 import { usePendingEvents } from "./use-events.js";
 
 interface Props {
   scope: string;
   unplaced: boolean;
-  onResolve: (event: PanelEvent) => void;
-  onReopen: (event: PanelEvent) => void;
+  /** The subject the list belongs to; `null` for the items outside any subject. */
+  subject: { id: string; title: string } | null;
+  onResolve: (event: PanelEvent) => Promise<StatusOutcome>;
+  onReopen: (event: PanelEvent) => Promise<StatusOutcome>;
 }
 
 const DONE_BY_TEXT = {
@@ -23,40 +30,87 @@ function doneLabel(relative: string, doneBy: NonNullable<PanelEvent["pending"]>[
   return t.pending.doneAt(relative, doneBy ? DONE_BY_TEXT[doneBy] : "");
 }
 
-function PendingRow({ event, onAction }: { event: PanelEvent; onAction: (event: PanelEvent) => void }) {
+interface RowProps {
+  event: PanelEvent;
+  subject: { id: string; title: string } | null;
+  onOpen: (event: PanelEvent) => void;
+  onMarkDone: (event: PanelEvent) => void;
+  onReopen: (event: PanelEvent) => void;
+}
+
+function PendingRow({ event, subject, onOpen, onMarkDone, onReopen }: RowProps) {
+  const chat = useChatSheet();
   const pending = event.pending;
   if (!pending) return null;
   const isOpen = pending.status === "open";
   const linked = pending.linkedOutgoingIds?.length ?? 0;
   return (
     <li className="pending-row" data-status={pending.status}>
-      <div className="pending-text">
-        <p className="pending-title">{pending.title}</p>
-        <p className="pending-meta">
+      <button
+        type="button"
+        className="pending-text"
+        onClick={() => onOpen(event)}
+        aria-label={`${t.pending.openDetails}: ${pending.title}`}
+      >
+        <span className="pending-title">{pending.title}</span>
+        <span className="pending-meta">
           {isOpen || pending.doneAt === null ? (
             <TimeStamp at={pending.openedAt} prefix={t.pending.openedAt} />
           ) : (
             <TimeStamp at={pending.doneAt} prefix={(relative) => doneLabel(relative, pending.doneBy)} />
           )}
           {linked > 0 ? <span className="pending-linked">{` · ${t.pending.linked(linked)}`}</span> : null}
-        </p>
-      </div>
-      <button
-        type="button"
-        className={isOpen ? "btn btn-primary" : "btn btn-quiet"}
-        onClick={() => onAction(event)}
-        aria-label={`${isOpen ? t.pending.resolve : t.pending.reopen}: ${pending.title}`}
-      >
-        {isOpen ? t.pending.resolve : t.pending.reopen}
+        </span>
       </button>
+      <div className="pending-actions">
+        {isOpen ? (
+          <>
+            {chat.available ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() =>
+                  chat.open({
+                    subject: subject ?? undefined,
+                    pendingRefs: [choiceOf(event, subject)],
+                    draft: t.pending.treatDraft,
+                  })
+                }
+                aria-label={`${t.pending.treatInChat}: ${pending.title}`}
+              >
+                {t.pending.treatInChat}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-quiet pending-done-button"
+              onClick={() => onMarkDone(event)}
+              aria-label={`${t.pending.markDone}: ${pending.title}`}
+            >
+              {t.pending.markDone}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => onReopen(event)}
+            aria-label={`${t.pending.reopen}: ${pending.title}`}
+          >
+            {t.pending.reopen}
+          </button>
+        )}
+      </div>
     </li>
   );
 }
 
-export function PendingSection({ scope, unplaced, onResolve, onReopen }: Props) {
+export function PendingSection({ scope, unplaced, subject, onResolve, onReopen }: Props) {
   const [showDone, setShowDone] = useState(false);
+  const [sheetEvent, setSheetEvent] = useState<PanelEvent | null>(null);
+  const done = usePendingDone({ onResolve, onReopen, onDone: () => setSheetEvent(null) });
   const open = usePendingEvents(scope, "pending_open");
-  const done = usePendingEvents(scope, "pending_done", showDone);
+  const doneList = usePendingEvents(scope, "pending_done", showDone);
 
   return (
     <section className="section" aria-labelledby="pending-heading">
@@ -75,25 +129,54 @@ export function PendingSection({ scope, unplaced, onResolve, onReopen }: Props) 
       {open.data && open.data.events.length > 0 ? (
         <ul className="pending-list" aria-label={t.pending.heading}>
           {open.data.events.map((event) => (
-            <PendingRow key={event.id} event={event} onAction={onResolve} />
+            <PendingRow
+              key={event.id}
+              event={event}
+              subject={subject}
+              onOpen={setSheetEvent}
+              onMarkDone={done.request}
+              onReopen={done.reopen}
+            />
           ))}
         </ul>
       ) : null}
       {showDone ? (
         <div className="done-block">
           <h3>{t.pending.doneHeading}</h3>
-          {done.loading ? <LoadingLine label={t.pending.loading} /> : null}
-          {done.error && !done.data ? <ErrorNotice message={t.pending.loadError} /> : null}
-          {done.data && done.data.events.length === 0 ? <p className="empty">{t.pending.doneEmpty}</p> : null}
-          {done.data && done.data.events.length > 0 ? (
+          {doneList.loading ? <LoadingLine label={t.pending.loading} /> : null}
+          {doneList.error && !doneList.data ? <ErrorNotice message={t.pending.loadError} /> : null}
+          {doneList.data && doneList.data.events.length === 0 ? (
+            <p className="empty">{t.pending.doneEmpty}</p>
+          ) : null}
+          {doneList.data && doneList.data.events.length > 0 ? (
             <ul className="pending-list" aria-label={t.pending.doneHeading}>
-              {done.data.events.map((event) => (
-                <PendingRow key={event.id} event={event} onAction={onReopen} />
+              {doneList.data.events.map((event) => (
+                <PendingRow
+                  key={event.id}
+                  event={event}
+                  subject={subject}
+                  onOpen={setSheetEvent}
+                  onMarkDone={done.request}
+                  onReopen={done.reopen}
+                />
               ))}
             </ul>
           ) : null}
         </div>
       ) : null}
+      {sheetEvent && !done.confirming ? (
+        <PendingSheet
+          event={sheetEvent}
+          subject={subject}
+          onClose={() => setSheetEvent(null)}
+          onMarkDone={done.request}
+          onReopen={(event) => {
+            setSheetEvent(null);
+            void done.reopen(event);
+          }}
+        />
+      ) : null}
+      {done.dialog}
     </section>
   );
 }

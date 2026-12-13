@@ -31,6 +31,22 @@ describe("describing a change", () => {
     expect(describeChange(out, titles)).toBe("tirou “Reforma da cozinha” da pasta");
   });
 
+  it("Given a pending change that wrote only the detail, a title, or a row from before the detail, When described, Then only the first says detail", () => {
+    const target = { kind: "event", id: "e1" } as const;
+    const detail = makeChange({ id: "1", op: "pending_rename", target, fields: ["pendingDetail"] });
+    const title = makeChange({ id: "2", op: "pending_rename", target, fields: ["pendingTitle"] });
+    const both = makeChange({
+      id: "3",
+      op: "pending_rename",
+      target,
+      fields: ["pendingTitle", "pendingDetail"],
+    });
+
+    expect(describeChange(detail, titles)).toBe("atualizou o detalhe de uma pendência");
+    expect(describeChange(title, titles)).toBe("renomeou uma pendência");
+    expect(describeChange(both, titles)).toBe("renomeou uma pendência");
+  });
+
   it("Given a lock, a close and a folder archive, When described, Then each reads as what the owner did", () => {
     const lock = makeChange({
       id: "1",

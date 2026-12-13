@@ -99,7 +99,8 @@ describe("resolve and reopen", () => {
 
     const done = await stack.actions.resolvePending(event.id, "owner");
 
-    expect(done.pending).toMatchObject({ status: "done", doneBy: "owner" });
+    expect(done.event.pending).toMatchObject({ status: "done", doneBy: "owner" });
+    expect(done.changeId).toEqual(expect.any(String));
     expect((await stack.actions.getSubject(event.subjectId ?? "")).openPendingCount).toBe(0);
     expect(stack.changes).toContainEqual({ type: "event", eventId: event.id, subjectId: event.subjectId });
   });
@@ -111,8 +112,9 @@ describe("resolve and reopen", () => {
 
     const second = await stack.actions.resolvePending(event.id, "owner");
 
-    expect(second.pending?.doneBy).toBe("agent");
-    expect(second.pending?.doneAt).toBe(first.pending?.doneAt);
+    expect(second.event.pending?.doneBy).toBe("agent");
+    expect(second.event.pending?.doneAt).toBe(first.event.pending?.doneAt);
+    expect(second.changeId).toBeNull();
     expect(stack.changes).toEqual([]);
   });
 
@@ -122,7 +124,7 @@ describe("resolve and reopen", () => {
 
     const reopened = await stack.actions.reopenPending(event.id, "owner");
 
-    expect(reopened.pending?.status).toBe("open");
+    expect(reopened.event.pending?.status).toBe("open");
     expect((await stack.actions.getSubject(event.subjectId ?? "")).openPendingCount).toBe(1);
   });
 
