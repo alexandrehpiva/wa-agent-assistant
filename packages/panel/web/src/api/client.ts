@@ -9,12 +9,15 @@ import type {
   ChangeView,
   ChatApprovalDecision,
   ChatCommand,
+  ChatFileEntry,
   ChatGateSubmitOutput,
   ChatHistoryOutput,
   ChatMessage,
   ChatPendingRef,
+  ChatPin,
   ChatStateOutput,
   DutyResponse,
+  FileRef,
   GroupPatchBody,
   GroupView,
   HealthResponse,
@@ -102,7 +105,27 @@ export interface ChatSendBody {
   clientId: string;
   text: string;
   subjectId?: string;
+  /** A message of this conversation the new one replies to; the assistant stores the excerpt. */
+  replyToId?: string;
+  /** Files already uploaded (`chatUploadFile`), up to ten. */
+  attachmentIds?: readonly string[];
   pendingRefs?: ReadonlyArray<Pick<ChatPendingRef, "eventId" | "title">>;
+}
+
+/** What the browser tells the upload while it runs. */
+export interface UploadOptions {
+  /** Aborting cancels the request; the promise then rejects with an `AbortError`. */
+  signal?: AbortSignal;
+  /** Called with the fraction sent so far (0 to 1) while the bytes go out. */
+  onProgress?: (fraction: number) => void;
+}
+
+/** The files of the chat in one direction: `received` are the owner's uploads and the assistant's files. */
+export interface ChatFilesParams {
+  direction: "received" | "sent";
+  /** The `createdAt` of the last file of the previous page. */
+  before?: number;
+  limit?: number;
 }
 
 /** What resolving or reopening answers: the event and the change it recorded. */
@@ -165,7 +188,7 @@ export interface ApiClient {
   /** The chat's state; the error `channel_disabled` (409) means the assistant's web channel is off. */
   chatState(): Promise<ChatStateOutput>;
   /** The newest page of messages, or the page before `before` (a `seq`). */
-  chatMessages(params?: { before?: number; limit?: number }): Promise<ChatHistoryOutput>;
+  chatMessages(params?: { before?: number; around?: string; limit?: number }): Promise<ChatHistoryOutput>;
   /** Sending the same `clientId` again answers with the same message and starts no new turn. */
   chatSend(body: ChatSendBody): Promise<ChatMessage>;
   chatCommands(): Promise<ChatCommand[]>;
@@ -174,6 +197,18 @@ export interface ApiClient {
   /** The code is sent once, in this call, and is not kept by the client. */
   chatSubmitGateCode(gateId: string, code: string): Promise<ChatGateSubmitOutput>;
   chatNewConversation(): Promise<{ rotatedAt: number }>;
+  /** Pins a message (at most three: the error `too_many_pins`) and answers with the pins now in place. */
+  chatPin(messageId: string): Promise<ChatPin[]>;
+  chatUnpin(messageId: string): Promise<ChatPin[]>;
+  /** Uploads one file (multipart, field `file`) and answers with its reference. Errors carry the code of the refusal. */
+  chatUploadFile(file: Blob, name: string, options?: UploadOptions): Promise<FileRef>;
+  /** One page of the files, newest first. */
+  chatFiles(params: ChatFilesParams): Promise<ChatFileEntry[]>;
+}
+
+/** The address a file is served from: the owner's cookie authorizes it; `inline` is for the audio player only. */
+export function chatFileUrl(fileId: string, options: { inline?: boolean } = {}): string {
+  return `/api/chat/files/${encodeURIComponent(fileId)}${options.inline === true ? "?inline=1" : ""}`;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -197,7 +232,11 @@ async function readError(response: Response): Promise<ApiRequestError> {
 }
 
 /** Same-origin JSON client for the panel API (contract: src/contracts/api.ts). */
-export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => void): ApiClient {
+export function createApiClient(
+  fetchFn: typeof fetch,
+  onUnauthorized: () => void,
+  createXhr: () => XMLHttpRequest = () => new XMLHttpRequest(),
+): ApiClient {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     let response: Response;
     try {
@@ -224,6 +263,63 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
       if (value !== undefined) search.set(name, String(value));
     }
     return `?${search.toString()}`;
+  }
+
+  /**
+   * A file goes out by XMLHttpRequest because it is the one browser call that reports how much of the body was sent,
+   * which the progress bar of an upload needs; `fetch` cannot.
+   */
+  function upload(file: Blob, name: string, options: UploadOptions): Promise<FileRef> {
+    return new Promise<FileRef>((resolve, reject) => {
+      const xhr = createXhr();
+      const abort = () => xhr.abort();
+      const form = new FormData();
+      form.append("file", file, name);
+      xhr.open("POST", "/api/chat/files");
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) options.onProgress?.(event.loaded / event.total);
+      };
+      xhr.onload = () => {
+        options.signal?.removeEventListener("abort", abort);
+        let body: unknown = null;
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          body = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const parsed = (body as { file?: FileRef } | null)?.file;
+          if (parsed) resolve(parsed);
+          else reject(new ApiRequestError("internal" as ApiRequestError["code"], "bad answer", xhr.status));
+          return;
+        }
+        if (xhr.status === UNAUTHORIZED) onUnauthorized();
+        const failure = (body as ErrorBody | null)?.error;
+        reject(
+          new ApiRequestError(
+            (failure?.code ?? "internal") as ApiRequestError["code"],
+            failure?.message ?? xhr.statusText,
+            xhr.status,
+            failure?.details,
+          ),
+        );
+      };
+      xhr.onerror = () => {
+        options.signal?.removeEventListener("abort", abort);
+        reject(new ApiRequestError(NETWORK_ERROR, "network", 0));
+      };
+      xhr.onabort = () => {
+        options.signal?.removeEventListener("abort", abort);
+        reject(new DOMException("The upload was cancelled.", "AbortError"));
+      };
+      if (options.signal?.aborted === true) {
+        reject(new DOMException("The upload was cancelled.", "AbortError"));
+        return;
+      }
+      options.signal?.addEventListener("abort", abort, { once: true });
+      xhr.send(form);
+    });
   }
 
   const eventPath = (id: string) => `/api/events/${encodeURIComponent(id)}`;
@@ -310,7 +406,7 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
     chatMessages: (params = {}) =>
       request<ChatHistoryOutput>(
         "GET",
-        `/api/chat/messages${query({ before: params.before, limit: params.limit })}`,
+        `/api/chat/messages${query({ before: params.before, around: params.around, limit: params.limit })}`,
       ),
     chatSend: async (body) =>
       (await request<{ message: ChatMessage }>("POST", "/api/chat/messages", body)).message,
@@ -324,5 +420,28 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
     chatSubmitGateCode: (gateId, code) =>
       request<ChatGateSubmitOutput>("POST", `/api/chat/gates/${encodeURIComponent(gateId)}/code`, { code }),
     chatNewConversation: () => request<{ rotatedAt: number }>("POST", "/api/chat/new", {}),
+    chatPin: async (messageId) =>
+      (
+        await request<{ pins: ChatPin[] }>(
+          "POST",
+          `/api/chat/messages/${encodeURIComponent(messageId)}/pin`,
+          {},
+        )
+      ).pins,
+    chatUnpin: async (messageId) =>
+      (
+        await request<{ pins: ChatPin[] }>(
+          "DELETE",
+          `/api/chat/messages/${encodeURIComponent(messageId)}/pin`,
+        )
+      ).pins,
+    chatUploadFile: (file, name, options = {}) => upload(file, name, options),
+    chatFiles: async ({ direction, before, limit }) =>
+      (
+        await request<{ files: ChatFileEntry[] }>(
+          "GET",
+          `/api/chat/files${query({ direction, before, limit })}`,
+        )
+      ).files,
   };
 }

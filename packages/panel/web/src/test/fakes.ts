@@ -257,3 +257,83 @@ export const contract = makeSubject({
 export function json(value: unknown, status?: number): FakeReply {
   return { status, json: value };
 }
+
+/**
+ * A stand-in for the request of an upload. The test decides how it goes: `progress`, `succeed` or `fail`; nothing is
+ * sent anywhere. `body` is the form the page built, so a test can read the file and its name.
+ */
+export class FakeXhr {
+  static instances: FakeXhr[] = [];
+  static reset() {
+    FakeXhr.instances = [];
+  }
+  static last(): FakeXhr {
+    const last = FakeXhr.instances.at(-1);
+    if (!last) throw new Error("no upload was started");
+    return last;
+  }
+
+  method = "";
+  url = "";
+  withCredentials = false;
+  body: FormData | null = null;
+  status = 0;
+  statusText = "";
+  responseText = "";
+  aborted = false;
+  upload: {
+    onprogress: ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null;
+  } = {
+    onprogress: null,
+  };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+
+  constructor() {
+    FakeXhr.instances.push(this);
+  }
+
+  open(method: string, url: string): void {
+    this.method = method;
+    this.url = url;
+  }
+
+  send(body: FormData): void {
+    this.body = body;
+  }
+
+  abort(): void {
+    this.aborted = true;
+    this.onabort?.();
+  }
+
+  /** The part of the body that was sent so far, as a fraction. */
+  progress(fraction: number): void {
+    this.upload.onprogress?.({ lengthComputable: true, loaded: fraction * 1000, total: 1000 });
+  }
+
+  succeed(file: unknown): void {
+    this.status = 200;
+    this.responseText = JSON.stringify({ file });
+    this.onload?.();
+  }
+
+  fail(status: number, code: string): void {
+    this.status = status;
+    this.responseText = JSON.stringify({ error: { code, message: code, details: {} } });
+    this.onload?.();
+  }
+
+  networkError(): void {
+    this.onerror?.();
+  }
+
+  /** The file the page put in the form. */
+  get sentFile(): File | null {
+    const value = this.body?.get("file");
+    return value instanceof File ? value : null;
+  }
+}
+
+export const fakeXhrFactory = (): (() => XMLHttpRequest) => () => new FakeXhr() as unknown as XMLHttpRequest;

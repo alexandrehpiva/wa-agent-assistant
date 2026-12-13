@@ -25,6 +25,8 @@ const outbox = (clientId: string, text: string, overrides: Partial<OutboxItem> =
   text,
   subjectId: null,
   pendingRefs: [],
+  replyTo: null,
+  attachments: [],
   at: 1,
   status: "sending",
   failure: null,
@@ -578,7 +580,81 @@ describe("chat state: actions are total", () => {
       { type: "approvalDecided", approvalId: "a", state: "rejected" },
       { type: "gateAnswered", gateId: "g", attemptsLeft: 1 },
       { type: "gateClosed", gateId: "g", state: "expired" },
+      { type: "pageMerged", page: page([message({ id: "m9", seq: 9 })]) },
+      { type: "pinsSet", pins: [] },
     ];
     for (const action of actions) expect(() => chatReducer(ready(), action)).not.toThrow();
+  });
+});
+
+describe("chat state: pins, transcripts and a page around a quote", () => {
+  const pin = (messageId: string, seq: number, pinnedAt: number) => ({
+    messageId,
+    seq,
+    role: "assistant" as const,
+    excerpt: `ex ${messageId}`,
+    pinnedAt,
+  });
+
+  it("Given the state has pins, When it is read, Then the strip has them in the order they were pinned", () => {
+    const state = chatReducer(ready(), {
+      type: "stateRefreshed",
+      state: chatState({ pins: [pin("m2", 2, 20), pin("m1", 1, 10)] }),
+    });
+    expect(state.pins.map((one) => one.messageId)).toEqual(["m2", "m1"]);
+  });
+
+  it("Given a message is pinned and then unpinned, Then the strip and the message follow the events", () => {
+    const loaded = ready({ messages: [message({ id: "m1", seq: 1, text: "Texto   com\nquebra" })] });
+    const pinned = apply(loaded, event(5, { type: "message.pinned", messageId: "m1" }));
+    expect(pinned.messages[0]?.pinnedAt).not.toBeNull();
+    expect(pinned.pins).toHaveLength(1);
+    expect(pinned.pins[0]).toMatchObject({ messageId: "m1", excerpt: "Texto com quebra" });
+    const unpinned = apply(pinned, event(6, { type: "message.unpinned", messageId: "m1" }));
+    expect(unpinned.messages[0]?.pinnedAt).toBeNull();
+    expect(unpinned.pins).toEqual([]);
+  });
+
+  it("Given a pin event for a message that is not loaded, Then the unpin still leaves the strip", () => {
+    const state = ready({ pins: [pin("old", 1, 1)] });
+    expect(apply(state, event(7, { type: "message.unpinned", messageId: "old" })).pins).toEqual([]);
+    expect(apply(state, event(8, { type: "message.pinned", messageId: "far" })).pins).toEqual(state.pins);
+  });
+
+  it("Given a pinned file without text, Then the strip shows the file name", () => {
+    const file = {
+      id: "f1",
+      hash: null,
+      name: "planta.pdf",
+      mime: "application/pdf",
+      size: 10,
+      kind: "document" as const,
+      origin: "owner" as const,
+      available: true,
+    };
+    const state = ready({ messages: [message({ id: "m1", seq: 1, attachments: [file] })] });
+    expect(apply(state, event(5, { type: "message.pinned", messageId: "m1" })).pins[0]?.excerpt).toBe(
+      "planta.pdf",
+    );
+  });
+
+  it("Given a transcript arrives for a voice note, Then it is kept by message id", () => {
+    const state = ready({ messages: [message({ id: "m1", seq: 1, role: "owner" })] });
+    const next = apply(
+      state,
+      event(5, { type: "message.updated", messageId: "m1", fields: { transcript: "pode comprar o piso" } }),
+    );
+    expect(next.transcripts).toEqual({ m1: "pode comprar o piso" });
+  });
+
+  it("Given a page fetched around an old message, Then it joins the messages without moving the rest", () => {
+    const state = ready({ messages: [message({ id: "m10", seq: 10 })], hasMoreBefore: true });
+    const next = chatReducer(state, {
+      type: "pageMerged",
+      page: page([message({ id: "m4", seq: 4 }), message({ id: "m10", seq: 10, text: "other" })]),
+    });
+    expect(next.messages.map((one) => one.id)).toEqual(["m4", "m10"]);
+    expect(next.messages[1]?.text).toBe("");
+    expect(next.hasMoreBefore).toBe(true);
   });
 });

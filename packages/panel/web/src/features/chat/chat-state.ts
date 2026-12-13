@@ -4,10 +4,13 @@ import {
   ChatEventType,
   type ChatGateState,
   type ChatMessage,
+  type ChatPin,
+  type ChatReplyTo,
   type ChatSseData,
   type ChatStateOutput,
   ChatStatus,
   type ChatTurnFailReason,
+  type FileRef,
 } from "@wa-agent/contracts";
 import type { ChatHistoryOutput, PendingApproval, PendingGate } from "../../api/types.js";
 
@@ -48,6 +51,10 @@ export interface OutboxItem {
   text: string;
   subjectId: string | null;
   pendingRefs: ReadonlyArray<{ eventId: string; title: string }>;
+  /** The message this one replies to, with the excerpt the bubble shows while the assistant has not confirmed. */
+  replyTo: ChatReplyTo | null;
+  /** The files already uploaded that go with the message. */
+  attachments: readonly FileRef[];
   at: number;
   status: "sending" | "failed";
   failure: SendFailure | null;
@@ -91,6 +98,10 @@ export interface ChatState {
   quiet: QuietLine[];
   approvals: PendingApproval[];
   gate: PendingGate | null;
+  /** The pinned messages (at most three), oldest pin first. */
+  pins: ChatPin[];
+  /** The text of each voice note, by message id, once it is transcribed (`message.updated` carries it). */
+  transcripts: Record<string, string>;
   /** Events that arrived before the first load finished; applied right after it. */
   buffered: ChatSseData[];
   /** How many messages were added by the stream since the page was loaded (for the sheet's own bookkeeping). */
@@ -112,6 +123,8 @@ export const initialChatState: ChatState = {
   quiet: [],
   approvals: [],
   gate: null,
+  pins: [],
+  transcripts: {},
   buffered: [],
   nextQuietId: 1,
 };
@@ -129,6 +142,9 @@ export type ChatAction =
   | { type: "outboxRetry"; clientId: string }
   | { type: "outboxDiscard"; clientId: string }
   | { type: "sendAccepted"; message: ChatMessage }
+  /** A page fetched around a message that was not loaded (a quote's original): joins the messages already known. */
+  | { type: "pageMerged"; page: ChatHistoryOutput }
+  | { type: "pinsSet"; pins: ChatPin[] }
   | { type: "approvalDecided"; approvalId: string; state: ChatApprovalState }
   | { type: "gateAnswered"; gateId: string; attemptsLeft: number }
   | { type: "gateClosed"; gateId: string; state: ChatGateState };
@@ -145,6 +161,28 @@ function upsertMessage(messages: readonly ChatMessage[], message: ChatMessage): 
   if (index >= 0) next[index] = message;
   else next.push(message);
   return next.sort((a, b) => a.seq - b.seq);
+}
+
+/** How much of a message the pinned strip shows. */
+const PIN_EXCERPT_CHARS = 120;
+
+/** The pin the strip draws for a message: its text flattened to one line, or the name of its first file. */
+export function pinOf(message: ChatMessage, pinnedAt: number): ChatPin {
+  const flat = message.text.replace(/\s+/g, " ").trim();
+  const text = flat === "" ? (message.attachments[0]?.name ?? "") : flat;
+  return {
+    messageId: message.id,
+    seq: message.seq,
+    role: message.role,
+    excerpt: text.length <= PIN_EXCERPT_CHARS ? text : `${text.slice(0, PIN_EXCERPT_CHARS)}…`,
+    pinnedAt,
+  };
+}
+
+function withPin(pins: readonly ChatPin[], pin: ChatPin): ChatPin[] {
+  return [...pins.filter((known) => known.messageId !== pin.messageId), pin].sort(
+    (a, b) => a.pinnedAt - b.pinnedAt,
+  );
 }
 
 function lastSeq(messages: readonly ChatMessage[]): number {
@@ -215,6 +253,7 @@ function applyStateFields(base: ChatState, state: ChatStateOutput): ChatState {
     queuePosition: state.queuePosition,
     activeTurnId: state.turnId,
     resetAt: state.resetAt,
+    pins: [...state.pins],
     ...pendingFromState(state),
   };
 }
@@ -287,6 +326,10 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
     case ChatEventType.MessageUpdated: {
       const target = state.messages.find((message) => message.id === data.messageId);
       if (!target) return state;
+      const transcripts =
+        data.fields.transcript === undefined
+          ? state.transcripts
+          : { ...state.transcripts, [data.messageId]: data.fields.transcript };
       const next: ChatMessage = {
         ...target,
         ...(data.fields.text === undefined ? {} : { text: data.fields.text }),
@@ -302,6 +345,7 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
       );
       return {
         ...state,
+        transcripts,
         messages: upsertMessage(state.messages, next),
         approvals: state.approvals.filter((approval) => !stillWaiting.has(approval.approvalId)),
       };
@@ -412,15 +456,21 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
       return addQuiet(state, "rotated", "context_rotated", "");
     case ChatEventType.MessagePinned: {
       const target = state.messages.find((message) => message.id === data.messageId);
-      return target
-        ? { ...state, messages: upsertMessage(state.messages, { ...target, pinnedAt: data.at }) }
-        : state;
+      if (!target) return state;
+      const pinned = { ...target, pinnedAt: data.at };
+      return {
+        ...state,
+        messages: upsertMessage(state.messages, pinned),
+        pins: withPin(state.pins, pinOf(pinned, data.at)),
+      };
     }
     case ChatEventType.MessageUnpinned: {
       const target = state.messages.find((message) => message.id === data.messageId);
-      return target
-        ? { ...state, messages: upsertMessage(state.messages, { ...target, pinnedAt: null }) }
-        : state;
+      return {
+        ...state,
+        messages: target ? upsertMessage(state.messages, { ...target, pinnedAt: null }) : state.messages,
+        pins: state.pins.filter((pin) => pin.messageId !== data.messageId),
+      };
     }
     case ChatEventType.SummaryUpdated:
       return state;
@@ -495,6 +545,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         outbox: clientId === null ? state.outbox : state.outbox.filter((item) => item.clientId !== clientId),
       };
     }
+    case "pageMerged": {
+      const known = new Set(state.messages.map((message) => message.id));
+      const added = action.page.messages.filter((message) => !known.has(message.id));
+      return added.length === 0 ? state : { ...state, messages: added.reduce(upsertMessage, state.messages) };
+    }
+    case "pinsSet":
+      return { ...state, pins: [...action.pins].sort((a, b) => a.pinnedAt - b.pinnedAt) };
     case "approvalDecided": {
       return {
         ...state,
