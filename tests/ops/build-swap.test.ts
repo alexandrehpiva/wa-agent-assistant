@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { swapBuild } from "../../scripts/build.mjs";
+import { buildContracts, swapBuild } from "../../scripts/build.mjs";
 
 let root: string | null = null;
 afterEach(() => {
@@ -102,5 +102,22 @@ describe("swapBuild (scripts/build.mjs)", () => {
 
     expect(seenDuringCompile).toEqual(["old main", "old hook"]);
     expect(existsSync(join(dist, "inbox", "hook-cli.js"))).toBe(false);
+  });
+});
+
+describe("buildContracts", () => {
+  it("Given the repository, when the contracts are built, then they go through the swap into packages/contracts/dist", () => {
+    const calls: { outDir: string; compile: (dir: string) => void }[] = [];
+
+    buildContracts({
+      swap: (options: { outDir: string; compile: (dir: string) => void }) => {
+        calls.push(options);
+        return { outDir: options.outDir };
+      },
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.outDir.endsWith(join("packages", "contracts", "dist"))).toBe(true);
+    expect(typeof calls[0]?.compile).toBe("function");
   });
 });

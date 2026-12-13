@@ -4,6 +4,8 @@
 // runs from `dist/` under launchd never sees a half-written tree: it sees either the whole old one or the whole
 // new one. A compile error leaves `dist/` untouched.
 //
+// The contracts package is built before the assistant (see `buildContracts`).
+//
 // Usage: `node scripts/build.mjs [--out-dir <folder>]` (default `dist`, relative to the repository). `--out-dir`
 // points to a temporary folder when you want to validate the build without touching the daemon's `dist/`.
 import { execFileSync } from "node:child_process";
@@ -56,6 +58,29 @@ export function swapBuild({ outDir, compile, pid = process.pid }) {
   return { outDir: target };
 }
 
+/**
+ * The contracts package is compiled first, into `packages/contracts/dist`, with the same atomic swap: the assistant
+ * (and the panel) resolve `@wa-agent/contracts` through the workspace link in `node_modules`, whose `exports` point at
+ * that `dist/`, so the type check of the assistant build and the daemon at run time both read the compiled package.
+ */
+export function buildContracts({
+  outDir = join(repoRoot, "packages", "contracts", "dist"),
+  swap = swapBuild,
+} = {}) {
+  return swap({
+    outDir,
+    compile: (dir) =>
+      execFileSync(
+        "tsc",
+        ["-p", join(repoRoot, "packages", "contracts", "tsconfig.build.json"), "--outDir", dir],
+        {
+          stdio: "inherit",
+          cwd: repoRoot,
+        },
+      ),
+  });
+}
+
 function tscInto(dir) {
   execFileSync("tsc", ["-p", join(repoRoot, "tsconfig.build.json"), "--outDir", dir], {
     stdio: "inherit",
@@ -97,6 +122,7 @@ function parseOutDir(argv) {
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
   try {
+    buildContracts();
     const { outDir } = swapBuild({ outDir: parseOutDir(process.argv.slice(2)), compile: buildInto });
     console.log(`build ok: ${outDir}`);
   } catch (error) {

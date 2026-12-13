@@ -4,3 +4,7 @@ export function swapBuild(options: { outDir: string; compile: (dir: string) => v
   outDir: string;
 };
 export function copyTtsWorker(dir: string, srcRoot?: string): string[];
+export function buildContracts(options?: {
+  outDir?: string;
+  swap?: (options: { outDir: string; compile: (dir: string) => void }) => { outDir: string };
+}): { outDir: string };

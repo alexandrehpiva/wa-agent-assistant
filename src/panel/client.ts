@@ -3,10 +3,7 @@
  * only the routes of the contract that the assistant uses. Every failure becomes a `WaError` with a plain message;
  * the token never appears in one. Redirects are refused so the token cannot be sent anywhere else.
  */
-import type { z } from "zod";
-import { WaError } from "../core/types.js";
-import { t } from "../i18n/index.js";
-import type { PanelEndpoint } from "./config.js";
+
 import {
   eventResponseSchema,
   eventsResponseSchema,
@@ -22,7 +19,11 @@ import {
   subjectsResponseSchema,
   viewPublishResponseSchema,
   viewResponseSchema,
-} from "./contract.js";
+} from "@wa-agent/contracts";
+import type { z } from "zod";
+import { WaError } from "../core/types.js";
+import { t } from "../i18n/index.js";
+import type { PanelEndpoint } from "./config.js";
 
 export const PANEL_TIMEOUT_MS = 5000;
 /** Largest answer read from the panel (events and subjects are short summaries; views are never read back). */
