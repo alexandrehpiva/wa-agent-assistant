@@ -54,6 +54,7 @@ async function setup(clock = 7_000_000) {
     return applyClassification(
       {
         repos: repoOverride,
+        writer: repos.writer,
         bus: createChangeBus(),
         language: "pt-BR",
         clock: () => clock,

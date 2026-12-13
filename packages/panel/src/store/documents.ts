@@ -2,6 +2,7 @@
  * Mongo documents. Ids are strings (hex ObjectIds, so they sort by creation time) stored in `_id`; the domain
  * types carry them as `id`.
  */
+import type { Proposal } from "@wa-agent/contracts";
 import { ObjectId } from "mongodb";
 import {
   type ChangeRecord,
@@ -35,6 +36,7 @@ export type EventDocument = WithOptional<DocumentOf<PanelEvent>, keyof typeof EV
 export type ViewDocument = DocumentOf<View>;
 export type GroupDocument = DocumentOf<Group> & Touchable;
 export type ChangeDocument = DocumentOf<ChangeRecord>;
+export type ProposalDocument = DocumentOf<Proposal>;
 export type OutgoingDocument = DocumentOf<Outgoing>;
 
 export const COLLECTIONS = {
@@ -44,6 +46,7 @@ export const COLLECTIONS = {
   outgoing: "outgoing",
   groups: "groups",
   changes: "changes",
+  proposals: "proposals",
   ingestState: "ingest_state",
   guards: "organize_guards",
   settings: "settings",

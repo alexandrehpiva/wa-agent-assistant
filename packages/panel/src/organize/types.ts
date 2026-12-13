@@ -22,6 +22,11 @@ export interface StepEnv {
    * assistant or a session needs a reason.
    */
   reasonOptional?: boolean;
+  /**
+   * When the thing the step records happened, when that is not now: the time of a message. A created subject is as
+   * active as that, and a resolved pending item is done at that time. The rows are always written with `now()`.
+   */
+  occurredAt?: number;
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -86,6 +91,8 @@ export interface ChangeDraft {
   affectedEventIds?: string[];
   affectedEventCount?: number;
   causedBy?: string | null;
+  /** The change this row reverts (`undo` rows only). */
+  undoOf?: string | null;
 }
 
 export interface StepContext extends StepEnv {

@@ -55,7 +55,13 @@ export async function runReview(ctx: IngestContext, signal: AbortSignal): Promis
   if (input.openPendings.length === 0) return false;
   const attempt = await classifyWithRetries(ctx, input, signal);
   if (!("output" in attempt)) throw new ReviewRejectedError(attempt.reason);
-  const deps = { repos: ctx.repos, bus: ctx.bus, language: ctx.config.language, clock: ctx.clock };
+  const deps = {
+    repos: ctx.repos,
+    writer: ctx.writer,
+    bus: ctx.bus,
+    language: ctx.config.language,
+    clock: ctx.clock,
+  };
   const result = await applyClassification(deps, input, attempt.output);
   ctx.logger.info("ingest review applied", { ...result, openPendings: input.openPendings.length });
   return true;

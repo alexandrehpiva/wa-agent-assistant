@@ -344,6 +344,50 @@ export interface ClassifierCorrectionRepository {
   list(query: { since: number; until: number }): Promise<ClassifierCorrection[]>;
 }
 
+// ---- classifier writes through the organization engine ------------------------------------------------------
+
+/** How a write by the classifier ended. A locked target is skipped, not an error (spec section 3, S-06). */
+export const ClassifierWriteResult = {
+  Applied: "applied",
+  Locked: "locked",
+  Unchanged: "unchanged",
+} as const;
+export type ClassifierWriteResult = (typeof ClassifierWriteResult)[keyof typeof ClassifierWriteResult];
+
+/**
+ * What the classifier writes about the organization: creating a subject outside any folder, a subject status, and
+ * resolving, reopening or retitling a pending item. The engine records each write as a change by the actor
+ * `classifier` and refuses what the owner locked. Placing an event in a subject is ingest, not an organization write:
+ * it is not here and writes no change row. The classifier is not limited by the hourly step limit.
+ */
+export interface ClassifierWriter {
+  /** Creates an open subject outside any folder, as active as `at` (the time of the message that made it). */
+  createSubject(input: {
+    title: string;
+    status: string;
+    at: number;
+  }): Promise<{ subject: Subject; changeId: string }>;
+  /**
+   * The subject a new event may be filed under: a merged one is followed to its destination (S-17), an archived or
+   * missing one is not used (null).
+   */
+  placeable(subjectId: string): Promise<Subject | null>;
+  setStatus(
+    subjectId: string,
+    status: string,
+  ): Promise<{ result: ClassifierWriteResult; changeId: string | null }>;
+  /** Marks the item done at `at` or open again. `changeId` is null when it was already in that state. */
+  setPending(
+    eventId: string,
+    status: PendingStatus,
+    at: number,
+  ): Promise<{ event: PanelEvent; changeId: string | null }>;
+  retitlePending(
+    eventId: string,
+    title: string,
+  ): Promise<{ result: ClassifierWriteResult; event: PanelEvent | null; changeId: string | null }>;
+}
+
 export interface Repositories {
   settings: SettingsRepository;
   subjects: SubjectRepository;

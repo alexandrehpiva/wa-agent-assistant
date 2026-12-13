@@ -70,6 +70,7 @@ export async function classifyAndApply(
   const attempt = await classifyWithRetries(ctx, input, signal);
   const deps = {
     repos: ctx.repos,
+    writer: ctx.writer,
     bus: ctx.bus,
     language: ctx.config.language,
     clock: ctx.clock,

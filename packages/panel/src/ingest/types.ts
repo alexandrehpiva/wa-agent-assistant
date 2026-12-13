@@ -1,5 +1,5 @@
 import type { ChangeBus } from "../contracts/bus.js";
-import type { ClassifierPort, DaemonPort, Repositories } from "../contracts/ports.js";
+import type { ClassifierPort, ClassifierWriter, DaemonPort, Repositories } from "../contracts/ports.js";
 
 /** Minimal logger. Callers pass counts and ids, never message text. */
 export interface IngestLogger {
@@ -35,6 +35,8 @@ export interface IngestDeps {
   daemon: DaemonPort;
   classifier: ClassifierPort;
   repos: Repositories;
+  /** The classifier's organization writes (subjects, statuses, pending items), through the engine. */
+  writer: ClassifierWriter;
   bus: ChangeBus;
   clock?: () => number;
   logger: IngestLogger;

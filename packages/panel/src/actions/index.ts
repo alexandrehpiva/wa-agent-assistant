@@ -2,18 +2,26 @@ import type {
   AssistantConfigConfirmOutput,
   AssistantConfigProposeInput,
   AssistantConfigProposeOutput,
-  ChangesToolInput,
+  BatchBody,
+  BatchResponse,
   CompareResponse,
   DutyResponse,
   GroupPatchBody,
   GroupWriteResponse,
   OrganizeStepBody,
+  Proposal,
+  ProposalApplyBody,
+  ProposalState,
+  ProposeInput,
   SettingChangeRecord,
   SettingsPanelPatchBody,
   SettingsResponse,
   SimilarResponse,
   SubjectDetail,
   SubjectPatchResponse,
+  UndoBody,
+  UndoDone,
+  UndoPreview,
 } from "@wa-agent/contracts";
 import type { AskResponse, HealthResponse, MessageView } from "../contracts/api.js";
 import type {
@@ -32,6 +40,7 @@ import type { WriteResponse } from "../organize/response.js";
 import type { SimilarQuery } from "../organize/similar.js";
 import { type AgentEventBody, type AgentPostResult, agentPostEvent } from "./agent.js";
 import { askAssistant } from "./assistant.js";
+import { organizeBatch } from "./batch.js";
 import { catalogFor } from "./catalog.js";
 import type { ActionContext, ActionDeps } from "./context.js";
 import { dutyReport } from "./duty.js";
@@ -40,9 +49,10 @@ import { createGroup, type GroupCreateBody, groupsOf, patchGroup } from "./group
 import { health } from "./health.js";
 import { registryLimits } from "./limits.js";
 import { messageOf } from "./messages.js";
-import { compare, listChanges, similar } from "./organize-reads.js";
+import { type ChangesQuery, compare, listChanges, similar } from "./organize-reads.js";
 import { organizeStep } from "./organize-step.js";
 import { reopenPending, resolvePending } from "./pending.js";
+import { applyProposalAction, proposalsOf, propose, rejectProposalAction } from "./proposals.js";
 import {
   cancelAssistantSettings,
   confirmAssistantSettings,
@@ -54,6 +64,7 @@ import {
 } from "./settings.js";
 import { patchSubject, type SubjectPatchBody } from "./subject-patch.js";
 import { getSubject, getSubjectDetail, listSubjects, type SubjectsListQuery } from "./subjects.js";
+import { organizeUndo, undoPreview } from "./undo.js";
 import { createView, getView, listViews, updateView, type ViewBody, type ViewUpdate } from "./views.js";
 
 export type { AgentEventBody, AgentPostResult } from "./agent.js";
@@ -91,7 +102,16 @@ export interface Actions {
   ): Promise<WriteResponse>;
   compare(a: string, b: string): Promise<CompareResponse>;
   similar(query: SimilarQuery): Promise<SimilarResponse>;
-  listChanges(query: ChangesToolInput): Promise<ChangeView[]>;
+  listChanges(query: ChangesQuery): Promise<ChangeView[]>;
+  /** A batch of up to 50 steps, all or nothing; with `dryRun` a preview that changes nothing. */
+  organizeBatch(body: BatchBody, actor: OrganizeActor): Promise<BatchResponse>;
+  /** Undoes a change (with what it forced) or a whole batch; with `dryRun` only says whether it would be refused. */
+  organizeUndo(body: UndoBody, actor: OrganizeActor): Promise<UndoDone | UndoPreview>;
+  undoPreview(changeId: string): Promise<UndoPreview>;
+  listProposals(state: ProposalState | undefined): Promise<Proposal[]>;
+  propose(input: ProposeInput, actor: Extract<OrganizeActor, "assistant" | "session">): Promise<Proposal>;
+  applyProposal(proposalId: string, body: ProposalApplyBody): Promise<BatchResponse>;
+  rejectProposal(proposalId: string): Promise<Proposal>;
   messageOf(eventId: string, before: number, after: number): Promise<MessageView[]>;
   askAssistant(text: string, subjectId: string | null): Promise<AskResponse>;
   agentPostEvent(
@@ -146,6 +166,13 @@ export function createActions(deps: ActionDeps): Actions {
     compare: (a, b) => compare(context, a, b),
     similar: (query) => similar(context, query),
     listChanges: (query) => listChanges(context, query),
+    organizeBatch: (body, actor) => organizeBatch(context, body, actor),
+    organizeUndo: (body, actor) => organizeUndo(context, body, actor),
+    undoPreview: (changeId) => undoPreview(context, changeId),
+    listProposals: (state) => proposalsOf(context, state),
+    propose: (input, actor) => propose(context, input, actor),
+    applyProposal: (proposalId, body) => applyProposalAction(context, proposalId, body),
+    rejectProposal: (proposalId) => rejectProposalAction(context, proposalId),
     messageOf: (eventId, before, after) => messageOf(context, eventId, before, after),
     askAssistant: (text, subjectId) => askAssistant(context, text, subjectId),
     agentPostEvent: (body, actor) => agentPostEvent(context, body, actor),

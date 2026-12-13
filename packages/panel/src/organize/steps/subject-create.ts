@@ -27,7 +27,7 @@ export const subjectCreate: StepHandler<StepInput<"subject_create">> = async (co
     state: SubjectState.Open,
     sessions: [],
     openPendingCount: 0,
-    lastActivityAt: at,
+    lastActivityAt: context.occurredAt ?? at,
     createdAt: at,
     updatedAt: at,
     createdBy: storedActorOf(context.actor),

@@ -5,7 +5,8 @@ import { newId } from "./documents.js";
 import { createChangeStore } from "./organize-changes.js";
 import { createEventStore } from "./organize-events.js";
 import { createGroupStore } from "./organize-groups.js";
-import { AGENT_STEPS_GUARD, createGuardStore } from "./organize-guards.js";
+import { AGENT_STEPS_GUARD, createGuardStore, PROPOSALS_GUARD } from "./organize-guards.js";
+import { createProposalStore } from "./organize-proposals.js";
 import { createSubjectStore } from "./organize-subjects.js";
 
 function dataOf(collections: Collections, session: Parameters<typeof createGroupStore>[1]): OrganizeData {
@@ -16,6 +17,7 @@ function dataOf(collections: Collections, session: Parameters<typeof createGroup
     subjects: createSubjectStore(collections, session),
     events: createEventStore(collections, session),
     changes: createChangeStore(collections, session),
+    proposals: createProposalStore(collections, session),
   };
 }
 
@@ -39,12 +41,14 @@ export function createOrganizeStore(client: MongoClient, db: Db): OrganizeStore 
   // collide on the unique `_id`. Created once, outside any transaction; a failure is retried by the next call.
   let guardsReady: Promise<unknown> | null = null;
   const ensureGuards = (): Promise<unknown> => {
-    guardsReady ??= collections.guards
-      .updateOne({ _id: AGENT_STEPS_GUARD }, { $setOnInsert: { count: 0 } }, { upsert: true })
-      .catch((error: unknown) => {
-        guardsReady = null;
-        throw error;
-      });
+    guardsReady ??= Promise.all(
+      [AGENT_STEPS_GUARD, PROPOSALS_GUARD].map((guard) =>
+        collections.guards.updateOne({ _id: guard }, { $setOnInsert: { count: 0 } }, { upsert: true }),
+      ),
+    ).catch((error: unknown) => {
+      guardsReady = null;
+      throw error;
+    });
     return guardsReady;
   };
 

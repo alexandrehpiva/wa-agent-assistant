@@ -24,6 +24,7 @@ const STEP_OPS: ChangeOp[] = [
 
 function filterOf(query: ChangeQuery): Filter<ChangeDocument> {
   const filter: Filter<ChangeDocument> = {};
+  if (query.changeId !== undefined) filter._id = query.changeId;
   if (query.subjectId !== undefined) filter.subjectIds = query.subjectId;
   if (query.groupId !== undefined) filter.groupIds = query.groupId;
   if (query.batchId !== undefined) filter.batchId = query.batchId;
@@ -90,6 +91,43 @@ export function createChangeStore(collections: Collections, session: ClientSessi
 
     async markUndone(id, by) {
       await changes.updateOne({ _id: id }, { $set: { undoneBy: by } }, options);
+    },
+
+    async getMany(ids) {
+      if (ids.length === 0) return [];
+      const documents = await changes.find({ _id: { $in: [...ids] } }, options).toArray();
+      return documents.map((document) => fromDocument<ChangeRecord>(document));
+    },
+
+    async ofBatch(batchId) {
+      const documents = await changes.find({ batchId }, options).sort({ at: 1, _id: 1 }).toArray();
+      return documents.map((document) => fromDocument<ChangeRecord>(document));
+    },
+
+    async causedBy(id) {
+      const documents = await changes.find({ causedBy: id }, options).sort({ at: 1, _id: 1 }).toArray();
+      return documents.map((document) => fromDocument<ChangeRecord>(document));
+    },
+
+    async later({ after, target, eventIds }) {
+      const names: Filter<ChangeDocument>[] = [{ "target.kind": target.kind, "target.id": target.id }];
+      if (eventIds !== undefined && eventIds.length > 0)
+        names.push({ affectedEventIds: { $in: [...eventIds] } });
+      const documents = await changes
+        .find(
+          {
+            undoneBy: null,
+            op: { $ne: "undo" },
+            $and: [
+              { $or: [{ at: { $gt: after.at } }, { at: after.at, _id: { $gt: after.id } }] },
+              { $or: names },
+            ],
+          },
+          options,
+        )
+        .sort({ at: 1, _id: 1 })
+        .toArray();
+      return documents.map((document) => fromDocument<ChangeRecord>(document));
     },
   };
 }

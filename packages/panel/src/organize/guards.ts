@@ -36,3 +36,16 @@ export function assertExpectedVersion(
     throw versionConflict(kind, entity.id, expectedVersion, entity.version);
   }
 }
+
+/**
+ * Who wrote the title a record has now: `titleBy`, or the creator when the record predates `titleBy` (the readers
+ * treat a title written by anyone but the owner as unverified, and the agent is the assistant for that purpose).
+ */
+export function titleAuthorOf(entity: {
+  titleBy?: OrganizeActor | undefined;
+  createdBy: StoredActorType | OrganizeActor;
+}): OrganizeActor {
+  if (entity.titleBy !== undefined) return entity.titleBy;
+  if (entity.createdBy === "agent") return OrganizeActor.Assistant;
+  return entity.createdBy;
+}

@@ -21,6 +21,8 @@ export interface DaemonFactoryInput {
 
 export interface IngestContext {
   repos: Repositories;
+  /** The organization engine's store: the ingest writes subjects, statuses and pending items through it. */
+  organize: OrganizeStore;
   daemon: DaemonPort;
   bus: ChangeBus;
   config: Config;
@@ -107,12 +109,13 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
     const repos = await createMongoRepositories(connection.db);
     const bus = createChangeBus();
     const daemon = options.createDaemon({ socketPath: state.config.daemonSocket, config: state.config });
+    const organize = createOrganizeStore(connection.client, connection.db);
     ({ app } = await createApp({
       config: state.config,
       ownerToken: state.ownerToken,
       agentToken: state.agentToken,
       repos,
-      organize: createOrganizeStore(connection.client, connection.db),
+      organize,
       // The hourly step limit is the owner's setting (`panel.organizeStepsPerHour`), read at every step.
       limits: repos.settings,
       daemon,
@@ -122,7 +125,7 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       logLevel: options.logLevel ?? "info",
     }));
     await listenLoopback(app, state.config.port);
-    ingest = (await options.startIngest?.({ repos, daemon, bus, config: state.config })) ?? null;
+    ingest = (await options.startIngest?.({ repos, organize, daemon, bus, config: state.config })) ?? null;
   } catch (error) {
     await ingest?.stop().catch(() => undefined);
     await app?.close().catch(() => undefined);

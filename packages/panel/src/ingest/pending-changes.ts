@@ -4,9 +4,11 @@
  * in this batch by the message with that seq, and the item must still be in the state the change expects (the owner
  * may have acted in the panel meanwhile). Everything else is dropped and counted.
  */
-import { Actor, type PanelEvent, PendingStatus } from "../contracts/domain.js";
+import { type PanelEvent, PendingStatus } from "../contracts/domain.js";
 import {
   type ClassifierInput,
+  ClassifierWriteResult,
+  type ClassifierWriter,
   PendingAction,
   type PendingChange,
   type Repositories,
@@ -17,12 +19,17 @@ export interface PendingChangesResult {
   reopened: number;
   retitled: number;
   discarded: number;
+  /** Changes skipped because the owner locked the subject. */
+  lockedSkipped: number;
   /** Events changed, for the bus and the subject counters. */
   changedEvents: PanelEvent[];
+  /** Ids of the history rows the writes left. */
+  changeIds: string[];
 }
 
 interface Context {
   repos: Repositories;
+  writer: ClassifierWriter;
   input: ClassifierInput;
   /** Event ids of the pending items opened in this batch, by the seq of the message that opened them. */
   openedBySeq: Map<number, string>;
@@ -47,15 +54,24 @@ function isShown(change: PendingChange, id: string, context: Context): boolean {
   return list.some((entry) => entry.eventId === id);
 }
 
-async function applyOne(change: PendingChange, id: string, context: Context): Promise<PanelEvent> {
-  const { events } = context.repos;
+interface Applied {
+  result: ClassifierWriteResult;
+  event: PanelEvent | null;
+  changeId: string | null;
+}
+
+/** Writes through the engine: the history row, and the lock of the subject for a retitle (S-06). */
+async function applyOne(change: PendingChange, id: string, context: Context): Promise<Applied> {
+  const { writer, at } = context;
   switch (change.action) {
     case PendingAction.Resolve:
-      return events.setPending(id, PendingStatus.Done, Actor.Classifier, context.at);
-    case PendingAction.Reopen:
-      return events.setPending(id, PendingStatus.Open, Actor.Classifier, context.at);
+    case PendingAction.Reopen: {
+      const status = change.action === PendingAction.Resolve ? PendingStatus.Done : PendingStatus.Open;
+      const done = await writer.setPending(id, status, at);
+      return { result: ClassifierWriteResult.Applied, event: done.event, changeId: done.changeId };
+    }
     case PendingAction.Retitle:
-      return events.retitlePending(id, change.title ?? "");
+      return writer.retitlePending(id, change.title ?? "");
   }
 }
 
@@ -68,7 +84,9 @@ export async function applyPendingChanges(
     reopened: 0,
     retitled: 0,
     discarded: 0,
+    lockedSkipped: 0,
     changedEvents: [],
+    changeIds: [],
   };
   const handled = new Set<string>();
   for (const change of changes) {
@@ -84,7 +102,17 @@ export async function applyPendingChanges(
       result.discarded += 1;
       continue;
     }
-    result.changedEvents.push(await applyOne(change, id, context));
+    const applied = await applyOne(change, id, context);
+    if (applied.result === ClassifierWriteResult.Locked) {
+      result.lockedSkipped += 1;
+      continue;
+    }
+    if (applied.result === ClassifierWriteResult.Unchanged || applied.event === null) {
+      result.discarded += 1;
+      continue;
+    }
+    result.changedEvents.push(applied.event);
+    if (applied.changeId !== null) result.changeIds.push(applied.changeId);
     if (change.action === PendingAction.Resolve) result.resolved += 1;
     else if (change.action === PendingAction.Reopen) result.reopened += 1;
     else result.retitled += 1;

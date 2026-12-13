@@ -13,8 +13,11 @@ export function similar(context: ActionContext, query: SimilarQuery): Promise<Si
   return findSimilar(context.organize.read, query);
 }
 
+/** What `GET /api/changes` takes: the filters of `wa_panel_changes` and `changeId` for one change by id. */
+export type ChangesQuery = ChangesToolInput & { changeId?: string };
+
 /** The history (`wa_panel_changes`): newest first, with `undone` flags. */
-export function listChanges(context: ActionContext, query: ChangesToolInput): Promise<ChangeView[]> {
+export function listChanges(context: ActionContext, query: ChangesQuery): Promise<ChangeView[]> {
   const { includeUndone, limit, ...filters } = query;
   return context.organize.read.changes.list({
     ...filters,

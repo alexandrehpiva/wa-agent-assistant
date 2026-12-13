@@ -7,9 +7,11 @@
  * transaction, for plain reads. The unit of work is one transaction so that a batch (slice S1b) can run the same
  * step executor many times in it, and an undo can write its `undo` rows through the same path.
  */
+import type { Proposal, ProposalState } from "@wa-agent/contracts";
 import type {
   Actor,
   ChangeRecord,
+  ChangeTarget,
   ChangeView,
   EventKind,
   Group,
@@ -72,6 +74,8 @@ export interface EventStats {
 }
 
 export interface ChangeQuery {
+  /** One change by id. */
+  changeId?: string;
   subjectId?: string;
   groupId?: string;
   batchId?: string;
@@ -146,6 +150,39 @@ export interface ChangeStore {
   agentStepTimes(since: number): Promise<number[]>;
   /** Marks `id` as reverted by the undo change `by`. */
   markUndone(id: string, by: string): Promise<void>;
+  getMany(ids: readonly string[]): Promise<ChangeRecord[]>;
+  /** Every row of a batch, oldest first (the order they were written in). */
+  ofBatch(batchId: string): Promise<ChangeRecord[]>;
+  /** The rows a change forced (`causedBy`), oldest first, undone or not. */
+  causedBy(id: string): Promise<ChangeRecord[]>;
+  /**
+   * Rows written after `after` (by `at`, then id) that an undo may have to wait for: not undone, not an `undo`, and
+   * either aimed at `target` or naming one of `eventIds` in `affectedEventIds`. Oldest first.
+   */
+  later(query: LaterChangesQuery): Promise<ChangeRecord[]>;
+}
+
+export interface LaterChangesQuery {
+  after: Pick<ChangeRecord, "at" | "id">;
+  target: ChangeTarget;
+  eventIds?: readonly string[];
+}
+
+/** Collection `proposals`: a stored batch that changes nothing until the owner applies it. */
+export interface ProposalStore {
+  insert(proposal: Proposal): Promise<void>;
+  get(id: string): Promise<Proposal | null>;
+  /** Newest first. */
+  list(query: { state?: ProposalState; limit: number }): Promise<Proposal[]>;
+  countPending(): Promise<number>;
+  /**
+   * Moves a pending proposal to `applied` or `rejected`. Returns null when it is not pending (decided by another call
+   * meanwhile): the write is the conflict that makes two concurrent decisions agree on one.
+   */
+  decide(
+    id: string,
+    decision: { state: "applied" | "rejected"; at: number; appliedBatchId: string | null },
+  ): Promise<Proposal | null>;
 }
 
 /**
@@ -161,6 +198,8 @@ export interface GuardStore {
    * so a second one conflicts, is retried and counts again after the first committed.
    */
   serializeAgentSteps(): Promise<void>;
+  /** Makes the transactions that count the pending proposals run one at a time (the limit of 30). */
+  serializeProposals(): Promise<void>;
   /** The step read this subject (lock, state, tombstones) to decide; it conflicts with every other writer of it. */
   touchSubject(id: string): Promise<void>;
   /** The step read this folder (lock, active) to decide; it conflicts with every other writer of it. */
@@ -175,6 +214,7 @@ export interface OrganizeData {
   subjects: SubjectStore;
   events: EventStore;
   changes: ChangeStore;
+  proposals: ProposalStore;
 }
 
 export interface OrganizeStore {

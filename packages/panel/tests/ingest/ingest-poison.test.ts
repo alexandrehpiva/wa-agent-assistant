@@ -29,6 +29,7 @@ function setup(classifier: FakeClassifier, overrides = {}) {
       daemon,
       classifier,
       repos,
+      writer: repos.writer,
       bus: createChangeBus(),
       logger,
       config: testConfig({ debounceMs: 20, ...overrides }),

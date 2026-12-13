@@ -71,7 +71,16 @@ async function setup(options: { withPending: boolean; config?: Parameters<typeof
   });
   const config = testConfig({ reviewIntervalMs: 30 * MINUTE, reviewIdleMs: 10 * MINUTE, ...options.config });
   const start = () =>
-    startIngest({ daemon, classifier, repos, bus: createChangeBus(), logger, config, clock: clock.read });
+    startIngest({
+      daemon,
+      classifier,
+      repos,
+      writer: repos.writer,
+      bus: createChangeBus(),
+      logger,
+      config,
+      clock: clock.read,
+    });
   return { clock, repos, daemon, logger, classifier, answers, pendingId, start };
 }
 
