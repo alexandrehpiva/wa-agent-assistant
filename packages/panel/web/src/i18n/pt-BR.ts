@@ -365,6 +365,15 @@ export const t = {
       alreadyResolved: "Esta aprovação já foi decidida.",
       failed: "Não foi possível enviar a decisão. Tente de novo.",
       waiting: "Aguardando a sua decisão, no alto da conversa.",
+      warningsLabel: "Avisos sobre este pedido",
+      warnings: {
+        thirdPartyContext:
+          "Antes deste pedido, o assistente leu texto escrito por outra pessoa (um documento, uma foto ou uma mensagem encaminhada). O pedido pode ter sido influenciado por esse texto. Confira se é mesmo o que você quer.",
+        delegatedSession:
+          "Este pedido vem de uma sessão para a qual o assistente delegou o trabalho, não da conversa dele com você.",
+        strictRoute:
+          "No WhatsApp este pedido só vale se você responder citando a mensagem dele. Aqui, os botões valem para este pedido exato.",
+      },
       approved: "Aprovada",
       rejected: "Rejeitada",
       expired: "Expirou sem resposta",

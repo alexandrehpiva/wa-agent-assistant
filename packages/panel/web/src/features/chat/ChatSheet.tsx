@@ -1,3 +1,4 @@
+import { type ApprovalCard as ApprovalCardData, ChatCardKind, type ChatMessage } from "@wa-agent/contracts";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { ActionMenu } from "../../ui/ActionMenu.js";
@@ -16,6 +17,18 @@ import { SummaryDialog } from "./SummaryDialog.js";
 import { useDragToClose } from "./use-drag-to-close.js";
 import { useCoarsePointer } from "./use-media.js";
 import { useMessageActions } from "./use-message-actions.js";
+
+/** The card of an approval in the conversation (it carries the warnings the tray shows), or `null` when not loaded. */
+function approvalCardOf(
+  messages: readonly ChatMessage[],
+  approval: { approvalId: string; messageId: string },
+): ApprovalCardData | null {
+  const holder = messages.find((message) => message.id === approval.messageId);
+  for (const card of holder?.cards ?? []) {
+    if (card.kind === ChatCardKind.Approval && card.approvalId === approval.approvalId) return card;
+  }
+  return null;
+}
 
 /** The sheet of the chat: a full sheet on a phone, a 420 px side panel on a wide screen. */
 export function ChatSheet() {
@@ -154,6 +167,7 @@ export function ChatSheet() {
             <ApprovalCard
               key={approval.approvalId}
               approval={approval}
+              card={approvalCardOf(state.messages, approval)}
               onDecide={controller.decideApproval}
             />
           ))}

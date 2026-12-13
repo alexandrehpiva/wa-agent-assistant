@@ -7,12 +7,38 @@ import type { ApprovalOutcome, GateOutcome } from "./use-chat-controller.js";
 
 const CODE_LENGTH = 6;
 
+/** The warnings a card can carry, in the order they are shown (the one about third parties first). */
+const WARNING_KEYS = ["thirdPartyContext", "delegatedSession", "strictRoute"] as const;
+type WarningKey = (typeof WARNING_KEYS)[number];
+
+/** Which warnings an approval card asks for. An absent flag is no warning. */
+export function warningsOf(card: Pick<ApprovalCardData, WarningKey> | null | undefined): WarningKey[] {
+  return card === null || card === undefined ? [] : WARNING_KEYS.filter((key) => card[key] === true);
+}
+
+/** The short notices the owner reads before deciding, in the panel's own words. */
+function Warnings({ keys }: { keys: readonly WarningKey[] }) {
+  if (keys.length === 0) return null;
+  return (
+    <ul className="chat-card-warnings" aria-label={t.chat.approval.warningsLabel}>
+      {keys.map((key) => (
+        <li key={key} data-warning={key}>
+          {t.chat.approval.warnings[key]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The approval the owner can still decide: what is asked, where it goes, until when, and the two buttons. */
 export function ApprovalCard({
   approval,
+  card,
   onDecide,
 }: {
   approval: PendingApproval;
+  /** The card of the same request in the conversation, which carries its warnings; `null` when it is not loaded. */
+  card?: ApprovalCardData | null;
   onDecide: (approvalId: string, decision: "approve" | "reject") => Promise<ApprovalOutcome>;
 }) {
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
@@ -38,6 +64,7 @@ export function ApprovalCard({
         <p className="chat-card-meta">{t.chat.approval.destination(approval.destination)}</p>
       )}
       <p className="chat-card-meta">{t.chat.approval.expires(formatClock(approval.expiresAt))}</p>
+      <Warnings keys={warningsOf(card)} />
       <div className="chat-card-actions">
         <button
           type="button"
@@ -151,6 +178,7 @@ export function ApprovalRecord({ card }: { card: ApprovalCardData }) {
       {card.destination === null ? null : (
         <p className="chat-card-meta">{t.chat.approval.destination(card.destination)}</p>
       )}
+      <Warnings keys={warningsOf(card)} />
       <p className="chat-card-meta">
         {card.state === "pending"
           ? t.chat.approval.waiting

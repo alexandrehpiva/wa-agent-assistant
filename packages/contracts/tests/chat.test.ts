@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  approvalCardSchema,
   CHAT_EVENT_TYPES,
   CHAT_LIMITS,
   CHAT_REASON_TO_ERROR,
@@ -298,5 +299,31 @@ describe("chat error codes", () => {
       expect(PANEL_ERROR_CODES).toContain(mapped.code);
       if (mapped.code === PanelErrorCode.RuleViolation) expect(RULE_CODES).toContain(mapped.rule);
     }
+  });
+});
+
+describe("the warning flags of an approval card", () => {
+  const base = {
+    kind: "approval",
+    approvalId: "ap1",
+    summary: "Send the quote",
+    destination: "Ana",
+    expiresAt: 1,
+    state: "pending",
+    via: null,
+  };
+
+  it("Given a card without flags, Then it is valid (older assistants never send them)", () => {
+    expect(approvalCardSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("Given boolean flags, Then they survive parsing", () => {
+    const parsed = approvalCardSchema.parse({ ...base, thirdPartyContext: true, strictRoute: false });
+    expect(parsed.thirdPartyContext).toBe(true);
+    expect(parsed.strictRoute).toBe(false);
+  });
+
+  it("Given a flag that is not a boolean, Then it is refused", () => {
+    expect(approvalCardSchema.safeParse({ ...base, strictRoute: "yes" }).success).toBe(false);
   });
 });

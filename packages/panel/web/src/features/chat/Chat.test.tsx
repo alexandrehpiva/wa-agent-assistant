@@ -411,6 +411,30 @@ describe("approvals", () => {
     expect(screen.queryByRole("button", { name: /Responder/ })).not.toBeInTheDocument();
   });
 
+  it("Given the card carries flags, Then the tray and the record show each warning in pt-BR", async () => {
+    const flagged = { ...approvalCard, thirdPartyContext: true, strictRoute: true };
+    const chat = withApproval();
+    chat.messages = [message({ id: "m1", seq: 1, cards: [flagged] })];
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    const tray = screen.getByRole("region", { name: "Esperando você" });
+    const warnings = within(tray).getByRole("list", { name: "Avisos sobre este pedido" });
+    expect(within(warnings).getAllByRole("listitem")).toHaveLength(2);
+    expect(warnings.querySelector('[data-warning="thirdPartyContext"]')).not.toBeNull();
+    expect(warnings.querySelector('[data-warning="strictRoute"]')).not.toBeNull();
+    expect(warnings.querySelector('[data-warning="delegatedSession"]')).toBeNull();
+  });
+
+  it("Given the card has no flags, Then no warning list is shown", async () => {
+    const page = renderChat(withApproval());
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    expect(screen.queryByRole("list", { name: "Avisos sobre este pedido" })).not.toBeInTheDocument();
+  });
+
   it("Given Aprovar is pressed, Then the decision is sent once and the card shows it was decided in the panel", async () => {
     const chat = withApproval();
     const page = renderChat(chat);
