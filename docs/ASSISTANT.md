@@ -84,7 +84,7 @@ The main settings (full list: [CONFIGURATION.md](CONFIGURATION.md)):
 | `assistant.runner.wallClockSec` / `idleSec`                   | `600` / `120`                        | A run is killed after this long, or after this long with no output.                                                                           |
 | `assistant.runner.allowBash`                                  | `false`                              | Turning it on is an escalation.                                                                                                               |
 | `assistant.limits.*`                                          | 20 runs/h, USD 5/day, 12 replies/min | See [limits](#limits-and-cost).                                                                                                               |
-| `assistant.approvals.ttlSec`                                  | `600`                                | How long an approval request stays valid.                                                                                                     |
+| `assistant.approvals.ttlSec`                                  | `3600`                               | How long an approval request stays valid.                                                                                                     |
 | `assistant.session.rotateAfterTurns` / `rotateAfterIdleHours` | `40` / `12`                          | The model conversation restarts after this many turns or this idle time.                                                                      |
 
 Example, a tighter assistant that answers in English and caps each run at one dollar:

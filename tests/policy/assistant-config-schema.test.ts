@@ -128,7 +128,7 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
   it("Given no config, when parsing, then every batch 1 key has its documented default (features off)", () => {
     const config = parseAssistantConfig({});
     expect(config.approvals).toMatchObject({
-      ttlMinutes: 10,
+      ttlMinutes: 60,
       reviveWindowHours: 24,
       reviveConfirmMinutes: 10,
       preauthMinutes: 10,
@@ -136,7 +136,7 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
       reviveT3WithTotp: false,
       plainReplyMaxTier: "T2",
       reactionApprove: false,
-      ttlSec: 600,
+      ttlSec: 3600,
     });
     expect(config.sessions).toMatchObject({ maxTurnsPerRun: 250, stuckNoticeMin: 20, whenLive: "warn" });
     expect(config.timezone).toBeNull();
@@ -193,10 +193,10 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
 });
 
 describe("assistant.approvals deadline: ttlSec is the key, ttlMinutes still works", () => {
-  it("Given no deadline in the file, When parsing, Then the effective deadline is 600 s (10 min) in both keys", () => {
+  it("Given no deadline in the file, When parsing, Then the effective deadline is 3600 s (60 min) in both keys", () => {
     const approvals = parseAssistantConfig({}).approvals;
 
-    expect(approvals).toMatchObject({ ttlSec: 600, ttlMinutes: 10 });
+    expect(approvals).toMatchObject({ ttlSec: 3600, ttlMinutes: 60 });
   });
 
   it("Given an older file that has only ttlMinutes, When parsing, Then its deadline keeps applying", () => {
@@ -222,8 +222,8 @@ describe("assistant.approvals deadline: ttlSec is the key, ttlMinutes still work
     const { stateOf } = await import("../../src/settings/values.js");
 
     expect(stateOf(parseAssistantConfig({}))["assistant.approvals.ttlSec"]).toMatchObject({
-      value: 600,
-      default: 600,
+      value: 3600,
+      default: 3600,
     });
     expect(
       stateOf(parseAssistantConfig({ approvals: { ttlMinutes: 20 } }))["assistant.approvals.ttlSec"],

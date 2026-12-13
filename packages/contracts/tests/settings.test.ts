@@ -93,9 +93,9 @@ const SPEC: Record<
     rule: "raising-asks-code",
   },
   "assistant.approvals.ttlSec": {
-    default: 600,
+    default: 3600,
     min: 60,
-    max: 1800,
+    max: 7200,
     off: false,
     applies: "next-card",
     rule: "raising-asks-code",

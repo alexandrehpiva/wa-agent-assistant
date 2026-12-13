@@ -59,13 +59,13 @@ function ask(h: Harness, signal?: AbortSignal) {
 const statusOf = (h: Harness) => [...h.store.rows.values()][0]?.record.status;
 
 describe("approval TTL", () => {
-  it("Given the default options, When asking, Then the window is 10 minutes and the text says so", async () => {
+  it("Given the default options, When asking, Then the window is 60 minutes and the text says so", async () => {
     const h = makeHarness();
     const decision = askFor(h, SEND, sendToAlice);
     await flush();
-    expect(DEFAULT_TTL_MS).toBe(10 * MIN);
-    expect(h.sender.sent[0]?.text).toContain("Expires in 10 min");
-    h.clock.advance(9 * MIN);
+    expect(DEFAULT_TTL_MS).toBe(60 * MIN);
+    expect(h.sender.sent[0]?.text).toContain("Expires in 60 min");
+    h.clock.advance(59 * MIN);
     expect(h.service.listPending()).toHaveLength(1);
     h.clock.advance(2 * MIN);
     await expect(decision).resolves.toEqual({ behavior: "deny", message: APPROVAL_END_TEXT.expired });

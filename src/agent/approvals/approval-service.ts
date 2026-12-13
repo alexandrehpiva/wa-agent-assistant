@@ -2,7 +2,7 @@
  * `ApprovalService`: single-use codes over WhatsApp.
  *
  * Guarantees: the code is random (crypto) from an unambiguous alphabet; it is bound to the hash of the canonical
- * input, to the run and to the `tool_use_id`; it is valid once, within a TTL (600 s) and only while the run is
+ * input, to the run and to the `tool_use_id`; it is valid once, within a TTL (3600 s) and only while the run is
  * active; the reply must come after the request; the summary is built by the daemon from the real input; a request
  * that does not match a `tool_use` seen in the run stream is fabricated (denied and audited); at most 3 pending
  * per run and 6 per hour; 5 wrong codes in 10 minutes pause the assistant.
@@ -61,8 +61,8 @@ export const GROUP_CARD_TOOLS: Readonly<Record<string, "chat" | "toChat">> = {
   wa_react: "chat",
 };
 
-/** Default request deadline: 10 min (`assistant.approvals.ttlSec`, which the Settings screen shows). */
-export const DEFAULT_TTL_MS = 600_000;
+/** Default request deadline: 60 min (`assistant.approvals.ttlSec`, which the Settings screen shows). */
+export const DEFAULT_TTL_MS = 3_600_000;
 
 /** The request deadline in ms of an approvals section: `ttlSec`, the key of the Settings screen. */
 export function approvalTtlMsOf(approvals: { readonly ttlSec: number }): number {

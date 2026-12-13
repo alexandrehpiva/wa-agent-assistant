@@ -437,8 +437,8 @@ const reply = z.strictObject({
  */
 export const REPLY_TIER_LIMITS = ["T0", "T1", "T2"] as const;
 
-/** Validity of an approval request when the file says nothing (10 minutes; the Settings screen shows this value). */
-export const DEFAULT_APPROVAL_TTL_SEC = 600;
+/** Validity of an approval request when the file says nothing (60 minutes, as the service always used; the Settings screen shows this value). */
+export const DEFAULT_APPROVAL_TTL_SEC = 3600;
 
 const approvalsShape = z.strictObject({
   /** Validity of an approval request, in seconds. The key of the Settings screen: it is what the service uses. */

@@ -170,7 +170,7 @@ A count is a non-negative whole number. The vocabulary is fixed in code (`READ_O
 
 | Key                                                 | Default         | Notes                                                                           |
 | --------------------------------------------------- | --------------- | ------------------------------------------------------------------------------- |
-| `approvals.ttlSec`                                  | `600`           | Validity of an approval request, read for every request. The Settings key.      |
+| `approvals.ttlSec`                                  | `3600`          | Validity of an approval request, read for every request. The Settings key.      |
 | `approvals.ttlMinutes`                              | `10`            | Older key. Read only when `ttlSec` is absent from the file (`ttlMinutes * 60`). |
 | `approvals.reviveWindowHours`                       | `24`            | A late answer can revive an expired request within this window.                 |
 | `approvals.reviveConfirmMinutes` / `preauthMinutes` | `10` / `10`     | Validity of the "are you sure?" question and of the one-use preauthorization.   |
