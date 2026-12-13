@@ -1,8 +1,8 @@
-import { type Actor, SUBJECT_DEFAULTS, type SubjectState } from "../contracts/domain.js";
-import type { NewSubject, SubjectRepository } from "../contracts/ports.js";
+import type { SubjectState } from "../contracts/domain.js";
+import type { SubjectRepository } from "../contracts/ports.js";
 import { mergeSessions } from "../contracts/sessions.js";
 import type { Collections } from "./collections.js";
-import { NotFoundError, newId, type SubjectDocument, subjectFromDocument } from "./documents.js";
+import { NotFoundError, type SubjectDocument, subjectFromDocument } from "./documents.js";
 import { countOpenPendings } from "./pending-count.js";
 import { normalizeSubjectVersion } from "./versioning.js";
 
@@ -33,32 +33,12 @@ export function createSubjectRepository(collections: Collections, now: () => num
       return document === null ? null : subjectFromDocument(document);
     },
 
-    async create(input: NewSubject) {
-      const stamp = now();
-      const document: SubjectDocument = {
-        _id: newId(),
-        title: input.title,
-        status: input.status,
-        state: "open",
-        sessions: mergeSessions([], input.sessions),
-        openPendingCount: 0,
-        lastActivityAt: input.at,
-        createdAt: stamp,
-        updatedAt: stamp,
-        createdBy: input.createdBy as Actor,
-        ...SUBJECT_DEFAULTS,
-      };
-      await subjects.insertOne(document);
-      return subjectFromDocument(document);
-    },
-
-    async update(id, patch) {
+    async addSessions(id, sessions) {
       const current = await require(id);
-      const set: Partial<SubjectDocument> = { updatedAt: now() };
-      if (patch.title !== undefined) set.title = patch.title;
-      if (patch.status !== undefined) set.status = patch.status;
-      if (patch.state !== undefined) set.state = patch.state as SubjectState;
-      if (patch.addSessions !== undefined) set.sessions = mergeSessions(current.sessions, patch.addSessions);
+      const set: Partial<SubjectDocument> = {
+        updatedAt: now(),
+        sessions: mergeSessions(current.sessions, sessions),
+      };
       await normalizeSubjectVersion(subjects, id);
       const updated = await subjects.findOneAndUpdate(
         { _id: id },

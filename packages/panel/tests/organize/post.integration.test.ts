@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SessionRef } from "../../src/contracts/domain.js";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
+import { editSubjectDirectly } from "../helpers/seed-subjects.js";
 import { buildStack, type TestStack } from "../helpers/server-actions.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
 
@@ -143,7 +144,7 @@ describe("version bumps by other writers (S-07)", () => {
       "assistant",
     );
     const afterPending = (await stack.actions.getSubject(subject.id)).version;
-    await stack.repos.subjects.update(subject.id, { status: "Atualizado" });
+    await editSubjectDirectly(database.db, subject.id, { status: "Atualizado" });
     const afterClassifier = (await stack.actions.getSubject(subject.id)).version;
 
     expect(afterNote).toBe(start);

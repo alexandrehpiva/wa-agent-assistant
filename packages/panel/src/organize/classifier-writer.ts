@@ -2,8 +2,10 @@ import { OrganizeActor, RuleCode, StepName, SubjectState } from "../contracts/do
 import { ActionError } from "../contracts/errors.js";
 import type { OrganizeStore } from "../contracts/organize.js";
 import { ClassifierWriteResult, type ClassifierWriter } from "../contracts/ports.js";
+import { retitleWriteVerdict, statusWriteVerdict } from "./classifier-rules.js";
+import { notFound } from "./errors.js";
 import { executeStep } from "./executor.js";
-import { requireSubject } from "./load.js";
+import { requirePendingItem, requireSubject } from "./load.js";
 import { setPendingStatus } from "./pending.js";
 import { followTombstone } from "./redirects.js";
 import type { AnyStepRequest, StepEnv } from "./types.js";
@@ -65,6 +67,8 @@ export function createClassifierWriter(store: OrganizeStore, now: () => number =
     },
 
     async setStatus(subjectId, status) {
+      const verdict = statusWriteVerdict(await requireSubject(store.read, subjectId), status);
+      if (verdict !== ClassifierWriteResult.Applied) return { result: verdict, changeId: null };
       try {
         const outcome = await step({
           tool: StepName.SubjectEdit,
@@ -86,6 +90,12 @@ export function createClassifierWriter(store: OrganizeStore, now: () => number =
     },
 
     async retitlePending(eventId, title) {
+      const event = await store.read.events.get(eventId);
+      if (event === null) throw notFound("event", eventId);
+      requirePendingItem(event);
+      const holder = event.subjectId === null ? null : await store.read.subjects.get(event.subjectId);
+      const verdict = retitleWriteVerdict(event, holder, title);
+      if (verdict !== ClassifierWriteResult.Applied) return { result: verdict, event: null, changeId: null };
       try {
         const outcome = await step({ tool: StepName.PendingRename, input: { eventId, title } });
         const event = await store.read.events.get(eventId);

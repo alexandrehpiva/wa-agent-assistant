@@ -60,36 +60,6 @@ export function createEventRepository(collections: Collections, now: () => numbe
       return eventFromDocument(document);
     },
 
-    async setPending(id, status, by, at) {
-      const current = await require(id);
-      if (current.pending === null) throw new Error(`event ${id} has no pending item`);
-      const pending =
-        status === "done"
-          ? { ...current.pending, status, doneAt: at, doneBy: by }
-          : { ...current.pending, status, doneAt: null, doneBy: null };
-      const updated = await events.findOneAndUpdate(
-        { _id: id },
-        { $set: { pending } },
-        { returnDocument: "after" },
-      );
-      if (updated === null) throw new NotFoundError("event", id);
-      await recountSubject(collections, updated.subjectId, now());
-      return eventFromDocument(updated);
-    },
-
-    async retitlePending(id, title) {
-      const updated = await events.findOneAndUpdate(
-        { _id: id, pending: { $ne: null } },
-        { $set: { "pending.title": title } },
-        { returnDocument: "after" },
-      );
-      if (updated === null) {
-        await require(id);
-        throw new Error(`event ${id} has no pending item`);
-      }
-      return eventFromDocument(updated);
-    },
-
     async move(id, subjectId) {
       const current = await require(id);
       const updated = await events.findOneAndUpdate(

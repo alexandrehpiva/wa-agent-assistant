@@ -138,17 +138,42 @@ describe("undo restores the previous value (AC-O-24)", () => {
   });
 });
 
-describe("undo of a subject creation (AC-O-26)", () => {
-  it("Given an empty subject created by a step, When undone, Then it is archived; with an event inside it is undo_blocked", async () => {
+describe("undo of a subject creation (AC-O-30)", () => {
+  it("Given an empty subject created by a step, When undone, Then it is archived and leaves the default list", async () => {
     const empty = await world.step("subject_create", { title: "Reforma" });
+
+    await undo(empty.changeId);
+
+    expect((await server.actions.getSubject(empty.target.id)).state).toBe("archived");
+    const listed = await server.actions.listSubjects({ limit: 50 });
+    expect(listed.some((subject) => subject.id === empty.target.id)).toBe(false);
+  });
+
+  it("Given a created subject that events arrived in with no change naming them, When undone, Then rule_violation names the subject, not an empty undo_blocked", async () => {
     const full = await world.step("subject_create", { title: "Cozinha" });
     await world.event(full.target.id, 100);
 
-    await undo(empty.changeId);
-    const blocked = await failureOf(undo(full.changeId));
+    const failure = await failureOf(undo(full.changeId));
 
-    expect((await server.actions.getSubject(empty.target.id)).state).toBe("archived");
-    expect(blocked.code).toBe("undo_blocked");
+    expect(failure.code).toBe("rule_violation");
+    expect(failure.details).toMatchObject({
+      rule: "tombstone_not_empty",
+      targetKind: "subject",
+      targetId: full.target.id,
+    });
+    expect((await server.actions.getSubject(full.target.id)).state).toBe("open");
+  });
+
+  it("Given a created subject that a later move put events into, When undone, Then undo_blocked names that move", async () => {
+    const source = await world.subject("Origem");
+    const event = await world.event(source.id, 100);
+    const created = await world.step("subject_create", { title: "Destino" });
+    const moved = await world.step("events_move", { eventIds: [event.id], toSubjectId: created.target.id });
+
+    const failure = await failureOf(undo(created.changeId));
+
+    expect(failure.code).toBe("undo_blocked");
+    expect(failure.details).toMatchObject({ blockedBy: [{ changeId: moved.changeId, op: "events_move" }] });
   });
 });
 

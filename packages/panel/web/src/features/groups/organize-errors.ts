@@ -59,6 +59,21 @@ export function messageForCode(code: string, details: Readonly<Record<string, un
   }
 }
 
+/**
+ * What a refused undo says when the generic message would mislead: undoing the creation of a subject that already holds
+ * messages (no later change is left to undo first). `undefined` for every other failure.
+ */
+export function undoErrorMessage(error: unknown): string | undefined {
+  if (
+    error instanceof ApiRequestError &&
+    error.code === PanelErrorCode.RuleViolation &&
+    error.details.rule === RuleCode.TombstoneNotEmpty
+  ) {
+    return messages.undoSubjectHasMessages;
+  }
+  return undefined;
+}
+
 /** The message the owner reads for a failed write. */
 export function organizeErrorMessage(error: unknown): string {
   if (!(error instanceof ApiRequestError)) return messages.generic;

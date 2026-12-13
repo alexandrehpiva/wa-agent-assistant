@@ -686,6 +686,7 @@ export const t = {
       destinationInvalid: "O destino escolhido não serve para a mesclagem.",
       rule: "Esta alteração não é permitida agora.",
       undoBlocked: "Ainda não dá para desfazer: há uma alteração posterior que precisa voltar antes.",
+      undoSubjectHasMessages: "Não dá para desfazer a criação: o assunto já tem mensagens.",
       undoOfUndo: "Um desfazimento não pode ser desfeito. Para refazer, repita a alteração.",
       proposalStale: "A situação mudou desde que o assistente fez a sugestão. Confira os passos de novo.",
     },

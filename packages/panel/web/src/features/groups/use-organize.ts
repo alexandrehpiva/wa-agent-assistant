@@ -7,7 +7,7 @@ import { isOrganizationQuery } from "../../data/keys.js";
 import { useUndoToastSeconds } from "../../data/organize-settings.js";
 import { t } from "../../i18n/pt-BR.js";
 import { type Direction, reorderPatches } from "./group-order.js";
-import { leavesScreenStale, organizeErrorMessage } from "./organize-errors.js";
+import { leavesScreenStale, organizeErrorMessage, undoErrorMessage } from "./organize-errors.js";
 
 export type OrganizeResult = { ok: true } | { ok: false; message: string };
 
@@ -49,7 +49,11 @@ export function useOrganize() {
   const refresh = useCallback(() => cache.invalidate(isOrganizationQuery), [cache]);
 
   const run = useCallback(
-    async (locked: boolean, work: () => Promise<unknown>): Promise<OrganizeResult> => {
+    async (
+      locked: boolean,
+      work: () => Promise<unknown>,
+      describeFailure?: (cause: unknown) => string | undefined,
+    ): Promise<OrganizeResult> => {
       setPending((count) => count + 1);
       try {
         await work();
@@ -58,7 +62,7 @@ export function useOrganize() {
         return { ok: true };
       } catch (cause) {
         if (leavesScreenStale(cause)) refresh();
-        return { ok: false, message: organizeErrorMessage(cause) };
+        return { ok: false, message: describeFailure?.(cause) ?? organizeErrorMessage(cause) };
       } finally {
         setPending((count) => count - 1);
       }
@@ -179,7 +183,7 @@ export function useOrganize() {
         return run(locked, () => api.organizeBatch({ steps }));
       },
 
-      undo: (target: UndoTarget) => run(false, () => api.undo(target)),
+      undo: (target: UndoTarget) => run(false, () => api.undo(target), undoErrorMessage),
     };
   }, [api, run]);
 

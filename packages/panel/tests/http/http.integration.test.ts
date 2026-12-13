@@ -4,6 +4,7 @@ import { Writable } from "node:stream";
 import { setTimeout } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PanelEvent, Subject } from "../../src/contracts/domain.js";
+import { seedSubject } from "../helpers/seed-subjects.js";
 import { chatMessage } from "../helpers/server-fake-daemon.js";
 import { AGENT_TOKEN, buildTestServer, OWNER_TOKEN, type TestServer } from "../helpers/server-http.js";
 import {
@@ -35,7 +36,7 @@ afterEach(async () => {
 });
 
 async function createSubject(title: string, at: number): Promise<Subject> {
-  return server.repos.subjects.create({
+  return seedSubject(database.db, {
     title,
     status: `Situação de ${title}`,
     sessions: [],

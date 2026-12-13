@@ -21,7 +21,7 @@ import { noChange, notFound, ruleViolation } from "./errors.js";
 import { storedActorOf } from "./guards.js";
 import { assertActiveGroup, assertLive, requireGroup, requireSubject } from "./load.js";
 import type { Touched } from "./types.js";
-import { movedOf, undoBlocked } from "./undo-blockers.js";
+import { movedOf } from "./undo-blockers.js";
 
 export interface UndoEnv {
   actor: OrganizeActor;
@@ -123,8 +123,12 @@ const revertSubjectCreate: Reverter = async (data, env, change) => {
   const subject = await requireSubject(data, change.target.id);
   if (subject.state === SubjectState.Archived) throw noChange(ChangeTargetKind.Subject, subject.id);
   assertLive(subject);
-  // A subject that holds events stays: the events moved in or arrived by themselves, and no change names them all.
-  if ((await data.events.countBySubject(subject.id)) > 0) throw undoBlocked([]);
+  // A subject that holds events stays: they moved in or arrived by themselves (a change that moved them in would
+  // already have blocked this, naming it), so no later change is left to name. The rule that says it is the one of a
+  // subject that cannot lose its place while it has events (S-03).
+  if ((await data.events.countBySubject(subject.id)) > 0) {
+    throw ruleViolation(RuleCode.TombstoneNotEmpty, { kind: ChangeTargetKind.Subject, id: subject.id });
+  }
   await data.subjects.update(subject.id, { state: SubjectState.Archived }, env.now());
   return {
     fields: [ChangeField.State],

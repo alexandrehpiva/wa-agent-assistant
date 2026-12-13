@@ -24,8 +24,10 @@ const NEEDS_LIVE_SUBJECT: ReadonlySet<ChangeOp> = new Set([
   ChangeOp.SessionUnlink,
 ]);
 
-export const undoBlocked = (blockers: readonly ChangeRecord[]): ActionError =>
-  new ActionError("undo_blocked", "a later change depends on this one and must be undone first", {
+/** The refusal for a later change: it must name at least one, or the owner has nothing to undo first. */
+export function undoBlocked(blockers: readonly ChangeRecord[]): ActionError {
+  if (blockers.length === 0) throw new Error("undo_blocked must name the later changes that block it");
+  return new ActionError("undo_blocked", "a later change depends on this one and must be undone first", {
     blockedBy: blockers.map(
       (change): BlockedByEntry => ({
         changeId: change.id,
@@ -35,6 +37,7 @@ export const undoBlocked = (blockers: readonly ChangeRecord[]): ActionError =>
       }),
     ),
   });
+}
 
 /** The events an `events_move` change moved. */
 export function movedOf(change: ChangeRecord): MovedEvent[] {

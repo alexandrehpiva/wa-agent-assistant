@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
+import { editSubjectDirectly } from "../helpers/seed-subjects.js";
 import { buildStack, type TestStack } from "../helpers/server-actions.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
 
@@ -208,7 +209,7 @@ describe("versions (S-07)", () => {
   it("Given the classifier-style write after a read (AC-O-14), When the stale version is used, Then it is refused", async () => {
     const subject = await world.subject("Reforma");
     const readAt = (await stack.actions.getSubject(subject.id)).version;
-    await stack.repos.subjects.update(subject.id, { status: "Atualizado pelo classificador" });
+    await editSubjectDirectly(database.db, subject.id, { status: "Atualizado pelo classificador" });
 
     const failure = await failureOf(
       world.step(
@@ -383,7 +384,7 @@ describe("redirects (S-03, S-04, S-05)", () => {
     const live = await world.subject("Chamados");
     await world.step("subject_redirect", { fromSubjectId: tomb.id, toSubjectId: live.id });
     const archived = await world.subject("Arquivado");
-    await stack.repos.subjects.update(archived.id, { state: "archived" });
+    await editSubjectDirectly(database.db, archived.id, { state: "archived" });
 
     for (const destination of [tomb.id, source.id, archived.id, "nope"]) {
       const failure = await failureOf(
