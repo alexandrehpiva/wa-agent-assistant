@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { Toast, ToastStore } from "../data/toasts.js";
 import { t } from "../i18n/pt-BR.js";
+import { useToastRoom } from "./toast-room.js";
 
 /** While the owner hovers or focuses a notice its countdown stops, so one with an action does not vanish under the pointer. */
 function ToastItem({ toast, store }: { toast: Toast; store: ToastStore }) {
@@ -60,8 +61,10 @@ function ToastItem({ toast, store }: { toast: Toast; store: ToastStore }) {
 /** The short messages, announced politely to screen readers as they appear. */
 export function ToastRegion({ store }: { store: ToastStore }) {
   const toasts = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const region = useRef<HTMLDivElement>(null);
+  useToastRoom(region, toasts.length);
   return (
-    <div className="toast-region" role="status" aria-label={t.organization.toast.regionLabel}>
+    <div ref={region} className="toast-region" role="status" aria-label={t.organization.toast.regionLabel}>
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} store={store} />
       ))}

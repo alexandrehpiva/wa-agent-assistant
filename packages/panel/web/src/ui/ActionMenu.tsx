@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { TOAST_ROOM_VARIABLE } from "./toast-room.js";
 
 /** The nearest ancestor that scrolls (the sidebar, the work area), or null when the page itself does. */
 function scrollParent(element: HTMLElement | null): HTMLElement | null {
@@ -43,7 +44,13 @@ export function ActionMenu({ label, items }: Props) {
     const trigger = button.current;
     if (!menu || !trigger) return;
     const boundary = scrollParent(root.current)?.getBoundingClientRect();
-    const limitBottom = Math.min(boundary?.bottom ?? Number.POSITIVE_INFINITY, window.innerHeight);
+    // The notices at the bottom of the screen cover part of it: the menu must fit above them.
+    const noticeRoom =
+      Number.parseFloat(document.documentElement.style.getPropertyValue(TOAST_ROOM_VARIABLE)) || 0;
+    const limitBottom = Math.min(
+      boundary?.bottom ?? Number.POSITIVE_INFINITY,
+      window.innerHeight - noticeRoom,
+    );
     const limitTop = Math.max(boundary?.top ?? 0, 0);
     const height = menu.getBoundingClientRect().height;
     const below = limitBottom - trigger.getBoundingClientRect().bottom;

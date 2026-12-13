@@ -98,9 +98,7 @@
   gap: 4px;
 }
 
-.folder[data-archived="true"] {
-  opacity: 0.8;
-}
+/* An archived folder is not dimmed: the "Arquivada" badge says it, and dimming the block dropped its text below AA. */
 
 .folder-head {
   display: flex;
@@ -257,7 +255,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  /* The notices sit above windows: the window gives up the strip they cover (`--toast-room`, set by ToastRegion). */
+  padding: 16px 16px calc(16px + var(--toast-room, 0px));
   background: rgb(8 14 20 / 0.5);
 }
 
@@ -411,8 +410,9 @@ textarea.input {
   background: var(--surface-2);
 }
 
+/* Undone: the "Desfeita" badge says it; a dashed edge marks the card without dimming its text below AA. */
 .change-card[data-undone="true"] {
-  opacity: 0.75;
+  border-style: dashed;
 }
 
 .change-head {
@@ -465,6 +465,22 @@ textarea.input {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/*
+ * The notices cover the bottom of the screen (`--toast-room`, set by ToastRegion): a list scrolls past them, and the bars
+ * that sit at the bottom (the message box, the save bar) rise above them.
+ */
+.sidebar::after,
+.workspace-scroll:last-child::after {
+  content: "";
+  display: block;
+  height: var(--toast-room, 0px);
+}
+
+.composer,
+.save-bar {
+  margin-bottom: var(--toast-room, 0px);
 }
 
 /* Toasts */
@@ -556,7 +572,8 @@ textarea.input {
     min-height: 44px;
   }
 
-  .menu-button {
+  .menu-button,
+  .toast-close {
     min-width: 44px;
   }
 

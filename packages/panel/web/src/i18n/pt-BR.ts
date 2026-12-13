@@ -301,9 +301,11 @@ export const t = {
     },
     card: {
       heading: "Confirmar com o autenticador",
-      raised: (label: string, from: string, to: string) => `Você aumentou "${label}" de ${from} para ${to}.`,
-      turnedOff: (label: string, from: string) => `Você desligou "${label}" (estava em ${from}).`,
-      changed: (label: string, from: string, to: string) => `Você mudou "${label}" de ${from} para ${to}.`,
+      raised: (label: string, from: string, to: string) =>
+        `Você aumentou ${quote(label)} de ${from} para ${to}.`,
+      turnedOff: (label: string, from: string) => `Você desligou ${quote(label)} (estava em ${from}).`,
+      changed: (label: string, from: string, to: string) =>
+        `Você mudou ${quote(label)} de ${from} para ${to}.`,
       fieldLabel: "Código do autenticador, 6 dígitos",
       fieldHint: "Digite só aqui. O código não fica salvo em lugar nenhum.",
       confirm: "Confirmar",

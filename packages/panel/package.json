@@ -18,6 +18,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "vite build && tsx tests/browser/run.ts",
+    "browser:serve": "vite build && tsx tests/browser/serve.ts",
     "cycles": "madge --circular --extensions ts,tsx src web/src",
     "check": "pnpm typecheck && pnpm cycles && pnpm test"
   },
@@ -46,6 +48,7 @@
     "@vitest/coverage-v8": "5.1.1",
     "jsdom": "31.0.1",
     "madge": "8.0.0",
+    "playwright-core": "1.66.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.2",
