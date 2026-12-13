@@ -126,6 +126,14 @@ export class TestRunner implements ClaudeRunner {
   }
 }
 
+/**
+ * The requests that answered the owner: the runner also receives the short summarizing turn of a rotation (it carries the
+ * `<conversation_log>` block), which is not a turn of the conversation and never resumes a session.
+ */
+export function turnRequests(runner: TestRunner): ClaudeRunRequest[] {
+  return runner.requests.filter((request) => !request.prompt.includes("<conversation_log>"));
+}
+
 export interface SentReply {
   id: string;
   text: string;
@@ -213,7 +221,13 @@ export function createHarness(
   const clock = new FakeClock();
   const store = new SqliteAgentStore({ path: ":memory:", clock });
   const conversation = new ConversationService({ store: store.conversation, clock });
-  const config = parseAssistantConfig({ enabled: true, ...(options.config as object) });
+  // The suite written before the continuity summary describes WhatsApp without it, so it pins `inWhatsapp` off (the
+  // setting's off path is exactly the old behavior). The summary tests turn it on explicitly.
+  const config = parseAssistantConfig({
+    enabled: true,
+    continuity: { inWhatsapp: false },
+    ...(options.config as object),
+  });
   const runner = new TestRunner();
   const reply = new FakeReply(store.ledger, config.replyPrefix);
   const selfJid = { value: SELF_JID as string | null };

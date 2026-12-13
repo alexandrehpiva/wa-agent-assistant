@@ -42,7 +42,8 @@ async function run(channel: Channel) {
   registry.register(memory);
   const cancelled: string[] = [];
   const h = createHarness({
-    config: { webChannel: { enabled: true } },
+    // Both sides rotate after the tainting tools; the summary of a rotation is the same mechanism on either channel.
+    config: { webChannel: { enabled: true }, continuity: { inWhatsapp: true } },
     deps: {
       channels: registry,
       approvals: {

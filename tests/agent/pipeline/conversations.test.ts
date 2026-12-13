@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryChannelRegistry } from "../../../src/agent/channels/index.js";
 import { MemoryChannel, webCandidate } from "./channel-helpers.js";
-import { candidate, createHarness, flush } from "./helpers.js";
+import { candidate, createHarness, flush, turnRequests } from "./helpers.js";
 
 function twoChannels(config: unknown = {}) {
   const channels = new InMemoryChannelRegistry();
@@ -70,7 +70,7 @@ describe("one Claude session per conversation", () => {
     await turnOf(h, fromWeb(h, "web three"));
     await turnOf(h, fromWa(h, "wa two"));
 
-    const [waOne, webOne, , webThree, waTwo] = h.runner.requests;
+    const [waOne, webOne, , webThree, waTwo] = turnRequests(h.runner);
     expect(webThree?.sessionId).not.toBe(webOne?.sessionId);
     expect(webThree?.resume).toBe(false);
     expect(waTwo?.sessionId).toBe(waOne?.sessionId);
@@ -87,7 +87,7 @@ describe("one Claude session per conversation", () => {
     await turnOf(h, fromWeb(h, "web two"));
     await turnOf(h, fromWa(h, "wa three"));
 
-    const requests = h.runner.requests;
+    const requests = turnRequests(h.runner);
     expect(requests[3]?.resume).toBe(false);
     expect(requests[3]?.sessionId).not.toBe(requests[0]?.sessionId);
     expect(requests[4]?.sessionId).toBe(requests[2]?.sessionId);

@@ -18,6 +18,10 @@ export interface SessionPlan {
   conversation: ConversationRecord;
   /** A session that already had turns was replaced by a new one (a rotation rule applied); not the first start. */
   rotated: boolean;
+  /** When the session that was replaced began (`null` when there was none): what its summary has not covered yet. */
+  previousStartedAt: number | null;
+  /** The rotation was because the context window filled past the configured percentage (not for another rule). */
+  rotatedByContext: boolean;
 }
 
 /** What a finished run says about the session it answered in. */
@@ -28,13 +32,20 @@ export interface SessionOutcome {
   /** The session that answered is not the one that was resumed (another account, or a recovery in a new process). */
   fresh: boolean;
   memoryHash: string | null;
+  /** How full the context window is after the turn, in percent; `null` when the runner could not tell. */
+  contextPercent: number | null;
 }
 
 export interface ConversationSessionsDeps {
   conversations: ConversationStateStore;
   clock: Clock;
   /** `assistant.session`, read at each turn. */
-  config: () => { rotateAfterTurns: number; rotateAfterIdleHours: number };
+  config: () => { rotateAfterTurns: number; rotateAfterIdleHours: number; rotateAtContextPercent: number };
+  /**
+   * Does the rotation by context use apply to this conversation? The web conversation always has it; WhatsApp only
+   * while `assistant.continuity.inWhatsapp` is on, so with it off WhatsApp rotates exactly as it did before.
+   */
+  contextTrigger?: (conversationId: ConversationId) => boolean;
   /** The persona version a session must have been started with (it changes with the language and the fixed text). */
   personaVersion: () => number;
   /**
@@ -64,14 +75,23 @@ export class ConversationSessions {
       this.deps.isTainted(conversation.claudeSessionId);
     if (tainted) this.deps.onTaintedRotation?.(conversationId);
     const instructionsHash = this.deps.instructionsHash?.(conversationId) ?? null;
+    // The percentage Claude reported at the end of the last turn marks the conversation; the next turn acts on it.
+    const contextFull =
+      this.deps.contextTrigger?.(conversationId) === true &&
+      conversation.claudeSessionId !== null &&
+      conversation.sessionTurns > 0 &&
+      conversation.contextPercent !== null &&
+      conversation.contextPercent >= config.rotateAtContextPercent;
     const rotate =
       conversation.claudeSessionId === null ||
       tainted ||
       conversation.personaVersion !== this.deps.personaVersion() ||
       conversation.instructionsHash !== instructionsHash ||
+      contextFull ||
       conversation.sessionTurns >= config.rotateAfterTurns ||
       now - lastActivity > config.rotateAfterIdleHours * 3_600_000;
     const rotated = rotate && conversation.claudeSessionId !== null && conversation.sessionTurns > 0;
+    const previousStartedAt = conversation.sessionStartedAt;
     if (rotate) {
       conversation = conversations.patch(conversationId, {
         claudeSessionId: randomUUID(),
@@ -81,6 +101,7 @@ export class ConversationSessions {
         memoryHashSent: null,
         personaVersion: this.deps.personaVersion(),
         instructionsHash,
+        contextPercent: null,
       });
     }
     return {
@@ -88,6 +109,8 @@ export class ConversationSessions {
       resume: conversation.sessionTurns > 0,
       conversation,
       rotated,
+      previousStartedAt: rotated ? previousStartedAt : null,
+      rotatedByContext: rotated && contextFull,
     };
   }
 
@@ -104,6 +127,7 @@ export class ConversationSessions {
         sessionTurns: 1,
         sessionLastTotalCost: outcome.costUsdTotal,
         memoryHashSent: outcome.memoryHash,
+        contextPercent: outcome.contextPercent,
         lastActivityAt: now,
       });
       return;
@@ -114,6 +138,7 @@ export class ConversationSessions {
         sessionTurns: conversation.sessionTurns + 1,
         sessionLastTotalCost: outcome.costUsdTotal,
         memoryHashSent: outcome.memoryHash ?? conversation.memoryHashSent,
+        contextPercent: outcome.contextPercent,
         lastActivityAt: now,
       });
       return;
@@ -133,6 +158,7 @@ export class ConversationSessions {
       sessionTurns: 0,
       sessionLastTotalCost: 0,
       memoryHashSent: null,
+      contextPercent: null,
     });
   }
 }

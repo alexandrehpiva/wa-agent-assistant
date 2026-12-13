@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryChannelRegistry } from "../../../src/agent/channels/index.js";
 import type { LaunchOptions } from "../../../src/agent/pipeline.js";
 import { MemoryChannel, webCandidate } from "./channel-helpers.js";
-import { candidate, createHarness } from "./helpers.js";
+import { candidate, createHarness, turnRequests } from "./helpers.js";
 
 function setup() {
   const channels = new InMemoryChannelRegistry();
@@ -71,10 +71,12 @@ describe("instructions of one conversation", () => {
     await web(s, "two");
     await whatsapp(s, "phone two");
 
-    const [webOne, phoneOne, webTwo, phoneTwo] = s.h.runner.requests;
+    const [webOne, phoneOne, webTwo, phoneTwo] = turnRequests(s.h.runner);
     expect(webTwo?.sessionId).not.toBe(webOne?.sessionId);
     expect(webTwo?.resume).toBe(false);
-    expect(s.launches[2]).toEqual({ extraInstructions: "chat pack v2" });
+    // The summarizing turn of the rotation launches first, with no tools; the turn itself carries the new pack.
+    expect(s.launches[2]).toEqual({ ephemeral: true, noTools: true });
+    expect(s.launches[3]).toEqual({ extraInstructions: "chat pack v2" });
     expect(s.h.store.conversations.get("web")?.instructionsHash).toBe("hash-v2");
     expect(phoneTwo?.sessionId).toBe(phoneOne?.sessionId);
     expect(phoneTwo?.resume).toBe(true);

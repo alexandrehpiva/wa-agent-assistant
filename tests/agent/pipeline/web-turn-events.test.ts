@@ -234,7 +234,8 @@ describe("turn events of a chat request", () => {
     const kinds = web.kinds();
     expect(kinds.filter((k) => k === "rotated")).toHaveLength(1);
     expect(kinds.lastIndexOf("rotated")).toBeLessThan(kinds.lastIndexOf("started"));
-    expect(web.ofKind("rotated")[0]).toMatchObject({ summaryAt: null });
+    // The scripted model answered the summarizing turn, so the rotation carries the time of the summary it wrote.
+    expect(web.ofKind("rotated")[0]?.summaryAt).toEqual(expect.any(Number));
   });
 
   it("Given a WhatsApp turn, then the web channel gets no turn event at all", async () => {
