@@ -30,7 +30,15 @@ async function ensureDir(env: InstallEnv, path: string, actions: string[]): Prom
 
 export async function bootstrapConfig(
   env: InstallEnv,
-  options: { withAssistant: boolean; language?: Locale },
+  options: {
+    withAssistant: boolean;
+    language?: Locale;
+    /**
+     * Daily dollar limit written into a NEW configuration (`null` = off, for a subscription login). A configuration
+     * that already exists is never given the key: without it the schema keeps 5, so no installation loosens on its own.
+     */
+    dailyBudgetUsd?: number | null;
+  },
 ): Promise<BootstrapResult> {
   const actions: string[] = [];
   await ensureDir(env, env.stateDir, actions);
@@ -57,10 +65,14 @@ export async function bootstrapConfig(
     throw new WaError("INVALID_INPUT", `"assistant" in ${env.configPath} must be an object.`);
   }
   const currentAssistant = isPlainObject(root.assistant) ? root.assistant : {};
+  const newLimits =
+    existing === null && options.dailyBudgetUsd !== undefined
+      ? { limits: { dailyBudgetUsd: options.dailyBudgetUsd } }
+      : {};
   const nextAssistant = options.withAssistant
-    ? { ...currentAssistant, enabled: true }
+    ? { ...currentAssistant, ...newLimits, enabled: true }
     : existing === null
-      ? { enabled: false }
+      ? { enabled: false, ...newLimits }
       : currentAssistant;
   // Fail closed: an invalid `assistant` key blocks the install instead of being overwritten.
   const assistant = parseAssistantConfig(nextAssistant);
@@ -112,6 +124,13 @@ export async function bootstrapConfig(
     }
   }
 
+  if (existing === null && options.dailyBudgetUsd !== undefined) {
+    actions.push(
+      options.dailyBudgetUsd === null
+        ? t("settings.install.dailyLimitOff")
+        : t("settings.install.dailyLimitSet", { amount: `US$ ${options.dailyBudgetUsd}` }),
+    );
+  }
   const workspace = assistantWorkspaceDir(assistant, env.stateDir);
   await ensureDir(env, `${env.stateDir}/assistant`, actions);
   await ensureDir(env, workspace, actions);

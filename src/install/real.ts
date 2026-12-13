@@ -76,14 +76,19 @@ export function parseMcpGet(stdout: string): McpRegistration | null {
   return { command, args, env };
 }
 
-export function parseAuthStatus(stdout: string): { loggedIn: boolean; detail: string } {
+export function parseAuthStatus(stdout: string): {
+  loggedIn: boolean;
+  detail: string;
+  authMethod?: string | null;
+} {
   const text = stdout.trim();
   try {
-    const json = JSON.parse(text) as { loggedIn?: unknown };
+    const json = JSON.parse(text) as { loggedIn?: unknown; authMethod?: unknown };
     if (typeof json.loggedIn === "boolean") {
       return {
         loggedIn: json.loggedIn,
         detail: json.loggedIn ? t("installOps.real.loggedIn") : t("installOps.real.notLoggedIn"),
+        authMethod: typeof json.authMethod === "string" ? json.authMethod : null,
       };
     }
   } catch {

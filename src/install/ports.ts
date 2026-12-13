@@ -32,8 +32,11 @@ export interface McpRegistration {
 export interface ClaudeCliPort {
   /** Output of `claude --version` (e.g. `2.1.0 (Claude Code)`). */
   version(): Promise<string>;
-  /** `claude auth status`. */
-  authStatus(): Promise<{ loggedIn: boolean; detail: string }>;
+  /**
+   * `claude auth status`. `authMethod` is the login method Claude Code reports (for example `claude.ai` for a
+   * subscription login); absent or `null` when the output does not say.
+   */
+  authStatus(): Promise<{ loggedIn: boolean; detail: string; authMethod?: string | null }>;
   /** `user`-scope registration of the server; `null` if it does not exist. */
   mcpGet(name: string): Promise<McpRegistration | null>;
   /** `claude mcp add --scope user <name> [--env K=V] -- <command> <args...>`. */

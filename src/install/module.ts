@@ -8,7 +8,15 @@ import { type CliContext, UsageError } from "../cli/context.js";
 import type { AssistantModuleDescriptor } from "../core/agent-ports.js";
 import { t } from "../i18n/index.js";
 import { resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
-import { defaultInstallOptions, installStatus, planInstall, runInstall, runUninstall } from "./installer.js";
+import {
+  defaultInstallOptions,
+  detectLoginKind,
+  installStatus,
+  type LoginKind,
+  planInstall,
+  runInstall,
+  runUninstall,
+} from "./installer.js";
 import { DEFAULT_LABEL, type InstallEnv } from "./ports.js";
 import { createRealInstallEnv } from "./real.js";
 
@@ -59,7 +67,19 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         );
         return;
       }
-      const report = await runInstall(env, options);
+      // The daily dollar limit of a NEW configuration depends on how Claude Code is billed. When that cannot be
+      // determined with certainty, a terminal gets asked (the safe answer, "no", keeps the limit at 5); without a
+      // terminal the installer keeps 5.
+      let loginKind: LoginKind | undefined;
+      if ((await env.fs.readText(env.configPath)) === null) {
+        loginKind = await detectLoginKind(env);
+        if (loginKind === "unknown" && ctx.deps.io.interactive) {
+          loginKind = (await ctx.deps.io.confirm(t("settings.install.loginQuestion")))
+            ? "subscription"
+            : "api-key";
+        }
+      }
+      const report = await runInstall(env, { ...options, ...(loginKind ? { loginKind } : {}) });
       await ctx.emit(call, report, () =>
         [
           ...report.actions.map((a) => `- ${a}`),
