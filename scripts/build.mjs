@@ -6,7 +6,7 @@
 //
 // The contracts package is built before the assistant (see `buildContracts`).
 //
-// Usage: `node scripts/build.mjs [--out-dir <folder>]` (default `dist`, relative to the repository). `--out-dir`
+// Usage: `node scripts/build.mjs [--out-dir <folder>] [--contracts-only]` (default `dist`, relative to the repository). `--out-dir`
 // points to a temporary folder when you want to validate the build without touching the daemon's `dist/`.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
@@ -122,8 +122,13 @@ function parseOutDir(argv) {
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
   try {
-    buildContracts();
-    const { outDir } = swapBuild({ outDir: parseOutDir(process.argv.slice(2)), compile: buildInto });
+    const args = process.argv.slice(2);
+    const contracts = buildContracts();
+    if (args.includes("--contracts-only")) {
+      console.log(`build ok: ${contracts.outDir}`);
+      process.exit(0);
+    }
+    const { outDir } = swapBuild({ outDir: parseOutDir(args), compile: buildInto });
     console.log(`build ok: ${outDir}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
