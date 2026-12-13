@@ -4,11 +4,13 @@
  */
 import {
   checkSettingValue,
+  isDecimalUnit,
   SETTING_OFF,
   SETTINGS_REGISTRY,
   SettingDirection,
   SettingOwner,
-  SettingUnit,
+  settingConfigValue,
+  settingStoredValue,
 } from "@wa-agent/contracts";
 import { describe, expect, it } from "vitest";
 import { diffConfigs, KEY_CLASSIFICATION } from "../../src/agent/human-gate/config-diff.js";
@@ -27,7 +29,9 @@ const policy = defaultPolicyConfig("/tmp/state");
 
 function configWith(key: string, value: number | null): AssistantConfig {
   const config = parseAssistantConfig({});
-  setConfigPath(config, "assistant", key, value);
+  const entry = entries.find((candidate) => candidate.key === key);
+  // A switch is the number 1 or 0 in the registry and a boolean in the configuration.
+  setConfigPath(config, "assistant", key, entry === undefined ? value : settingConfigValue(entry, value));
   return config;
 }
 
@@ -44,8 +48,9 @@ function directionOf(key: string, from: number | null, to: number | null): "loos
 
 /** The value a key has when the file does not mention it (the schema's own default). */
 function schemaValue(key: string): number | null {
+  const entry = entries.find((candidate) => candidate.key === key);
   const value = getConfigPath(parseAssistantConfig({}), "assistant", key);
-  return typeof value === "number" ? value : null;
+  return entry === undefined ? null : settingStoredValue(entry, value);
 }
 
 describe("AC-O-67: the registry against the code", () => {
@@ -106,7 +111,7 @@ describe("AC-O-67: the registry against the code", () => {
       expect(checkSettingValue(entry, SETTING_OFF), `${entry.key} off`).toBe(
         entry.offAllowed ? "ok" : "off-not-allowed",
       );
-      if (entry.unit !== SettingUnit.Usd) {
+      if (!isDecimalUnit(entry.unit)) {
         expect(checkSettingValue(entry, entry.min + 0.5), `${entry.key} fraction`).toBe("out-of-range");
       }
       expect(checkSettingValue(entry, Number.NaN), `${entry.key} NaN`).toBe("out-of-range");
@@ -118,7 +123,7 @@ describe("AC-O-67: the registry against the code", () => {
       for (const value of [entry.min, entry.max])
         expect(() => configWith(entry.key, value), `${entry.key} ${value}`).not.toThrow();
       // The schema must also keep the last word: it validates the whole configuration again on a proposal.
-      const unreachable = entry.unit === SettingUnit.Usd ? -1 : 0.5;
+      const unreachable = isDecimalUnit(entry.unit) ? -1 : 0.5;
       expect(() =>
         parseAssistantConfig(
           Object.fromEntries([

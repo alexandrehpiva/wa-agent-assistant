@@ -450,6 +450,8 @@ function explainRule(rule: unknown): string | null {
       return t("panelTools.errors.ruleViolation.duplicateAlias");
     case RuleCode.UndoOfUndo:
       return t("panelTools.errors.ruleViolation.undoOfUndo");
+    case RuleCode.ReplyOtherConversation:
+      return t("panelTools.errors.ruleViolation.replyOtherConversation");
     default:
       // A rule added by a newer panel: its code is a short identifier, safe to show.
       return typeof rule === "string" && /^[a-z_]{1,40}$/.test(rule)

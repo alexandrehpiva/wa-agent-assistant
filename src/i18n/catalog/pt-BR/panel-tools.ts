@@ -25,6 +25,8 @@ const ptBR: Shape<typeof en> = {
       duplicateAlias: "Dois passos do lote usam o mesmo apelido. Cada apelido (as) precisa ser único.",
       undoOfUndo:
         "Não dá para desfazer um desfazer. Para refazer a mudança, faça-a de novo com a mesma ferramenta.",
+      replyOtherConversation:
+        "A mensagem citada precisa ser da mesma conversa da resposta. Cite uma mensagem desta conversa.",
       unlisted: "O painel recusou o passo pela regra {rule}. Nada foi alterado.",
     },
     undoBlocked: {

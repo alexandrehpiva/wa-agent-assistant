@@ -11,7 +11,7 @@ const TOAST = "panel.undoToastSeconds";
 const CODE = "482913";
 
 describe("opening Settings", () => {
-  it("Given the panel, When the owner taps the gear, Then the sections of today's registry are listed and the chat section is not", async () => {
+  it("Given the panel, When the owner taps the gear, Then the sections of today's registry are listed, the chat and files one included", async () => {
     const { user } = renderApp(settingsFetch());
 
     await user.click(await screen.findByRole("link", { name: "Configurações" }));
@@ -21,7 +21,15 @@ describe("opening Settings", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Limites", "Conversa", "Organização", "Alertas", "Só leitura", "Histórico"]);
+    ).toEqual([
+      "Limites",
+      "Conversa",
+      "Chat e arquivos",
+      "Organização",
+      "Alertas",
+      "Só leitura",
+      "Histórico",
+    ]);
     expect(window.location.hash).toBe("#/configuracoes");
   });
 
@@ -86,6 +94,39 @@ describe("one setting", () => {
 
     expect(await screen.findByText("Escreva um número.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+  });
+});
+
+describe("a setting that is a switch", () => {
+  const SUMMARY = "assistant.continuity.inWhatsapp";
+
+  it("Given the WhatsApp summary switch, When its section opens, Then it shows a checked box and says on or off in words, never 1 or 0", async () => {
+    renderApp(settingsFetch(), "#/configuracoes/conversation");
+
+    const box = await screen.findByRole("checkbox", { name: /Resumo também no WhatsApp/ });
+    const row = box.closest("li") as HTMLElement;
+    expect(box).toBeChecked();
+    expect(within(row).getByText("Agora: Ligado")).toBeInTheDocument();
+    expect(within(row).getByText("Padrão: Ligado")).toBeInTheDocument();
+    expect(within(row).getByText("Faixa: ligado ou desligado")).toBeInTheDocument();
+    expect(within(row).queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("Given the switch on, When the owner unchecks it and saves, Then 0 is sent and no code is asked", async () => {
+    const routes = settingsRoutes();
+    routes["PATCH /api/settings/assistant"] = () => json({ applied: [SUMMARY], pending: null });
+    const fake = settingsFetch(routes);
+    const { user } = renderApp(fake, "#/configuracoes/conversation");
+
+    const box = (await screen.findByText("Resumo também no WhatsApp")).closest("li") as HTMLElement;
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(fake.calls.some((entry) => entry.method === "PATCH")).toBe(true));
+    expect(fake.calls.find((entry) => entry.method === "PATCH")?.body).toEqual({
+      expectedVersion: "rev-1",
+      changes: { [SUMMARY]: 0 },
+    });
   });
 });
 

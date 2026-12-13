@@ -11,11 +11,14 @@ import {
   checkSettingValue,
   dutyQuerySchema,
   dutyResponseSchema,
+  isDecimalUnit,
   SETTINGS_REGISTRY,
   SETTINGS_ROUTES,
   type SettingEntry,
   type SettingState,
+  settingConfigValue,
   settingEntry,
+  settingStoredValue,
   settingsHistoryResponseSchema,
   settingsPanelPatchBodySchema,
   settingsPanelPatchResponseSchema,
@@ -141,10 +144,84 @@ const SPEC: Record<
     rule: "neutral",
   },
   "panel.undoToastSeconds": { default: 10, min: 5, max: 30, off: false, applies: "at-once", rule: "neutral" },
+  // The chat keys, written out from the chat spec section 5 (`assistant.webChannel.enabled` is not registered: it is read only).
+  "assistant.webChannel.approvalFallbackSec": {
+    default: 60,
+    min: 15,
+    max: 600,
+    off: true,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.webChannel.maxImageMb": {
+    default: 10,
+    min: 1,
+    max: 25,
+    off: false,
+    applies: "at-once",
+    rule: "raising-asks-code",
+  },
+  "assistant.webChannel.maxDocumentMb": {
+    default: 25,
+    min: 1,
+    max: 64,
+    off: false,
+    applies: "at-once",
+    rule: "raising-asks-code",
+  },
+  "assistant.webChannel.fileQuotaGb": {
+    default: 5,
+    min: 0.5,
+    max: 50,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.webChannel.fileWarnPercent": {
+    default: 80,
+    min: 50,
+    max: 100,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.session.rotateAtContextPercent": {
+    default: 60,
+    min: 40,
+    max: 85,
+    off: false,
+    applies: "next-reply",
+    rule: "neutral",
+  },
+  "assistant.continuity.recentMessages": {
+    default: 20,
+    min: 5,
+    max: 50,
+    off: false,
+    applies: "next-rotation",
+    rule: "neutral",
+  },
+  "assistant.continuity.maxSummaryChars": {
+    default: 3000,
+    min: 1000,
+    max: 8000,
+    off: false,
+    applies: "next-rotation",
+    rule: "neutral",
+  },
+  // A switch: 1 is on, 0 is off.
+  "assistant.continuity.inWhatsapp": {
+    default: 1,
+    min: 0,
+    max: 1,
+    off: false,
+    applies: "next-rotation",
+    rule: "neutral",
+  },
 };
 
 describe("settings registry", () => {
-  it("Given the registry, When its keys are listed, Then they are the 15 of spec 10.3 with no repeats", () => {
+  it("Given the registry, When its keys are listed, Then they are the 15 of spec 10.3 and the 9 of the chat spec with no repeats", () => {
     const keys = SETTINGS_REGISTRY.map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect([...keys].sort()).toEqual(Object.keys(SPEC).sort());
@@ -194,8 +271,38 @@ describe("settings registry", () => {
     ]) {
       expect(settingEntry(key)).toBeDefined();
     }
-    // The chat keys are registered by the chat phase, not here.
-    expect(SETTINGS_REGISTRY.some((e) => e.key.includes("chat"))).toBe(false);
+    // The chat keys are registered, except the web channel switch: the screen shows it read only.
+    expect(settingEntry("assistant.webChannel.maxImageMb")).toBeDefined();
+    expect(settingEntry("assistant.webChannel.enabled")).toBeUndefined();
+  });
+
+  it("Given the file quota and a switch, When values are checked, Then gigabytes take decimals and the switch takes 0 or 1 only", () => {
+    const quota = settingEntry("assistant.webChannel.fileQuotaGb") as SettingEntry;
+    expect(isDecimalUnit(quota.unit)).toBe(true);
+    expect(checkSettingValue(quota, 0.5)).toBe("ok");
+    expect(checkSettingValue(quota, 0.4)).toBe("out-of-range");
+    const images = settingEntry("assistant.webChannel.maxImageMb") as SettingEntry;
+    expect(isDecimalUnit(images.unit)).toBe(false);
+    expect(checkSettingValue(images, 1.5)).toBe("out-of-range");
+    const flag = settingEntry("assistant.continuity.inWhatsapp") as SettingEntry;
+    expect([0, 1].map((v) => checkSettingValue(flag, v))).toEqual(["ok", "ok"]);
+    expect([-1, 2, 0.5].map((v) => checkSettingValue(flag, v))).toEqual([
+      "out-of-range",
+      "out-of-range",
+      "out-of-range",
+    ]);
+  });
+
+  it("Given a switch, When converted between the screen's number and the file's boolean, Then it round trips; a plain number is untouched", () => {
+    const flag = settingEntry("assistant.continuity.inWhatsapp") as SettingEntry;
+    expect(settingConfigValue(flag, 1)).toBe(true);
+    expect(settingConfigValue(flag, 0)).toBe(false);
+    expect(settingStoredValue(flag, true)).toBe(1);
+    expect(settingStoredValue(flag, false)).toBe(0);
+    const plain = settingEntry("assistant.limits.runsPerHour") as SettingEntry;
+    expect(settingConfigValue(plain, 20)).toBe(20);
+    expect(settingStoredValue(plain, 20)).toBe(20);
+    expect(settingStoredValue(plain, null)).toBeNull();
   });
 
   it("Given values around each range, When checked, Then inside is ok, outside is refused, off only where allowed", () => {

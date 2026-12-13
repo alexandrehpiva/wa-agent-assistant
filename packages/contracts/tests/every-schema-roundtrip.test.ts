@@ -29,12 +29,25 @@ type Node = {
   maxItems?: number;
   minLength?: number;
   maxLength?: number;
+  pattern?: string;
   minimum?: number;
   maximum?: number;
   exclusiveMinimum?: number;
 };
 
 const isNull = (node: Node): boolean => node.type === "null";
+
+/** A string a schema with a `pattern` accepts. A pattern not listed here fails the test, so its sample is chosen on purpose. */
+const PATTERN_SAMPLES: Record<string, string> = {
+  // sha256 in hex (`FileRef.hash`).
+  "^[0-9a-f]{64}$": "a".repeat(64),
+  // The six-digit authenticator code of a gate card.
+  "^\\d{6}$": "123456",
+};
+
+function unknownPattern(pattern: string): never {
+  throw new Error(`no sample for the pattern ${pattern}: add it to PATTERN_SAMPLES`);
+}
 
 /** A value the schema node accepts; `full` also fills the optional fields and gives lists and records one entry. */
 function sampleOf(node: Node, full: boolean): Json {
@@ -69,6 +82,7 @@ function sampleOf(node: Node, full: boolean): Json {
       return Array.from({ length: limited }, () => sampleOf(node.items ?? {}, full));
     }
     case "string": {
+      if (node.pattern !== undefined) return PATTERN_SAMPLES[node.pattern] ?? unknownPattern(node.pattern);
       const length = Math.max(node.minLength ?? 1, 1);
       return "x".repeat(node.maxLength === undefined ? length : Math.min(length, node.maxLength));
     }

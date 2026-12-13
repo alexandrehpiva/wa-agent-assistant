@@ -30,6 +30,24 @@ export const PanelErrorCode = {
   GateDenied: "gate_denied",
   /** 410: the held configuration change expired (10 minutes) or was cancelled. */
   ConfirmationExpired: "confirmation_expired",
+  /** 409: the web channel of the assistant is off (`assistant.webChannel.enabled`). */
+  ChannelDisabled: "channel_disabled",
+  /** 409: an approval was already decided (in another tab, on WhatsApp, or by expiring). */
+  AlreadyResolved: "already_resolved",
+  /** 409: a fourth message was pinned; three is the most. */
+  TooManyPins: "too_many_pins",
+  /** 404: a message of the chat does not exist. */
+  MessageNotFound: "message_not_found",
+  /** 415: the content of an upload is not an allowed type (detected from the bytes, never from the extension). */
+  UnsupportedType: "unsupported_type",
+  /** 413: an upload is above the limit of its kind. */
+  FileTooLarge: "file_too_large",
+  /** 507: the chat file store is at its quota. */
+  QuotaExceeded: "quota_exceeded",
+  /** 410: a download link passed its five minutes. */
+  LinkExpired: "link_expired",
+  /** 403: a download link is not valid for this file or conversation. */
+  InvalidSignature: "invalid_signature",
 } as const;
 export type PanelErrorCode = (typeof PanelErrorCode)[keyof typeof PanelErrorCode];
 export const PANEL_ERROR_CODES = Object.values(PanelErrorCode) as [PanelErrorCode, ...PanelErrorCode[]];
@@ -50,6 +68,15 @@ export const PANEL_ERROR_STATUS: Readonly<Record<PanelErrorCode, number>> = {
   proposal_stale: 409,
   gate_denied: 403,
   confirmation_expired: 410,
+  channel_disabled: 409,
+  already_resolved: 409,
+  too_many_pins: 409,
+  message_not_found: 404,
+  unsupported_type: 415,
+  file_too_large: 413,
+  quota_exceeded: 507,
+  link_expired: 410,
+  invalid_signature: 403,
 };
 
 /** The rules of the server that answer `rule_violation` (`details.rule`). */
@@ -63,6 +90,8 @@ export const RuleCode = {
   UnknownReference: "unknown_reference",
   DuplicateAlias: "duplicate_alias",
   UndoOfUndo: "undo_of_undo",
+  /** A quote points at a message of another conversation. */
+  ReplyOtherConversation: "reply_other_conversation",
 } as const;
 export type RuleCode = (typeof RuleCode)[keyof typeof RuleCode];
 export const RULE_CODES = Object.values(RuleCode) as [RuleCode, ...RuleCode[]];
@@ -191,5 +220,14 @@ export function errorVariants<E extends z.ZodRawShape>(extra: E) {
     plain(PanelErrorCode.DaemonUnavailable),
     plain(PanelErrorCode.Internal),
     plain(PanelErrorCode.ConfirmationExpired),
+    plain(PanelErrorCode.ChannelDisabled),
+    plain(PanelErrorCode.AlreadyResolved),
+    plain(PanelErrorCode.TooManyPins),
+    plain(PanelErrorCode.MessageNotFound),
+    plain(PanelErrorCode.UnsupportedType),
+    plain(PanelErrorCode.FileTooLarge),
+    plain(PanelErrorCode.QuotaExceeded),
+    plain(PanelErrorCode.LinkExpired),
+    plain(PanelErrorCode.InvalidSignature),
   ] as const;
 }

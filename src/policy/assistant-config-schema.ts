@@ -97,6 +97,43 @@ const runner = z.strictObject({
 const session = z.strictObject({
   rotateAfterTurns: positiveInt.default(40),
   rotateAfterIdleHours: positiveInt.default(12),
+  /**
+   * Percent of the model's context window, as Claude reports it at the end of a turn, above which the next turn starts
+   * a new session with a summary (ADR 0006). Inactive when the usage is not reported. Neutral for the gate. The range
+   * matches the Settings registry of `@wa-agent/contracts`.
+   */
+  rotateAtContextPercent: z.number().int().min(40).max(85).default(60),
+});
+
+/**
+ * What a new session receives about the conversation before it (ADR 0006). All neutral for the gate: they shape what
+ * the model is told, never what it may do. The ranges match the Settings registry.
+ */
+const continuity = z.strictObject({
+  /** Literal recent messages handed to the new session. */
+  recentMessages: z.number().int().min(5).max(50).default(20),
+  /** The summary is cut at this many characters. */
+  maxSummaryChars: z.number().int().min(1_000).max(8_000).default(3_000),
+  /** The WhatsApp conversation gets the same summary at rotation, in addition to the 24-hour window. */
+  inWhatsapp: z.boolean().default(true),
+});
+
+/**
+ * The panel chat as a second channel of the assistant (ADR 0005). Off by default; turning it on is a loosening (it asks
+ * for the authenticator code) and is done from the terminal. The size limits loosen when raised; the rest is neutral.
+ * The ranges match the Settings registry.
+ */
+const webChannel = z.strictObject({
+  enabled: z.boolean().default(false),
+  /** Seconds without an answer in the chat before an approval card also goes to WhatsApp; `null` = never. */
+  approvalFallbackSec: z.number().int().min(15).max(600).nullable().default(60),
+  maxImageMb: z.number().int().min(1).max(25).default(10),
+  /** At most 64 MB, the size ceiling of the assistant. */
+  maxDocumentMb: z.number().int().min(1).max(64).default(25),
+  /** Quota of the chat file store, in gigabytes (decimals allowed). */
+  fileQuotaGb: z.number().min(0.5).max(50).default(5),
+  /** Percent of the quota at which one warning notice is raised. */
+  fileWarnPercent: z.number().int().min(50).max(100).default(80),
 });
 
 const limits = z.strictObject({
@@ -975,6 +1012,8 @@ export const assistantConfigSchema = z.strictObject({
   trigger: trigger.prefault({}),
   runner: runner.prefault({}),
   session: session.prefault({}),
+  continuity: continuity.prefault({}),
+  webChannel: webChannel.prefault({}),
   limits: limits.prefault({}),
   alerts: alerts.prefault({}),
   backends,

@@ -5,14 +5,18 @@
 import type { z } from "zod";
 import type { Locale } from "../i18n/locales.js";
 import type { MediaKind, WaApi } from "./api.js";
+import type { ConversationId } from "./channel-ports.js";
 import type { ActorKind, MediaInfo, Message, MessageKind } from "./types.js";
 
 export type { ActorKind } from "./types.js";
 
 // ---- identity and origin -----------------------------------------------------
 
-/** Where the candidate came from: a real phone message or an injection by `wa agent simulate`. */
-export type TriggerSource = "phone" | "simulated";
+/**
+ * Where the candidate came from: a real phone message, an injection by `wa agent simulate`, or a message the owner typed
+ * in the panel chat (`web`).
+ */
+export type TriggerSource = "phone" | "simulated" | "web";
 export type RequestOrigin = "text" | "voice" | "image" | "document";
 
 // ---- clock -----------------------------------------------------------------
@@ -56,6 +60,8 @@ export interface InboundCandidate {
   quotedMessageId: string | null;
   media: MediaInfo | null;
   source: TriggerSource;
+  /** The conversation the message belongs to: `whatsapp` for everything that comes from the phone or `simulate`, `web` for the chat. */
+  conversationId: ConversationId;
 }
 
 export type TriggerDecision =

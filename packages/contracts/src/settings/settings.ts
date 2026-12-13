@@ -4,9 +4,12 @@
  * whether a given change loosens a limit stays in the assistant (`config-diff.ts`), and the assistant keeps the
  * authority over what is written. A test in the assistant compares each `direction` here with that table.
  *
- * Keys that already exist in the assistant configuration keep their names. Later phases register theirs here (the chat
- * keys); this file holds those of the organization and duty phase. Names for people (labels, hints) live in the
- * panel catalog, never here.
+ * Keys that already exist in the assistant configuration keep their names. This file holds those of the organization
+ * and duty phase and those of the chat (the web channel files and the continuity of the conversation). Names for people
+ * (labels, hints) live in the panel catalog, never here.
+ *
+ * `assistant.webChannel.enabled` is not here on purpose: the screen shows it read only (`ReadOnlySettingId.WebChannel`)
+ * and turning it on is done from the terminal, with the authenticator code, so the propose route must refuse it.
  */
 import { z } from "zod";
 
@@ -51,9 +54,25 @@ export const SettingUnit = {
   Percent: "percent",
   PerHour: "per-hour",
   PerMinute: "per-minute",
+  Megabytes: "megabytes",
+  /** Takes decimals (the file quota goes down to half a gigabyte). */
+  Gigabytes: "gigabytes",
+  Characters: "characters",
+  Messages: "messages",
+  /**
+   * An on/off switch. In the registry and on the routes it is the number 0 (off) or 1 (on); in the configuration file it
+   * is a boolean (`settingConfigValue` and `settingStoredValue` convert).
+   */
+  Flag: "flag",
 } as const;
 export type SettingUnit = (typeof SettingUnit)[keyof typeof SettingUnit];
 export const SETTING_UNITS = Object.values(SettingUnit) as [SettingUnit, ...SettingUnit[]];
+
+/** Units whose values may have decimals; every other setting takes whole numbers. */
+const DECIMAL_UNITS: ReadonlySet<SettingUnit> = new Set([SettingUnit.Usd, SettingUnit.Gigabytes]);
+export function isDecimalUnit(unit: SettingUnit): boolean {
+  return DECIMAL_UNITS.has(unit);
+}
 
 /** Section of the Settings screen the key is shown in (the order is the order of the screen). */
 export const SettingSection = {
@@ -226,6 +245,117 @@ export const SETTINGS_REGISTRY: readonly SettingEntry[] = [
     direction: SettingDirection.Neutral,
   },
   {
+    // Percent of the model's context window used at the end of a turn that makes the next turn start a new session.
+    key: "assistant.session.rotateAtContextPercent",
+    owner: assistant,
+    section: SettingSection.Conversation,
+    unit: SettingUnit.Percent,
+    min: 40,
+    max: 85,
+    default: 60,
+    offAllowed: false,
+    applies: SettingApplies.NextReply,
+    direction: SettingDirection.Neutral,
+  },
+  {
+    key: "assistant.continuity.recentMessages",
+    owner: assistant,
+    section: SettingSection.Conversation,
+    unit: SettingUnit.Messages,
+    min: 5,
+    max: 50,
+    default: 20,
+    offAllowed: false,
+    applies: SettingApplies.NextRotation,
+    direction: SettingDirection.Neutral,
+  },
+  {
+    key: "assistant.continuity.maxSummaryChars",
+    owner: assistant,
+    section: SettingSection.Conversation,
+    unit: SettingUnit.Characters,
+    min: 1000,
+    max: 8000,
+    default: 3000,
+    offAllowed: false,
+    applies: SettingApplies.NextRotation,
+    direction: SettingDirection.Neutral,
+  },
+  {
+    // Whether the WhatsApp conversation also gets the continuity summary at rotation.
+    key: "assistant.continuity.inWhatsapp",
+    owner: assistant,
+    section: SettingSection.Conversation,
+    unit: SettingUnit.Flag,
+    min: 0,
+    max: 1,
+    default: 1,
+    offAllowed: false,
+    applies: SettingApplies.NextRotation,
+    direction: SettingDirection.Neutral,
+  },
+  {
+    // Seconds without an answer in the chat before the same approval card also goes to WhatsApp; off = never.
+    key: "assistant.webChannel.approvalFallbackSec",
+    owner: assistant,
+    section: SettingSection.ChatAndFiles,
+    unit: SettingUnit.Seconds,
+    min: 15,
+    max: 600,
+    default: 60,
+    offAllowed: true,
+    applies: SettingApplies.AtOnce,
+    direction: SettingDirection.Neutral,
+  },
+  {
+    key: "assistant.webChannel.maxImageMb",
+    owner: assistant,
+    section: SettingSection.ChatAndFiles,
+    unit: SettingUnit.Megabytes,
+    min: 1,
+    max: 25,
+    default: 10,
+    offAllowed: false,
+    applies: SettingApplies.AtOnce,
+    direction: SettingDirection.RaisingAsksCode,
+  },
+  {
+    key: "assistant.webChannel.maxDocumentMb",
+    owner: assistant,
+    section: SettingSection.ChatAndFiles,
+    unit: SettingUnit.Megabytes,
+    min: 1,
+    max: 64,
+    default: 25,
+    offAllowed: false,
+    applies: SettingApplies.AtOnce,
+    direction: SettingDirection.RaisingAsksCode,
+  },
+  {
+    key: "assistant.webChannel.fileQuotaGb",
+    owner: assistant,
+    section: SettingSection.ChatAndFiles,
+    unit: SettingUnit.Gigabytes,
+    min: 0.5,
+    max: 50,
+    default: 5,
+    offAllowed: false,
+    applies: SettingApplies.AtOnce,
+    direction: SettingDirection.Neutral,
+  },
+  {
+    key: "assistant.webChannel.fileWarnPercent",
+    owner: assistant,
+    section: SettingSection.ChatAndFiles,
+    unit: SettingUnit.Percent,
+    min: 50,
+    max: 100,
+    default: 80,
+    offAllowed: false,
+    applies: SettingApplies.AtOnce,
+    direction: SettingDirection.Neutral,
+  },
+  {
     key: "assistant.alerts.planUsagePercent",
     owner: assistant,
     section: SettingSection.Alerts,
@@ -309,9 +439,23 @@ export function checkSettingValue(
 ): "ok" | "out-of-range" | "off-not-allowed" {
   if (value === null) return "ok";
   if (value === SETTING_OFF) return entry.offAllowed ? "ok" : "off-not-allowed";
-  const decimal = entry.unit === SettingUnit.Usd;
-  if (!Number.isFinite(value) || (!decimal && !Number.isInteger(value))) return "out-of-range";
+  if (!Number.isFinite(value) || (!isDecimalUnit(entry.unit) && !Number.isInteger(value)))
+    return "out-of-range";
   return value >= entry.min && value <= entry.max ? "ok" : "out-of-range";
+}
+
+/**
+ * What the configuration file holds for a stored value: the number itself, except for a switch (`Flag`), which the file
+ * keeps as a boolean. `null` stays `null`.
+ */
+export function settingConfigValue(entry: SettingEntry, stored: number | null): number | boolean | null {
+  return entry.unit === SettingUnit.Flag && stored !== null ? stored === 1 : stored;
+}
+
+/** The stored value of what the configuration file holds: a boolean of a switch becomes 1 or 0. */
+export function settingStoredValue(entry: SettingEntry, configValue: unknown): number | null {
+  if (entry.unit === SettingUnit.Flag && typeof configValue === "boolean") return configValue ? 1 : 0;
+  return typeof configValue === "number" ? configValue : null;
 }
 
 /** What a stored value is: a number, or `null` for off. */

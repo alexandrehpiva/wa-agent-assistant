@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ASSISTANT_SETTING_KEYS } from "@wa-agent/contracts";
+import { ASSISTANT_SETTING_KEYS, settingConfigValue, settingEntry } from "@wa-agent/contracts";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type {
   AgentStatus,
@@ -208,7 +208,15 @@ class AgentRuntime implements AssistantRuntime {
   applyLiveSettings(values: Readonly<Record<string, number | null>>): void {
     const registered = new Set<string>(ASSISTANT_SETTING_KEYS);
     for (const [key, value] of Object.entries(values)) {
-      if (registered.has(key)) setConfigPath(this.deps.config, "assistant", key, value);
+      if (!registered.has(key)) continue;
+      const entry = settingEntry(key);
+      // A switch travels as 1 or 0 and lives in the configuration as a boolean.
+      setConfigPath(
+        this.deps.config,
+        "assistant",
+        key,
+        entry === undefined ? value : settingConfigValue(entry, value),
+      );
     }
   }
 
@@ -769,6 +777,7 @@ class AgentRuntime implements AssistantRuntime {
               }
             : null,
           source: "simulated",
+          conversationId: "whatsapp",
         };
         const capture = input.replyMode === "capture" ? [] : undefined;
         const result = pipeline.ingest(candidate, {

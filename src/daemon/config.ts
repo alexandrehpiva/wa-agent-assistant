@@ -4,6 +4,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { settingConfigValue, settingEntry } from "@wa-agent/contracts";
 import type { PolicyConfig } from "../core/types.js";
 import { WaError } from "../core/types.js";
 import { type Locale, resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
@@ -234,7 +235,9 @@ export async function saveAssistantSettings(
           node = created;
         }
       }
-      node[last] = value;
+      const entry = settingEntry(key);
+      // A switch is the number 1 or 0 on the routes and a boolean in the file.
+      node[last] = entry === undefined ? value : settingConfigValue(entry, value);
     }
     return next;
   });

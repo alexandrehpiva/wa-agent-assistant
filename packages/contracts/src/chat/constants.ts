@@ -1,0 +1,89 @@
+/**
+ * Identifiers and limits of the chat: the channels the assistant talks through, the conversation each one owns, and the
+ * numbers both sides (the assistant and the panel) check against. Values that people see are not here: the panel
+ * and the assistant keep their own catalogs.
+ */
+import { z } from "zod";
+
+/** The channels the assistant talks through. */
+export const ChannelId = { WhatsApp: "whatsapp", Web: "web" } as const;
+export type ChannelId = (typeof ChannelId)[keyof typeof ChannelId];
+export const CHANNEL_IDS = Object.values(ChannelId) as [ChannelId, ...ChannelId[]];
+export const channelIdSchema = z.enum(CHANNEL_IDS);
+
+/** One conversation per channel; the id of a conversation is the id of its channel. */
+export const ConversationId = ChannelId;
+export type ConversationId = ChannelId;
+export const CONVERSATION_IDS = CHANNEL_IDS;
+export const conversationIdSchema = channelIdSchema;
+
+/** The only conversation the panel reads and writes. */
+export const WEB_CONVERSATION_ID = ChannelId.Web;
+
+/** Limits checked by the assistant on every entry and by the panel before it forwards one. */
+export const CHAT_LIMITS = {
+  /** Characters of one message the owner sends. */
+  textMax: 8000,
+  /** Characters of the id the browser generates for a message (`clientId`). */
+  clientIdMax: 64,
+  /** Files attached to one message. */
+  attachmentsMax: 10,
+  /** Pinned messages at once. */
+  pinsMax: 3,
+  /** Pending items one message may point to. */
+  pendingRefsMax: 5,
+  /** Characters of the excerpt stored with a quote. */
+  replyExcerptMax: 300,
+  /** Messages per history page: default and ceiling. */
+  historyLimitDefault: 50,
+  historyLimitMax: 100,
+  /** Search query length and results per search: default and ceiling. */
+  searchQueryMax: 200,
+  searchLimitDefault: 20,
+  searchLimitMax: 50,
+  /** Characters of an excerpt in a search result or a pin. */
+  excerptMax: 300,
+  /** The largest summary the owner may save (the setting `assistant.continuity.maxSummaryChars` is at most this). */
+  summaryMax: 8000,
+  /** Digits of the authenticator code a gate card asks for. */
+  gateCodeLength: 6,
+  /** Files per page of the file list: default and ceiling. */
+  fileListLimitDefault: 50,
+  fileListLimitMax: 200,
+  /** Characters of a file name the daemon accepts in the upload query. */
+  fileNameMax: 255,
+} as const;
+
+/** Timing and sizes of the streams. Milliseconds unless the name says otherwise. */
+export const CHAT_STREAM = {
+  /** `{ "type": "ping" }` on the daemon stream. */
+  daemonPingMs: 15_000,
+  /** SSE heartbeat comment from the panel. */
+  sseHeartbeatMs: 25_000,
+  /** `retry:` the panel sends so the browser reconnects after this long. */
+  sseRetryMs: 3_000,
+  /** Text deltas are batched this long before they go out. */
+  deltaBatchMs: 80,
+  /** A browser connection with more than this pending is disconnected and resumes by id. */
+  pendingCeilingBytes: 1_048_576,
+  /** Events the panel relay keeps to serve a reconnection without asking the assistant. */
+  relayRingSize: 1000,
+  /** Days the assistant keeps structural events in the journal. */
+  journalRetentionDays: 7,
+  /** Open-tab count refreshed this often even when it did not change; stale after `presenceStaleMs`. */
+  presenceRefreshMs: 30_000,
+  presenceStaleMs: 90_000,
+  presenceDebounceMs: 2_000,
+} as const;
+
+/** How long a signed download link lives. */
+export const CHAT_FILE_LINK_TTL_MS = 5 * 60 * 1000;
+
+/** Prefix of the id of a file that is a WhatsApp media item cited in the chat (`wa:<message id>`). */
+export const WHATSAPP_FILE_ID_PREFIX = "wa:";
+
+/** Id of a message, a file, an approval, a gate or a turn. */
+export const chatIdSchema = z.string().min(1).max(128);
+
+/** Epoch milliseconds. */
+export const epochMsSchema = z.number().int().min(0);

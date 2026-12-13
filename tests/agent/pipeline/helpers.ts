@@ -55,6 +55,7 @@ export function candidate(over: Partial<InboundCandidate> = {}, now = 1_800_000_
     quotedMessageId: null,
     media: null,
     source: "phone",
+    conversationId: "whatsapp",
     ...over,
   };
 }

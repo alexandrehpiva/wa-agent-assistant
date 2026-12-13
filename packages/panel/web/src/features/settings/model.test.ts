@@ -64,6 +64,7 @@ describe("sections", () => {
     expect(visibleSections(settingsResponse())).toEqual([
       "limits",
       "conversation",
+      "chat-and-files",
       "organization",
       "alerts",
       "read-only",
@@ -80,7 +81,11 @@ describe("sections", () => {
       assistant: { ...response.assistant, values: rest },
     });
 
-    expect(views.map((view) => view.entry.key)).toEqual(["assistant.session.rotateAfterIdleHours"]);
+    const conversationKeys = SETTINGS_REGISTRY.filter((entry) => entry.section === "conversation").map(
+      (entry) => entry.key,
+    );
+    expect(views.map((view) => view.entry.key)).toEqual(conversationKeys.filter((key) => key !== ROTATE));
+    expect(views.length).toBeGreaterThan(0);
   });
 });
 

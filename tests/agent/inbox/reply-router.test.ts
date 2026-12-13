@@ -110,6 +110,7 @@ function setup(questions: OpenSessionQuestion[] = [], opts: Parameters<typeof ma
     quotedMessageId: null,
     media: null,
     source: "phone",
+    conversationId: "whatsapp",
     ...over,
   });
   return { h, router, delivered, cand };
