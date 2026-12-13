@@ -66,10 +66,9 @@ async function shot(view: View, state: string): Promise<void> {
   await view.page.screenshot({ path: join(SHOTS, `${view.tag}--${slug(state)}.png`) });
 }
 
-/** Screenshot plus the sweeps that apply to this viewport. */
-async function audit(view: View, state: string, options: { shot?: boolean } = {}): Promise<void> {
-  // Let a notice finish fading in: measured halfway it would look low in contrast and be wrong in the picture.
-  await view.page.evaluate(() =>
+/** Waits for the notices and windows that are fading in to settle (an endless animation is left alone). */
+async function settleAnimations(page: Page): Promise<void> {
+  await page.evaluate(() =>
     Promise.all(
       document
         .getAnimations()
@@ -77,6 +76,12 @@ async function audit(view: View, state: string, options: { shot?: boolean } = {}
         .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
+}
+
+/** Screenshot plus the sweeps that apply to this viewport. */
+async function audit(view: View, state: string, options: { shot?: boolean } = {}): Promise<void> {
+  // Let a notice finish fading in: measured halfway it would look low in contrast and be wrong in the picture.
+  await settleAnimations(view.page);
   if (options.shot !== false) await shot(view, state);
   const overflow = await horizontalOverflow(view.page);
   if (overflow.documentWidth > overflow.viewportWidth + 1) {
@@ -90,6 +95,8 @@ async function audit(view: View, state: string, options: { shot?: boolean } = {}
   for (const offender of overflow.offenders) finding(view.tag, state, "overflow-element", offender);
   const fit: FitProblem[] = await windowsFit(view.page);
   for (const problem of fit) finding(view.tag, state, "window-fit", `${problem.what}: ${problem.detail}`);
+  // The shot and the overflow checks take time: a notice that showed up meanwhile is let to settle too.
+  await settleAnimations(view.page);
   const contrast = await lowContrast(view.page);
   coverage.textRuns += 1;
   coverage.textMeasured += contrast.measured;
@@ -1012,6 +1019,16 @@ async function chat(browser: Browser, world: BrowserWorld, phone: View): Promise
       await page.goto(`${world.origin}/#/assunto/${world.ids.cozinha}`);
       const field = page.getByRole("textbox", { name: t.composer.labelSubject("Reforma da cozinha") });
       await field.waitFor();
+      // The button follows the bar a frame or two after the box shows (the lift is measured on the next animation
+      // frame), so the settled position is what counts: it must get above the box and stay.
+      const above = async (): Promise<boolean> => {
+        const now = await chatButton(page).boundingBox();
+        const box = await field.boundingBox();
+        return now !== null && box !== null && now.y + now.height <= box.y + 1;
+      };
+      for (let attempt = 0; attempt < 40 && !(await above()); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       const button = await chatButton(page).boundingBox();
       const composerBox = await field.boundingBox();
       must(button !== null && composerBox !== null, "missing boxes");
@@ -1557,16 +1574,7 @@ async function bubbleOffset(page: Page, id: string): Promise<number> {
 async function rowCenter(page: Page, id: string, dx = 60): Promise<{ x: number; y: number }> {
   const bubble = bubbleOf(page, id);
   await bubble.scrollIntoViewIfNeeded();
-  // Wait for the list to stop moving (a scroll to the end, an image that loads): a finger put down on a bubble that
-  // is still sliding under it does not start a gesture.
-  let box = await bubble.boundingBox();
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const again = await bubble.boundingBox();
-    const steady = box !== null && again !== null && box.x === again.x && box.y === again.y;
-    box = again;
-    if (steady) break;
-  }
+  const box = await bubble.boundingBox();
   if (box === null) throw new Error(`message ${id} has no box`);
   return { x: box.x + dx, y: box.y + Math.min(box.height / 2, 30) };
 }
@@ -1585,13 +1593,13 @@ async function dragMessage(
   view: View,
   id: string,
   distance: number,
-  options: { startX?: number; during?: () => Promise<void> } = {},
+  options: { startX?: number; steps?: number; during?: () => Promise<void> } = {},
 ): Promise<void> {
   const base = await rowCenter(view.page, id, 60);
   const start = { x: options.startX ?? base.x, y: base.y };
   const touch = await finger(view);
   await touch.down(start);
-  const steps = 10;
+  const steps = options.steps ?? 10;
   for (let step = 1; step <= steps; step += 1)
     await touch.move({ x: start.x + (distance * step) / steps, y: start.y });
   await options.during?.();
@@ -1893,7 +1901,8 @@ async function chatRich(browser: Browser, world: BrowserWorld, phone: View): Pro
       "the row does not declare touch-action: pan-y",
     );
     // A short drag, under the direction lock: nothing, and the bubble stays.
-    await dragMessage(phone, id, 6);
+    // Quick: a finger that stays down for 500 ms without passing the lock is a long press, not a short drag.
+    await dragMessage(phone, id, 6, { steps: 2 });
     must((await quoteBar(page).count()) === 0, "a 6 px drag quoted");
     // A drag that stops short of the threshold: the bubble follows, then comes back and nothing is quoted.
     let during = 0;

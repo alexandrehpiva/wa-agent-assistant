@@ -27,7 +27,10 @@ function useLift(): number {
   const [lift, setLift] = useState(0);
   useEffect(() => {
     let frame = 0;
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure());
     const measure = () => {
+      // A bar that appeared after the first measure is watched from now on (observing the same one twice is a no-op).
+      for (const bar of document.querySelectorAll(BOTTOM_BARS)) sizes?.observe(bar);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => setLift(bottomBarHeight()));
     };
@@ -35,8 +38,6 @@ function useLift(): number {
     const root = document.getElementById("root") ?? document.body;
     const mutations = new MutationObserver(measure);
     mutations.observe(root, { childList: true, subtree: true });
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    for (const bar of document.querySelectorAll(BOTTOM_BARS)) sizes?.observe(bar);
     window.addEventListener("resize", measure);
     return () => {
       cancelAnimationFrame(frame);
