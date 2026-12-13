@@ -8,7 +8,7 @@
 
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
-import { CHAT_STREAM, ChannelId } from "@wa-agent/contracts";
+import { CHAT_STREAM, ChannelId, type ConversationId } from "@wa-agent/contracts";
 import {
   type AgentState,
   type AgentStore,
@@ -146,11 +146,22 @@ export type TrustedLogKind = "owner" | "daemon" | "assistant";
  * `tainted`, so it enters the history as data.
  */
 export interface TrustedLogStore {
-  add(entry: { kind: TrustedLogKind; text: string; at: number; runId?: string | null }): void;
-  /** Entries from `since` on, oldest first (at most `limit`, the most recent ones). */
+  add(entry: {
+    kind: TrustedLogKind;
+    text: string;
+    at: number;
+    runId?: string | null;
+    /** The conversation the entry belongs to; absent means `whatsapp`, the only one before the web channel. */
+    conversationId?: ConversationId;
+  }): void;
+  /**
+   * Entries from `since` on, oldest first (at most `limit`, the most recent ones). With `conversationId`, only that
+   * conversation's entries: the history a restarted session receives never carries another channel's words.
+   */
   recent(
     since: number,
     limit: number,
+    conversationId?: ConversationId,
   ): { kind: TrustedLogKind; text: string; at: number; tainted?: boolean }[];
 }
 
@@ -850,6 +861,11 @@ export class SqliteAgentStore implements AgentStoreEx {
       "CREATE TABLE IF NOT EXISTS trusted_log (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)",
     );
     this.db.exec("CREATE INDEX IF NOT EXISTS trusted_log_at ON trusted_log (at)");
+    // Which conversation an entry belongs to; what existed before is the WhatsApp conversation (the column default).
+    const columns = this.db.prepare("PRAGMA table_info(trusted_log)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "conversation_id")) {
+      this.db.exec("ALTER TABLE trusted_log ADD COLUMN conversation_id TEXT NOT NULL DEFAULT 'whatsapp'");
+    }
   }
 
   /** `IF NOT EXISTS`, like `trusted_log` (it does not shift already recorded migration versions). */
@@ -1008,16 +1024,19 @@ export class SqliteAgentStore implements AgentStoreEx {
     const db = this.db;
     return {
       add: (entry) => {
-        db.prepare("INSERT INTO trusted_log (kind, text, at, run_id) VALUES (?, ?, ?, ?)").run(
+        db.prepare(
+          "INSERT INTO trusted_log (kind, text, at, run_id, conversation_id) VALUES (?, ?, ?, ?, ?)",
+        ).run(
           entry.kind,
           entry.text,
           entry.at,
           sqlValue(entry.runId),
+          entry.conversationId ?? ChannelId.WhatsApp,
         );
       },
       // An assistant reply only passes if the run exists and finished well; a reply from a tainted run passes
       // marked (`tainted`), and whoever builds the prompt labels it as data and taints the run that receives it.
-      recent: (since, limit) =>
+      recent: (since, limit, conversationId) =>
         (
           db
             .prepare(
@@ -1025,9 +1044,10 @@ export class SqliteAgentStore implements AgentStoreEx {
                LEFT JOIN agent_runs r ON r.run_id = t.run_id
                WHERE t.at >= ?
                  AND (t.kind != 'assistant' OR (r.run_id IS NOT NULL AND r.status = 'ok'))
+                 AND (? IS NULL OR t.conversation_id = ?)
                ORDER BY t.at DESC, t.id DESC LIMIT ?`,
             )
-            .all(since, limit) as Row[]
+            .all(since, conversationId ?? null, conversationId ?? null, limit) as Row[]
         )
           .map((r) => {
             const kind = String(r.kind);

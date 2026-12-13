@@ -18,11 +18,10 @@
  * - 3 failures in a row pause the assistant (circuit breaker); resuming requires the human gate.
  */
 import { randomUUID } from "node:crypto";
-import { PANEL_TOOLS, PanelToolKind } from "@wa-agent/contracts";
+import { ChannelId, PANEL_TOOLS, PanelToolKind } from "@wa-agent/contracts";
 import { isAudioError } from "../audio/errors.js";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type {
-  AgentState,
   AgentStatus,
   ApprovalService,
   AssistantRuntimeDeps,
@@ -35,7 +34,6 @@ import type {
   InboundCandidate,
   InboxRow,
   LanguageControl,
-  LedgerPurpose,
   MemoryInjector,
   ModelImage,
   ReplySender,
@@ -46,6 +44,7 @@ import type {
   TriggerDecision,
 } from "../core/agent-ports.js";
 import type { DownloadMediaResult, MessageTarget } from "../core/api.js";
+import type { ChannelAdapter, ChannelRegistry, ConversationId } from "../core/channel-ports.js";
 import { clipWithMarker } from "../core/text.js";
 import type { Message } from "../core/types.js";
 import { WaError } from "../core/types.js";
@@ -67,6 +66,13 @@ import {
 } from "./auto-retry.js";
 import { toEpochMs } from "./backends/queue.js";
 import { CARD_REPLY_MAX_CHARS } from "./cards/interpreter.js";
+import {
+  CaptureAdapter,
+  InMemoryChannelRegistry,
+  outboundText,
+  type SpokenPurpose,
+  WhatsAppAdapter,
+} from "./channels/index.js";
 import { type CommandActions, CommandRouter, type RetryOutcome } from "./commands.js";
 import { loadModelImage } from "./conversation/images.js";
 import {
@@ -105,7 +111,6 @@ import { buildTurnPrompt, type ForwardedContext, personaVersionFor, type TurnReq
 import { describeBackend } from "./providers/provider-description.js";
 import { RunQueue } from "./queue.js";
 import { isBlankReply } from "./reply/blank-reply.js";
-import { PresenceController } from "./reply/presence.js";
 import {
   containsToolCallMarkup,
   toolMarkupContinuation,
@@ -115,6 +120,7 @@ import {
 import { ToolOutcome, toolSummaryFromDuration } from "./run-trace.js";
 import type { RunnerRequest } from "./runner/claude-runner.js";
 import { CCA_TOOL_PREFIX } from "./runner/launch-profile.js";
+import { ConversationSessions } from "./session/conversation-sessions.js";
 import type { AgentStoreEx } from "./store/agent-store.js";
 import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
 import { buildHistoryBlock, HISTORY_MAX_AGE_MS, type HistoryBlock } from "./trusted-history.js";
@@ -359,6 +365,11 @@ export interface PipelineDeps {
   /** Typing indicator (best effort). */
   setTyping?: (state: "composing" | "paused") => Promise<unknown>;
   /**
+   * The channels the owner can be answered on. The pipeline registers the WhatsApp adapter itself (from `reply`,
+   * `setTyping` and `host`); whoever turns another channel on registers its adapter here.
+   */
+  channels?: ChannelRegistry;
+  /**
    * Run lifecycle observer: the daemon wires this to the registry that `ApprovalService`
    * consults (active run, `tool_use` seen in the stream). Observer errors are isolated.
    */
@@ -424,7 +435,12 @@ export interface IngestOptions {
   audioPath?: string;
   /** Replies go to this array instead of the chat (only from `simulate`). */
   capture?: string[];
+  /** Set by `ingest` from the candidate: the conversation whose channel the replies of this request go to. */
+  conversationId?: ConversationId;
 }
+
+/** Where an output of the pipeline goes: the channel of a conversation, or the array of a captured `simulate`. */
+type OutputTarget = Pick<IngestOptions, "capture" | "conversationId">;
 
 /** Internal options for preparing a late message (the item goes back to the caller instead of entering the queue). */
 interface PrepareOptions extends IngestOptions {
@@ -439,6 +455,8 @@ export interface IngestResult {
 
 interface WorkItem {
   candidate: InboundCandidate;
+  /** The conversation the request belongs to; a turn never mixes items of two conversations. */
+  conversationId: ConversationId;
   origin: RequestOrigin;
   /** Request text (the transcript, for voice; the corrected one when the correction applied). */
   text: string;
@@ -447,6 +465,7 @@ interface WorkItem {
   attachmentPath: string | null;
   /** `mimetype` of the downloaded image (the real type is checked from the first bytes). */
   imageMime?: string | null;
+  /** `simulate` in capture mode: where this request's replies go, instead of a chat. */
   capture?: string[];
   /** Owner message that arrived late and had not been processed yet (recovery turn). */
   late?: boolean;
@@ -563,7 +582,7 @@ export class AgentPipeline {
   private readonly detachedControllers = new Set<AbortController>();
   private currentRunId: string | null = null;
   private stopping = false;
-  private bootNotices: { text: string; purpose: LedgerPurpose; runId: string | null }[] = [];
+  private bootNotices: { text: string; purpose: SpokenPurpose; runId: string | null }[] = [];
   private flushingNotices = false;
   private cancelBootRetry: (() => void) | null = null;
   /** Images without a caption waiting for the owner's next message. */
@@ -577,8 +596,11 @@ export class AgentPipeline {
   /** `tool_use` still without a result (start of each call, for the trace duration). */
   private readonly toolStarts = new Map<string, { runId: string; name: string; at: number }>();
 
-  /** "typing..." in the owner chat, with a run count and renewal. */
-  private readonly presence: PresenceController;
+  /** The channels the owner is answered on, and the WhatsApp one the pipeline builds from its own dependencies. */
+  private readonly channels: ChannelRegistry;
+  private readonly whatsapp: WhatsAppAdapter;
+  /** The Claude session of each conversation. */
+  private readonly sessions: ConversationSessions;
 
   /**
    * The only path that transcribes, corrects and stores the owner's voice (turn, recovery and tools). The
@@ -604,15 +626,32 @@ export class AgentPipeline {
       codeRequestPending: () => this.codeRequestPending(),
       isPaused: () => this.isPaused(),
     });
-    this.presence = new PresenceController({
-      send: (state) => deps.setTyping?.(state),
-      enabled: () => deps.setTyping !== undefined && deps.config().reply.typingIndicator,
+    this.channels = deps.channels ?? new InMemoryChannelRegistry();
+    this.whatsapp = new WhatsAppAdapter({
+      reply: deps.reply,
+      clock: deps.clock,
+      ...(deps.setTyping ? { setTyping: deps.setTyping } : {}),
+      typingEnabled: () => deps.config().reply.typingIndicator,
+      host: deps.host,
+      isAssistantOutput: (chat, id) => deps.store.ledger.has(chat, id),
+    });
+    this.channels.register(this.whatsapp);
+    this.sessions = new ConversationSessions({
+      conversations: deps.store.conversations,
+      clock: deps.clock,
+      config: () => deps.config().session,
+      personaVersion: () => personaVersionFor(),
+      isTainted: (sessionId) => this.isSessionTainted(sessionId),
+      onTaintedRotation: () =>
+        deps.logger.info({ event: "main_conversation_rotated" }, "tainted main conversation rotated"),
     });
     const trigger = deps.config().trigger;
     this.queue = new RunQueue<WorkItem>({
       clock: deps.clock,
       coalesceWindowMs: trigger.coalesceWindowMs,
       maxQueue: trigger.maxQueue,
+      // One turn at a time across channels, but a turn never mixes two conversations.
+      groupOf: (item) => item.conversationId,
       execute: (batch, signal) => this.executeBatch(batch, signal),
       onError: (error, batch) => {
         this.deps.logger.error({ err: errorMessage(error) }, "assistant run crashed");
@@ -630,6 +669,7 @@ export class AgentPipeline {
    */
   ingest(candidate: InboundCandidate, options: IngestOptions = {}): IngestResult {
     const now = this.deps.clock.now();
+    options = { ...options, conversationId: candidate.conversationId };
     const blocked = this.deps.policy.guard(candidate, now);
     if (blocked) return this.rejectedByGuard(candidate, blocked, now);
 
@@ -646,7 +686,7 @@ export class AgentPipeline {
     // A lone security code with no open request never goes to the model, a session or the reply router.
     if (this.isLoneOwnerCode(candidate)) {
       this.detach(
-        this.say(loneCodeNotice(), "notice", null, options.capture)
+        this.say(loneCodeNotice(), "notice", null, options)
           .catch((error) => this.deps.logger.error({ err: errorMessage(error) }, "lone code notice failed"))
           .finally(() => {
             // Its own reason, so the row does not come back in the next turn's `<owner_messages>` block.
@@ -663,7 +703,7 @@ export class AgentPipeline {
       const text = routed.reply;
       this.detach(
         Promise.resolve(text)
-          .then((reply) => (reply === null ? undefined : this.say(reply, "notice", null, options.capture)))
+          .then((reply) => (reply === null ? undefined : this.say(reply, "notice", null, options)))
           .catch((error) =>
             this.deps.logger.error({ err: errorMessage(error) }, "assistant reply route failed"),
           )
@@ -683,13 +723,13 @@ export class AgentPipeline {
         quotedMessageId: candidate.quotedMessageId,
       });
       if (relay) {
-        this.recordTrusted("owner", candidate.text);
+        this.recordTrusted("owner", candidate.text, null, candidate.conversationId);
         this.detach(
           relay()
             .then((reply) => {
               if (reply === null) return undefined;
-              this.recordTrusted("daemon", reply);
-              return this.say(reply, "notice", null, options.capture);
+              this.recordTrusted("daemon", reply, null, candidate.conversationId);
+              return this.say(reply, "notice", null, options);
             })
             .catch((error) =>
               this.deps.logger.error({ err: errorMessage(error) }, "assistant owner relay failed"),
@@ -715,13 +755,13 @@ export class AgentPipeline {
             })
           : this.deps.ownerCards?.matchQuoted?.(candidate.text, candidate.quotedMessageId);
       if (action) {
-        this.recordTrusted("owner", candidate.text);
+        this.recordTrusted("owner", candidate.text, null, candidate.conversationId);
         this.detach(
           action()
             .then((reply) => {
               if (reply === null) return undefined;
-              this.recordTrusted("daemon", reply);
-              return this.say(reply, "notice", null, options.capture);
+              this.recordTrusted("daemon", reply, null, candidate.conversationId);
+              return this.say(reply, "notice", null, options);
             })
             .catch((error) =>
               this.deps.logger.error({ err: errorMessage(error) }, "assistant owner intent failed"),
@@ -753,10 +793,10 @@ export class AgentPipeline {
           })
           .then(async (out) => {
             if (out.handled) {
-              this.recordTrusted("owner", candidate.text as string);
+              this.recordTrusted("owner", candidate.text as string, null, candidate.conversationId);
               if (out.reply !== null) {
-                this.recordTrusted("daemon", out.reply);
-                await this.say(out.reply, "notice", null, options.capture);
+                this.recordTrusted("daemon", out.reply, null, candidate.conversationId);
+                await this.say(out.reply, "notice", null, options);
               }
               this.finishRow(candidate, "done", "command_handled");
               release();
@@ -805,7 +845,7 @@ export class AgentPipeline {
       this.detach(
         this.commands
           .execute(plan, {
-            reply: (text) => this.say(text, "notice", null, options.capture).then(() => undefined),
+            reply: (text) => this.say(text, "notice", null, options).then(() => undefined),
             actions: this.commandActions(candidate),
           })
           .catch((error) => this.deps.logger.error({ err: errorMessage(error) }, "assistant command failed"))
@@ -913,7 +953,7 @@ export class AgentPipeline {
     const hash = this.deps.runTokens.hashOf(runId);
     if (hash) this.deps.store.runs.setTokenHash(runId, hash);
     this.observe(() => this.deps.runObserver?.begin(runId));
-    const endPresence = this.presence.begin();
+    this.whatsapp.setActivity("working");
     const turn: { account: string | null; ranTools: boolean } = { account: null, ranTools: false };
     let result: ClaudeRunResult;
     try {
@@ -975,7 +1015,7 @@ export class AgentPipeline {
     } finally {
       this.deps.runTokens.revoke(runId);
       this.observe(() => this.deps.runObserver?.end(runId));
-      endPresence();
+      this.whatsapp.setActivity("idle");
     }
     this.deps.approvals?.cancelRun(runId, "run ended");
     const cancelled = signal.aborted && !result.ok;
@@ -1076,15 +1116,10 @@ export class AgentPipeline {
         }),
         "notice",
         null,
-        options.capture,
+        options,
       );
     } else if (reason === "unsupported_kind") {
-      await this.say(
-        t("agentRuntime.pipeline.unsupportedKind", { kind: c.kind }),
-        "notice",
-        null,
-        options.capture,
-      );
+      await this.say(t("agentRuntime.pipeline.unsupportedKind", { kind: c.kind }), "notice", null, options);
     }
   }
 
@@ -1098,6 +1133,7 @@ export class AgentPipeline {
   ): Promise<void> {
     const item: WorkItem = {
       candidate: c,
+      conversationId: c.conversationId,
       origin,
       text: c.text ?? "",
       attachmentPath: null,
@@ -1130,7 +1166,7 @@ export class AgentPipeline {
             : t("agentRuntime.pipeline.documentNotRead"),
           "notice",
           null,
-          options.capture,
+          options,
         );
         release();
         return;
@@ -1160,7 +1196,7 @@ export class AgentPipeline {
     release: () => void,
   ): Promise<void> {
     this.finishRow(c, "skipped_policy", "unsupported_kind");
-    await this.say(t("agentRuntime.pipeline.waitingCodeMedia"), "notice", null, options.capture);
+    await this.say(t("agentRuntime.pipeline.waitingCodeMedia"), "notice", null, options);
     release();
   }
 
@@ -1170,7 +1206,7 @@ export class AgentPipeline {
     const audio = this.deps.audio;
     if (!audio) {
       this.finishRow(c, "skipped_policy", "unsupported_kind");
-      await this.say(t("agentRuntime.pipeline.audioUnavailable"), "notice", null, options.capture);
+      await this.say(t("agentRuntime.pipeline.audioUnavailable"), "notice", null, options);
       item.settle();
       return false;
     }
@@ -1191,7 +1227,7 @@ export class AgentPipeline {
       item.text = result.text.trim();
       if (item.text === "") {
         this.finishRow(c, "failed", "empty");
-        await this.say(t("agentRuntime.pipeline.audioNothingHeard"), "notice", null, options.capture);
+        await this.say(t("agentRuntime.pipeline.audioNothingHeard"), "notice", null, options);
         item.settle();
         return false;
       }
@@ -1239,7 +1275,7 @@ export class AgentPipeline {
           t("agentRuntime.pipeline.gotAudio", { text: item.text }),
           "transcript_echo",
           null,
-          options.capture,
+          options,
           c.messageId,
         );
       }
@@ -1250,7 +1286,7 @@ export class AgentPipeline {
       } else {
         this.finishRow(c, "failed", null);
         const why = isAudioError(error) ? error.message : t("agentRuntime.pipeline.unexpectedError");
-        await this.say(t("agentRuntime.pipeline.transcribeFailed", { why }), "notice", null, options.capture);
+        await this.say(t("agentRuntime.pipeline.transcribeFailed", { why }), "notice", null, options);
       }
       item.settle();
       return false;
@@ -1330,7 +1366,9 @@ export class AgentPipeline {
     }
     if (this.queue.enqueue(item) === "full") {
       this.finishRow(item.candidate, "skipped_policy", "rate_limited");
-      void this.say(t("agentRuntime.pipeline.busyQueue"), "notice", null, item.capture).then(item.settle);
+      void this.say(t("agentRuntime.pipeline.busyQueue"), "notice", null, this.targetOf(item)).then(
+        item.settle,
+      );
     }
   }
 
@@ -1341,13 +1379,15 @@ export class AgentPipeline {
       for (const item of batch) item.settle();
     };
     const captures = batch.map((i) => i.capture);
+    // The queue never mixes conversations in a batch, so the first item names the conversation of the turn.
+    const conversationId = batch[0]?.conversationId ?? ChannelId.WhatsApp;
     const allLate = batch.every((item) => item.late === true);
-    const sink = (text: string, purpose: LedgerPurpose, runId: string | null) => {
+    const sink = (text: string, purpose: SpokenPurpose, runId: string | null) => {
       // Fixed-text notice from the daemon itself: goes into the trusted history (never the model's reply).
-      if (purpose === "notice") this.recordTrusted("daemon", text);
+      if (purpose === "notice") this.recordTrusted("daemon", text, null, conversationId);
       // The recovery reply goes out through the startup-notice queue, which retries if sending fails.
       if (allLate) return this.announce(text, purpose, runId);
-      return this.sayBatch(text, purpose, runId, captures, batch.length);
+      return this.sayBatch(text, purpose, runId, captures, batch.length, conversationId);
     };
     const finishAll = (status: InboxRow["status"], reason: IgnoreReason | null, runId?: string) => {
       for (const item of batch) {
@@ -1387,7 +1427,7 @@ export class AgentPipeline {
 
       const config = this.deps.config();
       const now = this.deps.clock.now();
-      const session = this.prepareSession(now);
+      const session = this.sessions.prepare(conversationId);
       const runId = `run_${randomUUID()}`;
       // Images of the turn and the quote chain (text, transcript and image of each link).
       const quote = await this.quoteContext(batch);
@@ -1405,8 +1445,8 @@ export class AgentPipeline {
       });
       const memory = this.deps.memoryInjector?.build(requests.map((r) => r.text).join("\n"), {
         budgetChars: config.memory.injectBudgetChars,
-        ...(session.resume && session.state.memoryHashSent
-          ? { alreadySentHash: session.state.memoryHashSent }
+        ...(session.resume && session.conversation.memoryHashSent
+          ? { alreadySentHash: session.conversation.memoryHashSent }
           : {}),
       });
       const forwarded = this.takeForwarded(now);
@@ -1429,9 +1469,9 @@ export class AgentPipeline {
       );
       // Restarted conversation (rotation by contamination, turns, idleness or persona): the trusted history
       // goes in the prompt. Built BEFORE recording this batch's requests, so as not to repeat them.
-      const history = session.resume ? null : this.historyBlock(now);
+      const history = session.resume ? null : this.historyBlock(now, conversationId);
       // A retry in a new process (marker emitted twice) starts a new conversation and needs the history.
-      const retryHistory = session.resume ? this.historyBlock(now) : history;
+      const retryHistory = session.resume ? this.historyBlock(now, conversationId) : history;
       const promptInput: Parameters<typeof buildTurnPrompt>[0] = {
         requests,
         forwarded,
@@ -1471,7 +1511,7 @@ export class AgentPipeline {
         };
         return restart;
       };
-      for (const r of requests) this.recordTrusted("owner", r.text);
+      for (const r of requests) this.recordTrusted("owner", r.text, null, conversationId);
       this.deps.conversation?.beginTurn(runId, { texts: requests.map((r) => r.text), quote });
       await this.noteOwnerNamed(runId);
 
@@ -1507,7 +1547,7 @@ export class AgentPipeline {
           ? "simulated"
           : allLate
             ? "late_recovery"
-            : "phone",
+            : (batch[0]?.candidate.source ?? "phone"),
         inboxIds,
         startedAt: now,
         endedAt: null,
@@ -1527,7 +1567,8 @@ export class AgentPipeline {
       this.currentRunId = runId;
       this.toolsCalled.set(runId, []);
       this.observe(() => this.deps.runObserver?.begin(runId));
-      const endPresence = this.presence.begin();
+      const channel = this.channels.get(conversationId);
+      channel?.setActivity("working");
 
       let result: ClaudeRunResult;
       let markupFallback = false;
@@ -1552,7 +1593,7 @@ export class AgentPipeline {
             maxBudgetUsd: config.runner.maxBudgetUsdPerRun,
           },
           onEvent: (event) => this.onEvent(runId, event),
-          previousCostUsdTotal: session.resume ? session.state.sessionLastTotalCost : 0,
+          previousCostUsdTotal: session.resume ? session.conversation.sessionLastTotalCost : 0,
           approvalPending: () => this.hasPendingApproval(runId),
           ...(media.images.length > 0 ? { images: media.images } : {}),
           taskClass: "assistant-turn",
@@ -1673,7 +1714,7 @@ export class AgentPipeline {
         this.currentRunId = null;
         callsOfRun = this.toolsCalled.get(runId) ?? [];
         this.toolsCalled.delete(runId);
-        endPresence();
+        channel?.setActivity("idle");
         this.deps.conversation?.endTurn(runId);
       }
       this.deps.approvals?.cancelRun(runId, "run ended");
@@ -1685,7 +1726,11 @@ export class AgentPipeline {
       // Whoever answered was not the resumed conversation (account switch or recovery in a new process): the session is
       // new and the memory sent is the full one from the restart.
       const fresh = result.conversationRestarted === true || result.sessionId !== session.sessionId;
-      const answered = { fresh, memoryHash: fresh ? restartTurn().memoryHash : (memory?.hash ?? null) };
+      const answered = {
+        fresh,
+        memoryHash: fresh ? restartTurn().memoryHash : (memory?.hash ?? null),
+        conversationId,
+      };
       await this.finishRun(record, result, signal, answered, sink, finishAll, {
         markupFallback,
         autoRetry,
@@ -1702,8 +1747,8 @@ export class AgentPipeline {
     record: RunRecord,
     result: ClaudeRunResult,
     signal: AbortSignal,
-    answered: { fresh: boolean; memoryHash: string | null },
-    sink: (text: string, purpose: LedgerPurpose, runId: string | null) => Promise<void>,
+    answered: { fresh: boolean; memoryHash: string | null; conversationId: ConversationId },
+    sink: (text: string, purpose: SpokenPurpose, runId: string | null) => Promise<void>,
     finishAll: (status: InboxRow["status"], reason: IgnoreReason | null, runId?: string) => void,
     outcome: {
       markupFallback: boolean;
@@ -1734,7 +1779,13 @@ export class AgentPipeline {
       // Duty measurement (ADR 0007): the panel write and control tools the turn called, whatever their outcome.
       panelWriteCalls: countPanelWriteCalls(outcome.calls),
     });
-    this.updateSession(result, answered);
+    this.sessions.update(answered.conversationId, {
+      ok: result.ok,
+      sessionId: result.sessionId,
+      costUsdTotal: result.costUsdTotal,
+      fresh: answered.fresh,
+      memoryHash: answered.memoryHash,
+    });
 
     if (result.ok) {
       this.deps.limiter.recordSuccess();
@@ -1752,7 +1803,7 @@ export class AgentPipeline {
       // request itself is a daemon message.
       const original = isBlankReply(result.text) ? "Done." : result.text;
       // Every reply goes back into the history; a tainted run's reply is marked as data when read.
-      this.recordTrusted("assistant", original, record.runId);
+      this.recordTrusted("assistant", original, record.runId, answered.conversationId);
       if (this.taintedRuns.has(record.runId)) this.deps.conversation?.recordTaintedAnswer(record.runId);
       await sink(original, "reply", record.runId);
       await this.noticeBackendSwitch(result, sink, record.runId);
@@ -1858,45 +1909,10 @@ export class AgentPipeline {
     });
   }
 
-  /** Picks the Claude session: continues it, or rotates on turn count, idleness or a persona change. */
-  private prepareSession(now: number): { sessionId: string; resume: boolean; state: AgentState } {
-    const config = this.deps.config().session;
-    let state = this.deps.store.state.get();
-    const lastActivity = this.deps.store.runs.list(1)[0]?.endedAt ?? state.sessionStartedAt ?? now;
-    const idleMs = config.rotateAfterIdleHours * 3_600_000;
-    // A tainted conversation is not resumed (taint is sticky across `--resume`); the turn starts over in a clean
-    // session and the trusted history goes in the prompt.
-    const taintedConversation =
-      state.claudeSessionId !== null &&
-      state.sessionTurns > 0 &&
-      this.isSessionTainted(state.claudeSessionId);
-    if (taintedConversation) {
-      this.deps.logger.info({ event: "main_conversation_rotated" }, "tainted main conversation rotated");
-    }
-    const rotate =
-      state.claudeSessionId === null ||
-      taintedConversation ||
-      state.personaVersion !== personaVersionFor() ||
-      state.sessionTurns >= config.rotateAfterTurns ||
-      now - lastActivity > idleMs;
-    if (rotate) {
-      state = this.deps.store.state.patch({
-        claudeSessionId: randomUUID(),
-        sessionStartedAt: now,
-        sessionTurns: 0,
-        sessionLastTotalCost: 0,
-        memoryHashSent: null,
-        personaVersion: personaVersionFor(),
-      });
-    }
-    // `--resume` only after Claude has recorded at least one turn in this session.
-    return { sessionId: state.claudeSessionId ?? randomUUID(), resume: state.sessionTurns > 0, state };
-  }
-
   /** The reply came from a different queue account than last time; the owner is told so, and why. */
   private async noticeBackendSwitch(
     result: ClaudeRunResult,
-    sink: (text: string, purpose: LedgerPurpose, runId: string | null) => Promise<void>,
+    sink: (text: string, purpose: SpokenPurpose, runId: string | null) => Promise<void>,
     runId: string,
   ): Promise<void> {
     if (!result.backendSwitch || result.backendId === undefined) return;
@@ -1922,53 +1938,27 @@ export class AgentPipeline {
     await sink(notice, "notice", runId);
   }
 
-  private updateSession(
-    result: ClaudeRunResult,
-    answered: { fresh: boolean; memoryHash: string | null },
-  ): void {
-    const { memoryHash } = answered;
-    const state = this.deps.store.state.get();
-    if (result.ok && answered.fresh) {
-      // New conversation (on another account or in a new recovery process); this is its first turn.
-      this.deps.store.state.patch({
-        claudeSessionId: result.sessionId,
-        sessionStartedAt: this.deps.clock.now(),
-        sessionTurns: 1,
-        sessionLastTotalCost: result.costUsdTotal,
-        memoryHashSent: memoryHash,
-      });
-      return;
-    }
-    if (result.ok) {
-      this.deps.store.state.patch({
-        claudeSessionId: result.sessionId,
-        sessionTurns: state.sessionTurns + 1,
-        sessionLastTotalCost: result.costUsdTotal,
-        memoryHashSent: memoryHash ?? state.memoryHashSent,
-      });
-      return;
-    }
-    // A session that never recorded a turn: the next request uses a new id (avoids "session already in use").
-    if (state.sessionTurns === 0) this.deps.store.state.patch({ claudeSessionId: null });
-  }
-
   /** Writes to the trusted log; a write failure never breaks the turn. */
   private recordTrusted(
     kind: "owner" | "daemon" | "assistant",
     text: string,
     runId: string | null = null,
+    conversationId: ConversationId = ChannelId.WhatsApp,
   ): void {
     if (text.trim() === "") return;
     try {
-      this.deps.store.trustedLog.add({ kind, text, at: this.deps.clock.now(), runId });
+      this.deps.store.trustedLog.add({ kind, text, at: this.deps.clock.now(), runId, conversationId });
     } catch (error) {
       this.deps.logger.warn({ err: errorMessage(error) }, "trusted log write failed");
     }
   }
 
-  private historyBlock(now: number): HistoryBlock | null {
+  private historyBlock(now: number, conversationId: ConversationId): HistoryBlock | null {
     try {
-      return buildHistoryBlock(this.deps.store.trustedLog.recent(now - HISTORY_MAX_AGE_MS, 80), now);
+      return buildHistoryBlock(
+        this.deps.store.trustedLog.recent(now - HISTORY_MAX_AGE_MS, 80, conversationId),
+        now,
+      );
     } catch (error) {
       this.deps.logger.warn({ err: errorMessage(error) }, "trusted history read failed");
       return null;
@@ -1984,14 +1974,9 @@ export class AgentPipeline {
       const quotedId = item.candidate.quotedMessageId;
       if (quotedId === null || item.candidate.chatJid !== self) continue;
       try {
-        const found = await this.deps.host.getMessageContext?.({
-          chat: self,
-          messageId: quotedId,
-          before: 0,
-          after: 0,
-        });
-        const text = found?.find((m) => m.id === quotedId)?.text ?? null;
-        const quote = conversation.quoteOf(self, quotedId, text);
+        const channel = this.channels.get(item.conversationId);
+        const found = await channel?.quoteOf?.({ conversationId: item.conversationId, messageId: quotedId });
+        const quote = conversation.quoteOf(self, quotedId, found?.text ?? null);
         if (quote) return quote;
       } catch (error) {
         this.deps.logger.warn({ err: errorMessage(error) }, "could not read the quoted message");
@@ -2387,13 +2372,14 @@ export class AgentPipeline {
     return { cancelledRuns: wasRunning ? 1 : 0 };
   }
 
-  newSession(): void {
-    this.deps.store.state.patch({
-      claudeSessionId: null,
-      sessionTurns: 0,
-      sessionLastTotalCost: 0,
-      memoryHashSent: null,
-    });
+  /** `/new`: the next request of the conversation starts a fresh session (the other conversations are not touched). */
+  newSession(conversationId: ConversationId = ChannelId.WhatsApp): void {
+    this.sessions.reset(conversationId);
+  }
+
+  /** Turns ahead of a request of this conversation if it were queued now, counting the running turn (`turn.queued`). */
+  queuePositionFor(conversationId: ConversationId): number {
+    return this.queue.positionIfEnqueued(conversationId);
   }
 
   status(): AgentStatus {
@@ -2456,7 +2442,7 @@ export class AgentPipeline {
       },
       status: () => this.statusText(),
       retry: () => this.retry(),
-      newSession: () => this.newSession(),
+      newSession: () => this.newSession(c.conversationId),
       ...(this.deps.usageProbe ? { usage: this.deps.usageProbe } : {}),
       ...(language ? { lang: (args: string) => runLangCommand(language, args) } : {}),
     };
@@ -2728,7 +2714,7 @@ export class AgentPipeline {
   }
 
   /** Delivers through the boot notice queue (with no connection or on failure, it retries). */
-  private async announce(text: string, purpose: LedgerPurpose, runId: string | null): Promise<void> {
+  private async announce(text: string, purpose: SpokenPurpose, runId: string | null): Promise<void> {
     this.bootNotices.push({ text, purpose, runId });
     await this.flushBootNotices(0);
   }
@@ -2759,20 +2745,27 @@ export class AgentPipeline {
 
   // ---- output --------------------------------------------------------------------------------
 
-  /** Replies to the owner; a send failure is logged and never brings down the pipeline. `true` = delivered (or captured). */
+  /**
+   * Replies to the owner through the channel of the conversation; a send failure is logged and never brings down the
+   * pipeline. `true` = delivered (or captured).
+   */
   private async say(
     text: string,
-    purpose: LedgerPurpose,
+    purpose: SpokenPurpose,
     runId: string | null,
-    capture?: string[],
+    to: OutputTarget = {},
     sourceMessageId?: string,
   ): Promise<boolean> {
-    if (capture) {
-      capture.push(text);
-      return true;
+    const conversationId = to.conversationId ?? ChannelId.WhatsApp;
+    const channel: ChannelAdapter | null = to.capture
+      ? new CaptureAdapter(to.capture, this.deps.clock)
+      : this.channels.get(conversationId);
+    if (channel === null) {
+      this.deps.logger.error({ purpose, conversationId }, "no channel to reply to the owner on");
+      return false;
     }
     try {
-      await this.deps.reply.reply({ runId, text, purpose, ...(sourceMessageId ? { sourceMessageId } : {}) });
+      await channel.deliver(outboundText(text, purpose, runId, sourceMessageId));
       return true;
     } catch (error) {
       this.deps.logger.error({ err: errorMessage(error), purpose }, "could not reply to the owner");
@@ -2786,15 +2779,21 @@ export class AgentPipeline {
    */
   private async sayBatch(
     text: string,
-    purpose: LedgerPurpose,
+    purpose: SpokenPurpose,
     runId: string | null,
     captures: (string[] | undefined)[],
     size: number,
+    conversationId: ConversationId,
   ): Promise<void> {
     const present = captures.filter((c): c is string[] => c !== undefined);
-    for (const capture of present) capture.push(text);
+    for (const capture of present) await this.say(text, purpose, runId, { capture });
     if (present.length === size) return;
-    await this.say(text, purpose, runId);
+    await this.say(text, purpose, runId, { conversationId });
+  }
+
+  /** Where the replies of a queued request go. */
+  private targetOf(item: WorkItem): OutputTarget {
+    return { conversationId: item.conversationId, ...(item.capture ? { capture: item.capture } : {}) };
   }
 
   // ---- helpers ---------------------------------------------------------------------------
@@ -2897,7 +2896,7 @@ export class AgentPipeline {
     this.dropHeld("interrupted");
     this.queue.dispose();
     await this.idle();
-    this.presence.dispose();
+    this.whatsapp.dispose();
   }
 }
 

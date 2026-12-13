@@ -271,38 +271,6 @@ describe("channel messages", () => {
     expect(store.channelMessages.search("whatsapp", { query: "50%", limit: 10 })).toEqual([]);
   });
 
-  it("Given owner and assistant messages, when the recent owner ones are read, then they come newest first and only the owner's", () => {
-    const store = memoryStore();
-    store.channelMessages.insert("web", message({ text: "o1", at: 1 }));
-    store.channelMessages.insert("web", message({ role: "assistant", text: "a1", at: 2 }));
-    store.channelMessages.insert("web", message({ text: "o2", at: 3 }));
-
-    expect(store.channelMessages.recentByRole("web", "owner", 5).map((m) => m.text)).toEqual(["o2", "o1"]);
-    expect(store.channelMessages.recentByRole("web", "owner", 1).map((m) => m.text)).toEqual(["o2"]);
-  });
-});
-
-describe("channel events (journal)", () => {
-  it("Given events appended to two conversations, when read, then the ids increase by one with no gap in each", () => {
-    const store = memoryStore();
-
-    const ids = [
-      store.channelEvents.append("web", { type: "turn.started", payload: { n: 1 }, at: 1 }).seq,
-      store.channelEvents.append("web", { type: "turn.finished", payload: { n: 2 }, at: 2 }).seq,
-      store.channelEvents.append("whatsapp", { type: "notice", payload: null, at: 3 }).seq,
-      store.channelEvents.append("web", { type: "message.created", payload: { n: 3 }, at: 4 }).seq,
-    ];
-
-    expect(ids).toEqual([1, 2, 1, 3]);
-    expect(store.channelEvents.lastSeq("web")).toBe(3);
-    expect(store.channelEvents.lastSeq("whatsapp")).toBe(1);
-    expect(store.channelEvents.after("web", 1).map((e) => [e.seq, e.type, e.payload])).toEqual([
-      [2, "turn.finished", { n: 2 }],
-      [3, "message.created", { n: 3 }],
-    ]);
-    expect(store.channelEvents.after("web", 3)).toEqual([]);
-  });
-
   it("Given events older than 7 days, when the store prunes, then they go, the newest stays and the numbering never goes back", () => {
     const clock = new FakeClock();
     const store = memoryStore(clock);

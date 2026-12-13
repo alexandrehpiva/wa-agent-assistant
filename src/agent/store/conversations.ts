@@ -320,13 +320,6 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
           excerpt: excerptAround(String(row.text), query, 300),
         }));
     },
-    recentByRole: (conversationId, role, limit) =>
-      db
-        .prepare(
-          "SELECT id, at, text FROM channel_messages WHERE conversation_id = ? AND role = ? ORDER BY seq DESC LIMIT ?",
-        )
-        .all(conversationId, role, limit)
-        .map((row) => ({ id: String(row.id), at: Number(row.at), text: String(row.text) })),
   };
 }
 

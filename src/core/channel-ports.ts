@@ -53,8 +53,17 @@ export type OutboundFileSource = { type: "path"; path: string } | { type: "store
 
 /** One thing the core hands a channel to deliver to the owner. */
 export type OutboundItem =
-  | { kind: "text"; text: string; replyTo: MessageRef | null; turnId: string | null }
-  | { kind: "notice"; code: string; text: string }
+  | {
+      kind: "text";
+      text: string;
+      replyTo: MessageRef | null;
+      turnId: string | null;
+      /** `transcript_echo` is the line that shows the owner what was heard in a voice note; absent means a reply. */
+      purpose?: "reply" | "transcript_echo";
+      /** The owner message this text answers or echoes (WhatsApp links every part of an echo to the voice note). */
+      sourceMessageId?: string | null;
+    }
+  | { kind: "notice"; code: string; text: string; turnId?: string | null }
   | { kind: "card"; card: ChatCard; turnId: string | null }
   | { kind: "file"; name: string; mime: string; source: OutboundFileSource; caption: string | null }
   | { kind: "voice"; path: string; seconds: number };

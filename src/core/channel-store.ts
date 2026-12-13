@@ -10,7 +10,6 @@ import type {
   ChatCard,
   ChatMessage,
   ChatPendingRef,
-  ChatRole,
   ChatSearchResult,
   ConversationId,
   FileRef,
@@ -93,12 +92,6 @@ export interface ChannelMessageStore {
   pinned(conversationId: ConversationId): ChatMessage[];
   /** Case-insensitive substring search over the text, newest first. The query is text, never a pattern. */
   search(conversationId: ConversationId, input: { query: string; limit: number }): ChatSearchResult[];
-  /** The owner's most recent messages, newest first (the `<other_channel_requests>` block reads them). */
-  recentByRole(
-    conversationId: ConversationId,
-    role: ChatRole,
-    limit: number,
-  ): { id: string; at: number; text: string }[];
 }
 
 // ---- journal --------------------------------------------------------------------------------------
