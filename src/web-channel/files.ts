@@ -12,21 +12,20 @@
  * assistant already keeps.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import {
   chmod,
-  copyFile,
-  link,
-  lstat,
+  type FileHandle,
   mkdir,
   open,
   readdir,
+  realpath,
   rename,
   rm,
   stat,
   unlink,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import {
   CHAT_FILE_HARD_MAX_BYTES,
   ChatReason,
@@ -125,6 +124,8 @@ export class ChatFileStore implements FileStore {
   private readonly onQuotaWarning: NonNullable<ChatFileStoreDeps["onQuotaWarning"]>;
   private readonly logger: WebChannelLogger;
   private warned = false;
+  /** The end of the last quota-checked placement: the next one waits for it. */
+  private placing: Promise<void> = Promise.resolve();
 
   constructor(deps: ChatFileStoreDeps) {
     this.root = deps.root;
@@ -163,7 +164,16 @@ export class ChatFileStore implements FileStore {
 
   // ---- writing -----------------------------------------------------------------------------------
 
-  async write(request: FileWriteRequest, bytes: AsyncIterable<Uint8Array>): Promise<FileRef> {
+  write(request: FileWriteRequest, bytes: AsyncIterable<Uint8Array>): Promise<FileRef> {
+    return this.writeChecked(request, bytes);
+  }
+
+  /** Streams `bytes` to a private temporary file, then `beforeCommit` (when given), then the checks and the move. */
+  private async writeChecked(
+    request: FileWriteRequest,
+    bytes: AsyncIterable<Uint8Array>,
+    beforeCommit?: () => Promise<void>,
+  ): Promise<FileRef> {
     const temp = join(await this.ensureRoot(), `${randomUUID()}.part`);
     const hash = createHash("sha256");
     const cap = Math.max(request.limits.imageBytes, request.limits.documentBytes);
@@ -184,39 +194,68 @@ export class ChatFileStore implements FileStore {
       } finally {
         await handle.close();
       }
-      return await this.commit(request, temp, hash.digest("hex"), size, "move");
+      await beforeCommit?.();
+      return await this.commit(request, temp, hash.digest("hex"), size);
     } catch (error) {
       await rm(temp, { force: true });
       throw error;
     }
   }
 
-  async adopt(request: FileWriteRequest, path: string): Promise<FileRef> {
-    const info = await lstat(path);
-    if (!info.isFile()) throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
-    const cap = Math.max(request.limits.imageBytes, request.limits.documentBytes);
-    if (info.size > cap) {
-      throw chatRefusal(ChatReason.FileTooLarge, "The file is larger than the chat accepts.", {
-        limitBytes: cap,
-      });
+  /**
+   * Registers a file the assistant wrote. The path is opened ONCE, never following a link at its end, and the bytes are
+   * copied from that descriptor into a private temporary file while they are hashed: the hash, the type, the size and
+   * the stored bytes all come from the same read, and whatever the assistant does to its file afterwards changes
+   * nothing here (no link is kept). With `within` (the real outbox folder) the file the descriptor holds must still be
+   * the one at that path, inside the folder, once the copy is made, so a folder swapped for a link in between is refused.
+   */
+  async adopt(request: FileWriteRequest, path: string, within?: string): Promise<FileRef> {
+    const source = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+    if (source === null) throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
+    try {
+      if (!(await source.stat()).isFile()) {
+        throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
+      }
+      const bytes = source.createReadStream({ autoClose: false, start: 0, highWaterMark: WRITE_CHUNK_BYTES });
+      return await this.writeChecked(
+        request,
+        bytes,
+        within === undefined ? undefined : () => this.assertStillInside(source, path, within),
+      );
+    } finally {
+      await source.close();
     }
-    const hash = createHash("sha256");
-    for await (const chunk of createReadStream(path, { highWaterMark: WRITE_CHUNK_BYTES })) {
-      hash.update(chunk as Buffer);
+  }
+
+  /** The descriptor's file is the one at `path`, and `path` really lies inside `within`; otherwise it is as if it did not exist. */
+  private async assertStillInside(source: FileHandle, path: string, within: string): Promise<void> {
+    const held = await source.stat();
+    const real = await realpath(path).catch(() => null);
+    const current = real === null ? null : await stat(real).catch(() => null);
+    const inside = real === null ? null : relative(within, real);
+    if (
+      real === null ||
+      current === null ||
+      inside === null ||
+      inside === "" ||
+      inside.startsWith("..") ||
+      isAbsolute(inside) ||
+      current.ino !== held.ino ||
+      current.dev !== held.dev
+    ) {
+      throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
     }
-    return this.commit(request, path, hash.digest("hex"), info.size, "link");
   }
 
   /**
-   * Checks the bytes at `source` (type, size by kind, quota), then puts them at their place by hash. A temporary file
-   * is moved there; a file of the assistant's outbox is hard linked (copied when the two sit on different disks).
+   * Checks the bytes at the temporary `source` (type, size by kind), then, one writer at a time, the quota and the move
+   * to their place by hash. The temporary file is always private to the store, so it is moved (never linked).
    */
   private async commit(
     request: FileWriteRequest,
     source: string,
     hash: string,
     size: number,
-    how: "move" | "link",
   ): Promise<FileRef> {
     if (size === 0) throw chatRefusal(ChatReason.InvalidInput, "The file is empty.");
     const detected: DetectedType | null = await detectFileType(source, size);
@@ -233,6 +272,29 @@ export class ChatFileStore implements FileStore {
         limitBytes: limit,
       });
     }
+    return this.serialized(() => this.place(request, source, hash, size, detected));
+  }
+
+  /**
+   * Runs `step` after every earlier one has ended. The quota is a sum over the index, so the check and the row that
+   * adds to the sum must not interleave with another writer's, or several uploads could each pass the check.
+   */
+  private serialized<T>(step: () => Promise<T>): Promise<T> {
+    const run = this.placing.then(step);
+    this.placing = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async place(
+    request: FileWriteRequest,
+    source: string,
+    hash: string,
+    size: number,
+    detected: DetectedType,
+  ): Promise<FileRef> {
     const final = this.pathOfHash(hash, detected.mime);
     const exists = await stat(final).then(
       (info) => info.isFile(),
@@ -248,13 +310,12 @@ export class ChatFileStore implements FileStore {
         });
       }
       await this.ensureFolder(this.folderOf(hash));
-      if (how === "move") await rename(source, final);
-      else await this.linkOrCopy(source, final);
+      await rename(source, final);
       await chmod(final, FILE_MODE);
       // Bytes that came back make the earlier uploads of the same content readable again.
       this.files.setAvailableByHash(hash, true);
       this.afterGrowth(before, before + size);
-    } else if (how === "move") {
+    } else {
       await unlink(source);
     }
     const now = this.clock.now();
@@ -275,19 +336,6 @@ export class ChatFileStore implements FileStore {
     };
     this.files.insert(record);
     return fileRefOf(record);
-  }
-
-  private async linkOrCopy(source: string, final: string): Promise<void> {
-    try {
-      await link(source, final);
-    } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === "EEXIST") return;
-      if (code !== "EXDEV" && code !== "EPERM" && code !== "EMLINK") throw error;
-      const copy = `${final}.${randomUUID()}.part`;
-      await copyFile(source, copy);
-      await rename(copy, final);
-    }
   }
 
   private quotaBytes(): number {

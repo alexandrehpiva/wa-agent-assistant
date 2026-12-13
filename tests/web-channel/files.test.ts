@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { FileWriteRequest } from "../../src/core/file-store.js";
@@ -196,6 +206,25 @@ describe("the quota", () => {
     expect(again.hash).toBe(kept.hash);
   });
 
+  it("Given several different files arriving at once and room for only some, When they land, Then no more than the quota is stored", async () => {
+    const size = 1000;
+    const f = fixture({ fileQuotaGb: (size * 2 + 500) / (1024 * 1024 * 1024) });
+
+    const results = await Promise.all(
+      [0, 1, 2, 3, 4, 5].map((n) =>
+        f.files.write(f.request(`f${n}.pdf`), chunks(pdfBytes(size + n))).then(
+          () => "stored",
+          (error: { details?: { reason?: string } }) => error.details?.reason ?? "other",
+        ),
+      ),
+    );
+
+    expect(results.filter((r) => r === "stored")).toHaveLength(2);
+    expect(results.filter((r) => r === "quota_exceeded")).toHaveLength(4);
+    expect(f.files.usage().bytes).toBeLessThanOrEqual(size * 2 + 500);
+    expect(listAll(f.root)).toHaveLength(2);
+  });
+
   it("Given a store that grows past the warning percentage, When the file lands, Then the notice is raised once, and again after it dropped below (AC-C-41)", async () => {
     const f = fixture({ fileQuotaGb: 10_000 / (1024 * 1024 * 1024), fileWarnPercent: 80 });
 
@@ -304,19 +333,68 @@ describe("reading", () => {
 });
 
 describe("the outbox file adopted by hash", () => {
-  it("Given a file in a folder, When adopted, Then it is hard linked into the store, registered and not copied", async () => {
+  it("Given a file in a folder, When adopted, Then it is copied into the store, and changing the original later changes nothing", async () => {
     const f = fixture();
     const outbox = tempDir();
     const path = join(outbox, "report.pdf");
     const pdf = pdfBytes(4000);
     writeFileSync(path, pdf);
 
-    const ref = await f.files.adopt({ ...f.request("report.pdf"), origin: "assistant" }, path);
+    const ref = await f.files.adopt(
+      { ...f.request("report.pdf"), origin: "assistant" },
+      path,
+      realpathSync(outbox),
+    );
+    writeFileSync(path, pdfBytes(4000).fill(0x41, 100));
 
     const stored = f.files.pathOf(ref.id) as string;
-    expect(statSync(stored).ino).toBe(statSync(path).ino);
+    expect(statSync(stored).ino).not.toBe(statSync(path).ino);
+    expect(createHash("sha256").update(readFileSync(stored)).digest("hex")).toBe(ref.hash);
+    expect(Buffer.from(readFileSync(stored)).equals(Buffer.from(pdf))).toBe(true);
     expect(ref).toMatchObject({ origin: "assistant", kind: "document", size: 4000 });
     expect(f.files.usage().bytes).toBe(4000);
+    expect(readdirSync(join(f.root, "tmp"))).toEqual([]);
+  });
+
+  it("Given a file that lies outside the folder it must be in, When adopted, Then it is refused and nothing is stored", async () => {
+    const f = fixture();
+    const outbox = tempDir();
+    const elsewhere = tempDir();
+    const path = join(elsewhere, "secret.pdf");
+    writeFileSync(path, pdfBytes(500));
+
+    const refusal = await rejection(f.files.adopt(f.request("x.pdf"), path, realpathSync(outbox)));
+
+    expect(refusal.reason).toBe("not_found");
+    expect(f.files.usage().bytes).toBe(0);
+    expect(f.store.channelFiles.all()).toEqual([]);
+    expect(readdirSync(join(f.root, "tmp"))).toEqual([]);
+  });
+
+  it("Given the folder itself or a path that does not exist, When adopted, Then it is refused", async () => {
+    const f = fixture();
+    const outbox = tempDir();
+
+    const folder = await rejection(f.files.adopt(f.request("x.pdf"), outbox, realpathSync(outbox)));
+    const missing = await rejection(
+      f.files.adopt(f.request("x.pdf"), join(outbox, "nope.pdf"), realpathSync(outbox)),
+    );
+
+    expect(folder.reason).toBe("not_found");
+    expect(missing.reason).toBe("not_found");
+  });
+
+  it("Given a file larger than the kind accepts, When adopted, Then it is refused and the temporary copy is gone", async () => {
+    const f = fixture({ maxDocumentMb: 1 });
+    const outbox = tempDir();
+    const path = join(outbox, "big.pdf");
+    writeFileSync(path, pdfBytes(MIB + 5000));
+
+    const refusal = await rejection(f.files.adopt(f.request("big.pdf"), path, realpathSync(outbox)));
+
+    expect(refusal.reason).toBe("file_too_large");
+    expect(f.files.usage().bytes).toBe(0);
+    expect(readdirSync(join(f.root, "tmp"))).toEqual([]);
   });
 
   it("Given a symlink, When adopted, Then it is refused (only a regular file counts)", async () => {
