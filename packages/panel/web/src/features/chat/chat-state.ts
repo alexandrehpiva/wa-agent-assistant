@@ -550,8 +550,19 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const added = action.page.messages.filter((message) => !known.has(message.id));
       return added.length === 0 ? state : { ...state, messages: added.reduce(upsertMessage, state.messages) };
     }
-    case "pinsSet":
-      return { ...state, pins: [...action.pins].sort((a, b) => a.pinnedAt - b.pinnedAt) };
+    case "pinsSet": {
+      // The answer of a pin call is the whole list: the loaded messages follow it without waiting for the event.
+      const pins = [...action.pins].sort((a, b) => a.pinnedAt - b.pinnedAt);
+      const marks = new Map(pins.map((pin) => [pin.messageId, pin.pinnedAt]));
+      return {
+        ...state,
+        pins,
+        messages: state.messages.map((message) => {
+          const pinnedAt = marks.get(message.id) ?? null;
+          return pinnedAt === message.pinnedAt ? message : { ...message, pinnedAt };
+        }),
+      };
+    }
     case "approvalDecided": {
       return {
         ...state,

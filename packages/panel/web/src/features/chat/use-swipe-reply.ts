@@ -105,7 +105,8 @@ export function useSwipeToReply(row: RefObject<HTMLElement | null>, options: Opt
     },
     /** A drag or a long press ends with a click on whatever is under the finger: that click is not a tap. */
     onClickCapture(event: MouseEvent<HTMLElement>) {
-      if (!suppressClick.current) return;
+      // The sheet of options is drawn in a portal but its clicks still bubble here: they are not the finger's lift.
+      if (!suppressClick.current || !event.currentTarget.contains(event.target as Node)) return;
       suppressClick.current = false;
       event.preventDefault();
       event.stopPropagation();
