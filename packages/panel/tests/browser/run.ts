@@ -2355,6 +2355,12 @@ async function chatRich(browser: Browser, world: BrowserWorld, phone: View): Pro
         async () => (await rowOf(page, seed.original.id).getAttribute("data-highlight")) === null,
         4000,
       );
+      // The window around the original is away from the newest messages: one tap brings them back.
+      await press(
+        phone,
+        chatSheet(page).getByRole("button", { name: chatText.history.toEndLabel, exact: true }),
+      );
+      await until("the newest messages", async () => (await rowOf(page, seed.original.id).count()) === 0);
       // The original that no longer exists: a message, no button.
       const goneRow = rowOf(page, seed.gone.id);
       await goneRow.scrollIntoViewIfNeeded();
