@@ -653,6 +653,18 @@ describe("what the model gets back", () => {
     });
   });
 
+  it("Given the pending rename tool, When called with a detail only, a null detail, a title only or nothing, Then only the empty call is refused before any request", async () => {
+    const base = { eventId: "evt_1", reason: "Explaining the item" };
+    const route = panelModule.rpcRoutes.panelPendingRename;
+    if (route === undefined) throw new Error("the pending rename route is missing");
+    expect(route.schema.safeParse({ ...base, detail: "Suggested reply: confirm Friday." }).success).toBe(
+      true,
+    );
+    expect(route.schema.safeParse({ ...base, detail: null }).success).toBe(true);
+    expect(route.schema.safeParse({ ...base, title: "New title" }).success).toBe(true);
+    expect(route.schema.safeParse(base).success).toBe(false);
+  });
+
   it("Given a batch preview, When shaped, Then it keeps each step, its status and the totals and nothing else", async () => {
     const result = (await call("panelBatch", inputOf("wa_panel_batch"))) as {
       dryRun: boolean;

@@ -202,8 +202,8 @@ describe("rotation of the session when the duty text changes (AC-O-59)", () => {
    * the text updates the fingerprint and bumps `PERSONA_VERSION` in the same commit.
    */
   const RECORDED = {
-    personaVersion: 35,
-    sha256: "44a8a8c096cb909d16e7d08836d8801a5414e178c53aa04ed4a7f96c53a018a4",
+    personaVersion: 36,
+    sha256: "bc7a4a7e0dd687c4629b53bbff8e3cf5f622dfc9ff4071f2e9b4d866e5af0327",
   };
 
   it("Given the duty section, when its fingerprint is compared with the one recorded for this version, then they match", () => {

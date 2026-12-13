@@ -80,6 +80,7 @@ export interface NewEventBody {
   kind: string;
   summary: string;
   pendingTitle?: string;
+  pendingDetail?: string;
   sessions: { code: string; name: string | null }[];
   subjectStatus?: string;
 }

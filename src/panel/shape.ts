@@ -260,6 +260,8 @@ export function shapeEvent(event: EventRead): unknown {
           doneAt: event.pending.doneAt,
           doneBy: event.pending.doneBy,
           ...textField("title", event.pending.title, ownerWroteTitle(event.createdBy, event.pending.titleBy)),
+          // The detail is never written by the owner (only the assistant and sessions attach one): always untrusted.
+          ...(event.pending.detail === undefined ? {} : textField("detail", event.pending.detail, false)),
         }
       : null,
   };

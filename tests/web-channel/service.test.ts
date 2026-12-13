@@ -153,6 +153,35 @@ describe("send", () => {
     expect(a.turns.submitted[0]?.pendingRefs).toEqual(pendingRefs);
   });
 
+  it("Given a reference that carries the dossier of the panel, when sending, then the turn gets the dossier and the stored message keeps only the plain reference", async () => {
+    const a = assemble();
+    const dossier = {
+      status: "open" as const,
+      openedAt: 1000,
+      doneAt: null,
+      doneBy: null,
+      subject: null,
+      detail: { text: "Suggested answer", by: "assistant" as const },
+      origin: {
+        type: "agent" as const,
+        at: 1000,
+        summary: "Asked",
+        summaryVerified: false,
+        messageText: null,
+      },
+      history: [],
+      historyTruncated: false,
+      chatLinks: 0,
+    };
+    const plain = { eventId: "ev-1", title: "Call the bank", titleVerified: false };
+
+    const out = await a.service.send(send({ pendingRefs: [{ ...plain, dossier }] }));
+
+    expect(out.message.pendingRefs).toEqual([plain]);
+    expect(a.store.channelMessages.get("web", out.message.id)?.pendingRefs).toEqual([plain]);
+    expect(a.turns.submitted[0]?.pendingRefs).toEqual([{ ...plain, dossier }]);
+  });
+
   it("Given a turn queued behind another, when sending, then turn.queued carries the position", async () => {
     const a = assemble();
     a.turns.submitResult = { accepted: true, turnId: "t7", queuePosition: 1 };

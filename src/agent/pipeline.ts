@@ -21,7 +21,7 @@ import { randomUUID } from "node:crypto";
 import {
   CHANNEL_IDS,
   ChannelId,
-  type ChatPendingRef,
+  type ChatSendPendingRef,
   PANEL_TOOLS,
   PanelToolKind,
   type QuotedText,
@@ -2570,7 +2570,7 @@ export class AgentPipeline {
   /** The screen context of a batch: the latest subject, and the pending items of every request, once each. */
   private webContextOf(batch: readonly WorkItem[]): WebContext {
     let subjectId: string | null = null;
-    const refs = new Map<string, ChatPendingRef>();
+    const refs = new Map<string, ChatSendPendingRef>();
     for (const item of batch) {
       if (!item.web) continue;
       if (item.web.subjectId !== null) subjectId = item.web.subjectId;
