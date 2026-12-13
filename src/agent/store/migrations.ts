@@ -392,6 +392,12 @@ export interface ConversationTablesOptions {
   clock: Clock;
   /** True when the database already existed before this open (it had `agent_state`). */
   existing: boolean;
+  /**
+   * Told when the copy that precedes the first creation failed. With it the creation goes on (it is additive, and the
+   * previous version of the assistant ignores the new tables, so nothing is lost and WhatsApp keeps working); without
+   * it the failure stops the open.
+   */
+  onBackupFailed?: (error: WaError) => void;
 }
 
 /** Whether an existing installation still has to go through the creation of the conversation tables. */
@@ -401,8 +407,8 @@ export function conversationTablesPending(db: SqlDatabase): boolean {
 
 /**
  * Copies `agent.sqlite` into `<state>/backups/pre-conversations-<date>/` with the same routine `wa db backup` uses
- * (encrypted copy, verified by reopening). An in-memory database has nothing to copy. A failed backup stops the open:
- * the step is additive, but an installation is not changed without its copy.
+ * (encrypted copy, verified by reopening). An in-memory database has nothing to copy. A failed backup throws; the
+ * caller decides whether that stops the open (`ensureConversationTables`).
  */
 export function backupBeforeConversations(options: {
   path: string;
@@ -445,11 +451,18 @@ export function ensureConversationTables(db: SqlDatabase, options: ConversationT
   )
     return;
   if (options.existing && conversationTablesPending(db)) {
-    backupBeforeConversations({
-      path: options.path,
-      ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
-      now: options.clock.now(),
-    });
+    try {
+      backupBeforeConversations({
+        path: options.path,
+        ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
+        now: options.clock.now(),
+      });
+    } catch (error) {
+      // The step only adds tables and reads `agent_state`; rolling back to the previous version ignores them. A full
+      // disk or a permission problem must not take WhatsApp down, so the owner of the store is told and the step runs.
+      if (options.onBackupFailed === undefined || !(error instanceof WaError)) throw error;
+      options.onBackupFailed(error);
+    }
   }
   db.exec("BEGIN IMMEDIATE");
   try {

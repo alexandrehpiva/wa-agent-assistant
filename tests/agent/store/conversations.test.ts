@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -78,6 +78,36 @@ describe("conversations table", () => {
     const made = readdirSync(backups).filter((name) => name.startsWith("pre-conversations-"));
     expect(made).toHaveLength(1);
     expect(existsSync(join(backups, made[0] ?? "", "agent.sqlite"))).toBe(true);
+  });
+
+  it("Given the backup before the first creation cannot be written, When the owner of the store handles the failure, Then the tables are created, the session survives and the failure is reported", () => {
+    const dir = tempDir();
+    const path = createPreviousInstallation(dir);
+    // A file where the backup folder must be: the copy cannot be made.
+    writeFileSync(join(dir, "backups"), "not a folder");
+    const failures: string[] = [];
+
+    const store = new SqliteAgentStore({
+      path,
+      clock: new FakeClock(),
+      onBackupFailed: (error) => failures.push(error.message),
+    });
+    cleanups.push(() => store.close());
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("Could not back up the database");
+    expect(store.conversations.get("whatsapp")).toMatchObject({ claudeSessionId: "S-OLD", sessionTurns: 7 });
+    expect(store.conversations.get("web")).toBeNull();
+  });
+
+  it("Given the backup cannot be written and nobody handles the failure, When the store opens, Then it still refuses to open", () => {
+    const dir = tempDir();
+    const path = createPreviousInstallation(dir);
+    writeFileSync(join(dir, "backups"), "not a folder");
+
+    expect(() => new SqliteAgentStore({ path, clock: new FakeClock() })).toThrow(
+      /Could not back up the database/,
+    );
   });
 
   it("Given the state facade, when the session fields and the pause are read and written, then the facade is the old state and the session lives in the whatsapp row", () => {
