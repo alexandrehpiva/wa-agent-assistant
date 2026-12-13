@@ -138,12 +138,14 @@ class Relay implements ChatRelay {
     const client: Client = { sink, sentUpTo: lastEventId ?? this.lastId ?? 0, buffer: null };
     this.clients.add(client);
     if (this.lastId === null && this.seedAfter === null) this.seedAfter = lastEventId;
-    const covered = lastEventId === null || this.covers(lastEventId);
+    // A browser with no resume point wants only what happens from now on; while the relay is not following the
+    // assistant it does not know where "now" is, so it asks.
+    const covered = lastEventId === null ? this.connection?.connected === true : this.covers(lastEventId);
     if (covered) {
       this.deliverStart(client, lastEventId);
     } else {
       client.buffer = [];
-      await this.loadJournal(client, lastEventId);
+      await this.catchUp(client, lastEventId);
     }
     this.schedulePresence();
     this.clearRetry();
@@ -210,11 +212,15 @@ class Relay implements ChatRelay {
     this.emit(client, { kind: "event", event: snapshot });
   }
 
-  /** A browser that has been away longer than the ring remembers: the journal of the assistant fills the gap. */
-  private async loadJournal(client: Client, lastEventId: number): Promise<void> {
+  /**
+   * A browser the ring cannot serve: one that has been away longer than the ring remembers gets the journal of the
+   * assistant; one with no resume point gets the assistant's current last id as its starting line.
+   */
+  private async catchUp(client: Client, lastEventId: number | null): Promise<void> {
     let missed: ChatEvent[] = [];
     try {
-      missed = await this.readJournal(lastEventId);
+      if (lastEventId === null) client.sentUpTo = (await this.daemon.state()).lastEventId;
+      else missed = await this.readJournal(lastEventId);
     } catch {
       // The assistant did not answer: the browser goes on from the live stream and reloads its page when the link is back.
     }

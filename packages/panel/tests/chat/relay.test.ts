@@ -282,6 +282,28 @@ describe("resuming without duplicates or gaps (AC-C-16, server side)", () => {
   });
 });
 
+describe("a browser with no resume point", () => {
+  it("Given events that happened while nobody was attached, When a browser attaches with no id, Then it gets none of them", async () => {
+    // Given a relay that followed one browser and let go, and events that came after
+    const { fake, relay } = await world();
+    const first = await open(relay);
+    await waitFor(() => fake.openStreams === 1);
+    fake.publish({ type: "turn.started", turnId: "t1" });
+    await waitFor(() => first.events().length === 1);
+    first.subscription.unsubscribe();
+    await waitFor(() => fake.openStreams === 0);
+    fake.publish({ type: "tool.started", turnId: "t1", toolCallId: "k", tool: "wa_x", label: "Reading" });
+    fake.publish({ type: "turn.finished", turnId: "t1", durationMs: 5 });
+    // When a browser attaches with no resume point
+    const late = await open(relay);
+    await waitFor(() => fake.openStreams === 1 && late.connections().at(-1) === true);
+    fake.publish({ type: "notice", code: "paused", text: "live" });
+    await waitFor(() => late.events().length === 1);
+    // Then it heard only what came after it, from id 4
+    expect(idsOf(late.events())).toEqual([4]);
+  });
+});
+
 describe("a long absence (older than the ring)", () => {
   it("Given a browser older than the ring, When it attaches, Then the journal of the assistant fills the gap in order", async () => {
     // Given a relay with a ring of 3 that has seen ids 1 to 8
@@ -404,7 +426,7 @@ describe("the connection event and recovery (AC-C-23, server side)", () => {
     // Given an assistant that is down and a relay with a 1 s base and a 4 s cap, counting its looks at the assistant
     const { fake, timers, relay, looks } = await world({ relay: { retryBaseMs: 1000, retryMaxMs: 4000 } });
     await fake.stop();
-    const browser = await open(relay);
+    const browser = await open(relay, 0);
     await waitFor(() => browser.connections().length === 1);
     expect(looks()).toBe(1);
     // When time passes, Then each look comes after 1 s, 2 s, 4 s and 4 s (the cap)
