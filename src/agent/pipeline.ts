@@ -18,6 +18,7 @@
  * - 3 failures in a row pause the assistant (circuit breaker); resuming requires the human gate.
  */
 import { randomUUID } from "node:crypto";
+import { PANEL_TOOLS, PanelToolKind } from "@wa-agent/contracts";
 import { isAudioError } from "../audio/errors.js";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type {
@@ -154,15 +155,27 @@ function mergeRuns(first: ClaudeRunResult, second: ClaudeRunResult): ClaudeRunRe
 }
 
 /**
+ * The panel write and control tools (`wa_panel_*` that are not reads), taken from the contract so a new one is
+ * covered without touching this file. Their answers hold only ids, numbers and states, never text stored in the panel
+ * (spec S-16, tested for every one of them), so a run that calls them has not read third-party content. The panel
+ * READ tools are not here: they return text that summarizes other people's messages and keep tainting the run.
+ */
+const PANEL_CLEAN_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind !== PanelToolKind.Read).map(
+  (tool) => tool.mcp,
+);
+
+/**
  * `wa_*` tools that do NOT read third-party content: every other tool taints the run. Also outside tainting: the
  * assistant's own tools that only return enumerations or act on the owner.
  * `wa_topics_*` are outside too (the assistant's own working memory); reading an `unverified` topic taints by ROUTE,
  * like `wa_memory_*`.
  * `wa_read_message` taints by ROUTE (the reader marks the run before returning any content that is not the owner's own
  * text or voice), not by name.
+ * The panel write and control tools are outside too (`PANEL_CLEAN_TOOLS`), the panel reads are not.
  */
-const UNTAINTED_WA_TOOL =
-  /^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message)$/;
+const UNTAINTED_WA_TOOL = new RegExp(
+  `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|${PANEL_CLEAN_TOOLS.join("|")})$`,
+);
 const WA_TOOL_PREFIX = "mcp__wa__";
 const PERMISSION_TOOL_PREFIX = "mcp__wa-perm__";
 

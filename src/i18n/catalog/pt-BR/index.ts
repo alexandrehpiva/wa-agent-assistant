@@ -14,6 +14,7 @@ import lang from "./lang.js";
 import memory from "./memory.js";
 import misc from "./misc.js";
 import panel from "./panel.js";
+import panelTools from "./panel-tools.js";
 import personas from "./personas.js";
 import sessions from "./sessions.js";
 import sessionsNotify from "./sessions-notify.js";
@@ -46,5 +47,6 @@ export const ptBR = {
   memory,
   misc,
   panel,
+  panelTools,
   installOps,
 } as const;

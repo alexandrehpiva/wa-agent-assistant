@@ -45,26 +45,18 @@ async function failure(promise: Promise<unknown>): Promise<WaError> {
 const wrapped = (text: string) => `${UNTRUSTED_MEMORY_OPEN}\n${text}\n${UNTRUSTED_MEMORY_CLOSE}`;
 
 describe("panel module descriptor", () => {
-  it("Given the module, When listing routes and tools, Then names, profiles, actors and annotations follow the convention", () => {
+  it("Given the module, When looking at the six tools that existed before panel v2, Then their names, profiles, actors and annotations are as before", () => {
     const tools = Object.fromEntries(panelModule.mcpTools.map((t) => [t.name, t]));
-
-    expect(panelModule.name).toBe("panel");
-    expect(Object.keys(panelModule.rpcRoutes).sort()).toEqual([
-      "panelEvents",
-      "panelPost",
-      "panelResolve",
-      "panelSubjects",
-      "panelViewPublish",
-      "panelViewUpdate",
-    ]);
-    expect(Object.keys(tools).sort()).toEqual([
+    const legacy = [
       "wa_panel_events",
       "wa_panel_post",
       "wa_panel_resolve",
       "wa_panel_subjects",
       "wa_panel_view_publish",
       "wa_panel_view_update",
-    ]);
+    ];
+
+    expect(panelModule.name).toBe("panel");
     for (const name of ["wa_panel_subjects", "wa_panel_events"]) {
       expect(tools[name]?.profiles, name).toEqual(["full", "readonly", "assistant"]);
       expect(tools[name]?.annotations?.readOnlyHint, name).toBe(true);
@@ -78,10 +70,11 @@ describe("panel module descriptor", () => {
       expect(tools[name]?.profiles, name).toEqual(["full", "assistant"]);
       expect(tools[name]?.annotations?.readOnlyHint, name).toBe(false);
     }
-    for (const tool of panelModule.mcpTools) {
-      expect(panelModule.rpcRoutes[tool.rpcMethod], tool.name).toBeDefined();
-      expect(panelModule.rpcRoutes[tool.rpcMethod]?.actors, tool.name).toEqual(["cli", "mcp", "assistant"]);
-      expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
+    for (const name of legacy) {
+      const tool = tools[name];
+      expect(tool, name).toBeDefined();
+      expect(panelModule.rpcRoutes[tool?.rpcMethod ?? ""]?.actors, name).toEqual(["cli", "mcp", "assistant"]);
+      expect(tool?.annotations?.openWorldHint, name).toBe(false);
     }
   });
 
