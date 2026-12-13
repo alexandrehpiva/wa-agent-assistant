@@ -28,7 +28,11 @@ const XSS_PAYLOADS: ReadonlyArray<{ name: string; text: string; shows?: string }
   },
   { name: "object and embed", text: '<object data="x.swf"></object><embed src="x.swf">', shows: "<object" },
   { name: "link tag", text: '<link rel="stylesheet" href="https://evil.test/a.css">', shows: "<link" },
-  { name: "style import", text: "<style>@import url(https://evil.test/a.css)</style>", shows: "<style>" },
+  {
+    name: "style with an external address",
+    text: "<style>body{background:url(https://evil.test/a.png)}</style>",
+    shows: "<style>",
+  },
   {
     name: "meta refresh",
     text: '<meta http-equiv="refresh" content="0;url=https://evil.test">',
