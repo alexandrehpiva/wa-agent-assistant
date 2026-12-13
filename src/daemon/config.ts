@@ -197,6 +197,14 @@ export async function saveAssistantGroups(paths: DaemonPaths, groups: unknown[])
   await saveAssistantPatch(paths, (current) => ({ ...current, groups }));
 }
 
+/** Writes only `assistant.webChannel.enabled`, preserving the rest. The change already went through the human gate. */
+export async function saveAssistantWebChannel(paths: DaemonPaths, enabled: boolean): Promise<void> {
+  await saveAssistantPatch(paths, (current) => ({
+    ...current,
+    webChannel: { ...(isPlainObject(current.webChannel) ? current.webChannel : {}), enabled },
+  }));
+}
+
 /** Writes only `assistant.doctor.acceptedWarnings` (doctor display), preserving the rest of the file. */
 export async function saveAssistantAcceptedWarnings(
   paths: DaemonPaths,

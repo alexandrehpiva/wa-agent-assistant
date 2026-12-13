@@ -204,6 +204,13 @@ Exemplos:
     agentEnable: "Liga o assistente agora (pede confirmação na tela do Mac)",
     enabledRunning: "Assistente ligado e rodando.",
     enabledFailed: "Assistente ligado, mas não conseguiu iniciar (veja wa logs).",
+    webChannelDescription:
+      "Liga ou desliga o chat do painel (canal web); ligar pede o código do autenticador",
+    webChannelEnable: "Liga o chat do painel (pede o código do autenticador)",
+    webChannelDisable: "Desliga o chat do painel",
+    webChannelStatus: "Mostra se o chat do painel está ligado",
+    webChannelOn: "Chat do painel ligado.",
+    webChannelOff: "Chat do painel desligado.",
     agentDisable: "Desliga o assistente",
     disabled: "Assistente desligado.",
     approveDescription: "Aprova um pedido de aprovação pendente (veja wa agent approvals)",

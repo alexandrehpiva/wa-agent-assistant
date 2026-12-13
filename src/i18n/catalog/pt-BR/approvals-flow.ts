@@ -110,6 +110,7 @@ const ptBR: Shape<typeof en> = {
       resendRefusedNote: "reenviar a uma sessão um recado seu que foi recusado",
       changeOpenSessionsList: "mudar a lista de sessões que eu posso abrir no VSCode para ler um recado seu",
       changeDoctorDecided: "mudar quais avisos do wa doctor já estão decididos",
+      changeWebChannel: "ligar ou desligar o chat do painel (canal web) do assistente",
       changeGroupsReplied: "mudar em quais grupos do WhatsApp o assistente responde",
       openBrowserWithCookies: "abrir um navegador com a cópia dos seus cookies para o assistente de um grupo",
       quitVsCode: "encerrar o Visual Studio Code neste Mac",

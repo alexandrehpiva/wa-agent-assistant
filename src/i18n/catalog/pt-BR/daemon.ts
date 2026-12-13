@@ -147,6 +147,8 @@ const ptBR: Shape<typeof en> = {
       "A configuração mudou enquanto eu esperava o código, então não mudei a lista de sessões que eu posso abrir. Se ainda quiser, peça de novo.",
     groupsChangedWhileWaiting:
       "A configuração mudou enquanto eu esperava o código, então não mudei os grupos do assistente. Se ainda quiser, peça de novo.",
+    webChannelChangedWhileWaiting:
+      "A configuração mudou enquanto eu esperava o código, então não mudei o chat do painel. Se ainda quiser, peça de novo.",
     policyChangedWhileWaiting:
       "A configuração mudou enquanto eu esperava o código, então não apliquei a mudança que você confirmou. Se ainda quiser, peça de novo.",
   },

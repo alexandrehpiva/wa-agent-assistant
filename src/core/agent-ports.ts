@@ -634,6 +634,7 @@ export type GateAction =
   | "inbox.resend"
   | "inbox.open.update"
   | "assistant.groups.update"
+  | "assistant.webChannel.update"
   | "assistant.settings.update"
   | "doctor.accept.update"
   | "group.browser.session"

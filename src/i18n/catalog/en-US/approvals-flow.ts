@@ -110,6 +110,7 @@ export default {
       resendRefusedNote: "resend to a session a note of yours that was refused",
       changeOpenSessionsList: "change the list of sessions I may open in VSCode to read a note of yours",
       changeDoctorDecided: "change which wa doctor warnings are already decided",
+      changeWebChannel: "turn the panel chat (web channel) of the assistant on or off",
       changeGroupsReplied: "change which WhatsApp groups the assistant replies in",
       openBrowserWithCookies: "open a browser with a copy of your cookies for a group assistant",
       quitVsCode: "quit Visual Studio Code on this Mac",

@@ -113,6 +113,7 @@ const AUTHENTICATOR_ONLY_PATHS: ReadonlySet<string> = new Set(["assistant.backen
  */
 const AUTHENTICATOR_ONLY_ACTIONS: ReadonlySet<GateAction> = new Set<GateAction>([
   "assistant.settings.update",
+  "assistant.webChannel.update",
 ]);
 
 /** The change (only the looser ones) includes a key that requires the authenticator code. */

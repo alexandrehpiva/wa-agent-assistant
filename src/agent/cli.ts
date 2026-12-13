@@ -499,6 +499,32 @@ function registerTopicsCli(agent: Command, ctx: CliContext): void {
   );
 }
 
+/** `wa agent web-channel enable|disable|status`: the panel chat switch (enabling asks the authenticator code). */
+function registerWebChannelCli(agent: Command, ctx: CliContext): void {
+  const web = agent.command("web-channel").description(t("agentCli.cli.webChannelDescription"));
+  const show = (enabled: boolean) =>
+    enabled ? t("agentCli.cli.webChannelOn") : t("agentCli.cli.webChannelOff");
+  for (const [name, enabled] of [
+    ["enable", true],
+    ["disable", false],
+  ] as const) {
+    ctx.action(
+      web
+        .command(name)
+        .description(enabled ? t("agentCli.cli.webChannelEnable") : t("agentCli.cli.webChannelDisable")),
+      async (call) => {
+        const out = await callRoute<{ enabled: boolean }>(ctx, "agentWebChannelUpdate", { enabled });
+        await ctx.emit(call, out, () => show(out.enabled));
+      },
+    );
+  }
+  ctx.action(web.command("status").description(t("agentCli.cli.webChannelStatus")), async (call) => {
+    const cfg = await callRoute<{ webChannel?: { enabled?: boolean } }>(ctx, "agentConfig", {});
+    const out = { enabled: cfg.webChannel?.enabled === true };
+    await ctx.emit(call, out, () => show(out.enabled));
+  });
+}
+
 export function registerAgentCli(program: Command, ctx: CliContext): void {
   const agent = program.command("agent").description(t("agentCli.cli.agentDescription"));
   agent.addHelpText("after", t("agentCli.cli.agentHelpAfter"));
@@ -514,6 +540,8 @@ export function registerAgentCli(program: Command, ctx: CliContext): void {
     const out = await callRoute<{ enabled: false }>(ctx, "agentDisable", {});
     await ctx.emit(call, out, () => t("agentCli.cli.disabled"));
   });
+
+  registerWebChannelCli(agent, ctx);
 
   for (const [name, approve] of [
     ["approve", true],

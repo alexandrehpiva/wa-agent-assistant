@@ -198,6 +198,13 @@ Examples:
     agentEnable: "Turn the assistant on now (asks for confirmation on the desktop)",
     enabledRunning: "Assistant enabled and running.",
     enabledFailed: "Assistant enabled, but it failed to start (see wa logs).",
+    webChannelDescription:
+      "Turn the panel chat (web channel) on or off (turning it on asks the authenticator code)",
+    webChannelEnable: "Turn the panel chat on (asks the authenticator code)",
+    webChannelDisable: "Turn the panel chat off",
+    webChannelStatus: "Show whether the panel chat is on",
+    webChannelOn: "Panel chat is on.",
+    webChannelOff: "Panel chat is off.",
     agentDisable: "Turn the assistant off",
     disabled: "Assistant disabled.",
     approveDescription: "Approve a pending approval request (see wa agent approvals)",

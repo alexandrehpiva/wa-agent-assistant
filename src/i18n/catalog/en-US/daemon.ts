@@ -147,6 +147,8 @@ export default {
       "The configuration changed while I was waiting for the code, so I did not change the list of sessions I can open. If you still want to, ask again.",
     groupsChangedWhileWaiting:
       "The configuration changed while I was waiting for the code, so I did not change the assistant groups. If you still want to, ask again.",
+    webChannelChangedWhileWaiting:
+      "The configuration changed while I was waiting for the code, so I did not change the panel chat setting. If you still want to, ask again.",
     policyChangedWhileWaiting:
       "The configuration changed while I was waiting for the code, so I did not apply the change you confirmed. If you still want it, ask again.",
   },

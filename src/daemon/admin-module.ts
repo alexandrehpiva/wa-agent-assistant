@@ -35,6 +35,11 @@ export interface DaemonAdminDeps {
    */
   groupsUpdate(groups: unknown[]): Promise<{ groups: AssistantConfig["groups"] }>;
   /**
+   * Turns the panel chat (`assistant.webChannel.enabled`) on or off. Turning it on asks the authenticator code (human
+   * gate); writes and really restarts the assistant.
+   */
+  webChannelUpdate(enabled: boolean): Promise<{ enabled: boolean }>;
+  /**
    * Replaces `assistant.doctor.acceptedWarnings` (only affects what `wa doctor` shows; the key is `neutral`, so it
    * does not ask for a code). Writes and adopts the configuration; does not restart the assistant.
    */
@@ -57,6 +62,7 @@ const emptyInput = z.strictObject({});
 const policyUpdateInput = z.strictObject({ patch: z.record(z.string(), z.unknown()) });
 const idInput = z.strictObject({ id: z.string().min(1).max(64) });
 const groupsInput = z.strictObject({ groups: z.array(z.unknown()).max(20) });
+const webChannelInput = z.strictObject({ enabled: z.boolean() });
 const acceptedWarningsInput = z.strictObject({ acceptedWarnings: z.array(z.unknown()).max(20) });
 const groupReplayInput = z.strictObject({
   jid: z.string().min(1).max(100),
@@ -88,6 +94,7 @@ export const daemonAdminModule: AssistantModuleDescriptor = {
     doctorAcceptedUpdate: route(acceptedWarningsInput, (i) =>
       deps().doctorAcceptedUpdate(i.acceptedWarnings),
     ),
+    agentWebChannelUpdate: route(webChannelInput, (i) => deps().webChannelUpdate(i.enabled)),
     agentGroupsUpdate: route(groupsInput, (i) => deps().groupsUpdate(i.groups)),
     // Reprocesses group messages that were left unanswered. Grants nothing (same rules as the trigger).
     agentGroupReplay: route(groupReplayInput, async (i) => {
