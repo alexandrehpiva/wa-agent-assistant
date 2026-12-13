@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { t } from "../../web/src/i18n/pt-BR.js";
 import { VALID_GATE_CODE } from "../helpers/chat-fake-assistant.js";
@@ -1403,6 +1404,841 @@ async function chat(browser: Browser, world: BrowserWorld, phone: View): Promise
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Chat, rich (Markdown, files, voice, quoting, pins)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A real PNG of one colour, built here (no image library): a thumbnail the chat can show at a believable size. */
+function solidPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([head, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x9a)]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const TINY_PNG = solidPng(160, 100);
+
+const MARKDOWN_SOURCE = (planId: string) =>
+  [
+    "## Título da seção",
+    "",
+    "Texto com **negrito**, *itálico* e `código` no meio.",
+    "",
+    "- item um",
+    "- item dois",
+    "",
+    "Veja a [documentação](https://example.com/docs) e um [link perigoso](javascript:window.__xss=1).",
+    "",
+    "![sem rede](https://example.com/pixel.png)",
+    "",
+    `![planta](/api/chat/files/${planId})`,
+    "",
+    "| Item | Fornecedor | Quantidade | Preço unitário | Prazo | Observação | Garantia | Frete | Total | Código | Cor | Situação |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Bancada | Marmoraria Alfa | 1 | 1200 | 10 dias | Corte sob medida | 12 meses | incluso | 1200 | B-01 | cinza | pedido |",
+    "",
+    '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>',
+    "",
+    "```ts",
+    "const total: number = 3 + 4; // soma",
+    "function dobro(valor: number) { return valor * 2; }",
+    "```",
+  ].join("\n");
+
+const CODE_SOURCE =
+  "const total: number = 3 + 4; // soma\nfunction dobro(valor: number) { return valor * 2; }";
+
+interface ChatRichSeed {
+  original: { id: string };
+  quoted: { id: string };
+  gone: { id: string };
+  markdown: { id: string; text: string };
+  plan: { id: string };
+  withFile: { id: string };
+  plain: { id: string };
+  pinA: { id: string };
+  pinB: { id: string };
+  pinC: { id: string };
+  inSubject: { id: string };
+  report: { id: string };
+}
+
+/** A history with an old message, a quote of it, a quote of one that is gone, rich text, a file and a report. */
+async function seedRichChat(world: BrowserWorld): Promise<ChatRichSeed> {
+  const fake = world.chat;
+  if (fake === null) throw new Error("the rich chat needs the fake assistant");
+  fake.pageSize = 20;
+  const planFile = fake.storeFile("planta.png", "image/png", TINY_PNG, "assistant");
+  const original = fake.say("Combinado: o piso vai na sexta.");
+  for (let index = 1; index <= 20; index += 1) fake.say(`Mensagem de apoio ${index}.`);
+  const quoted = fake.say("Pode confirmar o horário?", {
+    asOwner: true,
+    replyTo: { id: original.id, excerpt: original.text },
+  });
+  const gone = fake.say("E o frete?", {
+    asOwner: true,
+    replyTo: { id: "msg-sem-original", excerpt: "Texto que não existe mais" },
+  });
+  const markdownText = MARKDOWN_SOURCE(planFile.id);
+  const markdown = fake.say(markdownText);
+  const withFile = fake.say("Segue a planta.", { attachments: [planFile] });
+  const plain = fake.say("Texto simples para fixar.");
+  const pinA = fake.say("Segunda mensagem para fixar.");
+  const pinB = fake.say("Terceira mensagem para fixar.");
+  const pinC = fake.say("Quarta mensagem para fixar.");
+  const inSubject = fake.say("Esta mensagem fala do assunto da cozinha.", { subjectId: world.ids.cozinha });
+  const published = await world.server.asAgent({
+    method: "POST",
+    url: "/api/views",
+    payload: { title: "Comparativo", format: "html", body: "<p>relatório de teste</p>" },
+  });
+  const viewId = (published.json() as { view: { id: string } }).view.id;
+  const report = fake.say("Montei o relatório.", {
+    cards: [{ kind: "view", viewId, title: "Comparativo" }],
+  });
+  return {
+    original,
+    quoted,
+    gone,
+    markdown: { id: markdown.id, text: markdownText },
+    plan: { id: planFile.id },
+    withFile,
+    plain,
+    pinA,
+    pinB,
+    pinC,
+    inSubject,
+    report,
+  };
+}
+
+const rowOf = (page: Page, id: string) => page.locator(`[data-message-id="${id}"]`);
+const bubbleOf = (page: Page, id: string) => rowOf(page, id).locator("[data-message-bubble]");
+
+/** A finger kept on the screen across calls (CDP touch events), so a test can look at the page while it is down. */
+async function finger(view: View) {
+  const session = await view.page.context().newCDPSession(view.page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", point: { x: number; y: number } | null) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints: point === null ? [] : [point] });
+  return {
+    down: (point: { x: number; y: number }) => send("touchStart", point),
+    move: async (point: { x: number; y: number }) => {
+      await send("touchMove", point);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    },
+    up: () => send("touchEnd", null),
+    close: () => session.detach(),
+  };
+}
+
+/** The translation of the bubble of a message while it follows the finger, in pixels. */
+async function bubbleOffset(page: Page, id: string): Promise<number> {
+  return rowOf(page, id)
+    .locator(".chat-bubble-wrap")
+    .evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
+}
+
+async function rowCenter(page: Page, id: string, dx = 60): Promise<{ x: number; y: number }> {
+  const bubble = bubbleOf(page, id);
+  await bubble.scrollIntoViewIfNeeded();
+  const box = await bubble.boundingBox();
+  if (box === null) throw new Error(`message ${id} has no box`);
+  return { x: box.x + dx, y: box.y + Math.min(box.height / 2, 30) };
+}
+
+async function longPress(view: View, id: string): Promise<void> {
+  const point = await rowCenter(view.page, id);
+  const touch = await finger(view);
+  await touch.down(point);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  await touch.up();
+  await touch.close();
+}
+
+/** Drags the message to the right by `distance` and lets go; `during` looks at the page while the finger is down. */
+async function dragMessage(
+  view: View,
+  id: string,
+  distance: number,
+  options: { startX?: number; during?: () => Promise<void> } = {},
+): Promise<void> {
+  const base = await rowCenter(view.page, id, 60);
+  const start = { x: options.startX ?? base.x, y: base.y };
+  const touch = await finger(view);
+  await touch.down(start);
+  const steps = 10;
+  for (let step = 1; step <= steps; step += 1)
+    await touch.move({ x: start.x + (distance * step) / steps, y: start.y });
+  await options.during?.();
+  await touch.up();
+  await touch.close();
+}
+
+const attachError = (code: string): string => chatText.attach.errors[code] ?? code;
+const quoteBar = (page: Page) => chatSheet(page).getByRole("region", { name: chatText.quote.barLabel });
+const optionsMenu = (page: Page) => page.getByRole("menu", { name: chatText.options.label });
+const sentCalls = (fake: NonNullable<BrowserWorld["chat"]>) =>
+  fake.calls
+    .filter((call) => call.method === "chatSend")
+    .map((call) => call.input as Record<string, unknown>);
+
+async function chatRich(browser: Browser, world: BrowserWorld, phone: View): Promise<void> {
+  const fake = world.chat;
+  if (fake === null) throw new Error("the chat-rich phase needs a world with a fake assistant");
+  const { page } = phone;
+  const seed = await seedRichChat(world);
+  const origin = world.origin;
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write", "microphone"], { origin });
+  const sentCount = () => sentCalls(fake).length;
+
+  await scenario("chat-rich: Markdown is drawn safe and readable (AC-C-27 to AC-C-33)", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    const bubble = bubbleOf(page, seed.markdown.id);
+    await bubble.scrollIntoViewIfNeeded();
+    must((await bubble.locator("strong").first().textContent()) === "negrito", "no bold text");
+    must(!((await bubble.textContent()) ?? "").includes("**"), "the bold marks show as text");
+    must((await bubble.locator("h4.chat-md-heading").textContent()) === "Título da seção", "no heading");
+    const link = bubble.locator('a[href="https://example.com/docs"]');
+    must((await link.getAttribute("target")) === "_blank", "the link does not open in a new tab");
+    const rel = (await link.getAttribute("rel")) ?? "";
+    must(rel.includes("noopener") && rel.includes("noreferrer"), `rel is "${rel}"`);
+    must(
+      ((await link.locator("xpath=..").textContent()) ?? "").includes("(example.com)"),
+      "the link does not show its domain",
+    );
+    must(
+      (await bubble.locator("a", { hasText: "link perigoso" }).count()) === 0,
+      "a javascript: link is a link",
+    );
+    must((await bubble.getByText("link perigoso").count()) > 0, "the text of the blocked link is gone");
+    must((await bubble.locator('img[src^="http"]').count()) === 0, "an external image loads");
+    must(
+      (await bubble.getByText(chatText.md.externalImageNamed("sem rede")).count()) > 0,
+      "no marker for the external image",
+    );
+    const own = bubble.locator('img[src^="/api/chat/files/"]');
+    await until("the own image to load", async () =>
+      own.evaluate((img) => (img as HTMLImageElement).naturalWidth > 0),
+    );
+    must(
+      (await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)) === undefined,
+      "a payload ran in the page",
+    );
+    must(
+      (await bubble.locator("script, iframe, object, embed, [onerror]").count()) === 0,
+      "raw HTML reached the page",
+    );
+    const wrap = bubble.locator(".chat-table-wrap");
+    const wide = await wrap.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    must(
+      wide.scroll > wide.client + 40,
+      `the table does not scroll sideways (${wide.scroll} in ${wide.client})`,
+    );
+    must(
+      (await horizontalOverflow(page)).documentWidth <= (page.viewportSize()?.width ?? 0) + 1,
+      "the page scrolls sideways",
+    );
+    await wrap.scrollIntoViewIfNeeded();
+    // A drag that starts on the wide table moves the table; it does not start the quote gesture.
+    const box = await wrap.boundingBox();
+    if (box === null) throw new Error("no table box");
+    const touch = await finger(phone);
+    await touch.down({ x: box.x + box.width - 30, y: box.y + 20 });
+    for (let step = 1; step <= 6; step += 1)
+      await touch.move({ x: box.x + box.width - 30 - step * 40, y: box.y + 20 });
+    await touch.up();
+    await touch.close();
+    must((await wrap.evaluate((el) => el.scrollLeft)) > 0, "the table did not scroll under the finger");
+    must((await quoteBar(page).count()) === 0, "dragging the table quoted the message");
+    const code = bubble.locator(".chat-codeblock");
+    must((await code.count()) === 1, "no code block");
+    must((await code.locator('.chat-code-body [class^="tok-"]').count()) >= 3, "the code is not highlighted");
+    await code.scrollIntoViewIfNeeded();
+    await press(phone, code.getByRole("button", { name: chatText.md.copy }));
+    await code.getByText(chatText.md.copied, { exact: true }).waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    must(copied === CODE_SOURCE, `the copied code is "${copied}"`);
+    await bubble.scrollIntoViewIfNeeded();
+    await audit(phone, "chat-rich-markdown");
+  });
+
+  await scenario(
+    "chat-rich: files are attached, sent, shown and listed (AC-C-29 to AC-C-31)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      const input = page.locator("[data-chat-file-input]");
+      await input.setInputFiles([
+        { name: "foto-da-bancada.png", mimeType: "image/png", buffer: TINY_PNG },
+        { name: "orcamento.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%teste\n") },
+      ]);
+      const chips = chatSheet(page).locator(".chat-chip");
+      await until("two chips", async () => (await chips.count()) === 2);
+      await until(
+        "the chips to be done",
+        async () =>
+          (await chips.locator(".chat-chip-state", { hasText: chatText.attach.done }).count()) === 2,
+      );
+      await audit(phone, "chat-rich-chips");
+      const before = sentCount();
+      await chatBox(page).fill("Segue o orçamento e a foto");
+      await press(phone, inChat(page, chatText.send));
+      await until("the message with files", () => sentCount() > before);
+      const last = sentCalls(fake).at(-1) as { attachmentIds?: string[] };
+      must(last.attachmentIds?.length === 2, `the message carries ${last.attachmentIds?.length} attachments`);
+      await chatSheet(page).getByText("orcamento.pdf").last().waitFor();
+      const thumb = chatSheet(page).locator('.chat-file[data-kind="image"] img').last();
+      await until("the thumbnail", async () =>
+        thumb.evaluate((img) => (img as HTMLImageElement).naturalWidth > 0),
+      );
+      const download = chatSheet(page)
+        .getByRole("link", { name: chatText.file.downloadNamed("orcamento.pdf") })
+        .last();
+      const href = (await download.getAttribute("href")) ?? "";
+      const fetched = await page.request.get(new URL(href, origin).toString());
+      must(
+        (fetched.headers()["content-disposition"] ?? "").startsWith("attachment"),
+        "the download is not an attachment",
+      );
+      must(chips.count !== undefined && (await chips.count()) === 0, "the chips stayed after sending");
+      await audit(phone, "chat-rich-file-cards");
+
+      // Refused files say why, by code, and can be removed.
+      await input.setInputFiles({
+        name: "programa.exe",
+        mimeType: "application/x-msdownload",
+        buffer: Buffer.from("MZ"),
+      });
+      await chatSheet(page).getByText(attachError("unsupported_type")).first().waitFor();
+      await press(phone, inChat(page, chatText.attach.remove("programa.exe")));
+      fake.maxFileBytes = 10;
+      await input.setInputFiles({ name: "grande.png", mimeType: "image/png", buffer: TINY_PNG });
+      await chatSheet(page).getByText(attachError("file_too_large")).first().waitFor();
+      await press(phone, inChat(page, chatText.attach.remove("grande.png")));
+      fake.maxFileBytes = 20 * 1024 * 1024;
+      fake.quotaFull = true;
+      await input.setInputFiles({ name: "cheio.png", mimeType: "image/png", buffer: TINY_PNG });
+      await chatSheet(page).getByText(attachError("quota_exceeded")).first().waitFor();
+      await audit(phone, "chat-rich-file-refused");
+      await press(phone, inChat(page, chatText.attach.remove("cheio.png")));
+      fake.quotaFull = false;
+    },
+  );
+
+  await scenario("chat-rich: a big photo is reduced in the browser before it goes up", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    const original = await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 3600;
+      canvas.height = 2400;
+      const context = canvas.getContext("2d");
+      if (context === null) throw new Error("no canvas");
+      const pixels = context.createImageData(canvas.width, canvas.height);
+      for (let index = 0; index < pixels.data.length; index += 4) {
+        pixels.data[index] = Math.random() * 255;
+        pixels.data[index + 1] = Math.random() * 255;
+        pixels.data[index + 2] = Math.random() * 255;
+        pixels.data[index + 3] = 255;
+      }
+      context.putImageData(pixels, 0, 0);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
+      if (blob === null) throw new Error("no blob");
+      const file = new File([blob], "foto-grande.jpg", { type: "image/jpeg" });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      const field = document.querySelector<HTMLInputElement>("[data-chat-file-input]");
+      if (field === null) throw new Error("no file field");
+      field.files = transfer.files;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      return file.size;
+    });
+    must(original > 1_500_000, `the test photo is too small to need a reduction (${original} bytes)`);
+    const chip = chatSheet(page).locator(".chat-chip", { hasText: "foto-grande.jpg" });
+    await chip.locator(".chat-chip-state", { hasText: chatText.attach.done }).waitFor({ timeout: 20_000 });
+    const stored = [...fake.files.values()].find((file) => file.ref.name === "foto-grande.jpg");
+    must(stored !== undefined, "the fake assistant never got the photo");
+    must((stored?.ref.size ?? original) < original, `not reduced: ${stored?.ref.size} of ${original}`);
+    const width = await page.evaluate(async (id) => {
+      const answer = await fetch(`/api/chat/files/${id}`);
+      return (await createImageBitmap(await answer.blob())).width;
+    }, stored?.ref.id ?? "");
+    must(width <= 2048, `the stored photo is ${width}px wide`);
+    await press(phone, inChat(page, chatText.attach.remove("foto-grande.jpg")));
+  });
+
+  await scenario("chat-rich: the Arquivos menu lists what came and what went", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    await press(phone, chatSheet(page).getByRole("button", { name: chatText.menu, exact: true }));
+    await press(phone, page.getByRole("menuitem", { name: chatText.filesList.menu, exact: true }));
+    const files = page.getByRole("dialog", { name: chatText.filesList.title, exact: true });
+    await files.getByText("planta.png").first().waitFor();
+    await audit(phone, "chat-rich-files-received");
+    await press(phone, files.getByRole("tab", { name: chatText.filesList.sent }));
+    await files.getByText("orcamento.pdf").first().waitFor();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await audit(phone, "chat-rich-files-sent");
+    await press(phone, files.getByRole("button", { name: chatText.filesList.close, exact: true }));
+    await files.waitFor({ state: "detached" });
+  });
+
+  await scenario(
+    "chat-rich: recording a voice note in the chat and sending it (AC-C-32, AC-C-34)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      const before = sentCount();
+      await press(phone, inChat(page, chatText.voice.record));
+      await inChat(page, chatText.voice.stop).waitFor();
+      await chatSheet(page).getByRole("img", { name: chatText.voice.level }).waitFor();
+      await chatSheet(page)
+        .getByText(/0:0\d de 5:00/)
+        .first()
+        .waitFor();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await audit(phone, "chat-rich-recording");
+      await press(phone, inChat(page, chatText.voice.stop));
+      const preview = chatSheet(page).locator("audio").first();
+      await preview.waitFor({ state: "attached" });
+      await press(phone, inChat(page, chatText.voice.send));
+      await until("the voice note to reach the assistant", () => sentCount() > before);
+      const last = sentCalls(fake).at(-1) as { text: string; attachmentIds?: string[] };
+      must(last.text === "" && last.attachmentIds?.length === 1, `sent ${JSON.stringify(last)}`);
+      const recorded = [...fake.files.values()].find((file) => file.ref.kind === "audio");
+      must(recorded !== undefined && recorded.ref.size > 0, "the recording is empty or never arrived");
+      await chatSheet(page)
+        .getByText(fake.transcript ?? "")
+        .waitFor();
+      const player = chatSheet(page).locator("audio.chat-audio-player").last();
+      must(
+        ((await player.getAttribute("src")) ?? "").includes("inline=1"),
+        "the player does not use the inline link",
+      );
+      await audit(phone, "chat-rich-voice-sent");
+    },
+  );
+
+  await scenario(
+    "chat-rich: recording from the box that writes to the assistant in a subject",
+    phone,
+    async () => {
+      await page.goto(`${origin}/#/assunto/${world.ids.cozinha}`);
+      await page.reload();
+      const composer = page.locator(".composer");
+      await composer.waitFor();
+      const before = sentCount();
+      await press(phone, composer.getByRole("button", { name: chatText.voice.record, exact: true }));
+      await composer.getByRole("button", { name: chatText.voice.stop, exact: true }).waitFor();
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await press(phone, composer.getByRole("button", { name: chatText.voice.stop, exact: true }));
+      await press(phone, composer.getByRole("button", { name: chatText.voice.send, exact: true }));
+      await until("the voice note through the chat", () => sentCount() > before);
+      const last = sentCalls(fake).at(-1) as { subjectId?: string; attachmentIds?: string[] };
+      must(last.subjectId === world.ids.cozinha, `sent with subject ${last.subjectId}`);
+      must(last.attachmentIds?.length === 1, "the note has no audio");
+      await composer.getByText(chatText.voice.sentToChat).waitFor();
+      await audit(phone, "chat-rich-composer-voice-sent");
+      await press(phone, composer.getByRole("button", { name: chatText.voice.openChat, exact: true }));
+      await chatSheet(page).waitFor();
+    },
+  );
+
+  await scenario("chat-rich: the drag-right gesture by real touch (AC-C-44, AC-C-45)", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    await page.evaluate(() => {
+      (window as unknown as { __vibrations: unknown[] }).__vibrations = [];
+      Object.defineProperty(navigator, "vibrate", {
+        configurable: true,
+        value: (pattern: unknown) => {
+          (window as unknown as { __vibrations: unknown[] }).__vibrations.push(pattern);
+          return true;
+        },
+      });
+    });
+    const id = seed.plain.id;
+    must(
+      (
+        await bubbleOf(page, id).evaluate((el) => getComputedStyle(el.closest("li") as Element).touchAction)
+      ).includes("pan-y"),
+      "the row does not declare touch-action: pan-y",
+    );
+    // A short drag, under the direction lock: nothing, and the bubble stays.
+    await dragMessage(phone, id, 6);
+    must((await quoteBar(page).count()) === 0, "a 6 px drag quoted");
+    // A drag that stops short of the threshold: the bubble follows, then comes back and nothing is quoted.
+    let during = 0;
+    await dragMessage(phone, id, 50, {
+      during: async () => {
+        during = await bubbleOffset(page, id);
+      },
+    });
+    must(during > 0 && during <= 72, `the bubble follows by ${during}px`);
+    await until("the bubble to return", async () => (await bubbleOffset(page, id)) === 0);
+    must((await quoteBar(page).count()) === 0, "a short drag quoted");
+    // A drag from the left-edge zone never starts.
+    await dragMessage(phone, id, 220, { startX: 10 });
+    must((await quoteBar(page).count()) === 0, "a drag from the left edge quoted");
+    // A vertical drag scrolls the list and does not quote.
+    const list = chatSheet(page).locator(".chat-list");
+    const top = await list.evaluate((el) => el.scrollTop);
+    const touch = await finger(phone);
+    const start = await rowCenter(page, id, 120);
+    await touch.down(start);
+    for (let step = 1; step <= 6; step += 1) await touch.move({ x: start.x, y: start.y + step * 20 });
+    await touch.up();
+    await touch.close();
+    must((await list.evaluate((el) => el.scrollTop)) !== top, "a vertical drag did not scroll the list");
+    must((await quoteBar(page).count()) === 0, "a vertical drag quoted");
+    // Past the threshold: the icon fills, one vibration, release puts the quote in the box and opens the keyboard.
+    let filled = "";
+    let capped = 0;
+    await dragMessage(phone, id, 220, {
+      during: async () => {
+        filled = await rowOf(page, id).evaluate((el) =>
+          (el as HTMLElement).style.getPropertyValue("--swipe-progress"),
+        );
+        capped = await bubbleOffset(page, id);
+      },
+    });
+    must(filled === "1", `the icon is at ${filled}`);
+    must(capped <= 72 && capped >= 70, `the bubble is at ${capped}px (the cap is 72)`);
+    await quoteBar(page).waitFor();
+    must(
+      (await quoteBar(page).textContent())?.includes("Texto simples para fixar.") === true,
+      "the quote has the wrong text",
+    );
+    must(
+      (await quoteBar(page).textContent())?.includes(chatText.quote.authorAssistant) === true,
+      "the quote has no author",
+    );
+    const vibrations = await page.evaluate(
+      () => (window as unknown as { __vibrations: unknown[] }).__vibrations.length,
+    );
+    must(vibrations === 1, `${vibrations} vibrations for one drag`);
+    await until("the bubble to return", async () => (await bubbleOffset(page, id)) === 0);
+    await until("the box to take the focus", async () =>
+      chatBox(page).evaluate((el) => el === document.activeElement),
+    );
+    await audit(phone, "chat-rich-quote-bar");
+    // Send with the quote: the assistant gets the id, the owner's bubble shows the excerpt.
+    const before = sentCount();
+    await chatBox(page).fill("Combinado, obrigado");
+    await press(phone, inChat(page, chatText.send));
+    await until("the reply", () => sentCount() > before);
+    must((sentCalls(fake).at(-1) as { replyToId?: string }).replyToId === id, "the reply has no replyToId");
+    must((await quoteBar(page).count()) === 0, "the quote bar stayed after sending");
+    await chatSheet(page).locator(".chat-quoted", { hasText: "Texto simples para fixar." }).last().waitFor();
+  });
+
+  await scenario(
+    "chat-rich: the long press opens the options in a bottom sheet (AC-C-51)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await longPress(phone, seed.withFile.id);
+      const menu = optionsMenu(page);
+      await menu.waitFor();
+      const names = await menu.getByRole("menuitem").allTextContents();
+      must(
+        names.join("|") ===
+          [
+            chatText.options.reply,
+            chatText.options.copyText,
+            chatText.options.copyMarkdown,
+            chatText.options.download,
+            chatText.options.pin,
+          ].join("|"),
+        `the options are ${names.join(", ")}`,
+      );
+      await audit(phone, "chat-rich-options-sheet");
+      await press(phone, menu.getByRole("menuitem", { name: chatText.options.reply, exact: true }));
+      await quoteBar(page).waitFor();
+      must(
+        (await quoteBar(page).textContent())?.includes("Segue a planta.") === true,
+        "the quote is of another message",
+      );
+      await press(phone, chatSheet(page).getByRole("button", { name: chatText.quote.close, exact: true }));
+      must((await quoteBar(page).count()) === 0, "the close button kept the quote");
+    },
+  );
+
+  await scenario(
+    "chat-rich: the quoted excerpt goes to the original, and says when it is gone",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      const quotedButton = rowOf(page, seed.quoted.id).getByRole("button", { name: chatText.quote.goTo });
+      must((await rowOf(page, seed.original.id).count()) === 0, "the original is already loaded");
+      await quotedButton.scrollIntoViewIfNeeded();
+      await press(phone, quotedButton);
+      await until("the original to load", async () => (await rowOf(page, seed.original.id).count()) > 0);
+      await until(
+        "the highlight",
+        async () => (await rowOf(page, seed.original.id).getAttribute("data-highlight")) === "true",
+      );
+      const asked = fake.calls.some(
+        (call) =>
+          call.method === "chatHistory" && (call.input as { around?: string }).around === seed.original.id,
+      );
+      must(asked, "the neighbours were not fetched with `around`");
+      await audit(phone, "chat-rich-quote-original");
+      await until(
+        "the highlight to end",
+        async () => (await rowOf(page, seed.original.id).getAttribute("data-highlight")) === null,
+        4000,
+      );
+      // The original that no longer exists: a message, no button.
+      const goneRow = rowOf(page, seed.gone.id);
+      await goneRow.scrollIntoViewIfNeeded();
+      await press(phone, goneRow.getByRole("button", { name: chatText.quote.goTo }));
+      await chatSheet(page).getByText(chatText.quote.missing).first().waitFor();
+      await until(
+        "the excerpt to be marked gone",
+        async () => (await goneRow.locator('.chat-quoted[data-unavailable="true"]').count()) === 1,
+      );
+      must(
+        (await goneRow.getByRole("button", { name: chatText.quote.goTo }).count()) === 0,
+        "the gone excerpt is still a button",
+      );
+      must((await goneRow.getByText(chatText.quote.unavailable).count()) === 1, "no unavailable mark");
+      must((await goneRow.getByText("Texto que não existe mais").count()) === 1, "the excerpt text is gone");
+      await audit(phone, "chat-rich-quote-gone");
+    },
+  );
+
+  await scenario(
+    "chat-rich: pins, up to three, the strip and the refusal of a fourth (AC-C-50)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      const pin = async (id: string) => {
+        await longPress(phone, id);
+        await press(
+          phone,
+          optionsMenu(page).getByRole("menuitem", { name: chatText.options.pin, exact: true }),
+        );
+      };
+      for (const id of [seed.plain.id, seed.pinA.id, seed.pinB.id]) await pin(id);
+      const strip = chatSheet(page).getByRole("region", { name: chatText.pins.label });
+      await until("three pins", async () => (await strip.getByRole("button").count()) === 3);
+      await audit(phone, "chat-rich-pins");
+      await pin(seed.pinC.id);
+      await chatSheet(page).getByText(chatText.options.tooManyPins).first().waitFor();
+      must((await strip.getByRole("button").count()) === 3, "a fourth pin was taken");
+      // Scrolled away, a tap on the strip brings the message back and highlights it.
+      await chatSheet(page)
+        .locator(".chat-list")
+        .evaluate((el) => {
+          el.scrollTop = 0;
+        });
+      await press(phone, strip.getByRole("button").first());
+      await until(
+        "the pinned message to be highlighted",
+        async () => (await rowOf(page, seed.plain.id).getAttribute("data-highlight")) === "true",
+      );
+      await until("the message to be on screen", async () => {
+        const box = await rowOf(page, seed.plain.id).boundingBox();
+        const view = page.viewportSize();
+        return box !== null && view !== null && box.y >= 0 && box.y + box.height <= view.height;
+      });
+      // Unpin from the menu.
+      await longPress(phone, seed.pinA.id);
+      await press(
+        phone,
+        optionsMenu(page).getByRole("menuitem", { name: chatText.options.unpin, exact: true }),
+      );
+      await until("two pins", async () => (await strip.getByRole("button").count()) === 2);
+      must(fake.pins.length === 2, `the assistant keeps ${fake.pins.length} pins`);
+    },
+  );
+
+  await scenario("chat-rich: a report card opens the sandboxed frame", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    const card = rowOf(page, seed.report.id);
+    await card.scrollIntoViewIfNeeded();
+    await press(phone, card.getByRole("button", { name: chatText.view.openNamed("Comparativo") }));
+    const reportDialog = page.getByRole("dialog", { name: "Comparativo", exact: true });
+    const frame = reportDialog.locator("iframe.view-frame");
+    await frame.waitFor();
+    const sandbox = (await frame.getAttribute("sandbox")) ?? "";
+    must(!sandbox.includes("allow-same-origin"), `the frame sandbox is "${sandbox}"`);
+    await page.frameLocator("iframe.view-frame").getByText("relatório de teste").waitFor();
+    await audit(phone, "chat-rich-report");
+    await press(phone, reportDialog.getByRole("button", { name: chatText.view.close, exact: true }));
+    await reportDialog.waitFor({ state: "detached" });
+  });
+
+  await scenario("chat-rich: with reduced motion the bubble does not animate back", phone, async () => {
+    const context = await newContext(browser, { viewport: PIXEL_7, touch: true, reducedMotion: true });
+    try {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      const reduced = await context.newPage();
+      reduced.setDefaultTimeout(10_000);
+      await reduced.goto(world.loginUrl);
+      const view: View = { page: reduced, tag: "pixel7-reduced", touch: true };
+      await goHome(view);
+      await openChat(view);
+      const id = seed.plain.id;
+      await dragMessage(view, id, 200);
+      await quoteBar(reduced).waitFor();
+      const transition = await rowOf(reduced, id)
+        .locator(".chat-bubble-wrap")
+        .evaluate((el) => (el as HTMLElement).style.transition);
+      must(transition === "none" || transition === "", `the bubble returned with "${transition}"`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Desktop: the arrow, the menu, the keyboard.
+  await scenario(
+    "chat-rich: on the desktop the arrow, the menu and the keyboard work (AC-C-49, AC-C-51)",
+    phone,
+    async () => {
+      const context = await newContext(browser, { viewport: DESKTOP, touch: false });
+      try {
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+        const desk = await context.newPage();
+        desk.setDefaultTimeout(10_000);
+        await desk.goto(world.loginUrl);
+        const view: View = { page: desk, tag: "desktop1280", touch: false };
+        await goHome(view);
+        await openChat(view);
+        const bubble = bubbleOf(desk, seed.plain.id);
+        await bubble.scrollIntoViewIfNeeded();
+        await bubble.hover();
+        const arrow = rowOf(desk, seed.plain.id).getByRole("button", { name: chatText.options.label });
+        await arrow.waitFor({ state: "visible" });
+        await press(view, arrow);
+        const menu = optionsMenu(desk);
+        await menu.waitFor();
+        const names = (await menu.getByRole("menuitem").allTextContents()).join("|");
+        must(
+          names ===
+            [
+              chatText.options.reply,
+              chatText.options.copyText,
+              chatText.options.copyMarkdown,
+              chatText.options.unpin,
+            ].join("|") ||
+            names ===
+              [
+                chatText.options.reply,
+                chatText.options.copyText,
+                chatText.options.copyMarkdown,
+                chatText.options.pin,
+              ].join("|"),
+          `the menu has ${names}`,
+        );
+        await audit(view, "chat-rich-menu-desktop");
+        await desk.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        must(
+          await bubble.evaluate((el) => el === document.activeElement),
+          "the focus did not go back to the message",
+        );
+        must((await chatSheet(desk).count()) === 1, "Esc on the menu closed the chat");
+
+        // Keyboard: arrows walk between messages, Enter opens the menu, arrows walk it, Enter picks.
+        await bubbleOf(desk, seed.withFile.id).focus();
+        await desk.keyboard.press("ArrowDown");
+        must(
+          (await desk.evaluate(() =>
+            document.activeElement?.closest("[data-message-id]")?.getAttribute("data-message-id"),
+          )) === (await rowOf(desk, seed.plain.id).getAttribute("data-message-id")),
+          "ArrowDown did not move to the next message",
+        );
+        await desk.keyboard.press("ArrowUp");
+        await desk.keyboard.press("Enter");
+        await optionsMenu(desk).waitFor();
+        const items = await optionsMenu(desk).getByRole("menuitem").allTextContents();
+        must(items.includes(chatText.options.download), "a message with a file has no Baixar anexo");
+        await desk.keyboard.press("ArrowDown");
+        await desk.keyboard.press("ArrowUp");
+        await desk.keyboard.press("Enter");
+        await quoteBar(desk).waitFor();
+        await until("the box to take the focus", async () =>
+          chatBox(desk).evaluate((el) => el === document.activeElement),
+        );
+        must(
+          (await quoteBar(desk).textContent())?.includes("Segue a planta.") === true,
+          "the quote is of another message",
+        );
+        await audit(view, "chat-rich-quote-desktop");
+        // Esc: first the quote, then the chat.
+        await desk.keyboard.press("Escape");
+        await quoteBar(desk).waitFor({ state: "detached" });
+        must((await chatSheet(desk).count()) === 1, "the first Esc closed the chat");
+        await desk.keyboard.press("Escape");
+        await chatSheet(desk).waitFor({ state: "detached" });
+        await openChat(view);
+
+        // Copy as text and as Markdown; "Ver no assunto" on a message that belongs to a subject.
+        const markdownBubble = bubbleOf(desk, seed.markdown.id);
+        await markdownBubble.scrollIntoViewIfNeeded();
+        await markdownBubble.focus();
+        await desk.keyboard.press("Enter");
+        await press(
+          view,
+          optionsMenu(desk).getByRole("menuitem", { name: chatText.options.copyMarkdown, exact: true }),
+        );
+        await until(
+          "the Markdown to be copied",
+          async () => (await desk.evaluate(() => navigator.clipboard.readText())) === seed.markdown.text,
+        );
+        await markdownBubble.focus();
+        await desk.keyboard.press("Enter");
+        await press(
+          view,
+          optionsMenu(desk).getByRole("menuitem", { name: chatText.options.copyText, exact: true }),
+        );
+        await until("the text to be copied", async () => {
+          const text = await desk.evaluate(() => navigator.clipboard.readText());
+          return text.includes("Título da seção") && text.includes("negrito") && !text.includes("**");
+        });
+        const subjectBubble = bubbleOf(desk, seed.inSubject.id);
+        await subjectBubble.scrollIntoViewIfNeeded();
+        await subjectBubble.focus();
+        await desk.keyboard.press("Enter");
+        await press(
+          view,
+          optionsMenu(desk).getByRole("menuitem", { name: chatText.options.viewSubject, exact: true }),
+        );
+        await desk.waitForURL(`**#/assunto/${world.ids.cozinha}`);
+        await audit(view, "chat-rich-after-view-subject");
+      } finally {
+        await context.close();
+      }
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Reduced motion
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1508,6 +2344,7 @@ async function main(): Promise<void> {
   const browser = await launchBrowser();
   const contexts: BrowserContext[] = [];
   let chatWorld: BrowserWorld | null = null;
+  let richWorld: BrowserWorld | null = null;
   try {
     const open = async (
       viewport: { width: number; height: number },
@@ -1573,6 +2410,13 @@ async function main(): Promise<void> {
         check("install", false, error instanceof Error ? error.message : String(error)),
       );
     }
+    if (phase("chat-rich")) {
+      // Its own panel and fake assistant: the history it seeds must be the whole history.
+      richWorld = await startBrowserWorld({ chat: true });
+      const richPhone = await open(PIXEL_7, true, "pixel7", richWorld.loginUrl);
+      await goHome(richPhone);
+      await chatRich(browser, richWorld, richPhone);
+    }
     if (phase("chat")) {
       // A panel whose assistant has no chat: no button, on any screen.
       await goHome(phone);
@@ -1594,6 +2438,7 @@ async function main(): Promise<void> {
     for (const context of contexts) await context.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
     await chatWorld?.stop();
+    await richWorld?.stop();
     await world.stop();
   }
 

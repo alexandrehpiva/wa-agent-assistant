@@ -4,6 +4,8 @@
  * it after an id, sends a snapshot of the running turn, pings, and answers each call from the contract schemas. Nothing
  * is mocked on the panel's side: the panel talks to it exactly as it talks to the daemon.
  */
+
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
@@ -14,11 +16,15 @@ import {
   CHAT_RPC_INPUT_SCHEMAS,
   type ChatEvent,
   type ChatEventBody,
+  type ChatFileEntry,
   type ChatMessage,
+  type ChatPin,
   type ChatSendInput,
   type ChatStateOutput,
   chatEventSchema,
   chatMessageSchema,
+  type FileRef,
+  fileRefSchema,
   type PendingGate,
 } from "@wa-agent/contracts";
 
@@ -38,6 +44,35 @@ export interface RecordedCall {
   method: string;
   input: unknown;
   actor: string | undefined;
+}
+
+/** A file the fake keeps for the chat: what the daemon's file store holds. */
+export interface StoredFile {
+  ref: FileRef;
+  bytes: Buffer;
+  createdAt: number;
+  messageId: string | null;
+}
+
+/** Why the fake refused an upload: the `details.reason` of the daemon, with the status it answers. */
+const UPLOAD_REFUSALS = {
+  unsupported_type: 415,
+  file_too_large: 413,
+  quota_exceeded: 507,
+} as const;
+
+/** The kind of file a content type is, or `null` when the chat does not take it. */
+function kindOf(mime: string): FileRef["kind"] | null {
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (
+    mime === "application/pdf" ||
+    mime.startsWith("text/") ||
+    mime.startsWith("application/vnd.openxmlformats-officedocument.")
+  ) {
+    return "document";
+  }
+  return null;
 }
 
 export interface RecordedStream {
@@ -81,6 +116,18 @@ export class FakeChatAssistant {
   running: { turnId: string; text: string } | null = null;
   /** Number of turns started by a `chatSend` that was not a duplicate. */
   turnsStarted = 0;
+  /** The files of the chat, by id (the daemon's file store). */
+  readonly files = new Map<string, StoredFile>();
+  /** The pinned messages, oldest pin first. */
+  pins: ChatPin[] = [];
+  /** The largest upload the fake takes, in bytes; a bigger one is refused with `file_too_large`. */
+  maxFileBytes = 20 * 1024 * 1024;
+  /** When set, every upload is refused with `quota_exceeded`. */
+  quotaFull = false;
+  /** The newest page of history holds this many messages (a test makes it small to have older messages to fetch). */
+  pageSize = 100;
+  /** The text a voice note gets as its transcript (`message.updated`), after a short wait; `null` sends none. */
+  transcript: string | null = "Transcrição de teste do áudio.";
   private readonly pingMs: number;
   private server: Server | null = null;
   private dir = "";
@@ -189,46 +236,97 @@ export class FakeChatAssistant {
 
   ownerMessage(input: ChatSendInput): ChatMessage {
     const seq = this.messages.length + 1;
+    const original = this.messages.find((known) => known.id === input.replyToId);
+    const attachments = (input.attachmentIds ?? [])
+      .map((id) => this.files.get(id))
+      .filter((file): file is StoredFile => file !== undefined);
     const message = chatMessageSchema.parse({
       id: `msg-${seq}`,
       seq,
       role: "owner",
       text: input.text,
-      replyTo: null,
+      replyTo:
+        original === undefined
+          ? null
+          : { id: original.id, excerpt: original.text.replace(/\s+/g, " ").trim().slice(0, 300) },
       pinnedAt: null,
       subjectId: input.subjectId ?? null,
       clientId: input.clientId,
       turnId: null,
       cards: [],
-      attachments: [],
+      attachments: attachments.map((file) => file.ref),
       pendingRefs: input.pendingRefs ?? [],
       at: NOW + seq,
     });
     this.messages.push(message);
+    for (const file of attachments) file.messageId = message.id;
     return message;
   }
 
   /** A message of the assistant: kept in the history and published, as the daemon does when it answers. */
-  say(text: string, options: { turnId?: string | null; cards?: ChatMessage["cards"] } = {}): ChatMessage {
+  say(
+    text: string,
+    options: {
+      turnId?: string | null;
+      cards?: ChatMessage["cards"];
+      attachments?: FileRef[];
+      /** The message this one answers (a quote); its original may be one the history no longer has. */
+      replyTo?: { id: string; excerpt: string };
+      /** Says it as the owner (a message already sent, for a test that starts with a history). */
+      asOwner?: boolean;
+      subjectId?: string;
+    } = {},
+  ): ChatMessage {
     const seq = this.messages.length + 1;
     const message = chatMessageSchema.parse({
       id: `msg-${seq}`,
       seq,
-      role: "assistant",
+      role: options.asOwner === true ? "owner" : "assistant",
       text,
-      replyTo: null,
+      replyTo: options.replyTo ?? null,
       pinnedAt: null,
-      subjectId: null,
-      clientId: null,
+      subjectId: options.subjectId ?? null,
+      clientId: options.asOwner === true ? `seed-${seq}` : null,
       turnId: options.turnId ?? null,
       cards: options.cards ?? [],
-      attachments: [],
+      attachments: options.attachments ?? [],
       pendingRefs: [],
       at: NOW + seq,
     });
     this.messages.push(message);
-    this.publish({ type: "assistant.message", turnId: message.turnId ?? "turn-0", message });
+    for (const file of options.attachments ?? []) {
+      const stored = this.files.get(file.id);
+      if (stored !== undefined) stored.messageId = message.id;
+    }
+    if (options.asOwner === true) {
+      this.publish({ type: "message.accepted", message, clientId: message.clientId ?? `seed-${seq}` });
+    } else {
+      this.publish({ type: "assistant.message", turnId: message.turnId ?? "turn-0", message });
+    }
     return message;
+  }
+
+  /**
+   * Puts a file in the store as the daemon does for an upload (or for a file the assistant made). Throws a
+   * `{ reason }` object when the file is refused: a type the chat does not take, a file too big, a full store.
+   */
+  storeFile(name: string, mime: string, bytes: Buffer, origin: FileRef["origin"] = "owner"): FileRef {
+    const kind = kindOf(mime);
+    if (kind === null) throw { reason: "unsupported_type" };
+    if (bytes.length > this.maxFileBytes) throw { reason: "file_too_large" };
+    if (this.quotaFull) throw { reason: "quota_exceeded" };
+    const ref = fileRefSchema.parse({
+      id: `file-${randomUUID()}`,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+      name,
+      mime,
+      size: bytes.length,
+      kind,
+      origin,
+      available: true,
+    });
+    this.files.set(ref.id, { ref, bytes, createdAt: NOW + this.files.size + 1, messageId: null });
+    return ref;
   }
 
   /** The `chatState` answer the fake gives. */
@@ -239,7 +337,7 @@ export class FakeChatAssistant {
       status: this.running === null ? "ready" : "working",
       queuePosition: null,
       turnId: this.running?.turnId ?? null,
-      pins: [],
+      pins: this.pins,
       pendingApprovals: pending.map(([approvalId]) => ({
         approvalId,
         summary: "Send the quote",
@@ -280,6 +378,10 @@ export class FakeChatAssistant {
     const actor = req.headers[ACTOR_HEADER] as string | undefined;
     if (url.pathname === "/stream/chat-events") {
       this.stream(req, res, url, actor);
+      return;
+    }
+    if (url.pathname.startsWith("/stream/chat-files")) {
+      await this.streamFiles(req, res, url, actor);
       return;
     }
     const match = /^\/rpc\/(chat[A-Za-z]+)$/.exec(url.pathname);
@@ -330,7 +432,17 @@ export class FakeChatAssistant {
       case CHAT_RPC.state:
         return { data: this.state() };
       case CHAT_RPC.history:
-        return { data: { messages: this.messages, hasMoreBefore: false, hasMoreAfter: false } };
+        return this.runHistory(input as { before?: number; around?: string; limit?: number });
+      case CHAT_RPC.pin:
+        return this.runPin((input as { messageId: string }).messageId, true);
+      case CHAT_RPC.unpin:
+        return this.runPin((input as { messageId: string }).messageId, false);
+      case CHAT_RPC.fileList:
+        return this.runFileList(input as { direction: "received" | "sent"; before?: number; limit?: number });
+      case CHAT_RPC.fileLink:
+        return this.files.has((input as { fileId: string }).fileId)
+          ? { data: { token: "test-token", expiresAt: NOW + 300_000 } }
+          : { refusal: { status: 404, code: "NOT_FOUND", reason: "not_found", message: "no such file" } };
       case CHAT_RPC.search:
         return { data: { results: [] } };
       case CHAT_RPC.commands:
@@ -364,12 +476,105 @@ export class FakeChatAssistant {
     }
   }
 
+  private runHistory(input: {
+    before?: number;
+    around?: string;
+    limit?: number;
+  }): { data: unknown } | { refusal: Refusal } {
+    const limit = Math.min(input.limit ?? this.pageSize, this.pageSize);
+    if (input.around !== undefined) {
+      const index = this.messages.findIndex((message) => message.id === input.around);
+      if (index < 0) {
+        return {
+          refusal: {
+            status: 404,
+            code: "NOT_FOUND",
+            reason: "message_not_found",
+            message: "no such message",
+          },
+        };
+      }
+      const half = Math.max(1, Math.floor(limit / 2));
+      const from = Math.max(0, index - half);
+      const to = Math.min(this.messages.length, index + half + 1);
+      return {
+        data: {
+          messages: this.messages.slice(from, to),
+          hasMoreBefore: from > 0,
+          hasMoreAfter: to < this.messages.length,
+        },
+      };
+    }
+    const before = input.before;
+    const older = before === undefined ? this.messages : this.messages.filter((m) => m.seq < before);
+    const page = older.slice(Math.max(0, older.length - limit));
+    return { data: { messages: page, hasMoreBefore: page.length < older.length, hasMoreAfter: false } };
+  }
+
+  private runPin(messageId: string, pin: boolean): { data: unknown } | { refusal: Refusal } {
+    const target = this.messages.find((message) => message.id === messageId);
+    if (target === undefined) {
+      return {
+        refusal: { status: 404, code: "NOT_FOUND", reason: "message_not_found", message: "no such message" },
+      };
+    }
+    const pinned = this.pins.some((known) => known.messageId === messageId);
+    if (pin && !pinned) {
+      if (this.pins.length >= 3) {
+        return {
+          refusal: {
+            status: 409,
+            code: "POLICY_DENIED",
+            reason: "too_many_pins",
+            message: "three are pinned",
+          },
+        };
+      }
+      const pinnedAt = NOW + this.lastId + 1;
+      const flat = target.text.replace(/\s+/g, " ").trim();
+      this.pins.push({
+        messageId,
+        seq: target.seq,
+        role: target.role,
+        excerpt: flat === "" ? (target.attachments[0]?.name ?? "") : flat.slice(0, 300),
+        pinnedAt,
+      });
+      this.publish({ type: "message.pinned", messageId });
+    } else if (!pin && pinned) {
+      this.pins = this.pins.filter((known) => known.messageId !== messageId);
+      this.publish({ type: "message.unpinned", messageId });
+    }
+    return { data: { pins: this.pins } };
+  }
+
+  /** "Received" are the files that reached the owner (the assistant's and WhatsApp's); "sent" are the owner's uploads. */
+  private runFileList(input: { direction: "received" | "sent"; before?: number; limit?: number }): {
+    data: { files: ChatFileEntry[] };
+  } {
+    const wanted = (stored: StoredFile): boolean =>
+      input.direction === "sent" ? stored.ref.origin === "owner" : stored.ref.origin !== "owner";
+    const files = [...this.files.values()]
+      .filter(wanted)
+      .filter((stored) => input.before === undefined || stored.createdAt < input.before)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, input.limit ?? 50)
+      .map((stored) => ({ ...stored.ref, createdAt: stored.createdAt, messageId: stored.messageId }));
+    return { data: { files } };
+  }
+
   private runSend(input: ChatSendInput): { message: ChatMessage; duplicate: boolean } {
     const known = this.messages.find((message) => message.clientId === input.clientId);
     if (known !== undefined) return { message: known, duplicate: true };
     const message = this.ownerMessage(input);
     this.turnsStarted += 1;
     this.publish({ type: "message.accepted", message, clientId: input.clientId });
+    if (this.transcript !== null && message.attachments.some((file) => file.kind === "audio")) {
+      const text = this.transcript;
+      setTimeout(
+        () => this.publish({ type: "message.updated", messageId: message.id, fields: { transcript: text } }),
+        150,
+      ).unref();
+    }
     return { message, duplicate: false };
   }
 
@@ -423,6 +628,72 @@ export class FakeChatAssistant {
     }
     this.gate.attemptsLeft -= 1;
     return { data: { result: "rejected", attemptsLeft: this.gate.attemptsLeft } };
+  }
+
+  /** `PUT /stream/chat-files?name=` stores the body; `GET /stream/chat-files/<id>` sends the bytes, honoring `Range`. */
+  private async streamFiles(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    actor: string | undefined,
+  ): Promise<void> {
+    if (actor !== "cli") {
+      return this.refuse(res, {
+        status: 403,
+        code: "POLICY_DENIED",
+        reason: "actor_not_allowed",
+        message: "not available to this actor",
+      });
+    }
+    if (req.method === "PUT" && url.pathname === "/stream/chat-files") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const name = url.searchParams.get("name") ?? "arquivo";
+      const mime = String(req.headers["content-type"] ?? "application/octet-stream");
+      try {
+        const file = this.storeFile(name, mime, Buffer.concat(chunks));
+        return this.send(res, 200, { ok: true, data: { file } });
+      } catch (refusal) {
+        const reason = (refusal as { reason?: keyof typeof UPLOAD_REFUSALS }).reason;
+        if (reason === undefined) throw refusal;
+        return this.refuse(res, {
+          status: UPLOAD_REFUSALS[reason],
+          code: "INVALID_INPUT",
+          reason,
+          message: reason,
+        });
+      }
+    }
+    const id = decodeURIComponent(url.pathname.slice("/stream/chat-files/".length));
+    const stored = req.method === "GET" ? this.files.get(id) : undefined;
+    if (stored === undefined) {
+      return this.refuse(res, {
+        status: 404,
+        code: "NOT_FOUND",
+        reason: "not_found",
+        message: "no such file",
+      });
+    }
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
+    const size = stored.bytes.length;
+    if (range !== null) {
+      const start = range[1] === "" ? 0 : Number(range[1]);
+      const end = range[2] === "" ? size - 1 : Math.min(Number(range[2]), size - 1);
+      res.writeHead(206, {
+        "content-type": stored.ref.mime,
+        "content-range": `bytes ${start}-${end}/${size}`,
+        "accept-ranges": "bytes",
+        "content-length": end - start + 1,
+      });
+      res.end(stored.bytes.subarray(start, end + 1));
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": stored.ref.mime,
+      "accept-ranges": "bytes",
+      "content-length": size,
+    });
+    res.end(stored.bytes);
   }
 
   private stream(req: IncomingMessage, res: ServerResponse, url: URL, actor: string | undefined): void {
