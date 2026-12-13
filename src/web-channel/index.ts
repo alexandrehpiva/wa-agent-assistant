@@ -10,8 +10,10 @@
 import type { Clock } from "../core/agent-ports.js";
 import type { ChannelRegistry, ChatTurnPort } from "../core/channel-ports.js";
 import type { ChannelStores } from "../core/channel-store.js";
+import type { FileStore } from "../core/file-store.js";
 import { WebChannelAdapter } from "./adapter.js";
 import { bindWebChannel } from "./descriptor.js";
+import { FileLinks } from "./file-links.js";
 import { ChatJournal } from "./journal.js";
 import { WebChannelService } from "./service.js";
 import type { WebChannelConfig, WebChannelLogger } from "./types.js";
@@ -25,6 +27,10 @@ export interface WebChannelDeps {
   logger?: WebChannelLogger;
   /** Did the turn that wrote an assistant message read third-party text? `null` or absent: unknown (treated as tainted). */
   isTurnTainted?: (turnId: string) => boolean | null;
+  /** The chat's file store (the daemon builds it once, the reader and the turn port use the same one). */
+  files: FileStore;
+  /** The folder the assistant delivers files from (`wa_chat_send_file`). */
+  outboxDir: string;
 }
 
 export interface WebChannel {
@@ -59,6 +65,9 @@ export function createWebChannel(deps: WebChannelDeps): WebChannel {
     journal,
     config: deps.config,
     clock: deps.clock,
+    files: deps.files,
+    links: new FileLinks(() => deps.clock.now()),
+    outboxDir: deps.outboxDir,
     ...(deps.logger ? { logger: deps.logger } : {}),
   });
   let unregister: (() => void) | null = null;
@@ -90,4 +99,5 @@ export function createWebChannel(deps: WebChannelDeps): WebChannel {
 }
 
 export { webChannelModule } from "./descriptor.js";
+export { ChatFileStore, type FileStoreSettings, type WhatsAppMedia } from "./files.js";
 export { webChannelInstructions } from "./instructions.js";

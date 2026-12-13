@@ -7,6 +7,7 @@ export {
   buildWebContextBlocks,
   type WebContext,
   type WebContextBlocks,
+  type WebTurnFile,
   type WebTurnInput,
 } from "./web-context.js";
 export {

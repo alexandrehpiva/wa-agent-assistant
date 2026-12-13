@@ -95,6 +95,7 @@ describe("ChatTurnPort.submit", () => {
     const s = setup();
     s.h.runner.enqueue({ text: "all good" });
     const turn = new WebTurn({
+      files: null,
       pipeline: s.h.pipeline,
       approvals: s.service,
       gate: null,
@@ -615,6 +616,7 @@ function depsOf(s: Setup, gate: WebGate | null) {
     approvals: s.service,
     gate,
     conversations: s.h.store.conversations,
+    files: null,
     clock: s.h.clock,
     config: () => s.h.config,
   };

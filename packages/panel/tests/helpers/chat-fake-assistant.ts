@@ -19,10 +19,16 @@ import {
   type ChatStateOutput,
   chatEventSchema,
   chatMessageSchema,
+  type FileRef,
   type PendingGate,
 } from "@wa-agent/contracts";
 
 export const VALID_GATE_CODE = "246810";
+/** The link token the fake signs, and the ones it treats as expired or forged. */
+export const LINK_TOKEN = "link-token-ok";
+export const EXPIRED_TOKEN = "link-token-expired";
+/** A file part that starts with these bytes is an executable: the fake refuses it by content, as the assistant does. */
+export const EXECUTABLE_HEAD = Buffer.from("MZ");
 const NOW = 1_700_000_000_000;
 const ACTOR_HEADER = "x-wa-actor";
 
@@ -81,6 +87,14 @@ export class FakeChatAssistant {
   running: { turnId: string; text: string } | null = null;
   /** Number of turns started by a `chatSend` that was not a duplicate. */
   turnsStarted = 0;
+  /** Files the fake holds (the bytes the panel streamed to it), by id. */
+  readonly files = new Map<string, { ref: FileRef; bytes: Buffer }>();
+  /** What the uploads sent: name and size, and whether the body had ended when the fake answered. */
+  readonly uploads: { name: string; size: number }[] = [];
+  /** Refuse an upload once this many bytes arrived (the fake answers without reading the rest). */
+  uploadLimitBytes: number | null = null;
+  /** Message ids pinned, oldest first. */
+  readonly pinned: string[] = [];
   private readonly pingMs: number;
   private server: Server | null = null;
   private dir = "";
@@ -259,6 +273,127 @@ export class FakeChatAssistant {
     for (const stream of this.streams) stream.write(line);
   }
 
+  /** `PUT /stream/chat-files` and `GET /stream/chat-files/<id>`, as the daemon answers them. */
+  private async blob(req: IncomingMessage, res: ServerResponse, url: URL, actor: string | undefined) {
+    this.calls.push({
+      method: `${req.method} ${url.pathname}`,
+      input: Object.fromEntries(url.searchParams),
+      actor,
+    });
+    if (actor !== "cli") {
+      return this.refuse(res, {
+        status: 403,
+        code: "POLICY_DENIED",
+        reason: "actor_not_allowed",
+        message: "no",
+      });
+    }
+    if (req.method === "PUT") return this.upload(req, res, url);
+    const id = decodeURIComponent(url.pathname.slice("/stream/chat-files/".length));
+    return this.download(req, res, url, id);
+  }
+
+  private async upload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const name = url.searchParams.get("name") ?? "file";
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let refused = false;
+    // Like the daemon: a refusal before the end of the body does not stop reading, so the sender can finish and read it.
+    await new Promise<void>((resolve) => {
+      req.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (refused) return;
+        chunks.push(chunk);
+        if (this.uploadLimitBytes !== null && size > this.uploadLimitBytes) {
+          refused = true;
+          this.refuse(res, {
+            status: 413,
+            code: "POLICY_DENIED",
+            reason: "file_too_large",
+            message: "too large",
+          });
+        }
+      });
+      req.on("end", resolve);
+      req.on("close", resolve);
+      req.on("error", resolve);
+    });
+    if (refused) return;
+    const bytes = Buffer.concat(chunks);
+    this.uploads.push({ name, size: bytes.length });
+    if (bytes.subarray(0, 2).equals(EXECUTABLE_HEAD)) {
+      return this.refuse(res, {
+        status: 415,
+        code: "POLICY_DENIED",
+        reason: "unsupported_type",
+        message: "not an accepted type",
+      });
+    }
+    const id = `file-${this.files.size + 1}`;
+    const ref: FileRef = {
+      id,
+      hash: "a".repeat(64),
+      name,
+      mime: "application/pdf",
+      size: bytes.length,
+      kind: "document",
+      origin: "owner",
+      available: true,
+    };
+    this.files.set(id, { ref, bytes });
+    this.send(res, 200, { ok: true, data: { file: ref } });
+  }
+
+  private download(req: IncomingMessage, res: ServerResponse, url: URL, id: string): void {
+    const token = url.searchParams.get("token");
+    if (token !== null && token !== LINK_TOKEN) {
+      this.refuse(res, {
+        status: token === EXPIRED_TOKEN ? 410 : 403,
+        code: "POLICY_DENIED",
+        reason: token === EXPIRED_TOKEN ? "link_expired" : "invalid_signature",
+        message: "link",
+      });
+      return;
+    }
+    const held = this.files.get(id);
+    if (held === undefined) {
+      this.refuse(res, {
+        status: 404,
+        code: "NOT_FOUND",
+        reason: "not_found",
+        message: "no such file",
+      });
+      return;
+    }
+    const total = held.bytes.length;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+    const headers: Record<string, string> = {
+      "content-type": held.ref.mime,
+      "accept-ranges": "bytes",
+      "content-disposition": `${url.searchParams.get("inline") === "1" && held.ref.kind === "audio" ? "inline" : "attachment"}; filename="${held.ref.name}"`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    };
+    if (range === null) {
+      res.writeHead(200, { ...headers, "content-length": String(total) });
+      res.end(held.bytes);
+      return;
+    }
+    const start = Number(range[1]);
+    const end = range[2] === "" ? total : Math.min(Number(range[2]) + 1, total);
+    if (start >= total) {
+      res.writeHead(416, { "content-range": `bytes */${total}` });
+      res.end();
+      return;
+    }
+    res.writeHead(206, {
+      ...headers,
+      "content-length": String(end - start),
+      "content-range": `bytes ${start}-${end - 1}/${total}`,
+    });
+    res.end(held.bytes.subarray(start, end));
+  }
+
   private async body(req: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -281,6 +416,9 @@ export class FakeChatAssistant {
     if (url.pathname === "/stream/chat-events") {
       this.stream(req, res, url, actor);
       return;
+    }
+    if (url.pathname === "/stream/chat-files" || url.pathname.startsWith("/stream/chat-files/")) {
+      return this.blob(req, res, url, actor);
     }
     const match = /^\/rpc\/(chat[A-Za-z]+)$/.exec(url.pathname);
     if (match?.[1] === undefined || req.method !== "POST") {
@@ -352,6 +490,19 @@ export class FakeChatAssistant {
       case CHAT_RPC.presence:
         this.presence.push((input as { openTabs: number }).openTabs);
         return { data: {} };
+      case CHAT_RPC.pin:
+      case CHAT_RPC.unpin:
+        return this.runPin(method === CHAT_RPC.pin, (input as { messageId: string }).messageId);
+      case CHAT_RPC.fileList:
+        return {
+          data: {
+            files: [...this.files.values()].map(({ ref }) => ({ ...ref, createdAt: NOW, messageId: null })),
+          },
+        };
+      case CHAT_RPC.fileLink:
+        return { data: { token: LINK_TOKEN, expiresAt: NOW + 300_000 } };
+      case CHAT_RPC.fileCleanup:
+        return { data: { files: 0, bytes: 0 } };
       default:
         return {
           refusal: {
@@ -362,6 +513,30 @@ export class FakeChatAssistant {
           },
         };
     }
+  }
+
+  private runPin(pin: boolean, messageId: string): { data: unknown } | { refusal: Refusal } {
+    if (!this.messages.some((message) => message.id === messageId)) {
+      return {
+        refusal: { status: 404, code: "NOT_FOUND", reason: "message_not_found", message: "no such message" },
+      };
+    }
+    if (pin && !this.pinned.includes(messageId)) {
+      if (this.pinned.length >= 3) {
+        return {
+          refusal: { status: 409, code: "POLICY_DENIED", reason: "too_many_pins", message: "three pins" },
+        };
+      }
+      this.pinned.unshift(messageId);
+    }
+    if (!pin && this.pinned.includes(messageId)) this.pinned.splice(this.pinned.indexOf(messageId), 1);
+    const pins = this.pinned.flatMap((id) => {
+      const message = this.messages.find((m) => m.id === id);
+      return message === undefined
+        ? []
+        : [{ messageId: id, seq: message.seq, role: message.role, excerpt: message.text, pinnedAt: NOW }];
+    });
+    return { data: { pins } };
   }
 
   private runSend(input: ChatSendInput): { message: ChatMessage; duplicate: boolean } {

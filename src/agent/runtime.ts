@@ -33,6 +33,7 @@ import type {
 import type { ChannelRegistry, ChatTurnPort, ConversationId } from "../core/channel-ports.js";
 import type { ChannelStores } from "../core/channel-store.js";
 import { processEnv } from "../core/env.js";
+import type { FileStore } from "../core/file-store.js";
 import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
@@ -85,6 +86,19 @@ export interface WebChannelContext {
   logger: AssistantRuntimeDeps["logger"];
   /** Did the run that answered this chat turn read third-party text? `null`: unknown (read as tainted). */
   isTurnTainted: (turnId: string) => boolean | null;
+  /** The chat's file store, the same one the turn port and the reader use. */
+  files: FileStore;
+}
+
+/** What the daemon needs to build the chat's file store. */
+export interface ChatFilesContext {
+  stores: ChannelStores;
+  clock: AssistantRuntimeDeps["clock"];
+  logger: AssistantRuntimeDeps["logger"];
+  /** The live `assistant.webChannel` settings (the limits and the quota are read at each call). */
+  config: () => AssistantConfig["webChannel"];
+  /** The owner's own chat (where the WhatsApp media the chat cites lives), or `null` while WhatsApp is not connected. */
+  selfJid: () => string | null;
 }
 
 /** The panel chat once composed: it binds its routes and registers its adapter on `start`, and undoes both on `stop`. */
@@ -160,6 +174,8 @@ export interface AssistantParts {
    * assistant. Whether the chat is on is `assistant.webChannel.enabled`, read when the assistant starts.
    */
   createWebChannel?(ctx: WebChannelContext): WebChannelHandle;
+  /** The chat's file store (built once per start; also used by the reader of `wa_read_message`). */
+  createChatFiles?(ctx: ChatFilesContext): FileStore;
   /**
    * The instructions only one conversation has (the chat's pack for `web`, none for `whatsapp`): the text goes after the
    * fixed instructions of that conversation's turns and its hash is stored with the session, so a changed pack starts a
@@ -737,11 +753,19 @@ class AgentRuntime implements AssistantRuntime {
           onEvent: (event) => webTurn?.enqueueGateCard(event),
         })
       : null;
+    const chatFiles = parts.createChatFiles?.({
+      stores: store,
+      clock: deps.clock,
+      logger: log,
+      config: () => config.webChannel,
+      selfJid: () => deps.host.selfJid(),
+    });
     const port = new WebTurn({
       pipeline,
       approvals: approvals ?? null,
       gate: webGate,
       conversations: store.conversations,
+      files: chatFiles ?? null,
       clock: deps.clock,
       config: () => config,
     });
@@ -752,18 +776,21 @@ class AgentRuntime implements AssistantRuntime {
       webGate?.stop();
     });
     const webChannel =
-      parts.createWebChannel?.({
-        stores: store,
-        turns: port,
-        registry: {
-          register: (adapter) => port.registerChannel(adapter),
-          get: (id) => pipeline.channelFor(id),
-        },
-        config: () => config.webChannel,
-        clock: deps.clock,
-        logger: log,
-        isTurnTainted: (turnId) => pipeline.isTurnTainted(turnId),
-      }) ?? null;
+      parts.createWebChannel && chatFiles
+        ? parts.createWebChannel({
+            stores: store,
+            turns: port,
+            registry: {
+              register: (adapter) => port.registerChannel(adapter),
+              get: (id) => pipeline.channelFor(id),
+            },
+            config: () => config.webChannel,
+            clock: deps.clock,
+            logger: log,
+            isTurnTainted: (turnId) => pipeline.isTurnTainted(turnId),
+            files: chatFiles,
+          })
+        : null;
     this.webChannel = webChannel;
     // After the pipeline stopped: its approvals are already cancelled, so unregistering the adapter sends nothing to WhatsApp.
     if (webChannel) this.teardown.push(() => webChannel.stop());

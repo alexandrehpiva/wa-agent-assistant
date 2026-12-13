@@ -13,6 +13,7 @@ import {
   WEB_CHANNEL_ACTORS,
   webChannelModule,
 } from "../../src/web-channel/descriptor.js";
+import { pdfBytes, textBytes, windowsExecutableBytes } from "./file-fixtures.js";
 import { type Assembled, assemble } from "./helpers.js";
 
 let dir: string;
@@ -22,6 +23,31 @@ let a: Assembled;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "wa-chat-daemon-"));
   a = assemble();
+  seededMessageId = a.store.channelMessages.insert("web", {
+    role: "owner",
+    text: "seed",
+    replyTo: null,
+    subjectId: null,
+    clientId: "seed",
+    turnId: null,
+    cards: [],
+    attachments: [],
+    pendingRefs: [],
+    at: 1,
+  }).message.id;
+  seededFileId = (
+    await a.files.write(
+      {
+        name: "note.txt",
+        origin: "owner",
+        conversationId: "web",
+        limits: { imageBytes: 1e6, documentBytes: 1e6 },
+      },
+      (async function* () {
+        yield textBytes("hello");
+      })(),
+    )
+  ).id;
   bindWebChannel(a.service);
   server = createDaemonServer({
     api: {} as RpcTarget,
@@ -78,6 +104,8 @@ function call(
 }
 
 /** Valid input for each served method, for the tests that go through all of them. */
+let seededMessageId = "";
+let seededFileId = "";
 const VALID_INPUT: Record<string, unknown> = {
   [CHAT_RPC.send]: { clientId: "c1", text: "hi" },
   [CHAT_RPC.history]: {},
@@ -89,6 +117,17 @@ const VALID_INPUT: Record<string, unknown> = {
   [CHAT_RPC.gateSubmit]: { gateId: "g1", code: "123456" },
   [CHAT_RPC.newConversation]: {},
   [CHAT_RPC.presence]: { openTabs: 1 },
+  get [CHAT_RPC.pin]() {
+    return { messageId: seededMessageId };
+  },
+  get [CHAT_RPC.unpin]() {
+    return { messageId: seededMessageId };
+  },
+  [CHAT_RPC.fileList]: { direction: "received" },
+  get [CHAT_RPC.fileLink]() {
+    return { fileId: seededFileId };
+  },
+  [CHAT_RPC.fileCleanup]: { olderThanDays: 30, dryRun: true },
 };
 
 describe("the route table", () => {
@@ -98,28 +137,22 @@ describe("the route table", () => {
     expect(Object.keys(VALID_INPUT).sort()).toEqual([...SERVED_CHAT_RPC].sort());
   });
 
-  it("Given the reserved names, when listing them, then they are the file, pin and summary routes of later phases", () => {
+  it("Given the reserved names, when listing them, then they are the summary routes of a later phase", () => {
     expect([...RESERVED_CHAT_RPC].sort()).toEqual(
-      [
-        CHAT_RPC.fileList,
-        CHAT_RPC.fileLink,
-        CHAT_RPC.fileCleanup,
-        CHAT_RPC.pin,
-        CHAT_RPC.unpin,
-        CHAT_RPC.summaryGet,
-        CHAT_RPC.summarySet,
-        CHAT_RPC.summaryClear,
-      ].sort(),
+      [CHAT_RPC.summaryGet, CHAT_RPC.summarySet, CHAT_RPC.summaryClear].sort(),
     );
   });
 
-  it("Given the module, when reading what it declares, then every route lists only the command-line actor and there is no MCP tool", () => {
+  it("Given the module, when reading what it declares, then the chat routes list only the command-line actor and the only tool is the file tool of the assistant", () => {
     for (const [name, route] of Object.entries(webChannelModule.rpcRoutes)) {
-      expect(route.actors, name).toEqual(["cli"]);
+      expect(route.actors, name).toEqual(name === "chatSendFile" ? ["assistant"] : ["cli"]);
     }
     expect(WEB_CHANNEL_ACTORS).toEqual(["cli"]);
     expect(webChannelModule.streamRoutes?.["chat-events"]?.actors).toEqual(["cli"]);
-    expect(webChannelModule.mcpTools).toEqual([]);
+    expect(webChannelModule.blobRoutes?.["chat-files"]?.actors).toEqual(["cli"]);
+    expect(webChannelModule.mcpTools?.map((tool) => [tool.name, tool.profiles])).toEqual([
+      ["wa_chat_send_file", ["assistant"]],
+    ]);
     expect(CHAT_STREAM_ROUTES.events.path).toBe("/stream/chat-events");
   });
 });
@@ -143,7 +176,8 @@ describe("actors (AC-C-14)", () => {
         expect(answer.body.error?.code).toBe("POLICY_DENIED");
       }
       expect(a.turns.calls).toEqual([]);
-      expect(a.store.channelMessages.page("web", { limit: 5 }).messages).toEqual([]);
+      // Only the message the test seeded: a refused call wrote nothing.
+      expect(a.store.channelMessages.page("web", { limit: 5 }).messages.map((m) => m.text)).toEqual(["seed"]);
     },
   );
 
@@ -162,10 +196,10 @@ describe("inputs, outputs and refusals through the daemon", () => {
     const first = await call(CHAT_RPC.send, { clientId: "k1", text: "hello" });
     expect(first.body.data).toMatchObject({
       duplicate: false,
-      message: { seq: 1, text: "hello", clientId: "k1" },
+      message: { seq: 2, text: "hello", clientId: "k1" },
     });
     const again = await call(CHAT_RPC.send, { clientId: "k1", text: "hello" });
-    expect(again.body.data).toMatchObject({ duplicate: true, message: { seq: 1 } });
+    expect(again.body.data).toMatchObject({ duplicate: true, message: { seq: 2 } });
     expect(a.turns.submitted).toHaveLength(1);
   });
 
@@ -350,5 +384,110 @@ describe("GET /stream/chat-events (AC-C-11)", () => {
       res.resume();
     }
     expect(a.journal.subscribers).toBe(0);
+  });
+});
+
+interface RawAnswer {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Buffer;
+}
+
+function raw(
+  method: "PUT" | "GET",
+  path: string,
+  options: { headers?: Record<string, string>; body?: Uint8Array } = {},
+): Promise<RawAnswer> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        socketPath: join(dir, "d.sock"),
+        path,
+        method,
+        headers: {
+          "x-wa-actor": "cli",
+          ...(options.body ? { "content-length": options.body.length } : {}),
+          ...options.headers,
+        },
+      },
+      (res: IncomingMessage) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(options.body);
+  });
+}
+
+describe("the chat file routes through the socket (AC-C-29, 31, 34)", () => {
+  const putPath = (name: string) => `/stream/chat-files?name=${encodeURIComponent(name)}&conversation=web`;
+
+  it("Given a PDF as the body of a PUT, When it is uploaded, Then the answer is the envelope with the file reference", async () => {
+    const answer = await raw("PUT", putPath("a.pdf"), { body: pdfBytes(600) });
+    const json = JSON.parse(answer.body.toString("utf8")) as {
+      ok: boolean;
+      data: { file: { kind: string } };
+    };
+    expect(answer.status).toBe(200);
+    expect(json.ok).toBe(true);
+    expect(json.data.file.kind).toBe("document");
+  });
+
+  it("Given a renamed executable, When it is uploaded, Then the envelope says unsupported_type", async () => {
+    const answer = await raw("PUT", putPath("photo.png"), { body: windowsExecutableBytes() });
+    const json = JSON.parse(answer.body.toString("utf8")) as Answer["body"];
+    expect(json.ok).toBe(false);
+    expect(json.error?.details).toMatchObject({ reason: "unsupported_type" });
+  });
+
+  it("Given an uploaded file, When it is read with and without Range, Then the bytes, the status and the security headers are right", async () => {
+    const content = textBytes("0123456789");
+    const put = JSON.parse((await raw("PUT", putPath("n.txt"), { body: content })).body.toString("utf8")) as {
+      data: { file: { id: string } };
+    };
+    const id = put.data.file.id;
+
+    const whole = await raw("GET", `/stream/chat-files/${id}`);
+    const part = await raw("GET", `/stream/chat-files/${id}`, { headers: { range: "bytes=3-6" } });
+
+    expect(whole.status).toBe(200);
+    expect(whole.body.toString()).toBe("0123456789");
+    expect(whole.headers["x-content-type-options"]).toBe("nosniff");
+    expect(String(whole.headers["content-disposition"])).toMatch(/^attachment;/);
+    expect(part.status).toBe(206);
+    expect(part.body.toString()).toBe("3456");
+    expect(part.headers["content-range"]).toBe("bytes 3-6/10");
+  });
+
+  it("Given a file above the limit, When a large body is sent, Then the refusal comes as an envelope even though the sender was still sending", async () => {
+    a.config.maxDocumentMb = 1;
+
+    const answer = await raw("PUT", putPath("big.pdf"), { body: pdfBytes(5 * 1024 * 1024) });
+
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    const json = JSON.parse(answer.body.toString("utf8")) as Answer["body"];
+    expect(json.error?.details).toMatchObject({ reason: "file_too_large" });
+    // The route is still healthy after the early refusal.
+    const next = await raw("PUT", putPath("small.pdf"), { body: pdfBytes(300) });
+    expect(next.status).toBe(200);
+  });
+
+  it("Given anyone but the command line, When the blob routes are called, Then they are refused before the body is read", async () => {
+    const put = await raw("PUT", putPath("a.pdf"), { body: pdfBytes(300), headers: { "x-wa-actor": "mcp" } });
+    const get = await raw("GET", "/stream/chat-files/any", { headers: { "x-wa-actor": "mcp" } });
+    expect(put.status).toBe(403);
+    expect(get.status).toBe(403);
+    // Only the file the test seeded: the refused upload stored nothing.
+    expect(a.store.channelFiles.all().map((f) => f.id)).toEqual([seededFileId]);
+  });
+
+  it("Given a file that does not exist, When it is read, Then the answer is a not_found envelope", async () => {
+    const answer = await raw("GET", "/stream/chat-files/ghost");
+    expect(answer.status).toBe(404);
+    expect(JSON.parse(answer.body.toString("utf8")).error.details.reason).toBe("not_found");
   });
 });

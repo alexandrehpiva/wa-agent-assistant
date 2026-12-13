@@ -14,6 +14,7 @@ import {
   ChatCardKind,
   type ChatMessage,
   ChatRole,
+  type FileRef,
   type QuotedText,
   WEB_CONVERSATION_ID,
 } from "@wa-agent/contracts";
@@ -45,7 +46,7 @@ export const WEB_CAPABILITIES: ChannelCapabilities = {
 const SEEN_TURNS_LIMIT = 200;
 
 export interface WebChannelAdapterDeps {
-  stores: Pick<ChannelStores, "channelMessages" | "conversations">;
+  stores: Pick<ChannelStores, "channelMessages" | "conversations" | "channelFiles">;
   journal: ChatJournal;
   clock: Clock;
   logger?: WebChannelLogger;
@@ -69,6 +70,7 @@ export class WebChannelAdapter implements ChannelAdapter {
   readonly capabilities = WEB_CAPABILITIES;
   private readonly messages: ChannelStores["channelMessages"];
   private readonly conversations: ChannelStores["conversations"];
+  private readonly files: ChannelStores["channelFiles"] | undefined;
   private readonly journal: ChatJournal;
   private readonly clock: Clock;
   private readonly logger: WebChannelLogger;
@@ -84,6 +86,7 @@ export class WebChannelAdapter implements ChannelAdapter {
   constructor(deps: WebChannelAdapterDeps) {
     this.messages = deps.stores.channelMessages;
     this.conversations = deps.stores.conversations;
+    this.files = deps.stores.channelFiles;
     this.journal = deps.journal;
     this.clock = deps.clock;
     this.logger = deps.logger ?? noopWebChannelLogger;
@@ -116,12 +119,47 @@ export class WebChannelAdapter implements ChannelAdapter {
       case "notice":
         this.publishNotice(item.code, item.text);
         return this.receipt(null, 1);
-      case "file":
+      case "file": {
+        // A file for the chat is already in the file store (the service registers it by hash first); the card is its record.
+        if (item.source.type !== "stored") {
+          throw new WaError(
+            "UNSUPPORTED",
+            "The web channel delivers files that are already in the file store.",
+          );
+        }
+        const message = this.deliverFile(item.source.file, item.caption, item.turnId ?? null);
+        return this.receipt(message.id, 1);
+      }
       case "voice":
-        // Files and the assistant's voice reach the chat in a later phase (the file store); until then the core keeps
-        // sending them through the services that already do.
-        throw new WaError("UNSUPPORTED", `The web channel does not deliver ${item.kind} items yet.`);
+        // A voice reply is a stored audio file: the service registers it and calls `deliverFile`.
+        throw new WaError("UNSUPPORTED", "The web channel delivers a voice reply as a stored audio file.");
     }
+  }
+
+  /**
+   * A file the assistant delivers: a message with a `file` card (and the caption as its text) in the turn that sent it,
+   * announced to the clients as `assistant.message` and `file.ready`. The file's index row learns the message it belongs to.
+   */
+  deliverFile(file: FileRef, caption: string | null, turnId: string | null): ChatMessage {
+    const message = this.storeAssistantMessage({
+      text: caption ?? "",
+      replyTo: null,
+      cards: [{ kind: ChatCardKind.File, file }],
+      turnId,
+    });
+    this.files?.attachToMessage(file.id, message.id);
+    this.journal.publish({ type: "file.ready", messageId: message.id, file });
+    return message;
+  }
+
+  /** A report the assistant published as a view in this turn: a message with the card that opens it. */
+  deliverView(view: { viewId: string; title: string }, turnId: string | null): ChatMessage {
+    return this.storeAssistantMessage({
+      text: "",
+      replyTo: null,
+      cards: [{ kind: ChatCardKind.View, viewId: view.viewId, title: view.title }],
+      turnId,
+    });
   }
 
   setActivity(): void {
@@ -233,6 +271,9 @@ export class WebChannelAdapter implements ChannelAdapter {
       case "notice":
         this.publishNotice(event.code, event.text);
         return;
+      case "transcript":
+        this.onTranscript(event.messageId, event.text);
+        return;
       case "finished":
         this.flush();
         this.closeTurn(event.turnId);
@@ -247,6 +288,18 @@ export class WebChannelAdapter implements ChannelAdapter {
         this.publishRotated(event.summaryAt);
         return;
     }
+  }
+
+  /**
+   * What was heard in the owner's audio becomes the text of the message (after the caption, when there is one): the
+   * history, the search and the quote read it from there. The clients get it as `message.updated`.
+   */
+  private onTranscript(messageId: string, transcript: string): void {
+    const message = this.messages.get(WEB_CONVERSATION_ID, messageId);
+    if (message === null || message.role !== ChatRole.Owner) return;
+    const text = message.text.trim() === "" ? transcript : `${message.text}\n\n${transcript}`;
+    this.messages.update(WEB_CONVERSATION_ID, messageId, { text });
+    this.journal.publish({ type: "message.updated", messageId, fields: { transcript, text } });
   }
 
   // ---- text deltas -------------------------------------------------------------------------------

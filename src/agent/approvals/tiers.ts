@@ -61,6 +61,7 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
    * scope as `wa_get_message_context`; it taints the run through the route when it is not the owner's speech.
    */
   wa_read_message: T0,
+  wa_chat_send_file: T0,
   // `wa_wait_for_messages` blocks the run: it stays out of T0.
   wa_wait_for_messages: T2,
 

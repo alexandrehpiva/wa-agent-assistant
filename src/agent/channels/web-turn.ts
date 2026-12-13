@@ -19,6 +19,7 @@ import {
   type ChatGateResult,
   ChatReason,
   type ChatSummary,
+  type FileRef,
 } from "@wa-agent/contracts";
 import type {
   ApprovalCardEvent,
@@ -37,11 +38,12 @@ import type {
   TurnEvent,
 } from "../../core/channel-ports.js";
 import type { ConversationStateStore } from "../../core/channel-store.js";
+import type { FileStore } from "../../core/file-store.js";
 import { WaError } from "../../core/types.js";
 import { t } from "../../i18n/index.js";
 import { COMMAND_IDS, type CommandId } from "../../i18n/vocabulary.js";
 import type { AssistantConfig } from "../../policy/assistant-config-schema.js";
-import type { WebTurnInput } from "./web-context.js";
+import type { WebTurnFile, WebTurnInput } from "./web-context.js";
 import type { GateCardEvent, WebGate } from "./web-gate.js";
 
 const WEB: ConversationId = ChannelId.Web;
@@ -57,7 +59,7 @@ const SUBMITTED_MEMORY = 500;
 export interface WebTurnPipeline {
   ingest(
     candidate: InboundCandidate,
-    options?: { web?: WebTurnInput },
+    options?: { web?: WebTurnInput; audioPath?: string },
   ): { decision: TriggerDecision; done: Promise<void> };
   queuePositionFor(conversationId: ConversationId): number;
   queueDepth(): number;
@@ -76,6 +78,8 @@ export interface WebTurnDeps {
   /** The code request of a chat turn (absent when the daemon has no gate). */
   gate: WebGate | null;
   conversations: ConversationStateStore;
+  /** Where the attached files are kept (the turn reads photos from it and transcribes recordings from it). */
+  files: FileStore | null;
   clock: Clock;
   config: () => Pick<AssistantConfig, "webChannel" | "trigger">;
 }
@@ -160,8 +164,15 @@ export class WebTurn implements ChatTurnPort {
     if (prior) return prior;
     const config = this.deps.config();
     if (!config.webChannel.enabled) return refused("disabled");
-    const text = request.text;
-    if (text.trim() === "") return refused("empty");
+    const attached = this.resolveAttachments(request.attachments);
+    if (attached === null) return refused("empty");
+    // A recording is the request itself (its transcript); the other files travel next to the text.
+    const recording = attached.recording;
+    const text =
+      request.text.trim() === "" && attached.files.length > 0 && recording === null
+        ? t("agentRuntime.webTurn.attached.filesOnly")
+        : request.text;
+    if (text.trim() === "" && recording === null) return refused("empty");
     if (text.length > CHAT_LIMITS.textMax) return refused("too_large");
     const { pipeline } = this.deps;
     // A slash command also works while paused or waiting for the usage limit, and needs no room in the queue.
@@ -181,16 +192,31 @@ export class WebTurn implements ChatTurnPort {
       timestamp: Math.min(request.receivedAt, now),
       receivedAt: now,
       fromMe: true,
-      kind: "text",
-      text,
+      kind: recording ? "voice" : "text",
+      text: request.text.trim() === "" && recording ? null : text,
       forwarded: false,
       quotedMessageId: null,
-      media: null,
+      media: recording
+        ? {
+            mimetype: recording.ref.mime,
+            fileName: recording.ref.name,
+            sizeBytes: recording.ref.size,
+            durationSeconds: null,
+            localPath: recording.path,
+          }
+        : null,
       source: "web",
       conversationId: WEB,
     };
     const { decision, done } = pipeline.ingest(candidate, {
-      web: { turnId, subjectId: request.subjectId, quoted: request.quoted, pendingRefs: request.pendingRefs },
+      web: {
+        turnId,
+        subjectId: request.subjectId,
+        quoted: request.quoted,
+        pendingRefs: request.pendingRefs,
+        files: attached.files,
+      },
+      ...(recording ? { audioPath: recording.path } : {}),
     });
     done.catch(() => undefined);
     if (!decision.trigger) {
@@ -201,6 +227,34 @@ export class WebTurn implements ChatTurnPort {
       return refused(refusalOf(decision.reason));
     }
     return this.remember(request.messageId, { accepted: true, turnId, queuePosition });
+  }
+
+  /**
+   * The attached files as the turn uses them: the first recording (read from the store for transcription) and the
+   * other files with their paths. `null` when a file is not there (removed meanwhile): the request does not run on a ghost.
+   */
+  private resolveAttachments(
+    attachments: readonly FileRef[],
+  ): { recording: { ref: FileRef; path: string } | null; files: WebTurnFile[] } | null {
+    const store = this.deps.files;
+    let recording: { ref: FileRef; path: string } | null = null;
+    const files: WebTurnFile[] = [];
+    for (const ref of attachments) {
+      const path = store?.pathOf(ref.id) ?? null;
+      if (path === null) return null;
+      if (ref.kind === "audio" && recording === null) {
+        recording = { ref, path };
+        continue;
+      }
+      files.push({ id: ref.id, name: ref.name, kind: ref.kind, mime: ref.mime, size: ref.size, path });
+    }
+    return { recording, files };
+  }
+
+  /** The web turn a run answers while it runs, so the file tool delivers into the right turn. */
+  webTurnOfRun(runId: string): { turnId: string } | null {
+    const turn = this.deps.pipeline.webTurnOfRun(runId);
+    return turn !== null && turn.conversationId === WEB ? { turnId: turn.turnId } : null;
   }
 
   private remember(messageId: string, result: ChatSubmitResult): ChatSubmitResult {

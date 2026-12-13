@@ -15,8 +15,14 @@ export interface FileWriteRequest {
   /** Where the file came from. */
   origin: FileRef["origin"];
   conversationId: "web";
-  /** The largest size the writer accepts for this kind of file; the store stops reading above it. */
-  maxBytes: number;
+  /** The largest file the writer accepts, by the kind the store detects from the content. */
+  limits: FileSizeLimits;
+}
+
+/** Size limits by detected kind: images by `maxImageMb`, everything else (documents, audio, archives) by `maxDocumentMb`. */
+export interface FileSizeLimits {
+  imageBytes: number;
+  documentBytes: number;
 }
 
 /** A read of a stored file: the whole file or a byte range (inclusive start, exclusive end). */
@@ -65,7 +71,27 @@ export interface FileStore {
   touch(id: string, at: number): void;
   /** Deletes one file when nothing references it any more. Returns whether bytes were removed. */
   delete(id: string): Promise<boolean>;
+  /**
+   * The absolute path of the bytes of a stored file (or of the WhatsApp media a `wa:` id points at), for the code that
+   * must read them (the model's image block, the transcription, the document reader); `null` when the id is unknown or
+   * the bytes are gone. The path is never shown to the model or the browser.
+   */
+  pathOf(id: string): string | null;
   usage(): FileStoreUsage;
-  /** With `dryRun`, only counts. */
+  /** With `dryRun`, only counts. Files unused for the given time go; nothing else is ever removed. */
   cleanup(input: { olderThanDays: number; dryRun: boolean; now: number }): Promise<FileCleanupResult>;
+  /** The content hashes the index holds (with their size and extension), written next to a database backup. */
+  manifest(): FileManifestEntry[];
+  /**
+   * Checks every indexed file against the disk and marks the ones whose bytes are missing `available: false` (and the
+   * ones that came back `true`). Run after a restore; never deletes anything.
+   */
+  reconcile(): Promise<{ checked: number; missing: number }>;
+}
+
+/** One stored file in the manifest of a backup. */
+export interface FileManifestEntry {
+  hash: string;
+  size: number;
+  ext: string;
 }

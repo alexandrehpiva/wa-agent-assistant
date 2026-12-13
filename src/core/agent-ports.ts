@@ -1394,6 +1394,37 @@ export interface ModuleStreamRoute {
   open(ctx: ModuleStreamContext): ModuleStream | Promise<ModuleStream>;
 }
 
+/** What a blob route receives: the query, the id in the path (`/stream/<name>/<id>`), the byte range asked for and the body. */
+export interface ModuleBlobRequest {
+  query: URLSearchParams;
+  /** The part of the path after the route name, or `null` when there is none. */
+  id: string | null;
+  /** The raw `Range` header, or `null`. */
+  range: string | null;
+  /** The request body (`PUT`); empty for a `GET`. Read it to the end or stop reading and answer. */
+  body: AsyncIterable<Uint8Array>;
+  actor: ActorKind;
+  runId: string | null;
+  /** Aborts when the client goes away. */
+  signal: AbortSignal;
+}
+/** The answer of a `GET` blob route: a status, headers and the bytes, streamed. */
+export interface ModuleBlobResponse {
+  status: number;
+  headers: Readonly<Record<string, string>>;
+  body: AsyncIterable<Uint8Array> | null;
+}
+/**
+ * Binary routes beside `/rpc`, on the same socket: `PUT /stream/<name>?...` takes a body of any size, streamed, and
+ * answers with the usual `{ ok, data }` envelope; `GET /stream/<name>/<id>` answers with bytes. A refusal is a `WaError`
+ * (the usual error envelope). A route accepts only the actors it lists.
+ */
+export interface ModuleBlobRoute {
+  actors: ModuleRouteActors;
+  put?(request: ModuleBlobRequest): Promise<unknown>;
+  get?(request: ModuleBlobRequest): Promise<ModuleBlobResponse>;
+}
+
 /** Route `POST /admin/<name>`. Always requires the `cli` actor. */
 export interface ModuleAdminRoute {
   call(ctx: ModuleRpcContext): Promise<unknown>;
@@ -1436,6 +1467,8 @@ export interface AssistantModuleDescriptor<TCliRegistrar = unknown> {
   adminRoutes?: Readonly<Record<string, ModuleAdminRoute>>;
   /** Long-lived `GET /stream/<name>` routes (the chat event stream). */
   streamRoutes?: Readonly<Record<string, ModuleStreamRoute>>;
+  /** Binary `PUT`/`GET /stream/<name>` routes (the chat files). */
+  blobRoutes?: Readonly<Record<string, ModuleBlobRoute>>;
   mcpTools: readonly ModuleMcpTool[];
   cliCommands: readonly TCliRegistrar[];
 }

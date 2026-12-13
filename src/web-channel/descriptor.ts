@@ -1,24 +1,32 @@
 /**
  * The `web-channel` module: the `chat*` RPC routes and the `GET /stream/chat-events` stream that the panel calls to talk
- * to the assistant (spec 1.5). The panel acts as the command-line actor, and that is the only actor every route accepts:
- * the assistant, its sessions and the MCP clients are refused by the server before a route runs, and the module declares
- * no MCP tool, so the model has no way to even name one. The routes are late bound to the service the runtime builds
+ * to the assistant (spec 1.5). The panel acts as the command-line actor, and that is the only actor every `chat*` route
+ * accepts: the assistant, its sessions and the MCP clients are refused by the server before a route runs. The one route
+ * the assistant may call is `chatSendFile`, behind the tool `wa_chat_send_file`. The routes are late bound to the service the runtime builds
  * when it starts; without one they fail closed. Every output is read through the contract schema before it leaves, so
  * what the panel gets is exactly what the contract says.
  *
- * Reserved, not implemented here: the file routes (phase 5), the pin routes (phase 5) and the summary routes (phase 6).
- * `RESERVED_CHAT_RPC` keeps their names so nothing else takes them; a test fails if a contract method is neither served
- * nor reserved.
+ * The file routes (list, link, cleanup, the upload and download streams) and the pin routes are served here; the summary
+ * routes are reserved for phase 6. `RESERVED_CHAT_RPC` keeps their names so nothing else takes them; a test fails if a
+ * contract method is neither served nor reserved. The module declares one tool for the model, `wa_chat_send_file`, which
+ * only a turn of the chat may use.
  */
 import {
+  CHAT_LIMITS,
   CHAT_RPC,
   CHAT_RPC_INPUT_SCHEMAS,
   CHAT_RPC_OUTPUT_SCHEMAS,
   type ChatRpcMethod,
   chatEventsStreamQuerySchema,
 } from "@wa-agent/contracts";
-import type { z } from "zod";
-import type { AssistantModuleDescriptor, ModuleRpcRoute, ModuleStreamRoute } from "../core/agent-ports.js";
+import { z } from "zod";
+import type {
+  AssistantModuleDescriptor,
+  ModuleBlobRoute,
+  ModuleMcpTool,
+  ModuleRpcRoute,
+  ModuleStreamRoute,
+} from "../core/agent-ports.js";
 import { WaError } from "../core/types.js";
 import type { WebChannelService } from "./service.js";
 import { chatRefusal } from "./types.js";
@@ -43,11 +51,6 @@ export const WEB_CHANNEL_ACTORS = ["cli"] as const;
 
 /** Methods of the contract that this module reserves and does not serve yet. */
 export const RESERVED_CHAT_RPC: readonly ChatRpcMethod[] = [
-  CHAT_RPC.fileList,
-  CHAT_RPC.fileLink,
-  CHAT_RPC.fileCleanup,
-  CHAT_RPC.pin,
-  CHAT_RPC.unpin,
   CHAT_RPC.summaryGet,
   CHAT_RPC.summarySet,
   CHAT_RPC.summaryClear,
@@ -82,10 +85,56 @@ const rpcRoutes: Record<string, ModuleRpcRoute> = Object.fromEntries([
   served(CHAT_RPC.gateSubmit, (input) => service().submitGateCode(input)),
   served(CHAT_RPC.newConversation, () => service().newConversation()),
   served(CHAT_RPC.presence, (input) => service().presence(input)),
+  served(CHAT_RPC.pin, (input) => service().pin(input)),
+  served(CHAT_RPC.unpin, (input) => service().unpin(input)),
+  served(CHAT_RPC.fileList, (input) => service().fileList(input)),
+  served(CHAT_RPC.fileLink, (input) => service().fileLink(input)),
+  served(CHAT_RPC.fileCleanup, (input) => service().fileCleanup(input)),
 ]);
 
-/** Names of the RPC methods this module serves. */
+/** Names of the contract's RPC methods this module serves (the assistant-only `chatSendFile` is not one of them). */
 export const SERVED_CHAT_RPC: readonly string[] = Object.keys(rpcRoutes);
+
+/** The input of the tool the model uses to deliver a file to the chat. */
+export const sendFileInput = z.strictObject({
+  path: z
+    .string()
+    .min(1)
+    .max(4096)
+    .describe("Absolute path of a regular file inside the outbox folder (write it there first)."),
+  name: z
+    .string()
+    .min(1)
+    .max(CHAT_LIMITS.fileNameMax)
+    .optional()
+    .describe("The name the owner sees; default: the name of the file."),
+  caption: z.string().min(1).max(4000).optional().describe("A short line shown with the file."),
+});
+
+const SEND_FILE_RPC = "chatSendFile";
+rpcRoutes[SEND_FILE_RPC] = {
+  schema: sendFileInput,
+  actors: ["assistant"],
+  call: async (input, ctx) => service().sendFile(ctx.runId, sendFileInput.parse(input)),
+};
+
+const sendFileTool: ModuleMcpTool = {
+  name: "wa_chat_send_file",
+  title: "Deliver a file to the owner in the panel chat",
+  description:
+    "Deliver a file you made to the owner in the panel chat: it appears as a card with its name, size and a download button. Only for a turn of the panel chat (a request from WhatsApp is refused: use the WhatsApp tools there). The file must be a regular file inside the outbox folder; pass its absolute path. Returns the id of the stored file. It only reaches the owner's own panel.",
+  inputSchema: sendFileInput,
+  rpcMethod: SEND_FILE_RPC,
+  profiles: ["assistant"],
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+
+/** The binary routes of the chat files: `PUT /stream/chat-files` and `GET /stream/chat-files/<id>`. */
+const filesBlob: ModuleBlobRoute = {
+  actors: WEB_CHANNEL_ACTORS,
+  put: (request) => service().uploadFile(request),
+  get: (request) => service().downloadFile(request),
+};
 
 const eventsStream: ModuleStreamRoute = {
   actors: WEB_CHANNEL_ACTORS,
@@ -100,6 +149,7 @@ export const webChannelModule: AssistantModuleDescriptor = {
   name: "web-channel",
   rpcRoutes,
   streamRoutes: { "chat-events": eventsStream },
-  mcpTools: [],
+  blobRoutes: { "chat-files": filesBlob },
+  mcpTools: [sendFileTool],
   cliCommands: [],
 };

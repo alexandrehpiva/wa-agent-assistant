@@ -1,5 +1,5 @@
 /** Shared setup of the web channel tests: a real SQLite store in a temporary directory and a fake clock. */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatEventBody, ChatStreamLine } from "@wa-agent/contracts";
@@ -45,9 +45,11 @@ import type {
   ChatTurnRequest,
 } from "../../src/core/channel-ports.js";
 import { WebChannelAdapter } from "../../src/web-channel/adapter.js";
+import { FileLinks } from "../../src/web-channel/file-links.js";
+import { ChatFileStore } from "../../src/web-channel/files.js";
 import { ChatJournal } from "../../src/web-channel/journal.js";
 import { WebChannelService } from "../../src/web-channel/service.js";
-import type { WebChannelLogger } from "../../src/web-channel/types.js";
+import type { WebChannelConfig, WebChannelLogger } from "../../src/web-channel/types.js";
 
 export const IDLE_STATE: ChatPipelineState = {
   status: "ready",
@@ -127,7 +129,22 @@ export class FakeTurns implements ChatTurnPort {
     this.calls.push("setPresence");
     this.presence.push({ openTabs, at });
   }
+  /** The runs the test says belong to a turn of the chat, by run id. */
+  webRuns = new Map<string, string>();
+  webTurnOfRun(runId: string): { turnId: string } | null {
+    const turnId = this.webRuns.get(runId);
+    return turnId === undefined ? null : { turnId };
+  }
 }
+
+/** The settings of the chat the tests start from (the defaults of the product). */
+export const DEFAULT_WEB_CONFIG: WebChannelConfig = {
+  enabled: true,
+  maxImageMb: 10,
+  maxDocumentMb: 25,
+  fileQuotaGb: 5,
+  fileWarnPercent: 80,
+};
 
 export interface Assembled {
   clock: FakeClock;
@@ -136,14 +153,23 @@ export interface Assembled {
   adapter: WebChannelAdapter;
   service: WebChannelService;
   turns: FakeTurns;
-  config: { enabled: boolean };
+  config: WebChannelConfig;
+  files: ChatFileStore;
+  links: FileLinks;
+  outboxDir: string;
+  stateDir: string;
   logged: { level: string; obj: object }[];
 }
 
 /** The module's own pieces, wired as the runtime wires them, over a real database. */
-export function assemble(options: { enabled?: boolean; dir?: string } = {}): Assembled {
+export function assemble(
+  options: { enabled?: boolean; dir?: string; config?: Partial<WebChannelConfig> } = {},
+): Assembled {
   const clock = new FakeClock();
   const store = openStore(clock, options.dir);
+  const stateDir = tempDir();
+  const outboxDir = join(stateDir, "outbox");
+  mkdirSync(outboxDir, { recursive: true });
   const journal = new ChatJournal({ events: store.channelEvents, clock });
   const logged: { level: string; obj: object }[] = [];
   const logger: WebChannelLogger = {
@@ -152,8 +178,23 @@ export function assemble(options: { enabled?: boolean; dir?: string } = {}): Ass
   };
   const adapter = new WebChannelAdapter({ stores: store, journal, clock, logger });
   const turns = new FakeTurns();
-  const config = { enabled: options.enabled ?? true };
-  const service = new WebChannelService({
+  const config: WebChannelConfig = {
+    ...DEFAULT_WEB_CONFIG,
+    ...options.config,
+    enabled: options.enabled ?? options.config?.enabled ?? true,
+  };
+  const files = new ChatFileStore({
+    root: join(stateDir, "files"),
+    stores: store,
+    clock,
+    settings: () => config,
+    onQuotaWarning: (usage) => service.quotaWarning(usage.percent),
+  });
+  const links = new FileLinks(() => clock.now());
+  const service: WebChannelService = new WebChannelService({
+    files,
+    links,
+    outboxDir,
     stores: store,
     turns,
     adapter,
@@ -162,5 +203,18 @@ export function assemble(options: { enabled?: boolean; dir?: string } = {}): Ass
     clock,
     logger,
   });
-  return { clock, store, journal, adapter, service, turns, config, logged };
+  return {
+    clock,
+    store,
+    journal,
+    adapter,
+    service,
+    turns,
+    config,
+    files,
+    links,
+    outboxDir,
+    stateDir,
+    logged,
+  };
 }

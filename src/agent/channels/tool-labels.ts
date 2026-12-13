@@ -23,6 +23,7 @@ export const ToolFamily = {
   Routines: "routines",
   ProtectedAction: "protectedAction",
   Audio: "audio",
+  SendFile: "sendFile",
   WebSearch: "webSearch",
   ReadFiles: "readFiles",
   WriteFiles: "writeFiles",
@@ -34,6 +35,7 @@ export type ToolFamily = (typeof ToolFamily)[keyof typeof ToolFamily];
 
 /** The words of each family, as the catalog has them in the language in use. */
 const LABELS: Readonly<Record<ToolFamily, () => string>> = {
+  sendFile: () => t("agentRuntime.webTurn.tool.sendFile"),
   panelRead: () => t("agentRuntime.webTurn.tool.panelRead"),
   panelWrite: () => t("agentRuntime.webTurn.tool.panelWrite"),
   sendMessage: () => t("agentRuntime.webTurn.tool.sendMessage"),
@@ -94,6 +96,7 @@ const WA_PREFIX_FAMILY: readonly (readonly [prefix: string, family: ToolFamily])
   ["wa_daemon_restart", ToolFamily.ProtectedAction],
   ["wa_editor_quit_", ToolFamily.ProtectedAction],
   ["wa_speak", ToolFamily.Audio],
+  ["wa_chat_send_file", ToolFamily.SendFile],
   ["wa_transcribe_audio", ToolFamily.Audio],
   ["wa_list_", ToolFamily.ReadChats],
   ["wa_get_", ToolFamily.ReadChats],

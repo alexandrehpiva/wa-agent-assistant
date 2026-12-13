@@ -18,8 +18,8 @@ export interface WebChannelInstructions {
   hash: string;
 }
 
-/** The sections of the pack, in the order the model reads them. */
-export function webChannelInstructions(): WebChannelInstructions {
+/** The sections of the pack, in the order the model reads them. `outboxDir` is where the assistant writes files it delivers. */
+export function webChannelInstructions(options: { outboxDir: string }): WebChannelInstructions {
   const text = [
     t("webChannel.instructions.scope"),
     t("webChannel.instructions.format"),
@@ -27,6 +27,7 @@ export function webChannelInstructions(): WebChannelInstructions {
     t("webChannel.instructions.subject"),
     t("webChannel.instructions.pending"),
     t("webChannel.instructions.approvals"),
+    t("webChannel.instructions.files", { outbox: options.outboxDir }),
     t("webChannel.instructions.panelDuty"),
   ].join("\n");
   return { text, hash: createHash("sha256").update(text).digest("hex") };

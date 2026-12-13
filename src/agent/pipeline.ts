@@ -91,6 +91,7 @@ import {
   type SpokenPurpose,
   toolLabelOf,
   type WebContext,
+  type WebTurnFile,
   type WebTurnInput,
   WhatsAppAdapter,
 } from "./channels/index.js";
@@ -202,7 +203,7 @@ const PANEL_CLEAN_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind !== PanelToolKi
  * The panel write and control tools are outside too (`PANEL_CLEAN_TOOLS`), the panel reads are not.
  */
 const UNTAINTED_WA_TOOL = new RegExp(
-  `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|${PANEL_CLEAN_TOOLS.join("|")})$`,
+  `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|wa_chat_send_file|${PANEL_CLEAN_TOOLS.join("|")})$`,
 );
 /** Web turns remembered with the run that answered them (a bounded memory, oldest first out). */
 const WEB_TURN_MEMORY = 1000;
@@ -1286,6 +1287,8 @@ export class AgentPipeline {
         item.settle();
         return false;
       }
+      // A recording sent in the panel chat may carry a typed caption: the request is the caption and the transcript.
+      const caption = item.web ? item.text.trim() : "";
       item.text = result.text.trim();
       if (item.text === "") {
         this.finishRow(c, "failed", "empty");
@@ -1322,7 +1325,7 @@ export class AgentPipeline {
         item.settle();
         return false;
       }
-      item.text = fixed.text;
+      item.text = caption === "" ? fixed.text : `${caption}\n\n${fixed.text}`;
       if (fixed.text !== raw) item.rawTranscript = raw;
       this.recordVoiceTranscript(c, raw, fixed);
       if (this.codeRequestPending()) {
@@ -1331,7 +1334,15 @@ export class AgentPipeline {
         await this.refuseMediaWhileCodePending(c, options, item.settle);
         return false;
       }
-      if (this.deps.config().audio.echoTranscript) {
+      if (item.web) {
+        // The chat shows the transcript on the owner's own message instead of an echo line.
+        this.emitTurn(item.conversationId, {
+          kind: "transcript",
+          turnId: item.web.turnId,
+          messageId: c.messageId,
+          text: fixed.text,
+        });
+      } else if (this.deps.config().audio.echoTranscript) {
         // Each echo part records the originating note, so quoting one part reaches the whole note.
         await this.say(
           t("agentRuntime.pipeline.gotAudio", { text: item.text }),
@@ -2123,6 +2134,20 @@ export class AgentPipeline {
     const requestImage = new Map<string, { label: string } | { note: string }>();
     const labelOf = new Map<string, string>();
     for (const item of batch) {
+      const photos = (item.web?.files ?? []).filter((file) => file.kind === "image");
+      if (photos.length > 0) {
+        const labels: string[] = [];
+        for (const photo of photos) {
+          const loaded = await loadModelImage(photo.path, photo.mime);
+          if (!loaded.ok) {
+            requestImage.set(item.candidate.messageId, { note: loaded.reason });
+            continue;
+          }
+          images.push(loaded.image);
+          labels.push(t("agentRuntime.pipeline.imageLabel", { n: images.length }));
+        }
+        if (labels.length > 0) requestImage.set(item.candidate.messageId, { label: labels.join(", ") });
+      }
       if (item.origin !== "image") continue;
       const id = item.candidate.messageId;
       if (!item.attachmentPath) {
@@ -2571,12 +2596,14 @@ export class AgentPipeline {
   private webContextOf(batch: readonly WorkItem[]): WebContext {
     let subjectId: string | null = null;
     const refs = new Map<string, ChatSendPendingRef>();
+    const files = new Map<string, WebTurnFile>();
     for (const item of batch) {
       if (!item.web) continue;
       if (item.web.subjectId !== null) subjectId = item.web.subjectId;
       for (const ref of item.web.pendingRefs) refs.set(ref.eventId, ref);
+      for (const file of item.web.files) files.set(file.id, file);
     }
-    return { subjectId, pendingRefs: [...refs.values()] };
+    return { subjectId, pendingRefs: [...refs.values()], files: [...files.values()] };
   }
 
   /** The panel chat turn a run belongs to, while it runs: for approvals and code requests that must reach the same chat. */

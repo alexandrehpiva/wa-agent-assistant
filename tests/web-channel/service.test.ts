@@ -50,6 +50,11 @@ describe("the channel is off (AC-C-07)", () => {
       ["gate", () => a.service.submitGateCode({ gateId: "g", code: "123456" })],
       ["new", () => a.service.newConversation()],
       ["presence", () => a.service.presence({ openTabs: 1 })],
+      ["pin", () => a.service.pin({ messageId: "m" })],
+      ["unpin", () => a.service.unpin({ messageId: "m" })],
+      ["fileList", () => a.service.fileList({ direction: "received" })],
+      ["fileLink", () => a.service.fileLink({ fileId: "f" })],
+      ["fileCleanup", () => a.service.fileCleanup({ olderThanDays: 1, dryRun: true })],
       ["stream", () => a.service.openEventStream(0)],
     ];
     // Every served method is covered by this list: a new route must be added here.

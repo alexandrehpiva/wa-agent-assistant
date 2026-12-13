@@ -4,7 +4,7 @@
  * words to find out what the owner means; the model does that. Text a person wrote reaches the prompt neutralized, inside
  * a labeled block, and what someone other than the owner wrote is marked as data.
  */
-import type { ChatSendPendingRef, PendingDossier, QuotedText } from "@wa-agent/contracts";
+import type { ChatSendPendingRef, FileRef, PendingDossier, QuotedText } from "@wa-agent/contracts";
 import { clipWithMarker } from "../../core/text.js";
 import { t, tn } from "../../i18n/index.js";
 import { QUOTED_CHARS } from "../conversation/service.js";
@@ -66,12 +66,27 @@ export interface WebTurnInput {
   subjectId: string | null;
   quoted: QuotedText | null;
   pendingRefs: readonly ChatSendPendingRef[];
+  /** Files the owner attached (not audio: a recording becomes the request text), with where the store keeps them. */
+  files: readonly WebTurnFile[];
+}
+
+/** A file attached to a chat request, resolved by the turn port from the file store. */
+export interface WebTurnFile {
+  id: string;
+  name: string;
+  kind: FileRef["kind"];
+  mime: string;
+  size: number;
+  /** Where the store keeps the bytes; read only for photos, which go to the model like WhatsApp photos. */
+  path: string;
 }
 
 export interface WebContext {
   /** The subject open on the screen, or `null`. */
   subjectId: string | null;
   pendingRefs: readonly ChatSendPendingRef[];
+  /** Files attached to the requests of the turn. */
+  files?: readonly WebTurnFile[];
 }
 
 export interface WebContextBlocks {
@@ -240,6 +255,24 @@ export function buildWebContextBlocks(context: WebContext): WebContextBlocks {
         ...(hasDossier ? [t("agentRuntime.webTurn.context.dossier.rule")] : []),
         ...lines,
         "</referenced_pending>",
+      ].join("\n"),
+    );
+  }
+  const files = context.files ?? [];
+  if (files.length > 0) {
+    parts.push(
+      [
+        "<attached_files>",
+        t("agentRuntime.webTurn.attached.rule"),
+        ...files.map((file) =>
+          t("agentRuntime.webTurn.attached.line", {
+            name: oneLine(file.name, LABEL_CHARS),
+            id: neutralize(file.id),
+            kind: file.kind,
+            size: file.size,
+          }),
+        ),
+        "</attached_files>",
       ].join("\n"),
     );
   }

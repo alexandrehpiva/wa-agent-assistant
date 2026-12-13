@@ -2,6 +2,8 @@
 import {
   CHAT_RPC,
   type ChatApprovalDecideInput,
+  type ChatFileCleanupInput,
+  type ChatFileListInput,
   type ChatGateSubmitInput,
   type ChatHistoryInput,
   type ChatRpcMethod,
@@ -10,16 +12,26 @@ import {
   chatApprovalDecideOutputSchema,
   chatCancelOutputSchema,
   chatCommandsOutputSchema,
+  chatFileCleanupOutputSchema,
+  chatFileLinkOutputSchema,
+  chatFileListOutputSchema,
   chatGateSubmitOutputSchema,
   chatHistoryOutputSchema,
   chatNewConversationOutputSchema,
+  chatPinOutputSchema,
   chatPresenceOutputSchema,
   chatSearchOutputSchema,
   chatSendOutputSchema,
   chatStateOutputSchema,
 } from "@wa-agent/contracts";
 import type { z } from "zod";
-import type { ChatDaemonPort, ChatStreamHandle, ChatStreamListener } from "../contracts/chat.js";
+import type {
+  ChatDaemonPort,
+  ChatFileDownloadRequest,
+  ChatStreamHandle,
+  ChatStreamListener,
+} from "../contracts/chat.js";
+import { getChatFile, putChatFile } from "./chat-files-client.js";
 import { DEFAULT_STREAM_IDLE_MS, openChatEventStream } from "./chat-stream.js";
 import { callRpc } from "./rpc-transport.js";
 import { parseWire } from "./wire.js";
@@ -28,6 +40,8 @@ export interface SocketChatClientOptions {
   socketPath: string;
   /** Deadline for an ordinary call, in ms. */
   requestTimeoutMs?: number;
+  /** Inactivity deadline of a file upload or download, in ms (a large file keeps the socket busy, so it only needs to move). */
+  fileTimeoutMs?: number;
   /** How long the event stream may stay silent before it counts as dead, in ms. */
   streamIdleMs?: number;
 }
@@ -36,11 +50,13 @@ export class SocketChatClient implements ChatDaemonPort {
   private readonly socketPath: string;
   private readonly requestTimeoutMs: number;
   private readonly streamIdleMs: number;
+  private readonly fileTimeoutMs: number;
 
   constructor(options: SocketChatClientOptions) {
     this.socketPath = options.socketPath;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
     this.streamIdleMs = options.streamIdleMs ?? DEFAULT_STREAM_IDLE_MS;
+    this.fileTimeoutMs = options.fileTimeoutMs ?? 60_000;
   }
 
   /** One call, with the answer read against the contract schema of the method. */
@@ -93,6 +109,34 @@ export class SocketChatClient implements ChatDaemonPort {
 
   newConversation() {
     return this.call(CHAT_RPC.newConversation, chatNewConversationOutputSchema, {});
+  }
+
+  pin(messageId: string) {
+    return this.call(CHAT_RPC.pin, chatPinOutputSchema, { messageId });
+  }
+
+  unpin(messageId: string) {
+    return this.call(CHAT_RPC.unpin, chatPinOutputSchema, { messageId });
+  }
+
+  fileList(input: ChatFileListInput) {
+    return this.call(CHAT_RPC.fileList, chatFileListOutputSchema, input);
+  }
+
+  fileLink(fileId: string) {
+    return this.call(CHAT_RPC.fileLink, chatFileLinkOutputSchema, { fileId });
+  }
+
+  fileCleanup(input: ChatFileCleanupInput) {
+    return this.call(CHAT_RPC.fileCleanup, chatFileCleanupOutputSchema, input);
+  }
+
+  putFile(name: string, body: AsyncIterable<Uint8Array>) {
+    return putChatFile({ socketPath: this.socketPath, timeoutMs: this.fileTimeoutMs }, name, body);
+  }
+
+  getFile(input: ChatFileDownloadRequest) {
+    return getChatFile({ socketPath: this.socketPath, timeoutMs: this.fileTimeoutMs }, input);
   }
 
   async presence(openTabs: number): Promise<void> {

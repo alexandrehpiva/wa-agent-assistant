@@ -33,6 +33,11 @@ function hasAgentToken(request: FastifyRequest, agentToken: string): boolean {
   return token !== null && safeEqual(token, agentToken);
 }
 
+function hasLinkToken(request: FastifyRequest): boolean {
+  const token = (request.query as { token?: unknown } | undefined)?.token;
+  return typeof token === "string" && token !== "";
+}
+
 export function registerGuards(app: FastifyInstance, deps: GuardDeps): void {
   const remoteHosts = deps.remoteHosts ?? [];
   const hosts = allowedHosts(deps.port, remoteHosts);
@@ -52,6 +57,8 @@ export function registerGuards(app: FastifyInstance, deps: GuardDeps): void {
     let role: Role | null = null;
     if (ownerOk && access.includes("owner")) role = "owner";
     else if (agentOk && access.includes("agent")) role = "agent";
+    // A download link carries its own proof: the panel only checks that a token is there, the assistant checks the token.
+    else if (!ownerOk && !agentOk && access.includes("link") && hasLinkToken(request)) role = "link";
 
     if (role === null) {
       if (ownerOk || agentOk) throw new ActionError("forbidden", "This credential cannot use this route");

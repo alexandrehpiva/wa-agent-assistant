@@ -277,6 +277,17 @@ export const chatFilePutQuerySchema = z.strictObject({
   conversation: z.literal(WEB_CONVERSATION_ID).default(WEB_CONVERSATION_ID),
 });
 export type ChatFilePutQuery = z.infer<typeof chatFilePutQuerySchema>;
+/**
+ * `GET /stream/chat-files/<id>?token=&inline=`. The panel authenticates the owner itself and leaves `token` out; a
+ * download made with a link carries the token the assistant signed, which the assistant checks (one file, one
+ * conversation, five minutes). `inline=1` serves audio for the player; every other answer is an attachment.
+ */
+export const chatFileGetQuerySchema = z.strictObject({
+  token: z.string().min(1).optional(),
+  inline: z.enum(["1"]).optional(),
+});
+export type ChatFileGetQuery = z.infer<typeof chatFileGetQuerySchema>;
+
 export const chatFilePutOutputSchema = z.object({ file: fileRefSchema });
 export type ChatFilePutOutput = z.infer<typeof chatFilePutOutputSchema>;
 

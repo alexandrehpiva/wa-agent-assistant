@@ -1,7 +1,11 @@
 /** Chat routes (spec 2.1). Owner cookie only: the guard refuses the agent token, and a write also needs the Origin. */
+
 import {
   CHAT_ROUTES,
   chatApprovalDecisionBodySchema,
+  chatFileDownloadQuerySchema,
+  chatFilesCleanupBodySchema,
+  chatFilesQuerySchema,
   chatGateCodeBodySchema,
   chatIdSchema,
   chatMessagesPostBodySchema,
@@ -10,11 +14,18 @@ import {
 } from "@wa-agent/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { ChatActions } from "../../actions/index.js";
+import { ActionError, type ChatActions } from "../../actions/index.js";
+import { boundaryOf, fileNameOf, MultipartError, MultipartReader, streamedBody } from "../multipart.js";
 
 const OWNER_ONLY = { config: { access: ["owner"] as const } };
 const idParams = z.object({ id: chatIdSchema });
 const HTTP_ACCEPTED = 202;
+const HTTP_CREATED = 201;
+/** The owner cookie, or a link token the assistant checks (a download opened by a link has no cookie). */
+const OWNER_OR_LINK = { config: { access: ["owner", "link"] as const } };
+
+/** The most of an upload the panel reads after it already refused it; a body that goes on past it is cut. */
+const MAX_DISCARD_BYTES = 80 * 1024 * 1024;
 
 export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   app.post(CHAT_ROUTES.messagesPost.path, OWNER_ONLY, async (request, reply) => {
@@ -51,4 +62,72 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   });
 
   app.post(CHAT_ROUTES.newConversation.path, OWNER_ONLY, async () => actions.newConversation());
+
+  app.post(CHAT_ROUTES.pin.path, OWNER_ONLY, async (request) =>
+    actions.pin(idParams.parse(request.params).id),
+  );
+  app.delete(CHAT_ROUTES.unpin.path, OWNER_ONLY, async (request) =>
+    actions.unpin(idParams.parse(request.params).id),
+  );
+
+  // The upload is read from the raw request and handed on as it arrives: no byte of the file is kept here.
+  app.post(CHAT_ROUTES.filesPost.path, OWNER_ONLY, async (request, reply) => {
+    const boundary = boundaryOf(request.headers["content-type"]);
+    if (boundary === null) throw new ActionError("invalid_input", "The upload must be multipart/form-data");
+    const body = streamedBody(request.raw, MAX_DISCARD_BYTES);
+    const reader = new MultipartReader(body.iterable, boundary);
+    try {
+      let stored: Awaited<ReturnType<ChatActions["uploadFile"]>> | null = null;
+      for (let headers = await reader.nextPart(); headers !== null; headers = await reader.nextPart()) {
+        const name = fileNameOf(headers);
+        if (name === null) {
+          // A field that is not a file is read and dropped.
+          for await (const _chunk of reader.body()) void _chunk;
+          continue;
+        }
+        if (stored !== null) throw new ActionError("invalid_input", "One file per request");
+        stored = await actions.uploadFile(name, reader.body());
+      }
+      if (stored === null) throw new ActionError("invalid_input", "The request has no file");
+      reply.code(HTTP_CREATED);
+      return { file: stored };
+    } catch (error) {
+      // The browser may still be sending: the rest is read and dropped so it can finish and read the answer.
+      body.discard();
+      if (error instanceof MultipartError) throw new ActionError("invalid_input", "The upload is damaged");
+      throw error;
+    }
+  });
+
+  app.get(CHAT_ROUTES.filesGet.path, OWNER_ONLY, async (request) =>
+    actions.listFiles(chatFilesQuerySchema.parse(request.query)),
+  );
+
+  app.get(CHAT_ROUTES.fileLink.path, OWNER_ONLY, async (request) =>
+    actions.fileLink(idParams.parse(request.params).id),
+  );
+
+  app.post(CHAT_ROUTES.filesCleanup.path, OWNER_ONLY, async (request) =>
+    actions.cleanupFiles(chatFilesCleanupBodySchema.parse(request.body)),
+  );
+
+  app.get(CHAT_ROUTES.fileGet.path, OWNER_OR_LINK, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const query = chatFileDownloadQuerySchema.parse(request.query);
+    const range = request.headers.range;
+    const download = await actions.downloadFile({
+      id,
+      ...(range === undefined ? {} : { range }),
+      // The owner is known by the cookie; the token is for the browser that has none.
+      ...(request.role === "link" && query.token !== undefined ? { token: query.token } : {}),
+      ...(query.inline === "1" ? { inline: true } : {}),
+    });
+    reply.code(download.status);
+    for (const [name, value] of Object.entries(download.headers)) reply.header(name, value);
+    // Whatever the assistant said, the panel never lets a file be rendered: an attachment, never sniffed.
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("cache-control", "no-store");
+    request.raw.once("close", () => download.body.destroy());
+    return reply.send(download.body);
+  });
 }
