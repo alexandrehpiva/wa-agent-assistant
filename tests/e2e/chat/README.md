@@ -18,6 +18,7 @@ Only the model and WhatsApp are replaced:
 | `stream.e2e.test.ts`    | AC-C-05, 15, 16, 20, 21, 23 and the scope of Stop                                                         |
 | `approvals.e2e.test.ts` | AC-C-17, 18, 19                                                                                           |
 | `security.e2e.test.ts`  | AC-C-07, 14, 24 and turning the chat on                                                                   |
+| `files.e2e.test.ts`     | AC-C-29 to 34, 40 to 42: upload, files in the turn, download and link, refused type, quote, pins          |
 
 ## Running
 

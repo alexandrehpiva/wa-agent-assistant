@@ -3,7 +3,13 @@
  * routes under `/api/chat/*`, and a reader of the `/api/stream` event stream that can be cut and resumed with
  * `Last-Event-ID`, as a browser does by itself when the network drops.
  */
-import { type ChatEvent, ChatEventType, type ChatSseData, chatSseDataSchema } from "@wa-agent/contracts";
+import {
+  type ChatEvent,
+  ChatEventType,
+  type ChatSseData,
+  chatSseDataSchema,
+  type FileRef,
+} from "@wa-agent/contracts";
 import type { Panel } from "./stack.js";
 
 export interface HttpAnswer<T = unknown> {
@@ -77,6 +83,37 @@ export class PanelClient {
     return this.call<{ result: string; attemptsLeft: number }>("POST", `/api/chat/gates/${gateId}/code`, {
       code,
     });
+  }
+  /** Uploads one file the way the browser does: multipart, one `file` part. */
+  async upload(name: string, content: Uint8Array): Promise<HttpAnswer<{ file: FileRef }>> {
+    const form = new FormData();
+    form.append("file", new Blob([Buffer.from(content)]), name);
+    const response = await fetch(`${this.panel.url}/api/chat/files`, {
+      method: "POST",
+      headers: { cookie: this.panel.cookie, origin: this.panel.url },
+      body: form,
+    });
+    return { status: response.status, body: (await response.json()) as { file: FileRef } };
+  }
+  /** The bytes of a file, as a link or the owner's cookie would fetch them. */
+  async download(path: string, headers: Record<string, string> = {}) {
+    const response = await fetch(`${this.panel.url}${path}`, {
+      headers: { cookie: this.panel.cookie, ...headers },
+    });
+    return {
+      status: response.status,
+      headers: response.headers,
+      bytes: new Uint8Array(await response.arrayBuffer()),
+    };
+  }
+  link(id: string) {
+    return this.call<{ url: string; expiresAt: number }>("GET", `/api/chat/files/${id}/link`);
+  }
+  pin(messageId: string) {
+    return this.call<{ pins: { messageId: string }[] }>("POST", `/api/chat/messages/${messageId}/pin`, {});
+  }
+  unpin(messageId: string) {
+    return this.call<{ pins: { messageId: string }[] }>("DELETE", `/api/chat/messages/${messageId}/pin`);
   }
   /** A write with a header set by the test (an Origin that is not the panel's, or none). */
   raw(method: string, path: string, body: unknown, headers: Record<string, string>) {
