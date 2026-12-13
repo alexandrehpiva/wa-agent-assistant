@@ -1,7 +1,7 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
 import { ActionError } from "../../contracts/errors.js";
 import { noChange, notFound } from "../errors.js";
-import { assertUnlocked } from "../guards.js";
+import { assertUnlocked, titleAuthorOf } from "../guards.js";
 import type { StepHandler, StepInput } from "../types.js";
 
 /** Sets the title of the pending item of an event. S-06: refused when the event's subject is locked. */
@@ -25,8 +25,11 @@ export const pendingRename: StepHandler<StepInput<"pending_rename">> = async (co
     op: ChangeOp.PendingRename,
     target: { kind: ChangeTargetKind.Event, id: event.id },
     fields: ["pendingTitle"],
-    before: { pendingTitle: event.pending.title },
-    after: { pendingTitle: input.title },
+    before: {
+      pendingTitle: event.pending.title,
+      titleBy: titleAuthorOf({ ...event.pending, createdBy: event.createdBy }),
+    },
+    after: { pendingTitle: input.title, titleBy: context.actor },
     subjectIds,
     groupIds: [],
     affectedEventIds: [event.id],

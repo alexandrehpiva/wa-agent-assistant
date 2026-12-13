@@ -21,7 +21,7 @@ export function changeOf(data: OrganizeData, env: StepEnv, draft: ChangeDraft): 
     affectedEventCount: draft.affectedEventCount ?? affected.length,
     batchId: env.batchId,
     causedBy: draft.causedBy ?? null,
-    undoOf: null,
+    undoOf: draft.undoOf ?? null,
     undoneBy: null,
     proposalId: env.proposalId,
     at: env.now(),

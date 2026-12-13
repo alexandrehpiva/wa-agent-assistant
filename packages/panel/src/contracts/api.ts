@@ -42,6 +42,7 @@ export type {
 export {
   agentEventBodySchema,
   askBodySchema,
+  batchBodySchema,
   changesQuerySchema,
   compareQuerySchema,
   eventFilterSchema,
@@ -52,10 +53,14 @@ export {
   groupsQuerySchema,
   organizeStepBodySchemas,
   PANEL_ERROR_CODES as API_ERROR_CODES,
+  proposalApplyBodySchema,
+  proposalsQuerySchema,
+  proposeInputSchema,
   STREAM_EVENT,
   similarQuerySchema,
   subjectPatchSchema,
   subjectsQuerySchema,
+  undoBodySchema,
   viewBodySchema,
   viewUpdateSchema,
 } from "@wa-agent/contracts";

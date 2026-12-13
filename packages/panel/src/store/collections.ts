@@ -6,6 +6,7 @@ import {
   type EventDocument,
   type GroupDocument,
   type OutgoingDocument,
+  type ProposalDocument,
   type SubjectDocument,
   type ViewDocument,
 } from "./documents.js";
@@ -51,6 +52,7 @@ export interface Collections {
   outgoing: Collection<OutgoingDocument>;
   groups: Collection<GroupDocument>;
   changes: Collection<ChangeDocument>;
+  proposals: Collection<ProposalDocument>;
   ingestState: Collection<IngestStateDocument>;
   settings: Collection<SettingsDocument>;
   settingsChanges: Collection<SettingChangeDocument>;
@@ -66,6 +68,7 @@ export function collectionsOf(db: Db): Collections {
     outgoing: db.collection<OutgoingDocument>(COLLECTIONS.outgoing),
     groups: db.collection<GroupDocument>(COLLECTIONS.groups),
     changes: db.collection<ChangeDocument>(COLLECTIONS.changes),
+    proposals: db.collection<ProposalDocument>(COLLECTIONS.proposals),
     ingestState: db.collection<IngestStateDocument>(COLLECTIONS.ingestState),
     settings: db.collection<SettingsDocument>(COLLECTIONS.settings),
     settingsChanges: db.collection<SettingChangeDocument>(COLLECTIONS.settingsChanges),

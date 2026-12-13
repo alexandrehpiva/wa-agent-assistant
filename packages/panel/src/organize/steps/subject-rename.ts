@@ -1,5 +1,6 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
 import { noChange } from "../errors.js";
+import { titleAuthorOf } from "../guards.js";
 import type { StepHandler, StepInput } from "../types.js";
 import { loadWritableSubject, writeSubject } from "./subject-common.js";
 
@@ -15,7 +16,8 @@ export const subjectRename: StepHandler<StepInput<"subject_rename">> = async (
     subject,
     patch: { title: input.title, titleBy: context.actor },
     fields: ["title"],
-    before: { title: subject.title },
-    after: { title: input.title },
+    // `titleBy` rides along so that an undo gives the title back with its author.
+    before: { title: subject.title, titleBy: titleAuthorOf(subject) },
+    after: { title: input.title, titleBy: context.actor },
   });
 };

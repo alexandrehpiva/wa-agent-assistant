@@ -1,7 +1,7 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
 import type { GroupPatch } from "../../contracts/organize.js";
 import { noChange } from "../errors.js";
-import { assertExpectedVersion, assertUnlocked } from "../guards.js";
+import { assertExpectedVersion, assertUnlocked, titleAuthorOf } from "../guards.js";
 import { requireGroup } from "../load.js";
 import type { StepHandler, StepInput } from "../types.js";
 
@@ -22,8 +22,15 @@ export const groupEdit: StepHandler<StepInput<"group_edit">> = async (context, i
     op: ChangeOp.GroupEdit,
     target: { kind: ChangeTargetKind.Group, id: group.id },
     fields: [input.field],
-    before: { [input.field]: current },
-    after: { [input.field]: input.value },
+    // For a title, `titleBy` rides along so that an undo gives the title back with its author.
+    before: {
+      [input.field]: current,
+      ...(input.field === "title" ? { titleBy: titleAuthorOf(group) } : {}),
+    },
+    after: {
+      [input.field]: input.value,
+      ...(input.field === "title" ? { titleBy: context.actor } : {}),
+    },
     subjectIds: [],
     groupIds: [group.id],
   });

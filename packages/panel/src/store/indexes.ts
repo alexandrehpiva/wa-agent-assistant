@@ -21,6 +21,13 @@ export async function ensureIndexes(collections: Collections): Promise<void> {
       { partialFilterExpression: { batchId: { $type: "string" } } },
     ),
     collections.changes.createIndex({ actor: 1, at: -1 }),
+    collections.changes.createIndex({ "target.kind": 1, "target.id": 1, at: 1 }),
+    collections.changes.createIndex({ affectedEventIds: 1, at: 1 }),
+    collections.changes.createIndex(
+      { causedBy: 1 },
+      { partialFilterExpression: { causedBy: { $type: "string" } } },
+    ),
+    collections.proposals.createIndex({ state: 1, createdAt: -1 }),
     collections.settingsChanges.createIndex({ at: -1 }),
     collections.settingsChanges.createIndex({ scope: 1, at: -1 }),
     collections.classifierCorrections.createIndex({ "turnWindow.to": 1 }),

@@ -5,6 +5,8 @@ import { sessionOptions } from "./versioning.js";
 
 /** The guard document every counting transaction writes (S-09). */
 export const AGENT_STEPS_GUARD = "agent-steps";
+/** The guard document every transaction that creates a proposal writes (the limit of pending proposals). */
+export const PROPOSALS_GUARD = "proposals";
 
 /**
  * Writes that exist only to make transactions conflict (see `GuardStore`). `touchEpoch` is a hidden counter on the
@@ -23,6 +25,10 @@ export function createGuardStore(collections: Collections, session: ClientSessio
         { $inc: { count: 1 } },
         { upsert: true, ...options },
       );
+    },
+
+    async serializeProposals() {
+      await guards.updateOne({ _id: PROPOSALS_GUARD }, { $inc: { count: 1 } }, { upsert: true, ...options });
     },
 
     async touchSubject(id) {

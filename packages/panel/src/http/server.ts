@@ -11,6 +11,7 @@ import { groupRoutes } from "./routes/groups.js";
 import { healthRoutes } from "./routes/health.js";
 import { organizeRoutes } from "./routes/organize.js";
 import { organizeReadRoutes } from "./routes/organize-reads.js";
+import { proposalRoutes } from "./routes/proposals.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { DEFAULT_HEARTBEAT_MS, streamRoutes } from "./routes/stream.js";
 import { subjectRoutes } from "./routes/subjects.js";
@@ -70,6 +71,7 @@ export async function buildServer(deps: HttpDeps): Promise<FastifyInstance> {
   groupRoutes(app, deps.actions);
   organizeRoutes(app, deps.actions);
   organizeReadRoutes(app, deps.actions);
+  proposalRoutes(app, deps.actions);
   eventRoutes(app, deps.actions);
   assistantRoutes(app, deps.actions);
   agentRoutes(app, deps.actions);
