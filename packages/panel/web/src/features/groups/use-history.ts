@@ -8,7 +8,11 @@ import { EMPTY_TITLES, loadTitles, type TitleLookup } from "./titles.js";
 
 export const HISTORY_PAGE = 50;
 
-export type HistoryScope = { kind: "subject"; id: string } | { kind: "group"; id: string };
+export type HistoryScope =
+  | { kind: "subject"; id: string }
+  | { kind: "group"; id: string }
+  /** Every change of one set of changes made together (the batch id). */
+  | { kind: "batch"; id: string };
 
 /** The newest changes touching a subject or a folder, undone ones included. */
 export function useChanges(scope: HistoryScope, limit: number) {
@@ -16,7 +20,11 @@ export function useChanges(scope: HistoryScope, limit: number) {
   const fetcher = useCallback(
     () =>
       api.listChanges({
-        ...(scope.kind === "subject" ? { subjectId: scope.id } : { groupId: scope.id }),
+        ...(scope.kind === "subject"
+          ? { subjectId: scope.id }
+          : scope.kind === "group"
+            ? { groupId: scope.id }
+            : { batchId: scope.id }),
         limit,
         includeUndone: true,
       }),
@@ -54,4 +62,42 @@ export function useTitles(changes: readonly ChangeView[] | undefined): TitleLook
   }, [api, cache, changes]);
 
   return titles;
+}
+
+const NO_CHANGES: readonly ChangeView[] = [];
+
+/**
+ * Changes read by id: the ones that block an undo but are not on the list being shown (a set of changes made
+ * together reaches into other subjects, so its blockers need not be in this history). Asked for once per id.
+ */
+export function useChangesById(ids: readonly string[]): { changes: readonly ChangeView[]; loading: boolean } {
+  const api = useApi();
+  const key = ids.join("|");
+  const [found, setFound] = useState<{ key: string; changes: readonly ChangeView[] }>({
+    key: "",
+    changes: NO_CHANGES,
+  });
+
+  useEffect(() => {
+    if (key === "") return;
+    let current = true;
+    void Promise.all(
+      key.split("|").map(async (id) => {
+        try {
+          return await api.listChanges({ changeId: id, includeUndone: true, limit: 1 });
+        } catch {
+          return [];
+        }
+      }),
+    ).then((lists) => {
+      if (current) setFound({ key, changes: lists.flat() });
+    });
+    return () => {
+      current = false;
+    };
+  }, [api, key]);
+
+  return key === ""
+    ? { changes: NO_CHANGES, loading: false }
+    : { changes: found.changes, loading: found.key !== key };
 }

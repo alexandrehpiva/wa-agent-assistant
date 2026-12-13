@@ -20,15 +20,18 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   PanelErrorCode.NotFound,
   PanelErrorCode.UndoBlocked,
   PanelErrorCode.RuleViolation,
+  PanelErrorCode.ProposalStale,
 ]);
 
 export const leavesScreenStale = (error: unknown): boolean =>
   error instanceof ApiRequestError && STALE_CODES.has(error.code);
 
-/** The message the owner reads for a failed write. It is product text: the code and the server message never show. */
-export function organizeErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiRequestError)) return messages.generic;
-  switch (error.code) {
+/**
+ * The message for an error code and its details: what a failed write answers, and what a refused step of a preview
+ * carries. Product text only: the code and the server message never show.
+ */
+export function messageForCode(code: string, details: Readonly<Record<string, unknown>>): string {
+  switch (code) {
     case NETWORK_ERROR:
       return messages.network;
     case PanelErrorCode.NotFound:
@@ -45,11 +48,19 @@ export function organizeErrorMessage(error: unknown): string {
       return messages.invalidInput;
     case PanelErrorCode.UndoBlocked:
       return messages.undoBlocked;
+    case PanelErrorCode.ProposalStale:
+      return messages.proposalStale;
     case PanelErrorCode.RuleViolation: {
-      const rule = error.details.rule;
+      const rule = details.rule;
       return (typeof rule === "string" ? RULE_MESSAGES[rule] : undefined) ?? messages.rule;
     }
     default:
       return messages.generic;
   }
+}
+
+/** The message the owner reads for a failed write. */
+export function organizeErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiRequestError)) return messages.generic;
+  return messageForCode(error.code, error.details);
 }

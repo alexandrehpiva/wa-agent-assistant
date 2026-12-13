@@ -171,9 +171,11 @@ describe("history of a subject", () => {
     expect(
       await within(dialog).findByText("colocou “Reforma da cozinha” na pasta “Projeto Atlas”"),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("Parte de um lote: desfazer desfaz o lote inteiro.")).toBeInTheDocument();
-    expect(within(dialog).getAllByRole("button", { name: "Desfazer o lote" })).toHaveLength(1);
-    await user.click(within(dialog).getByRole("button", { name: "Desfazer o lote" }));
+    expect(
+      within(dialog).getByText("Parte de um conjunto de 2 alterações: desfazer volta todas de uma vez."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: "Desfazer tudo" })).toHaveLength(1);
+    await user.click(within(dialog).getByRole("button", { name: "Desfazer tudo" }));
 
     const undo = fake.calls.find(
       (c) =>
@@ -240,5 +242,137 @@ describe("history of a folder", () => {
     ).toBeInTheDocument();
     const request = fake.calls.find((c) => c.url.pathname === "/api/changes");
     expect(request?.url.searchParams.get("groupId")).toBe("g-atlas");
+  });
+});
+
+describe("undoing a whole set of changes made together", () => {
+  const batchChange = (id: string, op: ChangeView["op"], extra: Partial<ChangeView> = {}) =>
+    makeChange({
+      id,
+      op,
+      actor: "assistant",
+      reason: "Mesmo assunto criado duas vezes",
+      target: kitchenTarget,
+      batchId: "b-merge",
+      ...extra,
+    });
+  const mergeBatch = [
+    batchChange("bm1", "events_move", { target: { kind: "subject", id: "s-trip" }, affectedEventCount: 3 }),
+    batchChange("bm2", "subject_redirect", {
+      fields: ["state", "mergedInto"],
+      before: { state: "open" },
+      after: { state: "merged", mergedInto: "s-trip" },
+    }),
+  ];
+  const laterRename = makeChange({
+    id: "later1",
+    op: "subject_rename",
+    actor: "owner",
+    target: { kind: "subject", id: "s-trip" },
+    fields: ["title"],
+    before: { title: "Viagem" },
+    after: { title: "Viagem de fim de ano" },
+    at: minutesAgo(1),
+  });
+  const blocker = {
+    changeId: "later1",
+    op: "subject_rename",
+    targetKind: "subject",
+    targetId: "s-trip",
+  } as const;
+
+  /** The history of the source lists only the batch; the blocking change belongs to the destination's history. */
+  function listOnlyTheBatch(server: ReturnType<typeof organizationServer>) {
+    server.routes["GET /api/changes"] = ({ url }) => {
+      const changeId = url.searchParams.get("changeId");
+      return json({ changes: changeId ? [laterRename].filter((c) => c.id === changeId) : mergeBatch });
+    };
+  }
+
+  it("Given a merge by the assistant, When the history opens, Then one card names the merge and one button undoes it all", async () => {
+    const { dialog } = await openHistory(mergeBatch);
+
+    expect(
+      await within(dialog).findByText("mesclou “Reforma da cozinha” em “Viagem de fim de ano”"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Parte de um conjunto de 2 alterações: desfazer volta todas de uma vez."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: "Desfazer tudo" })).toHaveLength(1);
+    expect(dialog.textContent).not.toMatch(/lote|dryRun|batch/i);
+  });
+
+  it("Given a later change that blocks the whole set, When the history opens, Then the card names that change even if it is in another subject's history (AC-O-52 for the batch)", async () => {
+    const { dialog, fake } = await openHistory(mergeBatch, (server) => {
+      server.state.undoPreviews["batch:b-merge"] = { ok: false, blockedBy: [blocker] };
+      listOnlyTheBatch(server);
+    });
+
+    expect(await within(dialog).findByText("Ainda não dá para desfazer.")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Você renomeou o assunto “Viagem” para “Viagem de fim de ano”"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Desfazer tudo" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Ir para essa alteração" })).not.toBeInTheDocument();
+    expect(fake.calls.some((c) => c.url.searchParams.get("changeId") === "later1")).toBe(true);
+  });
+
+  it("Given the undo of the set is refused as blocked, When the owner presses Desfazer tudo, Then the message explains and the card shows what blocks it", async () => {
+    const { dialog, user, fake, server } = await openHistory(mergeBatch, listOnlyTheBatch);
+    fake.setRoute("POST /api/organize/undo", ({ body }) => {
+      if ((body as { dryRun?: boolean }).dryRun) {
+        return json(server.state.undoPreviews["batch:b-merge"] ?? { ok: true, blockedBy: [] });
+      }
+      server.state.undoPreviews["batch:b-merge"] = { ok: false, blockedBy: [blocker] };
+      return json({ error: { code: "undo_blocked", message: "x", details: { blockedBy: [blocker] } } }, 409);
+    });
+
+    await user.click(await within(dialog).findByRole("button", { name: "Desfazer tudo" }));
+
+    expect(
+      await within(dialog).findByText(/Ainda não dá para desfazer: há uma alteração posterior/),
+    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("Ainda não dá para desfazer.")).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Você renomeou o assunto “Viagem”/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "rate_limited",
+      429,
+      { limit: 60, windowSec: 3600, retryAfterSec: 9 },
+      "Muitas alterações em pouco tempo. Tente de novo em instantes.",
+    ],
+    [
+      "locked",
+      409,
+      { targetKind: "subject", targetId: "s-kitchen" },
+      "Está travado: só você pode alterar. Destrave antes de pedir ao assistente.",
+    ],
+  ])(
+    "Given the undo of the set fails with %s, When Desfazer tudo is pressed, Then an alert gives the reason in plain words",
+    async (code, status, details, message) => {
+      const { dialog, user, fake } = await openHistory(mergeBatch);
+      fake.setRoute("POST /api/organize/undo", ({ body }) =>
+        (body as { dryRun?: boolean }).dryRun
+          ? json({ ok: true, blockedBy: [] })
+          : { status, json: { error: { code, message: "x", details } } },
+      );
+
+      await user.click(await within(dialog).findByRole("button", { name: "Desfazer tudo" }));
+
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    },
+  );
+
+  it("Given the set was undone, When the history opens, Then the card says so and offers no button", async () => {
+    const undone = mergeBatch.map((change) => ({ ...change, undone: true, undoneBy: "u1" }));
+    const { dialog } = await openHistory(undone);
+
+    const badge = await within(dialog).findByText("Desfeita", { selector: ".badge" });
+
+    expect(
+      within(badge.closest(".change-card") as HTMLElement).queryByRole("button", { name: "Desfazer tudo" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -32,7 +32,12 @@ export function HistoryDialog({ scope, name, onClose }: Props) {
     return card !== null;
   }
 
-  const title = scope.kind === "subject" ? text.subjectTitle(name) : text.folderTitle(name);
+  const title =
+    scope.kind === "subject"
+      ? text.subjectTitle(name)
+      : scope.kind === "group"
+        ? text.folderTitle(name)
+        : text.batchTitle(name);
   return (
     <Dialog title={title} onClose={onClose}>
       {loading ? <LoadingLine label={text.loading} /> : null}

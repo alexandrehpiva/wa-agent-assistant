@@ -6,6 +6,7 @@ import { useQuery } from "../../data/use-query.js";
 import { t } from "../../i18n/pt-BR.js";
 import { formatRelative } from "../../i18n/time.js";
 import { HEALTH_HREF, SETTINGS_HREF, useRoute } from "../../routes.js";
+import { ProposalsLink } from "../proposals/ProposalsLink.js";
 
 const HEALTH_POLL_MS = 30_000;
 
@@ -101,6 +102,7 @@ export function StatusBar() {
           </svg>
           <span className="sr-only">{t.settings.open}</span>
         </a>
+        <ProposalsLink />
         <a className="status-link" href={HEALTH_HREF}>
           {t.duty.linkLabel}
         </a>

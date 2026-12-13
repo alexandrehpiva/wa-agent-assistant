@@ -36,51 +36,78 @@ export function referencedIds(changes: readonly ChangeView[]): { subjectIds: str
   return { subjectIds: [...subjectIds], groupIds: [...groupIds] };
 }
 
-function fromCache(cache: QueryCache): { subjects: Map<string, string>; groups: Map<string, string> } {
-  const subjects = new Map<string, string>();
-  const groups = new Map<string, string>();
+/** What the screen knows about a subject or a folder it was asked to name: the title, and whether the owner locked it. */
+export interface EntityInfo {
+  title: string;
+  locked: boolean;
+  /** For a subject, the folder it is in. */
+  groupId: string | null;
+}
+
+/** Like `TitleLookup`, with the lock and the folder of each one: the suggestions mark the steps that touch a locked one. */
+export interface EntityLookup {
+  subject(id: string | null | undefined): EntityInfo | null;
+  group(id: string | null | undefined): EntityInfo | null;
+}
+
+function fromCache(cache: QueryCache): {
+  subjects: Map<string, EntityInfo>;
+  groups: Map<string, EntityInfo>;
+} {
+  const subjects = new Map<string, EntityInfo>();
+  const groups = new Map<string, EntityInfo>();
   for (const state of ["open", "closed"] as const) {
     for (const subject of cache.getState<Subject[]>(queryKeys.subjects(state)).data ?? []) {
-      subjects.set(subject.id, subject.title);
+      subjects.set(subject.id, { title: subject.title, locked: subject.locked, groupId: subject.groupId });
     }
   }
   for (const state of ["active", "archived"] as const) {
     for (const group of cache.getState<GroupView[]>(queryKeys.groups(state)).data ?? []) {
-      groups.set(group.id, group.title);
+      groups.set(group.id, { title: group.title, locked: group.locked, groupId: null });
     }
   }
   return { subjects, groups };
 }
 
 /**
- * Finds the titles of the subjects and folders a list of changes mentions: first in what the screen already holds,
- * then one read per missing subject and one per folder state. A title that cannot be found stays `null` and the
- * sentence uses a neutral name.
+ * Finds the subjects and folders by id: first in what the screen already holds, then one read per missing subject and
+ * one per folder state. What cannot be found stays `null` and the sentence uses a neutral name. With
+ * `withSubjectFolders` the folders of the subjects found are looked up too.
  */
-export async function loadTitles(
+export async function loadEntities(
   api: ApiClient,
   cache: QueryCache,
-  changes: readonly ChangeView[],
-): Promise<TitleLookup> {
-  const { subjectIds, groupIds } = referencedIds(changes);
+  ids: { subjectIds: readonly string[]; groupIds: readonly string[] },
+  withSubjectFolders = false,
+): Promise<EntityLookup> {
   const known = fromCache(cache);
 
   await Promise.all(
-    subjectIds
+    ids.subjectIds
       .filter((id) => !known.subjects.has(id))
       .map(async (id) => {
         try {
-          known.subjects.set(id, (await api.getSubject(id)).title);
+          const subject = await api.getSubject(id);
+          known.subjects.set(id, { title: subject.title, locked: subject.locked, groupId: subject.groupId });
         } catch {
           // The sentence falls back to a neutral name.
         }
       }),
   );
 
-  if (groupIds.some((id) => !known.groups.has(id))) {
+  const groupIds = new Set(ids.groupIds);
+  if (withSubjectFolders) {
+    for (const id of ids.subjectIds) {
+      const groupId = known.subjects.get(id)?.groupId;
+      if (groupId) groupIds.add(groupId);
+    }
+  }
+  if ([...groupIds].some((id) => !known.groups.has(id))) {
     for (const state of ["active", "archived"] as const) {
       try {
-        for (const group of await api.listGroups(state)) known.groups.set(group.id, group.title);
+        for (const group of await api.listGroups(state)) {
+          known.groups.set(group.id, { title: group.title, locked: group.locked, groupId: null });
+        }
       } catch {
         // Same fallback.
       }
@@ -90,5 +117,18 @@ export async function loadTitles(
   return {
     subject: (id) => (id ? (known.subjects.get(id) ?? null) : null),
     group: (id) => (id ? (known.groups.get(id) ?? null) : null),
+  };
+}
+
+/** Finds the titles of the subjects and folders a list of changes mentions. */
+export async function loadTitles(
+  api: ApiClient,
+  cache: QueryCache,
+  changes: readonly ChangeView[],
+): Promise<TitleLookup> {
+  const entities = await loadEntities(api, cache, referencedIds(changes));
+  return {
+    subject: (id) => entities.subject(id)?.title ?? null,
+    group: (id) => entities.group(id)?.title ?? null,
   };
 }

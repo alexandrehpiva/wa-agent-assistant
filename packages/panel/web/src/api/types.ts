@@ -3,6 +3,8 @@
 export type {
   BatchBody,
   BatchResponse,
+  BatchStep,
+  BatchStepResult,
   BlockedByEntry,
   ChangeOp,
   ChangeView,
@@ -10,6 +12,9 @@ export type {
   GroupView,
   PanelChange as Change,
   PanelGroupColor,
+  Proposal,
+  ProposalState,
+  StepError,
   SubjectPatchResponse,
   UndoDone,
   UndoPreview,

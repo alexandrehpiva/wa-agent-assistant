@@ -6,6 +6,7 @@ import { type EventSourceFactory, useLiveUpdates } from "./data/live.js";
 import { createQueryCache } from "./data/query-cache.js";
 import { createToastStore } from "./data/toasts.js";
 import { OrganizeToasts } from "./features/groups/OrganizeToasts.js";
+import { ProposalNotices } from "./features/proposals/ProposalNotices.js";
 import { SettingsArea } from "./features/settings/SettingsArea.js";
 import { StatusBar } from "./features/status/StatusBar.js";
 import { SubjectList } from "./features/subjects/SubjectList.js";
@@ -56,6 +57,7 @@ function Shell() {
         </>
       )}
       <OrganizeToasts />
+      <ProposalNotices />
     </div>
   );
 }
