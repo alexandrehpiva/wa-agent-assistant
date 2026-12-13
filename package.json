@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
+    "@wa-agent/contracts": "workspace:*",
     "baileys": "7.0.0-rc14",
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "commander": "15.1.0",
