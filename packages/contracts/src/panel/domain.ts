@@ -20,6 +20,8 @@ export const PANEL_LIMITS = {
   outgoingText: 4000,
   /** Pending items one message can reference. */
   pendingRefs: 5,
+  /** Links from messages to one pending item that are kept (`linkedOutgoingIds`); past it the oldest are dropped. */
+  pendingLinkedOutgoing: 200,
   /** Entries of the history the panel hands over with a pending item (events, owner messages and changes together). */
   pendingContextEntries: 24,
   /** Characters of the source message of a pending item that the panel hands over with it. */

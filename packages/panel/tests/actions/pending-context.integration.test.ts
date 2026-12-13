@@ -2,7 +2,7 @@
  * The record the panel serves for one pending item (detail, origin, history) and the rule of what counts as tied to
  * it. Authorship drives every `verified` mark; nothing here reads words.
  */
-import { pendingContextResponseSchema } from "@wa-agent/contracts";
+import { PANEL_LIMITS, pendingContextResponseSchema } from "@wa-agent/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
 import { chatMessage } from "../helpers/server-fake-daemon.js";
@@ -118,6 +118,26 @@ describe("loading the context of a pending item", () => {
     expect(context.history.filter((entry) => entry.type === "message")).toMatchObject([
       { text: "What should we do?", status: "accepted" },
     ]);
+  });
+
+  it("Given more links than the limit, When messages keep referencing the item, Then the oldest are dropped, a repeat is not doubled and the list is bounded", async () => {
+    const subject = await world.subject("Kitchen");
+    const event = await assistantPending(subject.id);
+    const limit = PANEL_LIMITS.pendingLinkedOutgoing;
+    for (let n = 1; n <= limit + 5; n += 1) await server.repos.events.linkOutgoing(event.id, `chat:m${n}`);
+    // A repeat of an old link keeps it once and moves it to the end.
+    await server.repos.events.linkOutgoing(event.id, `chat:m${limit + 3}`);
+
+    const links = (await server.repos.events.get(event.id))?.pending?.linkedOutgoingIds ?? [];
+
+    expect(links).toHaveLength(limit);
+    expect(links.at(-1)).toBe(`chat:m${limit + 3}`);
+    expect(links).not.toContain("chat:m1");
+    expect(links).not.toContain("chat:m5");
+    expect(links).toContain("chat:m6");
+    expect(new Set(links).size).toBe(limit);
+    // The count the sheet shows is what is kept.
+    expect((await server.actions.pendingContext(event.id)).chatLinks).toBe(limit);
   });
 
   it("Given a rename and a resolve, When read, Then both are in the history with their author, and a change that was undone is not", async () => {
