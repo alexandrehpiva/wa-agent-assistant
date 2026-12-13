@@ -121,7 +121,7 @@ export function useChatController(): ChatController {
   const lastAnswerRef = useRef("");
 
   const load = useCallback(
-    async (first: boolean) => {
+    async (first: boolean, keepOlder = false) => {
       if (loadingRef.current) return;
       loadingRef.current = true;
       if (first) dispatch({ type: "loading" });
@@ -129,7 +129,7 @@ export function useChatController(): ChatController {
         // The stream was open before this reading, so what happens between the two is on the stream (and buffered).
         const chatState = await api.chatState();
         const page = await api.chatMessages();
-        dispatch({ type: "loaded", state: chatState, page });
+        dispatch({ type: "loaded", state: chatState, page, keepOlder });
       } catch (error) {
         if (isDisabled(error)) dispatch({ type: "disabled" });
         else if (isUnreachable(error)) dispatch({ type: "unavailable" });
@@ -204,9 +204,26 @@ export function useChatController(): ChatController {
   // The link to the assistant came back after a break: what was missed is read again from the page of messages.
   const wasConnected = useRef(true);
   useEffect(() => {
-    if (state.phase === "ready" && state.connected && !wasConnected.current) void load(false);
+    if (state.phase === "ready" && state.connected && !wasConnected.current) void load(false, true);
     wasConnected.current = state.connected;
   }, [state.connected, state.phase, load]);
+
+  // The panel's own stream came back (a suspended tab, a dropped connection): the assistant replays only as far as its
+  // journal reaches, so the newest page is read again rather than trusting that nothing fell outside it.
+  useEffect(
+    () =>
+      bus.onResumed(() => {
+        if (stateRef.current.phase === "ready") void load(false, true);
+      }),
+    [bus, load],
+  );
+
+  // A hole in the live text: the stream is opened again from the last event, and the assistant answers with the text of
+  // the running turn, which fills it.
+  const gaps = state.gaps;
+  useEffect(() => {
+    if (gaps > 0) bus.requestReopen();
+  }, [gaps, bus]);
 
   const post = useCallback(
     async (item: OutboxItem) => {

@@ -747,6 +747,44 @@ describe("the connection", () => {
     expect(page.fake.count("GET /api/chat/messages")).toBe(reads + 1);
   });
 
+  it("Given the stream dropped and came back, Then the newest messages are read again, not only the status", async () => {
+    const chat = createFakeChat();
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    const reads = page.fake.count("GET /api/chat/messages");
+    act(() => FakeEventSource.last().fail(false));
+    await screen.findByText("Sem conexão. Tentando de novo");
+    // What arrived while the tab was away lies outside what the journal replays: only the page has it.
+    chat.messages = [message({ id: "m1", seq: 1, text: "Chegou durante a queda" })];
+    act(() => FakeEventSource.last().open());
+    expect(await screen.findByText("Chegou durante a queda")).toBeInTheDocument();
+    expect(page.fake.count("GET /api/chat/messages")).toBe(reads + 1);
+  });
+
+  it("Given a delta that skips text, Then it is not glued on: the stream opens again from the last event and the snapshot fills the hole", async () => {
+    const page = renderChat(createFakeChat());
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    page.push(event(7, { type: "turn.started", turnId: "t1" }));
+    page.push(event(7, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Olá" }), 7);
+    expect(await screen.findByText("Olá")).toBeInTheDocument();
+    const before = FakeEventSource.instances.length;
+    const first = FakeEventSource.last();
+    page.push(event(7, { type: "assistant.delta", turnId: "t1", offset: 12, text: "fim" }), 7);
+    // The text on screen is the one that is known; the lost part is not hidden by gluing "fim" on.
+    expect(screen.queryByText("Olá fim")).not.toBeInTheDocument();
+    expect(screen.queryByText("Olágfim")).not.toBeInTheDocument();
+    await waitFor(() => expect(FakeEventSource.instances.length).toBe(before + 1));
+    expect(first.readyState).toBe(2);
+    expect(FakeEventSource.last().url).toContain("lastEventId=7");
+    act(() => FakeEventSource.last().open());
+    page.push(event(7, { type: "assistant.snapshot", turnId: "t1", text: "Olá, tudo bem? fim" }), 7);
+    expect(await screen.findByText("Olá, tudo bem? fim")).toBeInTheDocument();
+  });
+
   it("Given the assistant is waiting for the usage limit, Then the status says when it is back", async () => {
     const reset = new Date(2030, 0, 1, 14, 30).getTime();
     const chat = createFakeChat({ state: { status: "usage_wait", resetAt: reset } });

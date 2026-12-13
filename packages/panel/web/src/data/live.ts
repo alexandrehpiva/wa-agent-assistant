@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Change } from "../api/types.js";
+import type { ChatBus } from "./chat-bus.js";
 import type { LiveStatus } from "./context.js";
 import {
   isEventQuery,
@@ -80,13 +81,13 @@ export function useLiveUpdates(
   createEventSource: EventSourceFactory,
   /** Called with every well-formed notice, after the affected queries were asked to refresh. */
   onChange?: (change: Change) => void,
-  /** Called with the raw data of every `chat` event, in order. */
-  onChat?: (raw: string) => void,
+  /** Gets the raw data of every `chat` event, in order, and the signals of a resumed and of a reopened stream. */
+  chatBus?: ChatBus,
 ): LiveStatus {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const onChatRef = useRef(onChat);
-  onChatRef.current = onChat;
+  const busRef = useRef(chatBus);
+  busRef.current = chatBus;
   const [status, setStatus] = useState<LiveStatus>("connecting");
 
   useEffect(() => {
@@ -109,6 +110,7 @@ export function useLiveUpdates(
         if (wasInterrupted) {
           wasInterrupted = false;
           cache.invalidate(() => true);
+          busRef.current?.publishResumed();
         }
       });
       current.addEventListener(CHANGE_EVENT, (event) => {
@@ -120,7 +122,7 @@ export function useLiveUpdates(
         const frame = event as MessageEvent;
         // A frame without an id (the panel's own connection notice) never moves the resume point.
         if (typeof frame.lastEventId === "string" && frame.lastEventId !== "") lastChatId = frame.lastEventId;
-        if (typeof frame.data === "string") onChatRef.current?.(frame.data);
+        if (typeof frame.data === "string") busRef.current?.publish(frame.data);
       });
       current.addEventListener("error", () => {
         if (current !== source) return;
@@ -137,8 +139,8 @@ export function useLiveUpdates(
 
     // A phone suspends the tab and may leave a connection that looks open and is dead: on return, open a new one that
     // resumes from the last event read, and refresh what the `change` notices could have skipped meanwhile.
-    const onVisible = () => {
-      if (document.visibilityState !== "visible" || disposed || source === null) return;
+    const reopen = () => {
+      if (disposed || source === null) return;
       if (retryTimer !== null) {
         clearTimeout(retryTimer);
         retryTimer = null;
@@ -150,12 +152,17 @@ export function useLiveUpdates(
       attempts = 0;
       connect();
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reopen();
+    };
     document.addEventListener("visibilitychange", onVisible);
+    const stopReopening = busRef.current?.onReopenRequest(reopen);
 
     connect();
     return () => {
       disposed = true;
       document.removeEventListener("visibilitychange", onVisible);
+      stopReopening?.();
       if (retryTimer !== null) clearTimeout(retryTimer);
       source?.close();
     };
