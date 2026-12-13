@@ -19,7 +19,8 @@
  */
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
+import { WHATSAPP_FILE_ID_PREFIX } from "@wa-agent/contracts";
 import { runProcess } from "../../audio/run-process.js";
 import type { InboxRow } from "../../core/agent-ports.js";
 import { isoLocal, truncationMarker } from "../../core/text.js";
@@ -105,8 +106,22 @@ export interface MessageReaderPorts {
   codeRequestPending(): boolean;
   /** Marks the run as tainted (the model is about to read third-party content). */
   markTainted(): void;
+  /**
+   * A file of the panel chat by its id (stored by the web channel, from the owner or from the assistant), or `null` when
+   * the id is not one of them. Absent: the reader knows only WhatsApp messages.
+   */
+  chatFile?(id: string): ChatFileSource | null;
   tmpRoot?: string;
   logger?: { warn(obj: object, msg?: string): void };
+}
+
+/** A file of the panel chat as the reader opens it. */
+export interface ChatFileSource {
+  path: string;
+  name: string;
+  mime: string;
+  kind: "image" | "document" | "audio";
+  origin: "owner" | "assistant";
 }
 
 export interface ReadMessageInput {
@@ -130,6 +145,12 @@ export class MessageReader {
   constructor(private readonly ports: MessageReaderPorts) {}
 
   async read(input: ReadMessageInput, signal: AbortSignal): Promise<ReadMessageOutput> {
+    // A WhatsApp media the chat cites carries the `wa:` prefix; it is read as the WhatsApp message it is.
+    const cited = input.messageId.trim();
+    const whatsappCited = cited.startsWith(WHATSAPP_FILE_ID_PREFIX);
+    const chatFile = whatsappCited ? null : (this.ports.chatFile?.(cited) ?? null);
+    if (chatFile) return this.readChatFile(cited, chatFile, input.offset ?? 0, signal);
+    if (whatsappCited) input = { ...input, messageId: cited.slice(WHATSAPP_FILE_ID_PREFIX.length) };
     const self = this.ports.selfJid();
     const chat = input.chat?.trim() || self;
     if (!chat)
@@ -188,6 +209,75 @@ export class MessageReader {
       status: "unsupported",
       note: t("agentChat.mediaReadReader.notSupported", { kind: message.kind }),
     };
+  }
+
+  /**
+   * A file of the panel chat. Same trust rule as WhatsApp: the owner's own recording stays clean; photos and documents
+   * taint the run (their content is usually third-party), and so does anything the assistant produced.
+   */
+  private async readChatFile(
+    id: string,
+    file: ChatFileSource,
+    offset: number,
+    signal: AbortSignal,
+  ): Promise<ReadMessageOutput> {
+    const ownerSpeech = file.kind === "audio" && file.origin === "owner";
+    if (!ownerSpeech) this.ports.markTainted();
+    const base: ReadMessageOutput = {
+      status: "ok",
+      id,
+      chatJid: "web",
+      kind: file.kind === "audio" ? "audio" : file.kind === "image" ? "image" : "document",
+      at: isoLocal(Date.now()),
+      author: file.origin === "owner" ? "owner" : "other",
+      untrusted_text: null,
+      untrusted_file_name: file.name,
+      note: "",
+    };
+    if (this.ports.codeRequestPending()) return { ...base, status: "failed", note: codePendingNote() };
+    try {
+      if (file.kind === "image") {
+        const image = await this.imageFrom(file.path, file.mime, signal);
+        if (!image)
+          return { ...base, status: "failed", note: t("agentChat.mediaReadReader.imageNotPrepared") };
+        return { ...base, image, note: t("agentChat.mediaReadReader.imageAttached") };
+      }
+      if (file.kind === "audio") {
+        if (!this.ports.transcribeFile)
+          return { ...base, status: "unsupported", note: t("agentChat.mediaReadReader.transcriptionOff") };
+        const got = await this.ports.transcribeFile(file.path, signal);
+        return {
+          ...base,
+          untrusted_transcript: got.text.trim(),
+          transcriptSource: "fresh",
+          note: t("agentChat.mediaReadReader.audioTranscribedNow"),
+        };
+      }
+      // The store names the file by its content, so the extension of the path is the real type.
+      const extracted = await this.documentText(file.path, basename(file.path), file.mime, signal);
+      if (extracted.text === null) return { ...base, status: "unsupported", note: extracted.note };
+      const chars = [...extracted.text];
+      const start = Math.min(Math.max(0, Math.trunc(offset)), chars.length);
+      const end = Math.min(chars.length, start + DOCUMENT_WINDOW_CHARS);
+      const more = end < chars.length;
+      const window = chars.slice(start, end).join("");
+      return {
+        ...base,
+        untrusted_document_text: more
+          ? `${window}\n${truncationMarker(end - start, chars.length - start, t("agentChat.mediaReadReader.continueWithOffset", { offset: end }))}`
+          : window,
+        documentChars: chars.length,
+        offset: start,
+        nextOffset: more ? end : null,
+        note: `${extracted.note}${more ? t("agentChat.mediaReadReader.showingChars", { start, end, total: chars.length }) : ""}`,
+      };
+    } catch (error) {
+      this.ports.logger?.warn(
+        { err: error instanceof Error ? error.message : String(error) },
+        "read chat file failed",
+      );
+      return { ...base, status: "failed", note: t("agentChat.mediaReadReader.downloadFailed") };
+    }
   }
 
   /** Owner speech: own chat, `fromMe`, not forwarded, outside the sent ledger, row accepted as his speech. */

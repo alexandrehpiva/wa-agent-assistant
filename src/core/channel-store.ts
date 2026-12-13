@@ -135,7 +135,7 @@ export interface ChannelFileStore {
   /** Files of a conversation, newest first, those created before `before` (epoch ms), optionally of one kind. */
   list(
     conversationId: ConversationId,
-    input: { before?: number; limit: number; kind?: FileRef["kind"] },
+    input: { before?: number; limit: number; kind?: FileRef["kind"]; origin?: FileRef["origin"] },
   ): ChannelFileRecord[];
   /** Ids of the files that carry the same content hash. */
   idsByHash(hash: string): string[];

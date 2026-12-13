@@ -1,23 +1,28 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { InMemoryChannelRegistry } from "../../src/agent/channels/registry.js";
 import { WaError } from "../../src/core/types.js";
 import { ASSISTANT_MODULES, DAEMON_MODULES } from "../../src/modules.js";
 import { webChannelModule } from "../../src/web-channel/descriptor.js";
+import { ChatFileStore } from "../../src/web-channel/files.js";
 import { createWebChannel } from "../../src/web-channel/index.js";
 import { FakeClock } from "../helpers/fake-clock.js";
-import { FakeTurns, openStore } from "./helpers.js";
+import { FakeTurns, openStore, tempDir } from "./helpers.js";
 
 function build(enabled: boolean) {
   const clock = new FakeClock();
-  const store = openStore(clock);
+  const dir = tempDir();
+  const store = openStore(clock, dir);
   const registry = new InMemoryChannelRegistry();
-  const config = { enabled };
+  const config = { enabled, maxImageMb: 10, maxDocumentMb: 25, fileQuotaGb: 5, fileWarnPercent: 80 };
   const channel = createWebChannel({
     stores: store,
     turns: new FakeTurns(),
     registry,
     config: () => config,
     clock,
+    files: new ChatFileStore({ root: join(dir, "files"), stores: store, clock, settings: () => config }),
+    outboxDir: join(dir, "outbox"),
   });
   return { channel, registry, config, store };
 }

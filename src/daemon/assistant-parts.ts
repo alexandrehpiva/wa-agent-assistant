@@ -256,7 +256,12 @@ import { SqliteUnlockStore } from "../unlock/store.js";
 import { bindUnlockChat } from "../unlock/unlock-tools.js";
 import { watchMigration, watchTeamsMigration, watchV2Migration } from "../watch/index.js";
 import { watchTeamsReplyMigration } from "../watch/teams/reply-store.js";
-import { createWebChannel, webChannelInstructions } from "../web-channel/index.js";
+import {
+  ChatFileStore,
+  createWebChannel,
+  type WebChannel,
+  webChannelInstructions,
+} from "../web-channel/index.js";
 import { createDaemonStateSource } from "./daemon-state-source.js";
 import { GATE_REQUEST_PREFIX, type GateCodeBridge } from "./gate-code.js";
 import {
@@ -376,6 +381,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   // Group assistant: only exists with `assistant.groups` in the configuration.
   let groupParts: GroupAssistantParts | null = null;
   let audioRef: AudioPipeline | null = null;
+  // The panel chat: its file store (also read by `wa_read_message`) and the channel the quota warning goes through.
+  let chatFilesRef: ChatFileStore | null = null;
+  let webChannelRef: WebChannel | null = null;
+  const outboxDir = join(stateDir, "outbox");
   let pipelineOf: PartsContext["pipeline"] | null = null;
   // Names the owner gave to their sessions (only the own title, never the generated one): vocabulary for the correction.
   let sessionTitlesRef: (() => Promise<string[]>) | null = null;
@@ -3353,6 +3362,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                   }
                 : {}),
               tools: await toolsOf(),
+              chatFile: (id) => {
+                const ref = chatFilesRef?.lookup(id) ?? null;
+                const path = chatFilesRef?.pathOf(id) ?? null;
+                if (!ref || path === null || !ref.available) return null;
+                if (ref.origin === "whatsapp") return null;
+                if (ref.kind !== "image" && ref.kind !== "document" && ref.kind !== "audio") return null;
+                return { path, name: ref.name, mime: ref.mime, kind: ref.kind, origin: ref.origin };
+              },
               codeRequestPending: () => pipeline.codeRequestPending(),
               markTainted: () => pipeline.markRunTainted(runId),
               logger: { warn: (obj, msg) => logger.warn(obj, msg) },
@@ -3567,8 +3584,44 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     webGate: () => webGateSource,
 
     // The panel chat: composed here because only the daemon sees both the agent and the `web-channel` module.
-    createWebChannel: (ctx) =>
-      createWebChannel({
+    createChatFiles: (ctx) => {
+      const files = new ChatFileStore({
+        root: join(stateDir, "files"),
+        stores: ctx.stores,
+        clock: ctx.clock,
+        settings: () => ctx.config(),
+        // A WhatsApp media the chat cites is served from the media folder, never copied.
+        whatsappMedia: (messageId) => {
+          const self = ctx.selfJid();
+          const message = self === null ? null : store.getMessage(self, messageId);
+          const media = message?.media;
+          if (!message || !media?.localPath) return null;
+          const kind =
+            message.kind === "image" || message.kind === "sticker"
+              ? "image"
+              : message.kind === "document"
+                ? "document"
+                : message.kind === "voice" || message.kind === "audio"
+                  ? "audio"
+                  : null;
+          if (kind === null) return null;
+          return {
+            path: media.localPath,
+            name: media.fileName ?? messageId,
+            mime: media.mimetype ?? "application/octet-stream",
+            size: media.sizeBytes ?? 0,
+            kind,
+          };
+        },
+        onQuotaWarning: (usage) => webChannelRef?.service.quotaWarning(usage.percent),
+        logger: ctx.logger,
+      });
+      chatFilesRef = files;
+      return files;
+    },
+    createWebChannel: (ctx) => {
+      mkdirSync(outboxDir, { recursive: true, mode: 0o700 });
+      const channel = createWebChannel({
         stores: ctx.stores,
         turns: ctx.turns,
         registry: ctx.registry,
@@ -3576,9 +3629,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         clock: ctx.clock,
         logger: ctx.logger,
         isTurnTainted: ctx.isTurnTainted,
-      }),
+        files: ctx.files,
+        outboxDir,
+      });
+      webChannelRef = channel;
+      return channel;
+    },
     conversationInstructions: (conversationId) =>
-      conversationId === ChannelId.Web ? webChannelInstructions() : null,
+      conversationId === ChannelId.Web ? webChannelInstructions({ outboxDir }) : null,
 
     createApprovals: (ctx) => {
       const live = registry as RunRegistry;

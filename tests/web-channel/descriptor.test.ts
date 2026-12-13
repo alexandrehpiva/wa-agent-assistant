@@ -13,6 +13,7 @@ import {
   WEB_CHANNEL_ACTORS,
   webChannelModule,
 } from "../../src/web-channel/descriptor.js";
+import { textBytes } from "./file-fixtures.js";
 import { type Assembled, assemble } from "./helpers.js";
 
 let dir: string;
@@ -22,6 +23,31 @@ let a: Assembled;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "wa-chat-daemon-"));
   a = assemble();
+  seededMessageId = a.store.channelMessages.insert("web", {
+    role: "owner",
+    text: "seed",
+    replyTo: null,
+    subjectId: null,
+    clientId: "seed",
+    turnId: null,
+    cards: [],
+    attachments: [],
+    pendingRefs: [],
+    at: 1,
+  }).message.id;
+  seededFileId = (
+    await a.files.write(
+      {
+        name: "note.txt",
+        origin: "owner",
+        conversationId: "web",
+        limits: { imageBytes: 1e6, documentBytes: 1e6 },
+      },
+      (async function* () {
+        yield textBytes("hello");
+      })(),
+    )
+  ).id;
   bindWebChannel(a.service);
   server = createDaemonServer({
     api: {} as RpcTarget,
@@ -78,6 +104,8 @@ function call(
 }
 
 /** Valid input for each served method, for the tests that go through all of them. */
+let seededMessageId = "";
+let seededFileId = "";
 const VALID_INPUT: Record<string, unknown> = {
   [CHAT_RPC.send]: { clientId: "c1", text: "hi" },
   [CHAT_RPC.history]: {},
@@ -89,6 +117,17 @@ const VALID_INPUT: Record<string, unknown> = {
   [CHAT_RPC.gateSubmit]: { gateId: "g1", code: "123456" },
   [CHAT_RPC.newConversation]: {},
   [CHAT_RPC.presence]: { openTabs: 1 },
+  get [CHAT_RPC.pin]() {
+    return { messageId: seededMessageId };
+  },
+  get [CHAT_RPC.unpin]() {
+    return { messageId: seededMessageId };
+  },
+  [CHAT_RPC.fileList]: { direction: "received" },
+  get [CHAT_RPC.fileLink]() {
+    return { fileId: seededFileId };
+  },
+  [CHAT_RPC.fileCleanup]: { olderThanDays: 30, dryRun: true },
 };
 
 describe("the route table", () => {
@@ -98,28 +137,22 @@ describe("the route table", () => {
     expect(Object.keys(VALID_INPUT).sort()).toEqual([...SERVED_CHAT_RPC].sort());
   });
 
-  it("Given the reserved names, when listing them, then they are the file, pin and summary routes of later phases", () => {
+  it("Given the reserved names, when listing them, then they are the summary routes of a later phase", () => {
     expect([...RESERVED_CHAT_RPC].sort()).toEqual(
-      [
-        CHAT_RPC.fileList,
-        CHAT_RPC.fileLink,
-        CHAT_RPC.fileCleanup,
-        CHAT_RPC.pin,
-        CHAT_RPC.unpin,
-        CHAT_RPC.summaryGet,
-        CHAT_RPC.summarySet,
-        CHAT_RPC.summaryClear,
-      ].sort(),
+      [CHAT_RPC.summaryGet, CHAT_RPC.summarySet, CHAT_RPC.summaryClear].sort(),
     );
   });
 
-  it("Given the module, when reading what it declares, then every route lists only the command-line actor and there is no MCP tool", () => {
+  it("Given the module, when reading what it declares, then the chat routes list only the command-line actor and the only tool is the file tool of the assistant", () => {
     for (const [name, route] of Object.entries(webChannelModule.rpcRoutes)) {
-      expect(route.actors, name).toEqual(["cli"]);
+      expect(route.actors, name).toEqual(name === "chatSendFile" ? ["assistant"] : ["cli"]);
     }
     expect(WEB_CHANNEL_ACTORS).toEqual(["cli"]);
     expect(webChannelModule.streamRoutes?.["chat-events"]?.actors).toEqual(["cli"]);
-    expect(webChannelModule.mcpTools).toEqual([]);
+    expect(webChannelModule.blobRoutes?.["chat-files"]?.actors).toEqual(["cli"]);
+    expect(webChannelModule.mcpTools?.map((tool) => [tool.name, tool.profiles])).toEqual([
+      ["wa_chat_send_file", ["assistant"]],
+    ]);
     expect(CHAT_STREAM_ROUTES.events.path).toBe("/stream/chat-events");
   });
 });
@@ -143,7 +176,8 @@ describe("actors (AC-C-14)", () => {
         expect(answer.body.error?.code).toBe("POLICY_DENIED");
       }
       expect(a.turns.calls).toEqual([]);
-      expect(a.store.channelMessages.page("web", { limit: 5 }).messages).toEqual([]);
+      // Only the message the test seeded: a refused call wrote nothing.
+      expect(a.store.channelMessages.page("web", { limit: 5 }).messages.map((m) => m.text)).toEqual(["seed"]);
     },
   );
 
@@ -162,10 +196,10 @@ describe("inputs, outputs and refusals through the daemon", () => {
     const first = await call(CHAT_RPC.send, { clientId: "k1", text: "hello" });
     expect(first.body.data).toMatchObject({
       duplicate: false,
-      message: { seq: 1, text: "hello", clientId: "k1" },
+      message: { seq: 2, text: "hello", clientId: "k1" },
     });
     const again = await call(CHAT_RPC.send, { clientId: "k1", text: "hello" });
-    expect(again.body.data).toMatchObject({ duplicate: true, message: { seq: 1 } });
+    expect(again.body.data).toMatchObject({ duplicate: true, message: { seq: 2 } });
     expect(a.turns.submitted).toHaveLength(1);
   });
 

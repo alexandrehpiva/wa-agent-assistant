@@ -4,6 +4,8 @@
  * message and hand it to the pipeline, read the history, report the state, forward a decision. The words the owner reads
  * (the notice of a refused request) come from the catalog; nothing here reads the words of a message.
  */
+import { lstat, realpath } from "node:fs/promises";
+import { basename, isAbsolute, relative, sep } from "node:path";
 import {
   CHAT_LIMITS,
   CHAT_STREAM,
@@ -11,6 +13,12 @@ import {
   type ChatApprovalDecideOutput,
   type ChatCancelOutput,
   type ChatCommandsOutput,
+  type ChatFileCleanupInput,
+  type ChatFileCleanupOutput,
+  type ChatFileLinkInput,
+  type ChatFileLinkOutput,
+  type ChatFileListInput,
+  type ChatFileListOutput,
   type ChatGateSubmitInput,
   type ChatGateSubmitOutput,
   type ChatHistoryInput,
@@ -18,6 +26,8 @@ import {
   type ChatMessage,
   type ChatNewConversationOutput,
   type ChatPin,
+  type ChatPinInput,
+  type ChatPinOutput,
   type ChatPresenceInput,
   ChatReason,
   type ChatSearchInput,
@@ -26,14 +36,22 @@ import {
   type ChatSendOutput,
   type ChatSendPendingRef,
   type ChatStateOutput,
+  chatFileGetQuerySchema,
+  chatFilePutOutputSchema,
+  chatFilePutQuerySchema,
   type FileRef,
   WEB_CONVERSATION_ID,
+  WHATSAPP_FILE_ID_PREFIX,
 } from "@wa-agent/contracts";
-import type { Clock, ModuleStream } from "../core/agent-ports.js";
+import type { Clock, ModuleBlobRequest, ModuleBlobResponse, ModuleStream } from "../core/agent-ports.js";
 import type { ChatRefusalReason, ChatTurnPort } from "../core/channel-ports.js";
 import type { ChannelStores } from "../core/channel-store.js";
+import type { FileStore } from "../core/file-store.js";
+import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import type { WebChannelAdapter } from "./adapter.js";
+import type { FileLinks } from "./file-links.js";
+import { fileLimitsOf } from "./files.js";
 import type { ChatJournal } from "./journal.js";
 import { excerptOf } from "./text.js";
 import { chatRefusal, noopWebChannelLogger, type WebChannelConfig, type WebChannelLogger } from "./types.js";
@@ -47,6 +65,11 @@ export interface WebChannelServiceDeps {
   config: () => WebChannelConfig;
   clock: Clock;
   logger?: WebChannelLogger;
+  /** The chat's file store and the signer of its download links. */
+  files: FileStore;
+  links: FileLinks;
+  /** The only folder the assistant may deliver files from (`wa_chat_send_file`). */
+  outboxDir: string;
 }
 
 /** What the owner is told when the pipeline does not take a request. The code is the reason, the text is the catalog's. */
@@ -75,8 +98,14 @@ export class WebChannelService {
   private readonly config: () => WebChannelConfig;
   private readonly clock: Clock;
   private readonly logger: WebChannelLogger;
+  private readonly files: FileStore;
+  private readonly links: FileLinks;
+  private readonly outboxDir: string;
 
   constructor(deps: WebChannelServiceDeps) {
+    this.files = deps.files;
+    this.links = deps.links;
+    this.outboxDir = deps.outboxDir;
     this.stores = deps.stores;
     this.turns = deps.turns;
     this.adapter = deps.adapter;
@@ -186,9 +215,19 @@ export class WebChannelService {
     };
   }
 
-  /** Files the owner attached: they must be in this conversation's index and still on disk. */
+  /**
+   * Files the owner attached: an upload of this conversation that is still on disk, or WhatsApp media pointed at by its
+   * `wa:` id (no copy is made; the file store reads it from the media folder).
+   */
   private resolveAttachments(ids: readonly string[]): FileRef[] {
     return [...new Set(ids)].map((id) => {
+      if (id.startsWith(WHATSAPP_FILE_ID_PREFIX)) {
+        const media = this.files.lookup(id);
+        if (media === null || !media.available) {
+          throw chatRefusal(ChatReason.NotFound, "An attached file does not exist.");
+        }
+        return media;
+      }
       const record = this.stores.channelFiles.get(id);
       if (record === null || record.conversationId !== WEB_CONVERSATION_ID || !record.available) {
         throw chatRefusal(ChatReason.NotFound, "An attached file does not exist.");
@@ -206,6 +245,23 @@ export class WebChannelService {
     });
   }
 
+  /** A file as it is now: a restore or a cleanup may have taken its bytes since the message was stored. */
+  private currentFile(file: FileRef): FileRef {
+    return { ...file, available: this.files.lookup(file.id)?.available ?? false };
+  }
+
+  private withCurrentFiles(message: ChatMessage): ChatMessage {
+    if (message.attachments.length === 0 && message.cards.every((card) => card.kind !== "file"))
+      return message;
+    return {
+      ...message,
+      attachments: message.attachments.map((file) => this.currentFile(file)),
+      cards: message.cards.map((card) =>
+        card.kind === "file" ? { ...card, file: this.currentFile(card.file) } : card,
+      ),
+    };
+  }
+
   /** A page before a `seq`, the newest page, or the page around a message (`around` wins when both are given). */
   history(input: ChatHistoryInput): ChatHistoryOutput {
     this.assertEnabled();
@@ -221,14 +277,18 @@ export class WebChannelService {
         limit,
       });
       const last = page.messages.at(-1)?.seq ?? 0;
-      return { messages: page.messages, hasMoreBefore: page.hasMore, hasMoreAfter: last < newest };
+      return {
+        messages: page.messages.map((message) => this.withCurrentFiles(message)),
+        hasMoreBefore: page.hasMore,
+        hasMoreAfter: last < newest,
+      };
     }
     const page = messages.page(WEB_CONVERSATION_ID, {
       limit,
       ...(input.before === undefined ? {} : { beforeSeq: input.before }),
     });
     return {
-      messages: page.messages,
+      messages: page.messages.map((message) => this.withCurrentFiles(message)),
       hasMoreBefore: page.hasMore,
       hasMoreAfter: input.before !== undefined && newest >= input.before,
     };
@@ -317,6 +377,187 @@ export class WebChannelService {
     return {};
   }
 
+  // ---- pins ---------------------------------------------------------------------------------------
+
+  /** Pins a message of the conversation (at most three). Pinning a pinned message changes nothing. */
+  pin(input: ChatPinInput): ChatPinOutput {
+    this.assertEnabled();
+    const messages = this.stores.channelMessages;
+    const message = messages.get(WEB_CONVERSATION_ID, input.messageId);
+    if (message === null) throw chatRefusal(ChatReason.MessageNotFound, "The message does not exist.");
+    if (message.pinnedAt !== null) return { pins: this.pins() };
+    if (messages.pinned(WEB_CONVERSATION_ID).length >= CHAT_LIMITS.pinsMax) {
+      throw chatRefusal(ChatReason.TooManyPins, "Three messages are already pinned.");
+    }
+    messages.setPinned(WEB_CONVERSATION_ID, message.id, this.clock.now());
+    this.journal.publish({ type: "message.pinned", messageId: message.id });
+    return { pins: this.pins() };
+  }
+
+  unpin(input: ChatPinInput): ChatPinOutput {
+    this.assertEnabled();
+    const messages = this.stores.channelMessages;
+    const message = messages.get(WEB_CONVERSATION_ID, input.messageId);
+    if (message === null) throw chatRefusal(ChatReason.MessageNotFound, "The message does not exist.");
+    if (message.pinnedAt === null) return { pins: this.pins() };
+    messages.setPinned(WEB_CONVERSATION_ID, message.id, null);
+    this.journal.publish({ type: "message.unpinned", messageId: message.id });
+    return { pins: this.pins() };
+  }
+
+  // ---- files --------------------------------------------------------------------------------------
+
+  private limits() {
+    return fileLimitsOf(this.config());
+  }
+
+  /** `PUT /stream/chat-files`: the body is the file; the answer is its reference once the bytes are checked and stored. */
+  async uploadFile(request: ModuleBlobRequest): Promise<unknown> {
+    this.assertEnabled();
+    const query = chatFilePutQuerySchema.safeParse(Object.fromEntries(request.query));
+    if (!query.success) throw chatRefusal(ChatReason.InvalidInput, "The upload query is not valid.");
+    const file = await this.files.write(
+      { name: query.data.name, origin: "owner", conversationId: WEB_CONVERSATION_ID, limits: this.limits() },
+      request.body,
+    );
+    return chatFilePutOutputSchema.parse({ file });
+  }
+
+  /** `GET /stream/chat-files/<id>`: the bytes with their headers, honoring `Range`. A link token, when given, is checked first. */
+  async downloadFile(request: ModuleBlobRequest): Promise<ModuleBlobResponse> {
+    this.assertEnabled();
+    const query = chatFileGetQuerySchema.safeParse(Object.fromEntries(request.query));
+    if (!query.success || request.id === null) {
+      throw chatRefusal(ChatReason.InvalidInput, "The download query is not valid.");
+    }
+    const id = request.id;
+    if (query.data.token !== undefined) this.links.verify(query.data.token, id);
+    const ref = this.files.lookup(id);
+    if (ref === null || !ref.available) throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
+    const range = parseRange(request.range, ref.size);
+    if (range === "unsatisfiable") {
+      return {
+        status: 416,
+        headers: { "content-range": `bytes */${ref.size}`, ...downloadSecurityHeaders() },
+        body: null,
+      };
+    }
+    const opened = await this.files.open(id, range ?? undefined);
+    if (opened === null) throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
+    this.files.touch(id, this.clock.now());
+    const inline = query.data.inline === "1" && ref.kind === "audio";
+    const partial = range !== null;
+    return {
+      status: partial ? 206 : 200,
+      headers: {
+        "content-type": opened.ref.mime,
+        "content-length": String(opened.range.end - opened.range.start),
+        "accept-ranges": "bytes",
+        "content-disposition": dispositionOf(inline ? "inline" : "attachment", opened.ref.name),
+        ...(partial
+          ? { "content-range": `bytes ${opened.range.start}-${opened.range.end - 1}/${opened.totalBytes}` }
+          : {}),
+        ...downloadSecurityHeaders(),
+      },
+      body: opened.stream,
+    };
+  }
+
+  fileList(input: ChatFileListInput): ChatFileListOutput {
+    this.assertEnabled();
+    const records = this.stores.channelFiles.list(WEB_CONVERSATION_ID, {
+      limit: input.limit ?? CHAT_LIMITS.fileListLimitDefault,
+      origin: input.direction === "received" ? "owner" : "assistant",
+      ...(input.before === undefined ? {} : { before: input.before }),
+    });
+    return {
+      files: records.map((record) => ({
+        id: record.id,
+        hash: record.hash,
+        name: record.name,
+        mime: record.mime,
+        size: record.size,
+        kind: record.kind,
+        origin: record.origin,
+        available: record.available,
+        createdAt: record.createdAt,
+        messageId: record.messageId,
+      })),
+    };
+  }
+
+  fileLink(input: ChatFileLinkInput): ChatFileLinkOutput {
+    this.assertEnabled();
+    const ref = this.files.lookup(input.fileId);
+    if (ref === null || !ref.available) throw chatRefusal(ChatReason.NotFound, "The file does not exist.");
+    return this.links.sign(input.fileId);
+  }
+
+  fileCleanup(input: ChatFileCleanupInput): Promise<ChatFileCleanupOutput> {
+    this.assertEnabled();
+    return this.files.cleanup({ ...input, now: this.clock.now() });
+  }
+
+  /** The store went past its warning percentage: a quiet notice for the chat. */
+  quotaWarning(percent: number): void {
+    this.adapter.publishNotice("files_quota_warning", t("webChannel.files.quotaWarning", { percent }));
+  }
+
+  /**
+   * `wa_chat_send_file`: the assistant delivers a file it wrote to the owner's panel. Only a turn of the web
+   * conversation may; the file must be a regular file inside the outbox folder (the real path is checked, so a link
+   * cannot lead out). It is registered by hash (hard linked, not copied) and appears as a card with name, size and download.
+   */
+  async sendFile(
+    runId: string | null,
+    input: { path: string; name?: string | undefined; caption?: string | undefined },
+  ): Promise<{ fileId: string }> {
+    this.assertEnabled();
+    const turn = runId === null ? null : this.turns.webTurnOfRun(runId);
+    if (turn === null) {
+      throw new WaError("POLICY_DENIED", t("webChannel.files.sendNotWeb"), { reason: "not_web_turn" });
+    }
+    const real = await this.insideOutbox(input.path);
+    const ref = await this.files.adopt(
+      {
+        name: input.name ?? basename(real),
+        origin: "assistant",
+        conversationId: WEB_CONVERSATION_ID,
+        limits: this.limits(),
+      },
+      real,
+    );
+    const caption = input.caption?.trim() ? input.caption.trim() : null;
+    this.adapter.deliverFile(ref, caption, turn.turnId);
+    return { fileId: ref.id };
+  }
+
+  /** The real path of a regular file strictly inside the outbox, or a refusal that does not tell whether the path exists. */
+  private async insideOutbox(raw: string): Promise<string> {
+    const refuse = (): never => {
+      throw new WaError("INVALID_INPUT", t("webChannel.files.outsideOutbox"), { reason: "outside_outbox" });
+    };
+    if (raw.includes("\0") || !isAbsolute(raw)) return refuse();
+    const root = await realpath(this.outboxDir).catch(() => null);
+    const real = await realpath(raw).catch(() => null);
+    if (root === null || real === null) return refuse();
+    const inside = relative(root, real);
+    if (inside === "" || inside.startsWith("..") || isAbsolute(inside) || inside.split(sep)[0] === "..") {
+      return refuse();
+    }
+    const info = await lstat(real).catch(() => null);
+    if (info === null || !info.isFile()) return refuse();
+    return real;
+  }
+
+  /** A report the assistant published in a turn of the chat: a card that opens it. Any other run is not the chat's. */
+  viewPublished(runId: string | null, view: { viewId: string; title: string }): void {
+    if (!this.config().enabled || runId === null) return;
+    const turn = this.turns.webTurnOfRun(runId);
+    if (turn === null) return;
+    this.adapter.deliverView(view, turn.turnId);
+  }
+
   // ---- the event stream --------------------------------------------------------------------------
 
   /**
@@ -362,4 +603,45 @@ export class WebChannelService {
         }),
     };
   }
+}
+
+// ---- download headers ---------------------------------------------------------------------------
+
+/** What every file answer carries: never sniffed, never cached, never allowed to run anything if a browser opened it. */
+function downloadSecurityHeaders(): Record<string, string> {
+  return {
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; sandbox",
+  };
+}
+
+/** `attachment; filename="..."; filename*=UTF-8''...`: the plain name only has safe characters, the real one is encoded. */
+function dispositionOf(kind: "attachment" | "inline", name: string): string {
+  const plain = name.replace(/[^\x20-\x7e]|["\\%;]/g, "_");
+  return `${kind}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+}
+
+/**
+ * The byte range a `Range` header asks for, as `[start, end)`; `null` when there is none (or it is one the server does
+ * not honor, which is allowed: it sends the whole file); `"unsatisfiable"` when it lies past the end.
+ */
+export function parseRange(
+  header: string | null,
+  size: number,
+): { start: number; end: number } | "unsatisfiable" | null {
+  if (header === null) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (match === null) return null;
+  const [, from = "", to = ""] = match;
+  if (from === "" && to === "") return null;
+  if (from === "") {
+    const suffix = Number(to);
+    if (suffix === 0) return "unsatisfiable";
+    return { start: Math.max(0, size - suffix), end: size };
+  }
+  const start = Number(from);
+  if (start >= size) return "unsatisfiable";
+  const end = to === "" ? size : Math.min(Number(to) + 1, size);
+  return end <= start ? null : { start, end };
 }

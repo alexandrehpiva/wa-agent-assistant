@@ -13,6 +13,12 @@ export const noopWebChannelLogger: WebChannelLogger = { warn: () => undefined, e
 /** What the module reads of the configuration, live (`assistant.webChannel.*`). */
 export interface WebChannelConfig {
   enabled: boolean;
+  /** Largest photo and largest other file the owner may send, in megabytes. */
+  maxImageMb: number;
+  maxDocumentMb: number;
+  /** Space the files may take, in gigabytes, and the percentage that raises the warning. */
+  fileQuotaGb: number;
+  fileWarnPercent: number;
 }
 
 /** The error code each refusal reason travels under; the panel maps the reason, the code is the daemon's own word. */

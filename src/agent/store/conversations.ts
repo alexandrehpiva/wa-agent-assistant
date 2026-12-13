@@ -427,12 +427,16 @@ export function buildChannelFileStore(db: SqlDatabase): ChannelFileStore {
       const row = db.prepare("SELECT * FROM channel_files WHERE id = ?").get(id);
       return row ? fileFromRow(row) : null;
     },
-    list: (conversationId, { before, limit, kind }) => {
+    list: (conversationId, { before, limit, kind, origin }) => {
       const where = ["conversation_id = ?", "created_at < ?"];
       const params: SqlInputValue[] = [conversationId, before ?? Number.MAX_SAFE_INTEGER];
       if (kind !== undefined) {
         where.push("kind = ?");
         params.push(kind);
+      }
+      if (origin !== undefined) {
+        where.push("origin = ?");
+        params.push(origin);
       }
       return db
         .prepare(

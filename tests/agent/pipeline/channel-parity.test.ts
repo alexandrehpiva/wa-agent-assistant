@@ -55,6 +55,7 @@ async function run(channel: Channel) {
     },
   });
   const port = new WebTurn({
+    files: null,
     pipeline: h.pipeline,
     approvals: null,
     gate: null,
@@ -125,6 +126,7 @@ describe("a request has the same result on either channel", () => {
       registry.register(memory);
       const h = createHarness({ config: { webChannel: { enabled: true } }, deps: { channels: registry } });
       const port = new WebTurn({
+        files: null,
         pipeline: h.pipeline,
         approvals: null,
         gate: null,

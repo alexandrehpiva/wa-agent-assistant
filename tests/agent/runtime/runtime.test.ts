@@ -22,6 +22,7 @@ import { type ActorKind, WaError } from "../../../src/core/types.js";
 import { memoryModule } from "../../../src/memory/index.js";
 import { type AssistantConfig, parseAssistantConfig } from "../../../src/policy/assistant-config-schema.js";
 import {
+  ChatFileStore,
   createWebChannel,
   webChannelInstructions,
   webChannelModule,
@@ -29,6 +30,8 @@ import {
 import { FakeClock } from "../../helpers/fake-clock.js";
 import { flush, logger, TestRunner } from "../pipeline/helpers.js";
 import { FakeHost } from "./fake-host.js";
+
+const OUTBOX = "/state/outbox";
 
 interface Fixture {
   dir: string;
@@ -264,8 +267,15 @@ describe("the panel chat host", () => {
 describe("the panel chat composed into the runtime", () => {
   /** The composition the daemon supplies, on the runtime of this fixture. */
   const chatParts = (): Partial<AssistantParts> => ({
-    createWebChannel: (ctx) => createWebChannel(ctx),
-    conversationInstructions: (id) => (id === "web" ? webChannelInstructions() : null),
+    createChatFiles: (ctx) =>
+      new ChatFileStore({
+        root: join(tmpdir(), `wa-runtime-files-${process.pid}`),
+        stores: ctx.stores,
+        clock: ctx.clock,
+        settings: () => ctx.config(),
+      }),
+    createWebChannel: (ctx) => createWebChannel({ ...ctx, outboxDir: OUTBOX }),
+    conversationInstructions: (id) => (id === "web" ? webChannelInstructions({ outboxDir: OUTBOX }) : null),
   });
   const chat = async (method: string, input: unknown = {}) => {
     const route = webChannelModule.rpcRoutes[method];
@@ -313,8 +323,8 @@ describe("the panel chat composed into the runtime", () => {
     // The pack follows the persona in the system prompt of the run, and nothing went to WhatsApp.
     const argv = fx.runner.requests[0]?.profile.argv ?? [];
     const system = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
-    expect(system.endsWith(webChannelInstructions().text)).toBe(true);
-    expect(system.length).toBeGreaterThan(webChannelInstructions().text.length);
+    expect(system.endsWith(webChannelInstructions({ outboxDir: OUTBOX }).text)).toBe(true);
+    expect(system.length).toBeGreaterThan(webChannelInstructions({ outboxDir: OUTBOX }).text.length);
     expect(fx.host.sent).toHaveLength(0);
   });
 

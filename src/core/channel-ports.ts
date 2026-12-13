@@ -65,8 +65,16 @@ export type OutboundItem =
     }
   | { kind: "notice"; code: string; text: string; turnId?: string | null }
   | { kind: "card"; card: ChatCard; turnId: string | null }
-  | { kind: "file"; name: string; mime: string; source: OutboundFileSource; caption: string | null }
-  | { kind: "voice"; path: string; seconds: number };
+  | {
+      kind: "file";
+      name: string;
+      mime: string;
+      source: OutboundFileSource;
+      caption: string | null;
+      /** The turn the file answers, when there is one (the chat puts the card in that turn). */
+      turnId?: string | null;
+    }
+  | { kind: "voice"; path: string; seconds: number; turnId?: string | null };
 
 /** What the channel reports back for a delivery. */
 export interface DeliveryReceipt {
@@ -82,7 +90,7 @@ export type TurnFailReason = ChatTurnFailReason;
 
 /**
  * What the core says about a turn while it runs, in the words of the core. The web adapter turns each kind into the chat
- * events of the contract; WhatsApp ignores the ones it has no use for. Eleven kinds.
+ * events of the contract; WhatsApp ignores the ones it has no use for. Twelve kinds.
  */
 export type TurnEvent =
   | { kind: "queued"; turnId: string; position: number }
@@ -126,6 +134,8 @@ export type TurnEvent =
     }
   | { kind: "file"; turnId: string; messageId: string; file: FileRef }
   | { kind: "notice"; code: string; text: string }
+  /** What was heard in an audio the owner sent: the request text, which the channel shows under the audio. */
+  | { kind: "transcript"; turnId: string; messageId: string; text: string }
   | { kind: "finished"; turnId: string; durationMs: number }
   | { kind: "failed"; turnId: string; reason: TurnFailReason }
   /** The session was replaced; `summaryAt` is when the new summary was written, or `null` when there is none. */
@@ -141,6 +151,7 @@ export const TURN_EVENT_KINDS = [
   "gate",
   "file",
   "notice",
+  "transcript",
   "finished",
   "failed",
   "rotated",
@@ -264,4 +275,6 @@ export interface ChatTurnPort {
   clearSummary(): void;
   /** Open browser tabs reported by the panel; feeds the WhatsApp fallback of approvals. */
   setPresence(openTabs: number, at: number): void;
+  /** The web turn a run answers while it runs (the file tool delivers into that turn), or `null` for any other run. */
+  webTurnOfRun(runId: string): { turnId: string } | null;
 }
