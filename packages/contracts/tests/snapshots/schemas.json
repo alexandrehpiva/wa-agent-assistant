@@ -1151,6 +1151,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -1224,6 +1227,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -8184,6 +8190,9 @@
               },
               "available": {
                 "type": "boolean"
+              },
+              "recorded": {
+                "type": "boolean"
               }
             },
             "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -8582,6 +8591,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -8655,6 +8667,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -8907,6 +8922,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -8980,6 +8998,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -9397,6 +9418,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -9470,6 +9494,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -9854,6 +9881,9 @@
               },
               "available": {
                 "type": "boolean"
+              },
+              "recorded": {
+                "type": "boolean"
               }
             },
             "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -10186,6 +10216,9 @@
       "available": {
         "type": "boolean"
       },
+      "recorded": {
+        "type": "boolean"
+      },
       "createdAt": {
         "type": "integer",
         "minimum": 0,
@@ -10350,6 +10383,9 @@
             "available": {
               "type": "boolean"
             },
+            "recorded": {
+              "type": "boolean"
+            },
             "createdAt": {
               "type": "integer",
               "minimum": 0,
@@ -10433,6 +10469,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "recorded": {
+            "type": "boolean"
           }
         },
         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -10453,6 +10492,10 @@
         "default": "web",
         "type": "string",
         "const": "web"
+      },
+      "recorded": {
+        "type": "string",
+        "enum": ["1"]
       }
     },
     "required": ["name"],
@@ -10490,6 +10533,17 @@
       }
     },
     "required": ["files", "bytes"]
+  },
+  "chatFilesPostQuerySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "recorded": {
+        "type": "string",
+        "enum": ["1"]
+      }
+    },
+    "additionalProperties": false
   },
   "chatFilesPostResponseSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -10538,6 +10592,9 @@
             "enum": ["owner", "assistant", "whatsapp"]
           },
           "available": {
+            "type": "boolean"
+          },
+          "recorded": {
             "type": "boolean"
           }
         },
@@ -10617,6 +10674,9 @@
               "enum": ["owner", "assistant", "whatsapp"]
             },
             "available": {
+              "type": "boolean"
+            },
+            "recorded": {
               "type": "boolean"
             },
             "createdAt": {
@@ -10983,6 +11043,9 @@
                           },
                           "available": {
                             "type": "boolean"
+                          },
+                          "recorded": {
+                            "type": "boolean"
                           }
                         },
                         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -11056,6 +11119,9 @@
                     "enum": ["owner", "assistant", "whatsapp"]
                   },
                   "available": {
+                    "type": "boolean"
+                  },
+                  "recorded": {
                     "type": "boolean"
                   }
                 },
@@ -11283,6 +11349,9 @@
                     },
                     "available": {
                       "type": "boolean"
+                    },
+                    "recorded": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -11356,6 +11425,9 @@
               "enum": ["owner", "assistant", "whatsapp"]
             },
             "available": {
+              "type": "boolean"
+            },
+            "recorded": {
               "type": "boolean"
             }
           },
@@ -11621,6 +11693,9 @@
                     },
                     "available": {
                       "type": "boolean"
+                    },
+                    "recorded": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -11694,6 +11769,9 @@
               "enum": ["owner", "assistant", "whatsapp"]
             },
             "available": {
+              "type": "boolean"
+            },
+            "recorded": {
               "type": "boolean"
             }
           },
@@ -12048,6 +12126,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -12121,6 +12202,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -12443,6 +12527,9 @@
                           },
                           "available": {
                             "type": "boolean"
+                          },
+                          "recorded": {
+                            "type": "boolean"
                           }
                         },
                         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -12516,6 +12603,9 @@
                     "enum": ["owner", "assistant", "whatsapp"]
                   },
                   "available": {
+                    "type": "boolean"
+                  },
+                  "recorded": {
                     "type": "boolean"
                   }
                 },
@@ -13522,6 +13612,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -13595,6 +13688,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -14414,6 +14510,9 @@
                                 },
                                 "available": {
                                   "type": "boolean"
+                                },
+                                "recorded": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -14496,6 +14595,9 @@
                           "enum": ["owner", "assistant", "whatsapp"]
                         },
                         "available": {
+                          "type": "boolean"
+                        },
+                        "recorded": {
                           "type": "boolean"
                         }
                       },
@@ -14748,6 +14850,9 @@
                                 },
                                 "available": {
                                   "type": "boolean"
+                                },
+                                "recorded": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -14830,6 +14935,9 @@
                           "enum": ["owner", "assistant", "whatsapp"]
                         },
                         "available": {
+                          "type": "boolean"
+                        },
+                        "recorded": {
                           "type": "boolean"
                         }
                       },
@@ -15247,6 +15355,9 @@
                                 },
                                 "available": {
                                   "type": "boolean"
+                                },
+                                "recorded": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -15329,6 +15440,9 @@
                           "enum": ["owner", "assistant", "whatsapp"]
                         },
                         "available": {
+                          "type": "boolean"
+                        },
+                        "recorded": {
                           "type": "boolean"
                         }
                       },
@@ -15721,6 +15835,9 @@
                     "enum": ["owner", "assistant", "whatsapp"]
                   },
                   "available": {
+                    "type": "boolean"
+                  },
+                  "recorded": {
                     "type": "boolean"
                   }
                 },
@@ -16649,6 +16766,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -16722,6 +16842,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -16974,6 +17097,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -17047,6 +17173,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -17464,6 +17593,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -17537,6 +17669,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -17920,6 +18055,9 @@
                 "enum": ["owner", "assistant", "whatsapp"]
               },
               "available": {
+                "type": "boolean"
+              },
+              "recorded": {
                 "type": "boolean"
               }
             },
@@ -19828,6 +19966,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "recorded": {
+            "type": "boolean"
           }
         },
         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -19906,6 +20047,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "recorded": {
+            "type": "boolean"
           }
         },
         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -19957,6 +20101,9 @@
         "enum": ["owner", "assistant", "whatsapp"]
       },
       "available": {
+        "type": "boolean"
+      },
+      "recorded": {
         "type": "boolean"
       }
     },
@@ -21247,6 +21394,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -21320,6 +21470,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -21625,6 +21778,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -21698,6 +21854,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },

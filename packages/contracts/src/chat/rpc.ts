@@ -271,10 +271,11 @@ export const chatEventsStreamQuerySchema = z.strictObject({
 });
 export type ChatEventsStreamQuery = z.infer<typeof chatEventsStreamQuerySchema>;
 
-/** `PUT /stream/chat-files?name=&conversation=web`. */
+/** `PUT /stream/chat-files?name=&conversation=web&recorded=1`; `recorded=1` marks audio recorded in the chat. */
 export const chatFilePutQuerySchema = z.strictObject({
   name: z.string().min(1).max(CHAT_LIMITS.fileNameMax),
   conversation: z.literal(WEB_CONVERSATION_ID).default(WEB_CONVERSATION_ID),
+  recorded: z.enum(["1"]).optional(),
 });
 export type ChatFilePutQuery = z.infer<typeof chatFilePutQuerySchema>;
 /**

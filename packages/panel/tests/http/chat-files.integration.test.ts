@@ -95,6 +95,40 @@ describe("the upload (AC-C-29, 31)", () => {
     expect(call?.actor).toBe("cli");
   });
 
+  it("Given the upload says it is a recording, Then the assistant is told and the reference carries it; otherwise it is not", async () => {
+    const audio = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(60, 1)]);
+    const parts: Part[] = [{ field: "file", filename: "voice.ogg", content: audio }];
+    const recorded = await server.asOwner({
+      method: "POST",
+      url: "/api/chat/files?recorded=1",
+      headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
+      payload: multipart(parts),
+    });
+    expect(recorded.statusCode).toBe(201);
+    expect(recorded.json().file.recorded).toBe(true);
+    const puts = () => fake.calls.filter((c) => c.method === "PUT /stream/chat-files");
+    expect(puts().at(-1)?.input).toMatchObject({ recorded: "1" });
+
+    const plain = await upload(parts);
+    expect(plain.json().file.recorded).toBeUndefined();
+    expect(puts().at(-1)?.input).not.toHaveProperty("recorded");
+  });
+
+  it("Given an upload query the panel does not know, or a recorded value other than 1, Then it is invalid_input and nothing reaches the assistant", async () => {
+    const parts: Part[] = [{ field: "file", filename: "doc.pdf", content: pdf(10) }];
+    for (const search of ["?recorded=0", "?recorded=true", "?other=1"]) {
+      const response = await server.asOwner({
+        method: "POST",
+        url: `/api/chat/files${search}`,
+        headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
+        payload: multipart(parts),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe("invalid_input");
+    }
+    expect(fake.uploads).toHaveLength(0);
+  });
+
   it("Given a file name with a path and accents, When it is posted, Then the name goes to the assistant as the browser sent it (the assistant cleans it)", async () => {
     await upload([{ field: "file", filename: "pasta/relatório final.pdf", content: pdf(10) }]);
     expect(fake.uploads[0]?.name).toBe("pasta/relatório final.pdf");

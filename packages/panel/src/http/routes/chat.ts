@@ -5,6 +5,7 @@ import {
   chatApprovalDecisionBodySchema,
   chatFileDownloadQuerySchema,
   chatFilesCleanupBodySchema,
+  chatFilesPostQuerySchema,
   chatFilesQuerySchema,
   chatGateCodeBodySchema,
   chatIdSchema,
@@ -79,6 +80,7 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
 
   // The upload is read from the raw request and handed on as it arrives: no byte of the file is kept here.
   app.post(CHAT_ROUTES.filesPost.path, OWNER_ONLY, async (request, reply) => {
+    const { recorded } = chatFilesPostQuerySchema.parse(request.query);
     const boundary = boundaryOf(request.headers["content-type"]);
     if (boundary === null) throw new ActionError("invalid_input", "The upload must be multipart/form-data");
     const body = streamedBody(request.raw, MAX_DISCARD_BYTES);
@@ -93,7 +95,7 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
           continue;
         }
         if (stored !== null) throw new ActionError("invalid_input", "One file per request");
-        stored = await actions.uploadFile(name, reader.body());
+        stored = await actions.uploadFile(name, reader.body(), { recorded: recorded === "1" });
       }
       if (stored === null) throw new ActionError("invalid_input", "The request has no file");
       reply.code(HTTP_CREATED);

@@ -80,6 +80,8 @@ describe("the voice recorder in the chat (AC-C-32, screen side)", () => {
     expect(player?.getAttribute("src") ?? "").not.toBe("");
     await page.user.click(inSheet().getByRole("button", { name: "Enviar o áudio" }));
     const xhr = FakeXhr.last();
+    // The upload says it is a recording of the chat (a file picked from the device does not).
+    expect(xhr.url).toBe("/api/chat/files?recorded=1");
     expect(xhr.sentFile?.type).toBe("audio/webm;codecs=opus");
     expect(xhr.sentFile?.name).toMatch(/^audio-.*\.webm$/);
     act(() => xhr.progress(0.4));

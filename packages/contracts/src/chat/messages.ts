@@ -37,6 +37,11 @@ export const fileRefSchema = z.object({
   kind: z.enum(CHAT_FILE_KINDS),
   origin: z.enum(CHAT_FILE_ORIGINS),
   available: z.boolean(),
+  /**
+   * True for audio the owner recorded in the chat itself (the browser's microphone), as opposed to a file picked from the
+   * device. Absent means it was not said, which a reader treats as "not recorded in the chat".
+   */
+  recorded: z.boolean().optional(),
 });
 export type FileRef = z.infer<typeof fileRefSchema>;
 

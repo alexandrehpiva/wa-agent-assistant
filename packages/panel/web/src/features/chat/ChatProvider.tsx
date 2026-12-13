@@ -192,7 +192,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       },
     ): Promise<VoiceSendResult> => {
       try {
-        const uploaded = await api.chatUploadFile(file, file.name, { onProgress: options.onProgress });
+        const uploaded = await api.chatUploadFile(file, file.name, {
+          onProgress: options.onProgress,
+          recorded: true,
+        });
         controllerRef.current.send({
           text: "",
           subject: options.subject,

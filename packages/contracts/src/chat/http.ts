@@ -147,6 +147,12 @@ export const chatSummaryResponseSchema = chatSummaryOutputSchema;
 /** `POST` and `DELETE /api/chat/messages/:id/pin`: `{ pins }`. */
 export const chatPinResponseSchema = chatPinOutputSchema;
 
+/** `POST /api/chat/files?recorded=1`: `recorded=1` says the audio was recorded in the chat (the microphone). */
+export const chatFilesPostQuerySchema = z.strictObject({
+  recorded: z.enum(["1"]).optional(),
+});
+export type ChatFilesPostQuery = z.infer<typeof chatFilesPostQuerySchema>;
+
 /** `POST /api/chat/files` (multipart, streamed to the assistant): `{ file }`. */
 export const chatFilesPostResponseSchema = z.object({ file: fileRefSchema });
 

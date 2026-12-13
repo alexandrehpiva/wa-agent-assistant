@@ -67,6 +67,11 @@ describe("chat messages", () => {
     expect(roundTrip(fileRefSchema, fileRef)).toEqual(fileRef);
     expect(roundTrip(fileRefSchema, whatsappFileRef)).toEqual(whatsappFileRef);
     expect(fileRefSchema.safeParse({ ...fileRef, hash: "not-a-hash" }).success).toBe(false);
+    // `recorded` is optional: a reference without it still parses, and it must be a boolean when present.
+    expect(fileRefSchema.safeParse({ ...fileRef, recorded: true }).success).toBe(true);
+    expect(fileRefSchema.safeParse({ ...fileRef, recorded: "yes" }).success).toBe(false);
+    expect(chatFilePutQuerySchema.safeParse({ name: "voice.ogg", recorded: "1" }).success).toBe(true);
+    expect(chatFilePutQuerySchema.safeParse({ name: "voice.ogg", recorded: "0" }).success).toBe(false);
     expect(fileRefSchema.safeParse({ ...fileRef, kind: "video" }).success).toBe(false);
   });
 

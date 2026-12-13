@@ -341,7 +341,13 @@ export class FakeChatAssistant {
    * Puts a file in the store as the daemon does for an upload (or for a file the assistant made). Throws a
    * `{ reason }` object when the file is refused: a type the chat does not take, a file too big, a full store.
    */
-  storeFile(name: string, mime: string, bytes: Buffer, origin: FileRef["origin"] = "owner"): FileRef {
+  storeFile(
+    name: string,
+    mime: string,
+    bytes: Buffer,
+    origin: FileRef["origin"] = "owner",
+    recorded = false,
+  ): FileRef {
     const kind = kindOf(mime);
     if (kind === null) throw { reason: "unsupported_type" };
     if (this.quotaFull) throw { reason: "quota_exceeded" };
@@ -354,6 +360,7 @@ export class FakeChatAssistant {
       kind,
       origin,
       available: true,
+      ...(recorded ? { recorded: true } : {}),
     });
     this.files.set(ref.id, { ref, bytes, createdAt: NOW + this.files.size + 1, messageId: null });
     return ref;
@@ -435,7 +442,13 @@ export class FakeChatAssistant {
     if (refused) return;
     const bytes = Buffer.concat(chunks);
     try {
-      const ref = this.storeFile(name, detectMime(bytes), bytes);
+      const ref = this.storeFile(
+        name,
+        detectMime(bytes),
+        bytes,
+        "owner",
+        url.searchParams.get("recorded") === "1",
+      );
       this.uploads.push({ name, size: bytes.length });
       this.send(res, 200, { ok: true, data: { file: ref } });
     } catch (refusal) {
