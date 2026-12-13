@@ -601,7 +601,7 @@ describe("views (AC-10)", () => {
 describe("live stream (AC-11)", () => {
   it("Given an open stream, When a pending item is resolved, Then a change event arrives", async () => {
     await server.app.close();
-    server = await buildTestServer(database, { heartbeatMs: 50 });
+    server = await buildTestServer(database, { heartbeatMs: 50, realHeartbeat: true });
     const subject = await createSubject("Reforma da cozinha", 100);
     const event = await createEvent(subject.id, 200, true);
     await server.app.listen({ host: "127.0.0.1", port: server.port });

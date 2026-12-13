@@ -1,6 +1,6 @@
 import pino from "pino";
 import { ClaudeCliClassifier } from "../classifier/index.js";
-import { SocketDaemonClient } from "../daemon/index.js";
+import { SocketChatClient, SocketDaemonClient } from "../daemon/index.js";
 import { type IngestLogger, startIngest } from "../ingest/index.js";
 import { createClassifierWriter } from "../organize/classifier-writer.js";
 import type { ServeOptions } from "./compose.js";
@@ -16,9 +16,12 @@ function ingestLogger(): IngestLogger {
 }
 
 /** The real daemon client and the ingest, plugged into `wa-panel serve`. */
-export const wiring: Pick<ServeOptions, "createDaemon" | "startIngest"> = {
+export const wiring: Pick<ServeOptions, "createDaemon" | "createChatDaemon" | "startIngest"> = {
   createDaemon({ socketPath, config }) {
     return new SocketDaemonClient({ socketPath, language: config.language });
+  },
+  createChatDaemon({ socketPath }) {
+    return new SocketChatClient({ socketPath });
   },
   startIngest({ repos, organize, daemon, bus, config }) {
     const classifier = new ClaudeCliClassifier({

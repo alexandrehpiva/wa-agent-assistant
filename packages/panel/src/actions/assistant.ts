@@ -16,7 +16,7 @@ import type { ActionContext } from "./context.js";
 import { notFound } from "./errors.js";
 
 /** A pending item the owner referenced, read from the panel's own record. */
-interface ResolvedRef extends PendingRef {
+export interface ResolvedRef extends PendingRef {
   subjectId: string | null;
   ownerTitle: boolean;
 }
@@ -26,8 +26,8 @@ interface ResolvedRef extends PendingRef {
  * must exist, hold an open pending item and, when the message is about a subject, belong to that subject. The title
  * comes from the record, never from the caller. A repeated id counts once, in the order first given.
  */
-async function resolveRefs(
-  context: ActionContext,
+export async function resolveRefs(
+  context: Pick<ActionContext, "repos">,
   refs: readonly PendingRefInput[],
   subjectId: string | null,
 ): Promise<ResolvedRef[]> {

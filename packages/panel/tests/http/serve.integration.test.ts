@@ -1,6 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ensureState, type PanelState } from "../../src/config/index.js";
+import { SocketChatClient } from "../../src/daemon/index.js";
 import { runServe, type ServeOptions } from "../../src/main/index.js";
 import { FakeDaemon } from "../helpers/server-fake-daemon.js";
 import { freePort } from "../helpers/server-http.js";
@@ -48,6 +49,7 @@ describe("runServe", () => {
         events.push(`daemon:${socketPath}`);
         return daemon;
       },
+      createChatDaemon: ({ socketPath }) => new SocketChatClient({ socketPath }),
       startIngest: ({ config }) => {
         events.push(`ingest:${config.port}`);
         return { stop: async () => void events.push("ingest-stopped") };
@@ -86,6 +88,7 @@ describe("runServe", () => {
       runServe({
         state,
         createDaemon: () => new FakeDaemon(),
+        createChatDaemon: ({ socketPath }) => new SocketChatClient({ socketPath }),
         webRoot: null,
         logLevel: "silent",
         handleSignals: false,
@@ -100,6 +103,7 @@ describe("runServe", () => {
       runServe({
         state,
         createDaemon: () => new FakeDaemon(),
+        createChatDaemon: ({ socketPath }) => new SocketChatClient({ socketPath }),
         startIngest: () => {
           throw new Error("ingest broke");
         },

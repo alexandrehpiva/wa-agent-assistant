@@ -25,7 +25,7 @@ export const VALID_GATE_CODE = "246810";
 const NOW = 1_700_000_000_000;
 const ACTOR_HEADER = "x-wa-actor";
 
-interface Refusal {
+export interface Refusal {
   status: number;
   code: string;
   reason: string;
@@ -72,6 +72,8 @@ export class FakeChatAssistant {
   readonly presence: number[] = [];
   readonly approvals = new Map<string, "pending" | "approved" | "rejected">();
   gate = { id: "gate-1", attemptsLeft: 3 };
+  /** A scripted refusal for every call of a method, until it is removed. */
+  readonly refusals = new Map<string, Refusal>();
   /** The turn running now (the snapshot a new stream gets). */
   running: { turnId: string; text: string } | null = null;
   /** Number of turns started by a `chatSend` that was not a duplicate. */
@@ -289,7 +291,8 @@ export class FakeChatAssistant {
         message: "the input does not match the schema",
       });
     }
-    const outcome = this.run(method, parsed.data);
+    const scripted = this.refusals.get(method);
+    const outcome = scripted === undefined ? this.run(method, parsed.data) : { refusal: scripted };
     if ("refusal" in outcome) return this.refuse(res, outcome.refusal);
     this.send(res, 200, { ok: true, data: outcome.data });
   }

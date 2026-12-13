@@ -1,14 +1,46 @@
-import type { FastifyInstance } from "fastify";
-import { STREAM_EVENT } from "../../contracts/api.js";
+import { CHAT_STREAM, chatStreamQuerySchema, STREAM_EVENT_NAMES } from "@wa-agent/contracts";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ChangeBus } from "../../contracts/bus.js";
+import type { ChatRelay, ChatRelayMessage, Timers } from "../../contracts/chat.js";
+import { SseConnection } from "../sse-connection.js";
 
-export const DEFAULT_HEARTBEAT_MS = 25_000;
+export const DEFAULT_HEARTBEAT_MS = CHAT_STREAM.sseHeartbeatMs;
 
-/** Server-sent events: every change on the bus becomes a `change` event; a comment line keeps idle streams alive. */
-export function streamRoutes(app: FastifyInstance, bus: ChangeBus, heartbeatMs: number): void {
-  const closers = new Set<() => void>();
+export interface StreamDeps {
+  bus: ChangeBus;
+  relay: ChatRelay;
+  timers: Timers;
+  heartbeatMs: number;
+  ceilingBytes: number;
+}
 
-  app.get("/api/stream", { config: { access: ["owner"] } }, (request, reply) => {
+const DIGITS = /^\d+$/;
+
+/** The id the browser resumes from: the `Last-Event-ID` header wins over `?lastEventId=`; garbage counts as none. */
+function resumePoint(request: FastifyRequest, fromQuery: number | undefined): number | null {
+  const header = request.headers["last-event-id"];
+  const value = Array.isArray(header) ? header[0] : header;
+  if (value !== undefined && DIGITS.test(value)) return Number(value);
+  return fromQuery ?? null;
+}
+
+function frameOf(message: ChatRelayMessage) {
+  if (message.kind === "connection") return { event: STREAM_EVENT_NAMES.Chat, data: message.connection };
+  return { event: STREAM_EVENT_NAMES.Chat, id: message.event.id, data: message.event };
+}
+
+/**
+ * Server-sent events. Every change on the bus becomes a `change` event (no id). Every event of the assistant's chat
+ * becomes a `chat` event with `id: <event id>`; the panel's own `chat.connection` event has no id. A comment line keeps
+ * idle streams alive and `retry:` sets the reconnection pause.
+ */
+export function streamRoutes(app: FastifyInstance, deps: StreamDeps): void {
+  const connections = new Set<SseConnection>();
+
+  app.get("/api/stream", { config: { access: ["owner"] } }, async (request, reply) => {
+    const query = chatStreamQuerySchema.parse(request.query);
+    const resumeFrom = resumePoint(request, query.lastEventId);
+
     reply.hijack();
     const raw = reply.raw;
     raw.writeHead(200, {
@@ -18,29 +50,40 @@ export function streamRoutes(app: FastifyInstance, bus: ChangeBus, heartbeatMs: 
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
     });
-    raw.write(": connected\n\n");
 
-    const unsubscribe = bus.subscribe((change) => {
-      raw.write(`event: ${STREAM_EVENT}\ndata: ${JSON.stringify(change)}\n\n`);
+    let unsubscribeChat: (() => void) | null = null;
+    const connection: SseConnection = new SseConnection(raw, {
+      timers: deps.timers,
+      heartbeatMs: deps.heartbeatMs,
+      ceilingBytes: deps.ceilingBytes,
+      retryMs: CHAT_STREAM.sseRetryMs,
+      onClose: () => {
+        unsubscribeBus();
+        unsubscribeChat?.();
+        connections.delete(connection);
+      },
     });
-    const heartbeat = setInterval(() => raw.write(": ping\n\n"), heartbeatMs);
-    heartbeat.unref();
+    connections.add(connection);
+    const unsubscribeBus = deps.bus.subscribe((change) => {
+      connection.send({ event: STREAM_EVENT_NAMES.Change, data: change });
+    });
+    request.raw.on("close", () => connection.close());
 
-    let closed = false;
-    const close = (): void => {
-      if (closed) return;
-      closed = true;
-      clearInterval(heartbeat);
-      unsubscribe();
-      closers.delete(close);
-      raw.end();
-    };
-    closers.add(close);
-    request.raw.on("close", close);
-    raw.on("error", close);
+    try {
+      const subscription = await deps.relay.subscribe(resumeFrom, (message) => {
+        if (!connection.closed) connection.send(frameOf(message));
+      });
+      unsubscribeChat = () => subscription.unsubscribe();
+      if (connection.closed) subscription.unsubscribe();
+      else connection.settle();
+    } catch (error) {
+      // The subjects stream must not depend on the chat: it goes on without it.
+      request.log.error({ err: error }, "chat relay subscription failed");
+      connection.settle();
+    }
   });
 
   app.addHook("onClose", async () => {
-    for (const close of [...closers]) close();
+    for (const connection of [...connections]) connection.close();
   });
 }

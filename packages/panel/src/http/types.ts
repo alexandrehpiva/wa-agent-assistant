@@ -1,5 +1,6 @@
-import type { Actions } from "../actions/index.js";
+import type { Actions, ChatActions } from "../actions/index.js";
 import type { ChangeBus } from "../contracts/bus.js";
+import type { ChatRelay, Timers } from "../contracts/chat.js";
 
 export type Role = "owner" | "agent";
 
@@ -18,6 +19,8 @@ declare module "fastify" {
 
 export interface HttpDeps {
   actions: Actions;
+  /** The chat: its use cases and the relay of the assistant's event stream. */
+  chat: { actions: ChatActions; relay: ChatRelay };
   bus: ChangeBus;
   ownerToken: string;
   agentToken: string;
@@ -35,6 +38,10 @@ export interface HttpDeps {
   logStream?: NodeJS.WritableStream;
   /** Interval of the SSE heartbeat. */
   heartbeatMs?: number;
+  /** Clock of the SSE heartbeat. */
+  timers: Timers;
+  /** Bytes a browser stream may leave unread before it is cut (default 1 MB). */
+  sseCeilingBytes?: number;
 }
 
 export const SESSION_COOKIE = "wa_panel_session";

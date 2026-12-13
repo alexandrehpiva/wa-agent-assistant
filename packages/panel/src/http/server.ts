@@ -1,10 +1,12 @@
 import fastifyCookie from "@fastify/cookie";
+import { CHAT_STREAM } from "@wa-agent/contracts";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerErrorHandling } from "./errors.js";
 import { registerGuards } from "./guards.js";
 import { agentRoutes } from "./routes/agent.js";
 import { assistantRoutes } from "./routes/assistant.js";
 import { authRoutes } from "./routes/auth.js";
+import { chatRoutes } from "./routes/chat.js";
 import { eventRoutes } from "./routes/events.js";
 import { frameRoutes } from "./routes/frame.js";
 import { groupRoutes } from "./routes/groups.js";
@@ -78,7 +80,14 @@ export async function buildServer(deps: HttpDeps): Promise<FastifyInstance> {
   viewRoutes(app, deps.actions);
   frameRoutes(app, deps.actions);
   settingsRoutes(app, deps.actions);
-  streamRoutes(app, deps.bus, deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS);
+  chatRoutes(app, deps.chat.actions);
+  streamRoutes(app, {
+    bus: deps.bus,
+    relay: deps.chat.relay,
+    timers: deps.timers,
+    heartbeatMs: deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
+    ceilingBytes: deps.sseCeilingBytes ?? CHAT_STREAM.pendingCeilingBytes,
+  });
   await registerWeb(app, deps.webRoot, { tailnet, ownerToken: deps.ownerToken });
   return app;
 }

@@ -4,9 +4,11 @@
  * this file does not depend on how they are built.
  */
 import type { FastifyInstance } from "fastify";
-import { type Actions, createActions } from "../actions/index.js";
+import { type Actions, createActions, createChatActions } from "../actions/index.js";
+import { createChatRelay, realTimers } from "../chat/index.js";
 import type { Config, PanelState } from "../config/index.js";
 import { type ChangeBus, createChangeBus } from "../contracts/bus.js";
+import type { ChatDaemonPort, ChatRelay } from "../contracts/chat.js";
 import type { OrganizeLimits, OrganizeStore } from "../contracts/organize.js";
 import type { DaemonPort, Repositories } from "../contracts/ports.js";
 import { buildServer, listenLoopback } from "../http/index.js";
@@ -41,6 +43,8 @@ export interface AppDeps {
   /** Hourly step limit source; the registry default (60) when absent. */
   limits?: OrganizeLimits;
   daemon: DaemonPort;
+  /** The assistant's web channel: control calls and the event stream the chat relay follows. */
+  chatDaemon: ChatDaemonPort;
   bus: ChangeBus;
   webRoot: string | null;
   version: string;
@@ -50,6 +54,8 @@ export interface AppDeps {
 export interface App {
   app: FastifyInstance;
   actions: Actions;
+  /** The subscription to the assistant's chat stream shared by the open browsers. */
+  relay: ChatRelay;
 }
 
 /** Builds the use cases and the HTTP server over ready repositories and a daemon client. Does not listen. */
@@ -63,8 +69,17 @@ export async function createApp(deps: AppDeps): Promise<App> {
     language: deps.config.language,
     version: deps.version,
   });
+  const relay = createChatRelay({ daemon: deps.chatDaemon, timers: realTimers });
+  const chatActions = createChatActions({
+    repos: deps.repos,
+    chat: deps.chatDaemon,
+    bus: deps.bus,
+    language: deps.config.language,
+  });
   const app = await buildServer({
     actions,
+    chat: { actions: chatActions, relay },
+    timers: realTimers,
     bus: deps.bus,
     ownerToken: deps.ownerToken,
     agentToken: deps.agentToken,
@@ -74,13 +89,15 @@ export async function createApp(deps: AppDeps): Promise<App> {
     webRoot: deps.webRoot,
     logLevel: deps.logLevel,
   });
-  return { app, actions };
+  return { app, actions, relay };
 }
 
 export interface ServeOptions {
   state: PanelState;
   /** Builds the daemon client. Required: the panel cannot be composed without it. */
   createDaemon(input: DaemonFactoryInput): DaemonPort;
+  /** Builds the client of the assistant's web channel. Required: the chat cannot be composed without it. */
+  createChatDaemon(input: DaemonFactoryInput): ChatDaemonPort;
   /** Starts the ingest (follower, classifier). Optional until the ingest is available. */
   startIngest?(context: IngestContext): Promise<RunningIngest> | RunningIngest;
   /** Folder of the built UI. Defaults to `dist/web` of the package. */
@@ -105,12 +122,13 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
   const connection = await connectMongo(state.mongoUrl, options.databaseName);
   let ingest: RunningIngest | null = null;
   let app: FastifyInstance | null = null;
+  let relay: ChatRelay | null = null;
   try {
     const repos = await createMongoRepositories(connection.db);
     const bus = createChangeBus();
     const daemon = options.createDaemon({ socketPath: state.config.daemonSocket, config: state.config });
     const organize = createOrganizeStore(connection.client, connection.db);
-    ({ app } = await createApp({
+    ({ app, relay } = await createApp({
       config: state.config,
       ownerToken: state.ownerToken,
       agentToken: state.agentToken,
@@ -119,21 +137,25 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       // The hourly step limit is the owner's setting (`panel.organizeStepsPerHour`), read at every step.
       limits: repos.settings,
       daemon,
+      chatDaemon: options.createChatDaemon({ socketPath: state.config.daemonSocket, config: state.config }),
       bus,
       webRoot: options.webRoot === undefined ? webRootPath() : options.webRoot,
       version: packageVersion(),
       logLevel: options.logLevel ?? "info",
     }));
     await listenLoopback(app, state.config.port);
+    await relay.start();
     ingest = (await options.startIngest?.({ repos, organize, daemon, bus, config: state.config })) ?? null;
   } catch (error) {
     await ingest?.stop().catch(() => undefined);
+    await relay?.close().catch(() => undefined);
     await app?.close().catch(() => undefined);
     await connection.close().catch(() => undefined);
     throw error;
   }
 
   const runningApp = app;
+  const runningRelay = relay;
   const runningIngest = ingest;
   let settle: { resolve(): void; reject(error: unknown): void } = {
     resolve: () => undefined,
@@ -152,6 +174,7 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       process.off("SIGTERM", onSignal);
       try {
         await runningIngest?.stop();
+        await runningRelay.close();
         await runningApp.close();
         await connection.close();
         settle.resolve();
