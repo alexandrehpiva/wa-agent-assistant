@@ -239,6 +239,11 @@ export interface ClaudeRunRequest {
   limits: { wallClockMs: number; idleMs: number; maxTurns: number; maxBudgetUsd: number | null };
   /** For taint tracking, tool auditing and "still working". */
   onEvent?: (e: ClaudeEvent) => void;
+  /**
+   * Text the model wrote since the previous call, while it is still writing (partial messages). Only a runner that
+   * can read partial text calls it; without it the reply arrives whole in the result. Set by a channel that streams.
+   */
+  onTextDelta?: (text: string) => void;
   /** Called with the child's pid as soon as it is spawned (the per-session lock and cancellation follow that pid). */
   onSpawn?: (pid: number) => void;
   /** The `wa-notify` server of this run; goes into the 0600 `--mcp-config` as `wa-notify`. */
