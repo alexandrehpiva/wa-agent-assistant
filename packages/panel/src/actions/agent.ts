@@ -1,59 +1,124 @@
 import type { z } from "zod";
 import type { agentEventBodySchema } from "../contracts/api.js";
-import type { PanelEvent, Subject } from "../contracts/domain.js";
+import type { OrganizeActor, PanelEvent, SessionRef, Subject } from "../contracts/domain.js";
+import { StepName } from "../contracts/domain.js";
+import type { OrganizeData } from "../contracts/organize.js";
+import { mergeSessions } from "../contracts/sessions.js";
+import { executeStep } from "../organize/executor.js";
+import { requireSubject } from "../organize/load.js";
+import { followTombstone } from "../organize/redirects.js";
+import type { AnyStepRequest, StepEnv, StepOutcome } from "../organize/types.js";
 import type { ActionContext } from "./context.js";
-import { notFound } from "./errors.js";
+import { publishOutcomes } from "./notices.js";
 
 export type AgentEventBody = z.infer<typeof agentEventBodySchema>;
 
-async function subjectFor(context: ActionContext, body: AgentEventBody, at: number): Promise<Subject> {
-  if (body.subjectId !== undefined) {
-    const existing = await context.repos.subjects.get(body.subjectId);
-    if (existing === null) throw notFound("subject", body.subjectId);
-    return existing;
+export interface AgentPostResult {
+  event: PanelEvent;
+  /** The tombstone id that was followed to the subject the note went into (S-17). */
+  redirectedFrom: string | null;
+}
+
+/** The session links the post still needs: the ones that would change the subject (a repeat is not a change). */
+function sessionLinksFor(subject: Subject, sessions: SessionRef[]): AnyStepRequest[] {
+  const requests: AnyStepRequest[] = [];
+  let current = subject.sessions;
+  for (const session of sessions) {
+    const next = mergeSessions(current, [session]);
+    if (JSON.stringify(next) === JSON.stringify(current)) continue;
+    requests.push({
+      tool: StepName.SessionLink,
+      input: {
+        subjectId: subject.id,
+        code: session.code,
+        ...(session.name === null ? {} : { name: session.name }),
+      },
+    });
+    current = next;
   }
-  return context.repos.subjects.create({
-    title: body.newSubjectTitle ?? "",
-    status: body.subjectStatus ?? "",
-    sessions: body.sessions,
-    createdBy: "agent",
-    at,
-  });
+  return requests;
+}
+
+async function targetSubject(
+  data: OrganizeData,
+  env: StepEnv,
+  body: AgentEventBody,
+  outcomes: StepOutcome[],
+): Promise<{ subject: Subject; redirectedFrom: string | null; steps: AnyStepRequest[] }> {
+  if (body.subjectId === undefined) {
+    const created = await executeStep(data, env, {
+      tool: StepName.SubjectCreate,
+      input: {
+        title: body.newSubjectTitle ?? "",
+        ...(body.subjectStatus === undefined ? {} : { status: body.subjectStatus }),
+      },
+    });
+    outcomes.push(created);
+    const subject = await requireSubject(data, created.effect.createdId ?? "");
+    return { subject, redirectedFrom: null, steps: sessionLinksFor(subject, body.sessions) };
+  }
+  const { subject, redirectedFrom } = await followTombstone(data, body.subjectId);
+  const steps: AnyStepRequest[] = [];
+  if (body.subjectStatus !== undefined && body.subjectStatus !== subject.status) {
+    steps.push({
+      tool: StepName.SubjectEdit,
+      input: { subjectId: subject.id, field: "status", value: body.subjectStatus },
+    });
+  }
+  steps.push(...sessionLinksFor(subject, body.sessions));
+  return { subject, redirectedFrom, steps };
 }
 
 /**
- * Records what the assistant (or a coding session) reports: a note, optionally an open pending item, in an
- * existing subject or in a new one. Also merges the sessions and updates the subject status when given.
+ * Records what the assistant (or a coding session) reports: a note, optionally an open pending item, in an existing
+ * subject or in a new one. A tombstone id is followed (S-17). A new subject, a status and linked sessions are written
+ * as organization changes with the author and no reason, in the same transaction as the note, so a status that a lock
+ * refuses (S-06) refuses the whole post. The rows a note writes do not count for the hourly limit (S-09).
  */
-export async function agentPostEvent(context: ActionContext, body: AgentEventBody): Promise<PanelEvent> {
-  const at = context.now();
-  const created = body.subjectId === undefined;
-  const subject = await subjectFor(context, body, at);
-
-  const event = await context.repos.events.insert({
-    subjectId: subject.id,
-    kind: body.kind,
-    at,
-    summary: body.summary,
-    sessions: body.sessions,
-    pending:
-      body.pendingTitle === undefined
-        ? null
-        : { title: body.pendingTitle, status: "open", openedAt: at, doneAt: null, doneBy: null },
-    source: { type: "agent" },
-    viewId: null,
-    createdBy: "agent",
+export async function agentPostEvent(
+  context: ActionContext,
+  body: AgentEventBody,
+  actor: Extract<OrganizeActor, "assistant" | "session">,
+): Promise<AgentPostResult> {
+  const env: StepEnv = {
+    actor,
+    reason: null,
+    batchId: null,
+    proposalId: null,
+    now: context.now,
+    reasonOptional: true,
+  };
+  const done = await context.organize.transaction(async (data) => {
+    const outcomes: StepOutcome[] = [];
+    const { subject, redirectedFrom, steps } = await targetSubject(data, env, body, outcomes);
+    for (const step of steps) outcomes.push(await executeStep(data, env, step));
+    const at = context.now();
+    const event = await data.events.insert(
+      {
+        subjectId: subject.id,
+        kind: body.kind,
+        at,
+        summary: body.summary,
+        sessions: body.sessions,
+        pending:
+          body.pendingTitle === undefined
+            ? null
+            : { title: body.pendingTitle, status: "open", openedAt: at, doneAt: null, doneBy: null },
+        source: { type: "agent" },
+        viewId: null,
+        createdBy: "agent",
+      },
+      at,
+    );
+    await data.subjects.touch(subject.id, at);
+    return { event, subject, redirectedFrom, outcomes };
   });
 
-  if (!created && (body.sessions.length > 0 || body.subjectStatus !== undefined)) {
-    await context.repos.subjects.update(subject.id, {
-      addSessions: body.sessions,
-      ...(body.subjectStatus === undefined ? {} : { status: body.subjectStatus }),
-    });
+  for (const outcome of done.outcomes) {
+    const change = outcome.changes[0];
+    if (change !== undefined) publishOutcomes(context, [outcome], { changeId: change.id });
   }
-  await context.repos.subjects.touch(subject.id, at);
-
-  context.bus.publish({ type: "event", eventId: event.id, subjectId: subject.id });
-  context.bus.publish({ type: "subject", subjectId: subject.id });
-  return event;
+  context.bus.publish({ type: "event", eventId: done.event.id, subjectId: done.subject.id });
+  context.bus.publish({ type: "subject", subjectId: done.subject.id });
+  return { event: done.event, redirectedFrom: done.redirectedFrom };
 }
