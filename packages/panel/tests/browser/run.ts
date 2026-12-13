@@ -1615,6 +1615,333 @@ const sentCalls = (fake: NonNullable<BrowserWorld["chat"]>) =>
     .filter((call) => call.method === "chatSend")
     .map((call) => call.input as Record<string, unknown>);
 
+// ---------------------------------------------------------------------------------------------------------------
+// Phase 6: long history (summary, search, infinite scroll, the rotation line).
+// ---------------------------------------------------------------------------------------------------------------
+
+/** How many messages the history has before the rotation, and after it. The newest page holds 50. */
+const HISTORY_BEFORE_ROTATION = 60;
+const HISTORY_AFTER_ROTATION = 70;
+const OLD_FACT = "Combinado: o fornecedor entrega na terça";
+const FIRST_SUMMARY =
+  "O dono escolheu o piso claro e o fornecedor entrega na terça. Falta confirmar o frete.";
+
+interface ChatHistorySeed {
+  old: { id: string };
+  marker: { id: string };
+  total: number;
+}
+
+/** A conversation that was rotated once: an old fact far back, a stored marker, and a page's worth after it. */
+function seedLongChat(world: BrowserWorld): ChatHistorySeed {
+  const fake = world.chat;
+  if (fake === null) throw new Error("the long chat needs the fake assistant");
+  fake.pageSize = 50;
+  let old: { id: string } | null = null;
+  for (let index = 1; index <= HISTORY_BEFORE_ROTATION; index += 1) {
+    const text = index === 5 ? OLD_FACT : `Mensagem antiga ${index} da conversa`;
+    const said = fake.say(text, { asOwner: index % 2 === 1 });
+    if (index === 5) old = said;
+  }
+  fake.rotate({ summaryText: FIRST_SUMMARY, storeMarker: true });
+  const marker = fake.messages[fake.messages.length - 1];
+  for (let index = 1; index <= HISTORY_AFTER_ROTATION; index += 1) {
+    fake.say(`Mensagem recente ${index} da conversa`, { asOwner: index % 2 === 1 });
+  }
+  if (old === null || marker === undefined) throw new Error("the long chat was not seeded");
+  return { old, marker, total: fake.messages.length };
+}
+
+const loadedRows = (page: Page) => page.locator("[data-message-id]").count();
+const historyCalls = (fake: NonNullable<BrowserWorld["chat"]>) =>
+  fake.calls
+    .filter((call) => call.method === "chatHistory")
+    .map((call) => call.input as Record<string, unknown>);
+
+async function chatHistory(browser: Browser, world: BrowserWorld, phone: View): Promise<void> {
+  const fake = world.chat;
+  if (fake === null) throw new Error("the chat-history phase needs a world with a fake assistant");
+  const { page } = phone;
+  const seed = seedLongChat(world);
+  const list = () => chatSheet(page).locator(".chat-list");
+  const text = chatText;
+  const clockOf = (at: number) =>
+    new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(at);
+  const markerAt = fake.messages.find((message) => message.id === seed.marker.id)?.at ?? 0;
+
+  await scenario(
+    "chat-history: the newest page of 50 shows, the rotation line is in place (AC-C-52, AC-C-57)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await until("the newest page", async () => (await loadedRows(page)) >= 50);
+      const shown = await loadedRows(page);
+      must(shown === 50, `${shown} messages are on screen, not 50`);
+      must(
+        (await chatSheet(page).getByRole("button", { name: text.history.loadOlder, exact: true }).count()) ===
+          1,
+        "no way to older messages",
+      );
+      must(
+        (await chatSheet(page).getByText(text.history.start).count()) === 0,
+        "the start is marked too early",
+      );
+      await audit(phone, "chat-history-newest");
+    },
+  );
+
+  await scenario("chat-history: scrolling back loads pages of 50 with no jump (AC-C-57)", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    await until("the newest page", async () => (await loadedRows(page)) >= 50);
+    const callsBefore = historyCalls(fake).length;
+    // The reading place: the first message on screen, followed frame by frame while the older page joins.
+    const anchorId = await list().evaluate((element) => {
+      const rows = [...element.querySelectorAll<HTMLElement>("[data-message-id]")];
+      const box = element.getBoundingClientRect();
+      const first = rows.find((row) => row.getBoundingClientRect().top >= box.top);
+      return first?.dataset.messageId ?? "";
+    });
+    must(anchorId !== "", "no anchor message");
+    await list().evaluate((element, id) => {
+      const target = () => element.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+      const top = () => (target()?.getBoundingClientRect().top ?? 0) - element.getBoundingClientRect().top;
+      const w = window as unknown as { __tops: number[]; __stop: boolean };
+      w.__tops = [];
+      w.__stop = false;
+      element.scrollTop = 40;
+      const tick = () => {
+        w.__tops.push(Math.round(top()));
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, anchorId);
+    await until("the older page", async () => (await loadedRows(page)) >= 100);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const tops = await page.evaluate(() => {
+      const w = window as unknown as { __tops: number[]; __stop: boolean };
+      w.__stop = true;
+      return w.__tops;
+    });
+    const drift = Math.max(...tops) - Math.min(...tops);
+    must(tops.length > 5 && drift <= 2, `the reading place moved by ${drift}px over ${tops.length} frames`);
+    const asked = historyCalls(fake)
+      .slice(callsBefore)
+      .filter((input) => input.before !== undefined);
+    must(asked.length === 1, `${asked.length} older pages were asked for, not one`);
+    must(asked[0]?.limit === 50, `the page size was ${String(asked[0]?.limit)}`);
+    await audit(phone, "chat-history-older-page");
+  });
+
+  await scenario(
+    "chat-history: a finger drag to the top reaches older messages, and the start is marked",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await until("the newest page", async () => (await loadedRows(page)) >= 50);
+      const box = await list().boundingBox();
+      if (box === null) throw new Error("the list has no box");
+      const middle = box.x + box.width / 2;
+      for (let attempt = 0; attempt < 14; attempt += 1) {
+        if ((await chatSheet(page).getByText(text.history.start).count()) > 0) break;
+        await drag(phone, { x: middle, y: box.y + 60 }, { x: middle, y: box.y + box.height - 40 });
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      await until(
+        "the start of the conversation",
+        async () => (await chatSheet(page).getByText(text.history.start).count()) > 0,
+        10_000,
+      );
+      const shown = await loadedRows(page);
+      must(shown === seed.total, `${shown} messages are on screen, the conversation has ${seed.total}`);
+      must(
+        (await chatSheet(page)
+          .getByText(text.rotated.withSummary(clockOf(markerAt)), { exact: true })
+          .count()) === 1,
+        "the rotation line is not where the history has it",
+      );
+      // The line sits between the last message before the rotation and the first after it.
+      const order = await list().evaluate((element) =>
+        [...element.querySelectorAll(".chat-items > li")].map((row) => row.textContent ?? ""),
+      );
+      const at = order.findIndex((row) => row.startsWith("Conversa resumida"));
+      must(
+        order[at - 1]?.includes(`Mensagem antiga ${HISTORY_BEFORE_ROTATION}`) === true,
+        "wrong message before the line",
+      );
+      must(order[at + 1]?.includes("Mensagem recente 1 ") === true, "wrong message after the line");
+      await audit(phone, "chat-history-start-and-line");
+    },
+  );
+
+  await scenario(
+    "chat-history: search finds an old message and opens it in context (AC-C-57)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await until("the newest page", async () => (await loadedRows(page)) >= 50);
+      must((await rowOf(page, seed.old.id).count()) === 0, "the old message is already loaded");
+      await press(phone, menuButton(page, text.menu));
+      await press(phone, menuItem(page, text.search.menu));
+      const box = dialog(page).getByRole("searchbox", { name: text.search.label });
+      await box.fill("fornecedor");
+      await dialog(page).getByRole("button", { name: text.search.submit, exact: true }).tap();
+      await dialog(page).getByRole("list", { name: text.search.resultsLabel }).waitFor();
+      await audit(phone, "chat-history-search-results");
+      await press(
+        phone,
+        dialog(page)
+          .getByRole("button", { name: /^Abrir a mensagem/ })
+          .first(),
+      );
+      await until("the old message", async () => (await rowOf(page, seed.old.id).count()) === 1);
+      await until(
+        "the highlight",
+        async () => (await rowOf(page, seed.old.id).getAttribute("data-highlight")) === "true",
+      );
+      await until("the message on screen", async () => {
+        const row = await rowOf(page, seed.old.id).boundingBox();
+        const view = page.viewportSize();
+        return row !== null && view !== null && row.y >= 0 && row.y + row.height <= view.height;
+      });
+      const around = historyCalls(fake).some((input) => input.around === seed.old.id);
+      must(around, "the neighbours were not fetched with `around`");
+      await audit(phone, "chat-history-search-opened");
+      await until(
+        "the highlight to end",
+        async () => (await rowOf(page, seed.old.id).getAttribute("data-highlight")) === null,
+        4000,
+      );
+      // The window is away from the newest messages: one tap brings them back.
+      await press(phone, chatSheet(page).getByRole("button", { name: text.history.toEndLabel, exact: true }));
+      await until("the newest messages", async () => (await rowOf(page, seed.old.id).count()) === 0);
+      must((await loadedRows(page)) === 50, "the newest page is not back");
+    },
+  );
+
+  await scenario(
+    "chat-history: the summary is shown, edited and deleted (AC-C-52, AC-C-55)",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await press(phone, menuButton(page, text.menu));
+      await press(phone, menuItem(page, text.summary.menu));
+      const win = dialog(page);
+      await win.getByLabel(text.summary.textLabel).waitFor();
+      must(
+        ((await win.getByLabel(text.summary.textLabel).textContent()) ?? "") === FIRST_SUMMARY,
+        "the summary text differs",
+      );
+      must(
+        (await win.getByText(text.summary.generatedBy).count()) === 1,
+        "not marked as written by the assistant",
+      );
+      await audit(phone, "chat-history-summary");
+      // Edit and save.
+      await press(phone, win.getByRole("button", { name: text.summary.edit, exact: true }));
+      const field = win.getByRole("textbox", { name: text.summary.textLabel });
+      await field.fill("Piso claro, entrega na terça, frete a confirmar com o fornecedor.");
+      await audit(phone, "chat-history-summary-edit");
+      await press(phone, win.getByRole("button", { name: text.summary.save, exact: true }));
+      await win.getByText(text.summary.editedByYou).waitFor();
+      must(fake.summary?.edited === true, "the assistant does not hold the edit");
+      must(
+        fake.summary?.text === "Piso claro, entrega na terça, frete a confirmar com o fornecedor.",
+        "the assistant holds another text",
+      );
+      // Delete, with the confirmation first.
+      await press(phone, win.getByRole("button", { name: text.summary.remove, exact: true }));
+      await win.getByText(text.summary.removeBody).waitFor();
+      must(fake.summary !== null, "it was deleted before the confirmation");
+      await audit(phone, "chat-history-summary-confirm");
+      await press(phone, win.getByRole("button", { name: text.summary.removeConfirm, exact: true }));
+      await win.getByText(text.summary.removeDone).waitFor();
+      must(fake.summary === null, "the assistant still holds the summary");
+      must((await win.getByText(text.summary.empty).count()) === 1, "no empty state");
+      await audit(phone, "chat-history-summary-empty");
+      // The summary can come back: the next rotation writes a new one (reset for the next scenarios).
+      fake.summary = { text: FIRST_SUMMARY, at: markerAt, edited: false };
+    },
+  );
+
+  await scenario(
+    "chat-history: a new rotation adds its line at the end, with or without a summary",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await until("the newest page", async () => (await loadedRows(page)) >= 50);
+      fake.rotate({ summaryText: "Resumo da segunda rotação.", storeMarker: false });
+      await chatSheet(page)
+        .getByText(/^Conversa resumida às \d\d:\d\d$/)
+        .last()
+        .waitFor();
+      fake.say("Primeira resposta depois do resumo.");
+      await chatSheet(page).getByText("Primeira resposta depois do resumo.").waitFor();
+      fake.rotate({ summaryText: null, storeMarker: false });
+      await chatSheet(page)
+        .getByText(/^Nova conversa às \d\d:\d\d$/)
+        .waitFor();
+      const order = await list().evaluate((element) =>
+        [...element.querySelectorAll(".chat-items > li")].slice(-3).map((row) => row.textContent ?? ""),
+      );
+      must(order[0]?.startsWith("Conversa resumida") === true, "the first line is not before the message");
+      must(order[1]?.includes("Primeira resposta") === true, "the message is not between the lines");
+      must(order[2]?.startsWith("Nova conversa") === true, "the second line is not at the end");
+      await audit(phone, "chat-history-rotation-lines");
+      // The menu knows the new summary state: none after a rotation without one.
+      await press(phone, menuButton(page, text.menu));
+      await press(phone, menuItem(page, text.summary.menu));
+      await dialog(page).getByText(text.summary.empty).waitFor();
+      await audit(phone, "chat-history-summary-after-rotation");
+    },
+  );
+
+  await scenario(
+    "chat-history: on the desktop the search and the summary work from the keyboard",
+    phone,
+    async () => {
+      const context = await newContext(browser, { viewport: DESKTOP, touch: false });
+      try {
+        const desk = await context.newPage();
+        desk.setDefaultTimeout(10_000);
+        await desk.goto(world.loginUrl);
+        const view: View = { page: desk, tag: "desktop1280", touch: false };
+        await goHome(view);
+        await openChat(view);
+        await press(view, menuButton(desk, text.menu));
+        await press(view, menuItem(desk, text.search.menu));
+        await desk.keyboard.type("fornecedor");
+        await desk.keyboard.press("Enter");
+        await dialog(desk).getByRole("list", { name: text.search.resultsLabel }).waitFor();
+        await desk.keyboard.press("ArrowDown");
+        const focused = await desk.evaluate(() => document.activeElement?.getAttribute("data-hit"));
+        must(focused === "", "the arrow did not reach the first hit");
+        await desk.keyboard.press("Enter");
+        await until("the old message", async () => (await rowOf(desk, seed.old.id).count()) === 1);
+        await until(
+          "the highlight",
+          async () => (await rowOf(desk, seed.old.id).getAttribute("data-highlight")) === "true",
+        );
+        await audit(view, "chat-history-desktop-search-opened");
+        // Escape closes the summary window and not the chat.
+        await press(view, menuButton(desk, text.menu));
+        await press(view, menuItem(desk, text.summary.menu));
+        await dialog(desk).waitFor();
+        await desk.keyboard.press("Escape");
+        await dialog(desk).waitFor({ state: "detached" });
+        must((await chatSheet(desk).count()) === 1, "Escape closed the chat as well");
+      } finally {
+        await context.close();
+      }
+    },
+  );
+}
+
 async function chatRich(browser: Browser, world: BrowserWorld, phone: View): Promise<void> {
   const fake = world.chat;
   if (fake === null) throw new Error("the chat-rich phase needs a world with a fake assistant");
@@ -2364,6 +2691,7 @@ async function main(): Promise<void> {
   const contexts: BrowserContext[] = [];
   let chatWorld: BrowserWorld | null = null;
   let richWorld: BrowserWorld | null = null;
+  let historyWorld: BrowserWorld | null = null;
   try {
     const open = async (
       viewport: { width: number; height: number },
@@ -2429,6 +2757,13 @@ async function main(): Promise<void> {
         check("install", false, error instanceof Error ? error.message : String(error)),
       );
     }
+    if (phase("chat-history")) {
+      // Its own panel and fake assistant: a long conversation with one rotation in it.
+      historyWorld = await startBrowserWorld({ chat: true });
+      const historyPhone = await open(PIXEL_7, true, "pixel7", historyWorld.loginUrl);
+      await goHome(historyPhone);
+      await chatHistory(browser, historyWorld, historyPhone);
+    }
     if (phase("chat-rich")) {
       // Its own panel and fake assistant: the history it seeds must be the whole history.
       richWorld = await startBrowserWorld({ chat: true });
@@ -2458,6 +2793,7 @@ async function main(): Promise<void> {
     await browser.close().catch(() => undefined);
     await chatWorld?.stop();
     await richWorld?.stop();
+    await historyWorld?.stop();
     await world.stop();
   }
 

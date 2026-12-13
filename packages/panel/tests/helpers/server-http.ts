@@ -58,6 +58,8 @@ export async function buildTestServer(
     realHeartbeat?: boolean;
     sseCeilingBytes?: number;
     relayOptions?: Partial<Parameters<typeof createChatRelay>[0]>;
+    /** Adds routes or parsers to the app before it starts (the browser script's file routes use it). */
+    extend?: (app: FastifyInstance) => void;
   } = {},
 ): Promise<TestServer> {
   const stack = await buildStack(database);
@@ -93,6 +95,7 @@ export async function buildTestServer(
     ...(options.logStream === undefined ? {} : { logStream: options.logStream }),
     ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
   });
+  options.extend?.(app);
   const origin = `http://127.0.0.1:${port}`;
   const host = `127.0.0.1:${port}`;
 

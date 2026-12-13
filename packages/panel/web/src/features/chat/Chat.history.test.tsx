@@ -249,6 +249,13 @@ describe("the summary of the conversation (AC-C-52, AC-C-55)", () => {
     expect(within(dialog).getByText("Corrigido por você")).toBeTruthy();
   });
 
+  it("Given the summary window is open, Then Escape closes the window and leaves the chat open", async () => {
+    const { page } = await openSummary(createFakeChat({ messages: conversation(2) }));
+    await page.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Resumo da conversa" })).toBeNull());
+    expect(document.querySelector(".chat-sheet")).not.toBeNull();
+  });
+
   it("Given the context use is reported, Then the dialog shows it as a discreet detail", async () => {
     const chat = createFakeChat({ messages: conversation(2), state: { contextPercent: 47.6 } });
     const { dialog } = await openSummary(chat);
@@ -265,6 +272,13 @@ describe("search in the conversation (AC-C-57)", () => {
     await openMenuItem(page, "Buscar na conversa");
     return { page, dialog: await screen.findByRole("dialog", { name: "Buscar na conversa" }) };
   }
+
+  it("Given the search window is open, Then Escape closes the window and leaves the chat open", async () => {
+    const { page } = await openSearch(createFakeChat({ messages: conversation(2) }));
+    await page.user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Buscar na conversa" })).toBeNull());
+    expect(document.querySelector(".chat-sheet")).not.toBeNull();
+  });
 
   it("Given a word, Then the hits show who, when and the excerpt, and the count is announced", async () => {
     const chat = createFakeChat({ messages: conversation(6) });
