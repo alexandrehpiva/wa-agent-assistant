@@ -20,7 +20,18 @@ export interface ParsedResult {
   numTurns: number;
   totalCostUsd: number;
   permissionDenials: { toolName: string; toolUseId: string }[];
+  /**
+   * How full the model's context window is at the end of the turn, in percent with one decimal, or `null` when the stream
+   * did not carry enough to tell (no usage on the last message, or no window size for its model).
+   */
+  contextPercent: number | null;
   raw: unknown;
+}
+
+/** Tokens of the context the last message of the main thread was answered with (what the next turn starts from). */
+interface ContextUsage {
+  tokens: number;
+  model: string | null;
 }
 
 /** Accumulated stream state, read by the runner at the end (or when the process is killed). */
@@ -47,6 +58,10 @@ function isObject(v: unknown): v is Json {
 }
 function str(v: unknown): string | null {
   return typeof v === "string" ? v : null;
+}
+/** A message written by a subagent carries the id of the tool call that started it; the main thread has none. */
+function hasParent(obj: Json): boolean {
+  return obj.parent_tool_use_id !== undefined && obj.parent_tool_use_id !== null;
 }
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -99,6 +114,8 @@ export class StreamParser {
   private partialBlocks = new Map<number, string>();
   /** Messages started so far in this run. */
   private messageIndex = -1;
+  /** Usage of the last assistant message of the main thread; the next request carries at least this much context. */
+  private lastUsage: ContextUsage | null = null;
 
   readonly state: StreamState = {
     sessionId: null,
@@ -287,6 +304,7 @@ export class StreamParser {
     const message = obj.message;
     if (isObject(message) && message.error === "authentication_failed")
       this.state.authenticationFailed = true;
+    if (role === "assistant" && isObject(message) && !hasParent(obj)) this.noteUsage(message);
     const content = isObject(message) && Array.isArray(message.content) ? message.content : [];
     for (const block of content) {
       if (!isObject(block)) continue;
@@ -311,6 +329,39 @@ export class StreamParser {
         });
       }
     }
+  }
+
+  /**
+   * The size of the context of one model call: the input (fresh, read from the cache and written to it) plus what the
+   * call wrote. The usage of the result event adds up every call of the turn, so it overstates a turn that used tools;
+   * the last message of the main thread is the size the conversation has now.
+   */
+  private noteUsage(message: Json): void {
+    const usage = message.usage;
+    if (!isObject(usage)) return;
+    const input = num(usage.input_tokens);
+    if (input === null) return;
+    const tokens =
+      input +
+      (num(usage.cache_read_input_tokens) ?? 0) +
+      (num(usage.cache_creation_input_tokens) ?? 0) +
+      (num(usage.output_tokens) ?? 0);
+    this.lastUsage = { tokens, model: str(message.model) };
+  }
+
+  /** The window of the model that answered, from the per-model usage of the result event. */
+  private contextPercentOf(modelUsage: unknown): number | null {
+    const last = this.lastUsage;
+    if (last === null || !isObject(modelUsage)) return null;
+    const windows = Object.entries(modelUsage).flatMap(([model, usage]) => {
+      const size = isObject(usage) ? num(usage.contextWindow) : null;
+      return size !== null && size > 0 ? [{ model, size }] : [];
+    });
+    // The model of the last message, or the only model the result states; with several and no match there is no answer.
+    const window =
+      windows.find((w) => w.model === last.model) ?? (windows.length === 1 ? windows[0] : undefined);
+    if (window === undefined) return null;
+    return Math.min(100, Math.round((last.tokens / window.size) * 1000) / 10);
   }
 
   private handleRateLimit(obj: Json): void {
@@ -339,6 +390,7 @@ export class StreamParser {
       numTurns: num(obj.num_turns) ?? 0,
       totalCostUsd: num(obj.total_cost_usd) ?? 0,
       permissionDenials: denials,
+      contextPercent: this.contextPercentOf(obj.modelUsage),
       raw: obj,
     };
     this.emit({ type: "result", raw: obj });
