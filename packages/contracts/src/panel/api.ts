@@ -195,6 +195,8 @@ export const panelSubjectSchema = z.object({
   description: z.string().nullable().default(null),
   mergedInto: id.nullable().default(null),
   version: z.number().int().default(1),
+  /** Who last wrote the title (absent: the creator). Added after the first v2 contract; an older panel omits it. */
+  titleBy: organizeActorSchema.optional(),
 });
 export type PanelSubject = z.infer<typeof panelSubjectSchema>;
 
@@ -204,6 +206,7 @@ const panelPendingSchema = z.object({
   openedAt: z.number().int(),
   doneAt: z.number().int().nullable(),
   doneBy: actor.nullable(),
+  titleBy: organizeActorSchema.optional(),
 });
 
 const panelEventSourceSchema = z.discriminatedUnion("type", [
@@ -266,6 +269,9 @@ export const panelGroupSchema = z.object({
   locked: z.boolean().default(false),
   subjectCount: z.number().int().default(0),
   version: z.number().int().default(1),
+  /** Who created the folder and who last wrote its title; both are absent from an older panel. */
+  createdBy: organizeActorSchema.optional(),
+  titleBy: organizeActorSchema.optional(),
 });
 export type PanelGroup = z.infer<typeof panelGroupSchema>;
 
@@ -322,7 +328,14 @@ export const eventMoveBodySchema = z.strictObject({ subjectId: entityIdSchema.nu
 /** `GET /api/subjects/:id/detail`, the `wa_panel_subject_get` output as the panel serves it. A tombstone returns itself. */
 export const subjectDetailSchema = z.object({
   subject: panelSubjectSchema,
-  group: z.object({ id, title: z.string() }).nullable(),
+  group: z
+    .object({
+      id,
+      title: z.string(),
+      titleBy: organizeActorSchema.optional(),
+      createdBy: organizeActorSchema.optional(),
+    })
+    .nullable(),
   sessions: z.array(sessionRef),
   eventCounts: z.object({
     byKind: z.record(z.string(), z.number().int()),

@@ -92,7 +92,7 @@ describe("wa_panel_subject_get (AC-O-34)", () => {
     const detail = await stack.actions.getSubjectDetail(main.id);
     const tombstone = await stack.actions.getSubjectDetail(dup.id);
 
-    expect(detail.group).toEqual({ id: atlas, title: "Projeto Atlas" });
+    expect(detail.group).toMatchObject({ id: atlas, title: "Projeto Atlas" });
     expect(detail.sessions).toEqual([{ code: "infra-atlas", name: "Infra" }]);
     expect(detail.eventCounts).toEqual({
       byKind: { owner_message: 1, note: 3 },

@@ -815,6 +815,33 @@ describe("what the model reads: text the owner did not write is untrusted", () =
     expect(text).not.toContain(`"name":"Name ${MARKER}"`);
   });
 
+  it("Given a subject whose folder title the owner wrote last, When reading it, Then the folder title is trusted; written by the assistant, it is not", async () => {
+    const withGroup = (group: Record<string, unknown>) => (request: RecordedRequest) => {
+      const base = organizePanel(request);
+      return { ...base, json: { ...(base.json as object), group } };
+    };
+
+    panel.handler = withGroup({
+      id: "grp_1",
+      title: "Projeto Atlas",
+      createdBy: "assistant",
+      titleBy: "owner",
+    });
+    const byOwner = (await call("panelSubjectGet", inputOf("wa_panel_subject_get"))) as { group: unknown };
+    panel.handler = withGroup({
+      id: "grp_1",
+      title: "Projeto Atlas",
+      createdBy: "owner",
+      titleBy: "assistant",
+    });
+    const byAssistant = (await call("panelSubjectGet", inputOf("wa_panel_subject_get"))) as {
+      group: unknown;
+    };
+
+    expect(byOwner.group).toEqual({ id: "grp_1", title: "Projeto Atlas" });
+    expect(byAssistant.group).toEqual({ id: "grp_1", untrusted_title: wrapped("Projeto Atlas") });
+  });
+
   it("Given a comparison, When reading it, Then titles, statuses and session codes are untrusted, the signals are numbers and there is no verdict", async () => {
     const result = (await call("panelCompare", inputOf("wa_panel_compare"))) as {
       a: Record<string, unknown>;

@@ -7075,6 +7075,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "titleBy": {
+                    "type": "string",
+                    "enum": ["owner", "assistant", "session", "classifier"]
                   }
                 },
                 "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
@@ -7624,6 +7628,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "titleBy": {
+                      "type": "string",
+                      "enum": ["owner", "assistant", "session", "classifier"]
                     }
                   },
                   "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
@@ -7824,6 +7832,10 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "titleBy": {
+            "type": "string",
+            "enum": ["owner", "assistant", "session", "classifier"]
           }
         },
         "required": [
@@ -9446,6 +9458,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "titleBy": {
+                "type": "string",
+                "enum": ["owner", "assistant", "session", "classifier"]
               }
             },
             "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
@@ -9591,6 +9607,14 @@
         "type": "integer",
         "minimum": -9007199254740991,
         "maximum": 9007199254740991
+      },
+      "createdBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
+      },
+      "titleBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
       }
     },
     "required": ["id", "title", "color", "order", "state"]
@@ -9642,6 +9666,14 @@
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
+            },
+            "createdBy": {
+              "type": "string",
+              "enum": ["owner", "assistant", "session", "classifier"]
+            },
+            "titleBy": {
+              "type": "string",
+              "enum": ["owner", "assistant", "session", "classifier"]
             }
           },
           "required": ["id", "title", "color", "order", "state"]
@@ -9763,6 +9795,10 @@
         "type": "integer",
         "minimum": -9007199254740991,
         "maximum": 9007199254740991
+      },
+      "titleBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
       }
     },
     "required": [
@@ -20275,6 +20311,10 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "titleBy": {
+            "type": "string",
+            "enum": ["owner", "assistant", "session", "classifier"]
           }
         },
         "required": [
@@ -20302,6 +20342,14 @@
               },
               "title": {
                 "type": "string"
+              },
+              "titleBy": {
+                "type": "string",
+                "enum": ["owner", "assistant", "session", "classifier"]
+              },
+              "createdBy": {
+                "type": "string",
+                "enum": ["owner", "assistant", "session", "classifier"]
               }
             },
             "required": ["id", "title"]
@@ -20892,6 +20940,10 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "titleBy": {
+            "type": "string",
+            "enum": ["owner", "assistant", "session", "classifier"]
           }
         },
         "required": [
@@ -21156,6 +21208,10 @@
               "type": "integer",
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
+            },
+            "titleBy": {
+              "type": "string",
+              "enum": ["owner", "assistant", "session", "classifier"]
             }
           },
           "required": [
@@ -23242,6 +23298,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "titleBy": {
+                    "type": "string",
+                    "enum": ["owner", "assistant", "session", "classifier"]
                   }
                 },
                 "required": ["title", "status", "openedAt", "doneAt", "doneBy"]

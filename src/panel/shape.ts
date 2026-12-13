@@ -94,7 +94,14 @@ export function shapeSubjectDetail(detail: SubjectDetailRead): unknown {
     group:
       detail.group === null
         ? null
-        : { id: detail.group.id, untrusted_title: wrapUntrustedMemory(detail.group.title) },
+        : {
+            id: detail.group.id,
+            ...textField(
+              "title",
+              detail.group.title,
+              ownerWroteTitle(detail.group.createdBy, detail.group.titleBy),
+            ),
+          },
     sessions: shapeSessions(detail.sessions),
     eventCounts: detail.eventCounts,
     firstActivityAt: detail.firstActivityAt,

@@ -13,7 +13,15 @@ export async function subjectDetail(data: OrganizeData, id: string): Promise<Sub
   ]);
   return {
     subject,
-    group: group === null ? null : { id: group.id, title: group.title },
+    group:
+      group === null
+        ? null
+        : {
+            id: group.id,
+            title: group.title,
+            createdBy: group.createdBy,
+            ...(group.titleBy === undefined ? {} : { titleBy: group.titleBy }),
+          },
     sessions: subject.sessions,
     eventCounts: {
       byKind: stats.byKind as Record<string, number>,

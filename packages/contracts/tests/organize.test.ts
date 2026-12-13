@@ -171,8 +171,8 @@ const cases: Case[] = [
     "panelGroupsResponseSchema",
     panelGroupsResponseSchema,
     { groups: [group] },
-    // The assistant reads what it needs; who created the folder and when are dropped.
-    { groups: [(({ createdAt: _a, createdBy: _b, updatedAt: _u, ...rest }) => rest)(group)] },
+    // The assistant reads what it needs; when the folder was created or changed is dropped, who created it is kept.
+    { groups: [(({ createdAt: _a, updatedAt: _u, ...rest }) => rest)(group)] },
   ],
   [
     "subjectPatchSchema (organization fields)",
