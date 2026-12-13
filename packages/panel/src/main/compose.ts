@@ -1,0 +1,156 @@
+/**
+ * Composition root: wires configuration, MongoDB, repositories, the change bus, the daemon client, the use
+ * cases and the HTTP server. The daemon client and the ingest are supplied by the caller (`ServeOptions`), so
+ * this file does not depend on how they are built.
+ */
+import type { FastifyInstance } from "fastify";
+import { type Actions, createActions } from "../actions/index.js";
+import type { Config, PanelState } from "../config/index.js";
+import { type ChangeBus, createChangeBus } from "../contracts/bus.js";
+import type { DaemonPort, Repositories } from "../contracts/ports.js";
+import { buildServer, listenLoopback } from "../http/index.js";
+import { connectMongo, createMongoRepositories } from "../store/index.js";
+import { packageVersion, webRootPath } from "./paths.js";
+
+export interface DaemonFactoryInput {
+  /** Path of the daemon's unix socket (from the configuration). */
+  socketPath: string;
+  config: Config;
+}
+
+export interface IngestContext {
+  repos: Repositories;
+  daemon: DaemonPort;
+  bus: ChangeBus;
+  config: Config;
+}
+
+export interface RunningIngest {
+  stop(): Promise<void>;
+}
+
+export interface AppDeps {
+  config: Config;
+  ownerToken: string;
+  agentToken: string;
+  repos: Repositories;
+  daemon: DaemonPort;
+  bus: ChangeBus;
+  webRoot: string | null;
+  version: string;
+  logLevel: string;
+}
+
+export interface App {
+  app: FastifyInstance;
+  actions: Actions;
+}
+
+/** Builds the use cases and the HTTP server over ready repositories and a daemon client. Does not listen. */
+export async function createApp(deps: AppDeps): Promise<App> {
+  const actions = createActions({
+    repos: deps.repos,
+    daemon: deps.daemon,
+    bus: deps.bus,
+    language: deps.config.language,
+    version: deps.version,
+  });
+  const app = await buildServer({
+    actions,
+    bus: deps.bus,
+    ownerToken: deps.ownerToken,
+    agentToken: deps.agentToken,
+    port: deps.config.port,
+    remoteHosts: deps.config.remoteHosts,
+    tailnetOwnerLogins: deps.config.tailnetOwnerLogins,
+    webRoot: deps.webRoot,
+    logLevel: deps.logLevel,
+  });
+  return { app, actions };
+}
+
+export interface ServeOptions {
+  state: PanelState;
+  /** Builds the daemon client. Required: the panel cannot be composed without it. */
+  createDaemon(input: DaemonFactoryInput): DaemonPort;
+  /** Starts the ingest (follower, classifier). Optional until the ingest is available. */
+  startIngest?(context: IngestContext): Promise<RunningIngest> | RunningIngest;
+  /** Folder of the built UI. Defaults to `dist/web` of the package. */
+  webRoot?: string | null;
+  logLevel?: string;
+  /** Stop on SIGINT and SIGTERM. Default true. */
+  handleSignals?: boolean;
+}
+
+export interface RunningServer {
+  port: number;
+  /** Stops the ingest, the HTTP server and the MongoDB connection. Safe to call more than once. */
+  close(): Promise<void>;
+  /** Resolves when the server has stopped. */
+  closed: Promise<void>;
+}
+
+export async function runServe(options: ServeOptions): Promise<RunningServer> {
+  const { state } = options;
+  const connection = await connectMongo(state.mongoUrl);
+  let ingest: RunningIngest | null = null;
+  let app: FastifyInstance | null = null;
+  try {
+    const repos = await createMongoRepositories(connection.db);
+    const bus = createChangeBus();
+    const daemon = options.createDaemon({ socketPath: state.config.daemonSocket, config: state.config });
+    ({ app } = await createApp({
+      config: state.config,
+      ownerToken: state.ownerToken,
+      agentToken: state.agentToken,
+      repos,
+      daemon,
+      bus,
+      webRoot: options.webRoot === undefined ? webRootPath() : options.webRoot,
+      version: packageVersion(),
+      logLevel: options.logLevel ?? "info",
+    }));
+    await listenLoopback(app, state.config.port);
+    ingest = (await options.startIngest?.({ repos, daemon, bus, config: state.config })) ?? null;
+  } catch (error) {
+    await ingest?.stop().catch(() => undefined);
+    await app?.close().catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    throw error;
+  }
+
+  const runningApp = app;
+  const runningIngest = ingest;
+  let settle: { resolve(): void; reject(error: unknown): void } = {
+    resolve: () => undefined,
+    reject: () => undefined,
+  };
+  const closed = new Promise<void>((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+  const onSignal = (): void => {
+    close().catch(() => undefined);
+  };
+  let closing: Promise<void> | null = null;
+  const close = (): Promise<void> => {
+    closing ??= (async () => {
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
+      try {
+        await runningIngest?.stop();
+        await runningApp.close();
+        await connection.close();
+        settle.resolve();
+      } catch (error) {
+        settle.reject(error);
+        throw error;
+      }
+    })();
+    return closing;
+  };
+  if (options.handleSignals ?? true) {
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+  }
+  return { port: state.config.port, close, closed };
+}

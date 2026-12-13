@@ -1,0 +1,173 @@
+import type { EventKind } from "../../../src/contracts/domain.js";
+
+/** Every text the interface shows lives here (pt-BR). Components never hold literal copy. */
+export const t = {
+  appName: "Painel",
+  appTagline: "Assuntos do seu assistente",
+
+  time: {
+    justNow: "agora",
+    minutesAgo: (n: number) => `há ${n} min`,
+    hoursAgo: (n: number) => `há ${n} h`,
+    daysAgo: (n: number) => (n === 1 ? "há 1 dia" : `há ${n} dias`),
+  },
+
+  status: {
+    updated: (relative: string) => `Atualizado ${relative}`,
+    waiting: "Aguardando mensagens",
+    assistantDisconnected: "Assistente desconectado",
+    assistantDisconnectedHint: "O painel segue mostrando o que já foi organizado.",
+    whatsappDisconnected: "WhatsApp desconectado",
+    whatsappDisconnectedHint: "O assistente precisa entrar de novo no WhatsApp para receber mensagens.",
+    whatsappReconnecting: "Reconectando ao WhatsApp",
+    organizeError: "Erro ao organizar as mensagens",
+    organizing: "Organizando as mensagens anteriores",
+    serverDown: "Painel sem conexão com o servidor",
+    live: "Ao vivo",
+    connecting: "Conectando",
+    reconnecting: "Reconectando",
+    regionLabel: "Estado do painel",
+  },
+
+  sessionExpired: {
+    title: "Sessão expirada",
+    body: "Abra o painel de novo pelo terminal para entrar outra vez:",
+    command: "wa-panel open",
+  },
+
+  subjects: {
+    listLabel: "Assuntos",
+    heading: "Assuntos",
+    filterLabel: "Mostrar assuntos",
+    filterOpen: "Abertos",
+    filterClosed: "Encerrados",
+    noSubjectTitle: "Sem assunto",
+    noSubjectHint: "Mensagens ainda sem lugar",
+    emptyOpen: "Nenhum assunto aberto por enquanto.",
+    emptyClosed: "Nenhum assunto encerrado.",
+    loading: "Carregando assuntos",
+    loadError: "Não foi possível carregar os assuntos.",
+    noStatus: "Sem situação registrada",
+    pendingCount: (n: number) => (n === 1 ? "1 pendência aberta" : `${n} pendências abertas`),
+    unplacedCount: (n: number, capped: boolean) =>
+      capped
+        ? "mais de 99 mensagens sem assunto"
+        : n === 1
+          ? "1 mensagem sem assunto"
+          : `${n} mensagens sem assunto`,
+    closedBadge: "Encerrado",
+    lastActivity: (relative: string) => `Última atividade ${relative}`,
+  },
+
+  workspace: {
+    back: "Voltar para os assuntos",
+    pickSubject: "Escolha um assunto",
+    pickSubjectHint: "Ao escolher um, você vê o que está pendente e o que aconteceu.",
+    loading: "Carregando",
+    retry: "Tentar de novo",
+    notFound: "Este assunto não existe mais.",
+    loadError: "Não foi possível carregar o assunto.",
+    unplacedHeading: "Sem assunto",
+    unplacedHint:
+      "Mensagens que o assistente ainda não soube em qual assunto colocar. Mova cada uma para o assunto certo.",
+  },
+
+  header: {
+    rename: "Renomear",
+    renameLabel: "Novo nome do assunto",
+    save: "Salvar",
+    cancel: "Cancelar",
+    close: "Encerrar assunto",
+    reopen: "Reabrir assunto",
+    sessions: "Sessões",
+    noSessions: "Nenhuma sessão ligada a este assunto",
+    updateError: "Não foi possível salvar a alteração.",
+  },
+
+  pending: {
+    heading: "Pendências",
+    empty: "Nada esperando por você neste assunto.",
+    emptyUnplaced: "Nenhuma pendência fora de assunto.",
+    resolve: "Resolver",
+    reopen: "Reabrir",
+    showDone: "Mostrar concluídas",
+    doneHeading: "Concluídas",
+    doneEmpty: "Nenhuma pendência concluída.",
+    openedAt: (relative: string) => `Aberta ${relative}`,
+    doneAt: (relative: string, by: string) => `Concluída ${relative} (${by})`,
+    doneAutomatically: (relative: string) => `Resolvida automaticamente ${relative}`,
+    doneByOwner: "por você",
+    doneByAgent: "pelo assistente",
+    resolveError: "Não foi possível resolver. A pendência voltou para a lista.",
+    reopenError: "Não foi possível reabrir. A pendência voltou para as concluídas.",
+    loadError: "Não foi possível carregar as pendências.",
+    loading: "Carregando pendências",
+  },
+
+  timeline: {
+    heading: "O que aconteceu",
+    empty: "Nada registrado ainda.",
+    loadMore: "Carregar mais",
+    loadingMore: "Carregando",
+    loadError: "Não foi possível carregar o histórico.",
+    loading: "Carregando histórico",
+    showMessage: "Ver mensagem",
+    hideMessage: "Ocultar mensagem",
+    messageLoading: "Buscando a mensagem",
+    messageError: "Não foi possível buscar a mensagem.",
+    messageNoText: "Mensagem sem texto (por exemplo, uma imagem ou um áudio).",
+    messageUnavailable: "A mensagem original não está mais disponível.",
+    messageHeading: "Mensagem original",
+    moveLabel: "Mover para outro assunto",
+    movePlaceholder: "Mover para...",
+    moveToNone: "Sem assunto",
+    moveError: "Não foi possível mover o evento.",
+    openView: "Abrir vista",
+    pendingOpen: "Pendente",
+    pendingDone: "Concluída",
+    sessionLabel: "Sessões",
+  },
+
+  kinds: {
+    owner_message: "Sua mensagem",
+    assistant_reply: "Resposta do assistente",
+    session_report: "Relato de sessão",
+    session_question: "Pergunta de sessão",
+    watch_alert: "Alerta",
+    approval_request: "Pedido de aprovação",
+    panel_message: "Enviado pelo painel",
+    note: "Anotação",
+    view_published: "Vista publicada",
+    other: "Outro",
+  } satisfies Record<EventKind, string>,
+
+  views: {
+    heading: "Vistas",
+    empty: "O assistente ainda não publicou vistas neste assunto.",
+    open: "Abrir",
+    close: "Fechar",
+    formatMarkdown: "Texto",
+    formatHtml: "Página",
+    loadError: "Não foi possível carregar as vistas.",
+    loading: "Carregando vistas",
+    bodyError: "Não foi possível abrir a vista.",
+    frameTitle: (title: string) => `Vista: ${title}`,
+    updatedAt: (relative: string) => `Atualizada ${relative}`,
+  },
+
+  composer: {
+    labelGeneral: "Mensagem ao assistente",
+    labelSubject: (title: string) => `Mensagem ao assistente sobre ${title}`,
+    placeholder: "Escreva o que quer pedir ou responder",
+    attach: "Ligar ao assunto aberto",
+    send: "Enviar",
+    sending: "Enviando",
+    accepted: "Enviada. O assistente recebeu o pedido.",
+    refused: (reason: string) => `O assistente recusou: ${reason}`,
+    refusedNoReason: "O assistente recusou o pedido.",
+    failed: (reason: string) => `Não foi possível entregar: ${reason}`,
+    failedNoReason: "Não foi possível entregar a mensagem.",
+    unreachable: "Não foi possível falar com o painel. Tente de novo.",
+    hint: "Ctrl ou Cmd + Enter envia",
+  },
+};

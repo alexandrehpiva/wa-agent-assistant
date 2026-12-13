@@ -1,0 +1,258 @@
+/**
+ * Ports between the panel's modules. The store (Mongo) implements the repositories; the daemon client implements
+ * `DaemonPort`; the AI classifier implements `ClassifierPort`. Tests use fakes of these ports; production wires the
+ * real implementations in `src/main`.
+ */
+import { z } from "zod";
+import {
+  type Actor,
+  EVENT_KINDS,
+  type EventKind,
+  LIMITS,
+  type Outgoing,
+  type PanelEvent,
+  type PendingStatus,
+  type SelfChatMessage,
+  type SessionRef,
+  type Subject,
+  type SubjectState,
+  sessionRefSchema,
+  type View,
+} from "./domain.js";
+
+// ---- daemon ------------------------------------------------------------------------------------------------
+
+export interface DaemonStatus {
+  /** The daemon answered on its socket. */
+  reachable: boolean;
+  /** WhatsApp state as the daemon reports it (`connected`, `reconnecting`, ...); null when unreachable. */
+  state: string | null;
+  /** The account's own chat id (JID or phone), the self chat. Null until connected. */
+  selfChat: string | null;
+  latestSeq: number | null;
+}
+
+export interface AssistantTopicHint {
+  id: string;
+  title: string;
+  status: string;
+}
+
+export interface AskResult {
+  accepted: boolean;
+  /** Plain-language reason when not accepted. */
+  reason: string | null;
+  runId: string | null;
+}
+
+/** Everything the panel needs from the assistant's daemon (unix socket RPC, actor `cli`). */
+export interface DaemonPort {
+  status(): Promise<DaemonStatus>;
+  /** Long-poll for self-chat messages after `sinceSeq` (own messages included). */
+  waitSelfChat(input: { selfChat: string; sinceSeq: number; timeoutMs: number; limit: number }): Promise<{
+    items: SelfChatMessage[];
+    cursor: number;
+  }>;
+  /** Self-chat page older than `before` (epoch ms), newest first; used for the first backfill. */
+  listSelfChat(input: { selfChat: string; before?: number; limit: number }): Promise<SelfChatMessage[]>;
+  /** The message plus neighbours, fetched on demand for the UI. */
+  messageContext(input: {
+    selfChat: string;
+    messageId: string;
+    before: number;
+    after: number;
+  }): Promise<SelfChatMessage[]>;
+  /** The assistant's own working-memory topics, used as naming hints. Empty when unavailable. */
+  assistantTopics(): Promise<AssistantTopicHint[]>;
+  /** Hands a request to the assistant as if the owner had written it in the self chat. */
+  askAssistant(text: string): Promise<AskResult>;
+}
+
+// ---- classifier --------------------------------------------------------------------------------------------
+
+/**
+ * `batch`: classify new messages (and settle pending items they affect). `review`: no new messages; look again at
+ * every open pending item against what happened since.
+ */
+export const ClassifierMode = { Batch: "batch", Review: "review" } as const;
+export type ClassifierMode = (typeof ClassifierMode)[keyof typeof ClassifierMode];
+
+export interface OpenPendingContext {
+  eventId: string;
+  subjectId: string | null;
+  title: string;
+  openedAt: number;
+}
+
+/** A pending item finished lately; the classifier may reopen it when the situation turned back. */
+export interface RecentlyDoneContext {
+  eventId: string;
+  subjectId: string | null;
+  title: string;
+  doneAt: number;
+  doneBy: Actor;
+}
+
+/** One of the latest events of a subject, so the classifier sees how the situation developed. */
+export interface RecentEventContext {
+  eventId: string;
+  subjectId: string;
+  at: number;
+  kind: EventKind;
+  summary: string;
+  pendingTitle: string | null;
+  pendingStatus: PendingStatus | null;
+}
+
+export interface ClassifierInput {
+  mode: ClassifierMode;
+  /** Configured language of titles, statuses and summaries (e.g. `pt-BR`). */
+  language: string;
+  /** Empty in `review` mode. */
+  messages: SelfChatMessage[];
+  subjects: Pick<Subject, "id" | "title" | "status" | "sessions">[];
+  openPendings: OpenPendingContext[];
+  recentlyDone: RecentlyDoneContext[];
+  recentEvents: RecentEventContext[];
+  assistantTopics: AssistantTopicHint[];
+}
+
+export const PendingAction = { Resolve: "resolve", Reopen: "reopen", Retitle: "retitle" } as const;
+export type PendingAction = (typeof PendingAction)[keyof typeof PendingAction];
+export const PENDING_ACTIONS = Object.values(PendingAction) as [PendingAction, ...PendingAction[]];
+
+/**
+ * A change to a pending item. The target is an existing event id (an open pending for `resolve` and `retitle`, a
+ * recently done one for `reopen`) or the `seq` of a message of this batch whose item opened a pending item.
+ */
+export const pendingChangeSchema = z.strictObject({
+  target: z.union([z.strictObject({ eventId: z.string() }), z.strictObject({ seq: z.number().int() })]),
+  action: z.enum(PENDING_ACTIONS),
+  /** The new title; required (and only used) for `retitle`, null otherwise. */
+  title: z.string().min(1).max(LIMITS.pendingTitle).nullable(),
+});
+export type PendingChange = z.infer<typeof pendingChangeSchema>;
+
+/**
+ * Output contract of the classifier (also the JSON Schema given to the model). `subjectRef` is either the id of
+ * an existing subject or a `new:<label>` key declared in `newSubjects`. `null` = could not place it.
+ */
+export const classifierOutputSchema = z.strictObject({
+  newSubjects: z.array(
+    z.strictObject({
+      ref: z.string().regex(/^new:[a-z0-9-]{1,40}$/),
+      title: z.string().min(1).max(LIMITS.subjectTitle),
+      status: z.string().max(LIMITS.subjectStatus),
+    }),
+  ),
+  items: z.array(
+    z.strictObject({
+      seq: z.number().int(),
+      subjectRef: z.string().nullable(),
+      kind: z.enum(EVENT_KINDS),
+      summary: z.string().min(1).max(LIMITS.eventSummary),
+      sessions: z.array(sessionRefSchema),
+      pendingTitle: z.string().min(1).max(LIMITS.pendingTitle).nullable(),
+    }),
+  ),
+  /** Closes, reopens or retitles pending items, in `batch` and in `review` mode. */
+  pendingChanges: z.array(pendingChangeSchema),
+  statusUpdates: z.array(
+    z.strictObject({ subjectRef: z.string(), status: z.string().min(1).max(LIMITS.subjectStatus) }),
+  ),
+});
+export type ClassifierOutput = z.infer<typeof classifierOutputSchema>;
+
+export interface ClassifierPort {
+  classify(input: ClassifierInput): Promise<ClassifierOutput>;
+}
+
+// ---- repositories ------------------------------------------------------------------------------------------
+
+export interface NewSubject {
+  title: string;
+  status: string;
+  sessions: SessionRef[];
+  createdBy: Actor;
+  at: number;
+}
+
+export interface SubjectRepository {
+  /** Ordered by `lastActivityAt` desc. */
+  list(query: { state?: SubjectState; limit: number }): Promise<Subject[]>;
+  get(id: string): Promise<Subject | null>;
+  create(input: NewSubject): Promise<Subject>;
+  /** Owner or classifier edits. `sessions` are merged by code, never duplicated. */
+  update(
+    id: string,
+    patch: { title?: string; status?: string; state?: SubjectState; addSessions?: SessionRef[] },
+  ): Promise<Subject>;
+  /** Moves `lastActivityAt` forward (never back) and recomputes `openPendingCount`. */
+  touch(id: string, at: number): Promise<Subject>;
+}
+
+export type NewEvent = Omit<PanelEvent, "id" | "createdAt">;
+
+export interface EventQuery {
+  /** `null` = events without a subject; left out = events of every subject (e.g. all open pending items). */
+  subjectId?: string | null;
+  filter: "all" | "pending_open" | "pending_done";
+  limit: number;
+  /**
+   * Pagination cursor: the `at` and `id` of the last event already seen. With both, the page continues strictly
+   * after that event in the (`at` desc, `id` desc) order, so events that share an `at` are neither skipped nor
+   * repeated. With `before` alone, only events with `at` lower than it.
+   */
+  before?: number;
+  beforeId?: string;
+}
+
+export interface EventRepository {
+  /** Ordered by `at` desc, then id desc. */
+  list(query: EventQuery): Promise<PanelEvent[]>;
+  get(id: string): Promise<PanelEvent | null>;
+  /** Idempotent for WhatsApp events: a second insert with the same `source.messageId` returns the existing one. */
+  insert(event: NewEvent): Promise<PanelEvent>;
+  /** Marks done (`by` and `at` recorded) or reopens (`doneAt` and `doneBy` cleared). Recounts the subject. */
+  setPending(id: string, status: PendingStatus, by: Actor, at: number): Promise<PanelEvent>;
+  /** Replaces the title of an existing pending item. */
+  retitlePending(id: string, title: string): Promise<PanelEvent>;
+  move(id: string, subjectId: string | null): Promise<PanelEvent>;
+  openPendings(limit: number): Promise<PanelEvent[]>;
+  /** Pending items finished at or after `since` (epoch ms), most recently finished first. */
+  recentlyDone(since: number, limit: number): Promise<PanelEvent[]>;
+  countOpenPendings(subjectId: string): Promise<number>;
+}
+
+export interface ViewRepository {
+  list(query: { subjectId?: string | null; limit: number }): Promise<View[]>;
+  get(id: string): Promise<View | null>;
+  create(input: Omit<View, "id" | "createdAt" | "updatedAt">): Promise<View>;
+  update(id: string, patch: { title?: string; body?: string }): Promise<View>;
+}
+
+export interface OutgoingRepository {
+  create(input: Omit<Outgoing, "id" | "createdAt">): Promise<Outgoing>;
+  list(limit: number): Promise<Outgoing[]>;
+}
+
+export interface IngestState {
+  lastSeq: number | null;
+  lastBatchAt: number | null;
+  lastError: string | null;
+  lastErrorAt: number | null;
+  backfilled: boolean;
+}
+
+export interface IngestStateRepository {
+  get(): Promise<IngestState>;
+  save(patch: Partial<IngestState>): Promise<IngestState>;
+}
+
+export interface Repositories {
+  subjects: SubjectRepository;
+  events: EventRepository;
+  views: ViewRepository;
+  outgoing: OutgoingRepository;
+  ingest: IngestStateRepository;
+}

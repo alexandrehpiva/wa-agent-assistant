@@ -1,0 +1,79 @@
+import fastifyCookie from "@fastify/cookie";
+import Fastify, { type FastifyInstance } from "fastify";
+import { registerErrorHandling } from "./errors.js";
+import { registerGuards } from "./guards.js";
+import { agentRoutes } from "./routes/agent.js";
+import { assistantRoutes } from "./routes/assistant.js";
+import { authRoutes } from "./routes/auth.js";
+import { eventRoutes } from "./routes/events.js";
+import { frameRoutes } from "./routes/frame.js";
+import { healthRoutes } from "./routes/health.js";
+import { DEFAULT_HEARTBEAT_MS, streamRoutes } from "./routes/stream.js";
+import { subjectRoutes } from "./routes/subjects.js";
+import { viewRoutes } from "./routes/views.js";
+import { type HttpDeps, LOOPBACK_HOST } from "./types.js";
+import { registerWeb } from "./web.js";
+
+export type { HttpDeps } from "./types.js";
+
+const BODY_LIMIT_BYTES = 4 * 1024 * 1024;
+
+/** The query string can carry the owner token (`/auth?token=`): logs keep the path only. */
+function pathOnly(url: string | undefined): string {
+  return (url ?? "").split("?")[0] ?? "";
+}
+
+function loggerOptions(level: string, stream: NodeJS.WritableStream | undefined): false | object {
+  if (level === "silent") return false;
+  return {
+    level,
+    ...(stream === undefined ? {} : { stream }),
+    serializers: {
+      req: (request: { method?: string; url?: string }) => ({
+        method: request.method,
+        url: pathOnly(request.url),
+      }),
+      res: (reply: { statusCode?: number }) => ({ statusCode: reply.statusCode }),
+      err: (error: Error) => ({ type: error.name, message: error.message }),
+    },
+  };
+}
+
+/** Builds the server without listening, so tests can drive it in process. */
+export async function buildServer(deps: HttpDeps): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: loggerOptions(deps.logLevel, deps.logStream),
+    bodyLimit: BODY_LIMIT_BYTES,
+    forceCloseConnections: true,
+  });
+  await app.register(fastifyCookie);
+  registerErrorHandling(app);
+  registerGuards(app, deps);
+
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (request.url.startsWith("/api/") && !reply.hasHeader("cache-control"))
+      reply.header("cache-control", "no-store");
+    if (!reply.hasHeader("x-content-type-options")) reply.header("x-content-type-options", "nosniff");
+    if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "no-referrer");
+    if (!reply.hasHeader("x-frame-options")) reply.header("x-frame-options", "DENY");
+    return payload;
+  });
+
+  healthRoutes(app, deps.actions);
+  const tailnet = { remoteHosts: deps.remoteHosts ?? [], ownerLogins: deps.tailnetOwnerLogins ?? [] };
+  authRoutes(app, deps.ownerToken, tailnet);
+  subjectRoutes(app, deps.actions);
+  eventRoutes(app, deps.actions);
+  assistantRoutes(app, deps.actions);
+  agentRoutes(app, deps.actions);
+  viewRoutes(app, deps.actions);
+  frameRoutes(app, deps.actions);
+  streamRoutes(app, deps.bus, deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS);
+  await registerWeb(app, deps.webRoot, { tailnet, ownerToken: deps.ownerToken });
+  return app;
+}
+
+/** Listens on the loopback interface only. */
+export async function listenLoopback(app: FastifyInstance, port: number): Promise<void> {
+  await app.listen({ host: LOOPBACK_HOST, port });
+}
