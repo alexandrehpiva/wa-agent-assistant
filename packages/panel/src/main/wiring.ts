@@ -2,6 +2,7 @@ import pino from "pino";
 import { ClaudeCliClassifier } from "../classifier/index.js";
 import { SocketDaemonClient } from "../daemon/index.js";
 import { type IngestLogger, startIngest } from "../ingest/index.js";
+import { createClassifierWriter } from "../organize/classifier-writer.js";
 import type { ServeOptions } from "./compose.js";
 
 /** Ingest logs carry counts, seqs and ids only (never message text), so they can go to the process log. */
@@ -19,7 +20,7 @@ export const wiring: Pick<ServeOptions, "createDaemon" | "startIngest"> = {
   createDaemon({ socketPath, config }) {
     return new SocketDaemonClient({ socketPath, language: config.language });
   },
-  startIngest({ repos, daemon, bus, config }) {
+  startIngest({ repos, organize, daemon, bus, config }) {
     const classifier = new ClaudeCliClassifier({
       command: config.classifier.command,
       model: config.classifier.model,
@@ -30,6 +31,7 @@ export const wiring: Pick<ServeOptions, "createDaemon" | "startIngest"> = {
       daemon,
       classifier,
       repos,
+      writer: createClassifierWriter(organize),
       bus,
       logger: ingestLogger(),
       config: {

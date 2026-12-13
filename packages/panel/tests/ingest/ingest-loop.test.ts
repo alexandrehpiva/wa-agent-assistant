@@ -33,7 +33,15 @@ function setup(configOverrides = {}) {
   });
   const config = testConfig(configOverrides);
   const start = (overrides: { classifier?: FakeClassifier } = {}) =>
-    startIngest({ daemon, classifier: overrides.classifier ?? classifier, repos, bus, logger, config });
+    startIngest({
+      daemon,
+      classifier: overrides.classifier ?? classifier,
+      repos,
+      writer: repos.writer,
+      bus,
+      logger,
+      config,
+    });
   return { now, repos, daemon, bus, changes, logger, classifier, cursorsAtClassify, config, start };
 }
 
@@ -162,7 +170,7 @@ describe("ingest: following the chat", () => {
     daemon.add(message(1, "oi", now));
     await until(async () => (await repos.ingest.get()).lastSeq === 1);
     // Then the bus heard about the event, the subject and the ingest state
-    expect(changes.map((c) => c.type).sort()).toEqual(["event", "ingest", "subject"]);
+    expect(changes.map((c) => c.type).sort()).toEqual(["event", "ingest", "organize", "subject"]);
   });
 });
 

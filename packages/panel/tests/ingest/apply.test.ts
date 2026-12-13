@@ -35,7 +35,7 @@ function setup(language = "pt-BR") {
   bus.subscribe((change) => changes.push(change));
   const apply = async (messages: SelfChatMessage[], output: ClassifierOutput) => {
     const input = await buildClassifierInput({ language, messages, repos, daemon: new FakeDaemon() });
-    return applyClassification({ repos, bus, language }, input, output);
+    return applyClassification({ repos, writer: repos.writer, bus, language }, input, output);
   };
   return { repos, changes, apply };
 }

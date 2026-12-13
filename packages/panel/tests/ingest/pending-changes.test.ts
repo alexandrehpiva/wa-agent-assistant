@@ -42,7 +42,7 @@ function setup() {
     buildClassifierInput({ language: "pt-BR", messages, repos, daemon: new FakeDaemon(), now: NOW });
   const apply = async (messages: SelfChatMessage[], output: ClassifierOutput) =>
     applyClassification(
-      { repos, bus, language: "pt-BR", clock: () => NOW },
+      { repos, writer: repos.writer, bus, language: "pt-BR", clock: () => NOW },
       await buildInput(messages),
       output,
     );
@@ -213,11 +213,15 @@ describe("pending changes: what the code refuses", () => {
     // When the owner resolves it in the panel and then the classifier's answer, which also resolves it, is applied
     await repos.events.setPending(eventId, PendingStatus.Done, Actor.Owner, NOW - 500);
     const bus = createChangeBus();
-    const result = await applyClassification({ repos, bus, language: "pt-BR", clock: () => NOW }, input, {
-      ...emptyOutput(),
-      items: [item(2)],
-      pendingChanges: [resolve(eventId)],
-    });
+    const result = await applyClassification(
+      { repos, writer: repos.writer, bus, language: "pt-BR", clock: () => NOW },
+      input,
+      {
+        ...emptyOutput(),
+        items: [item(2)],
+        pendingChanges: [resolve(eventId)],
+      },
+    );
     // Then the item still says it was done by the owner
     expect((await repos.events.get(eventId))?.pending).toMatchObject({
       doneBy: Actor.Owner,
