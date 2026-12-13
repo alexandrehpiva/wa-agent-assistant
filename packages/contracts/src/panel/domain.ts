@@ -16,6 +16,8 @@ export const PANEL_LIMITS = {
   viewTitle: 200,
   viewBody: 500_000,
   outgoingText: 4000,
+  /** Pending items one message can reference. */
+  pendingRefs: 5,
   groupTitle: 80,
   groupDescription: 600,
   subjectDescription: 600,
@@ -201,6 +203,8 @@ export const pendingSchema = z.strictObject({
   doneBy: actorSchema.nullable(),
   /** Who last wrote the title; absent means the creator. Text written by anyone but the owner is read as unverified. */
   titleBy: organizeActorSchema.optional(),
+  /** Messages the owner sent that reference this pending item (outgoing ids, oldest first). Absent means none. */
+  linkedOutgoingIds: z.array(z.string()).optional(),
 });
 export type Pending = z.infer<typeof pendingSchema>;
 
@@ -247,6 +251,16 @@ export const viewSchema = z.strictObject({
 });
 export type View = z.infer<typeof viewSchema>;
 
+/**
+ * A pending item the owner referenced in a message: the id of the event that holds it and its title as the panel had
+ * it when the message was stored (the server reads the title from its own record, never from the caller).
+ */
+export const pendingRefSchema = z.strictObject({
+  eventId: entityIdSchema,
+  title: z.string().min(1).max(PANEL_LIMITS.pendingTitle),
+});
+export type PendingRef = z.infer<typeof pendingRefSchema>;
+
 /** A message the owner sent to the assistant from the panel. */
 export const outgoingSchema = z.strictObject({
   id: z.string(),
@@ -256,6 +270,8 @@ export const outgoingSchema = z.strictObject({
   /** Reason given by the daemon when refused or failed, in plain words. */
   reason: z.string().nullable(),
   runId: z.string().nullable(),
+  /** Pending items the message references; a message stored before the field existed reads as none. */
+  pendingRefs: z.array(pendingRefSchema).max(PANEL_LIMITS.pendingRefs).default([]),
   createdAt: z.number().int(),
 });
 export type Outgoing = z.infer<typeof outgoingSchema>;

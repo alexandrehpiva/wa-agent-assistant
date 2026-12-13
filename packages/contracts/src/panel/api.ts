@@ -138,9 +138,18 @@ export const subjectPatchSchema = z
     "nothing to change",
   );
 
+/** A pending item the owner references when asking: only the id of its event. */
+export const pendingRefInputSchema = z.strictObject({ eventId: entityIdSchema });
+export type PendingRefInput = z.infer<typeof pendingRefInputSchema>;
+
 export const askBodySchema = z.strictObject({
   text: z.string().trim().min(1).max(PANEL_LIMITS.outgoingText),
   subjectId: z.string().nullable().optional(),
+  /**
+   * Pending items to reference, by event id. The server checks each one and stores the title from its own record;
+   * a title sent by the caller is not accepted. Repeated ids count once.
+   */
+  pendingRefs: z.array(pendingRefInputSchema).max(PANEL_LIMITS.pendingRefs).default([]),
 });
 
 /** What the assistant (agent token) may post: a note or a pending item, into a subject by id or by new title. */
@@ -207,6 +216,7 @@ const panelPendingSchema = z.object({
   doneAt: z.number().int().nullable(),
   doneBy: actor.nullable(),
   titleBy: organizeActorSchema.optional(),
+  linkedOutgoingIds: z.array(z.string()).optional(),
 });
 
 const panelEventSourceSchema = z.discriminatedUnion("type", [

@@ -48,6 +48,7 @@ export async function askAssistant(
     status: statusOf(result, failed),
     reason: result.accepted ? null : result.reason,
     runId: result.runId,
+    pendingRefs: [],
   });
   const event = await context.repos.events.insert({
     subjectId,

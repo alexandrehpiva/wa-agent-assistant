@@ -305,6 +305,7 @@ describe("views, outgoing and ingest state", () => {
       status: "accepted",
       reason: null,
       runId: "r1",
+      pendingRefs: [],
     });
     await repos.outgoing.create({
       subjectId: null,
@@ -312,6 +313,7 @@ describe("views, outgoing and ingest state", () => {
       status: "refused",
       reason: "fora",
       runId: null,
+      pendingRefs: [],
     });
 
     const list = await repos.outgoing.list(10);

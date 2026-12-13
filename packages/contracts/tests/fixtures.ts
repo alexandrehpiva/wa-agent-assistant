@@ -52,6 +52,7 @@ export const outgoing: Outgoing = {
   status: "accepted",
   reason: null,
   runId: "run-1",
+  pendingRefs: [{ eventId: "event-1", title: "Answer Ana" }],
   createdAt: 1_700_000_080_000,
 };
 
