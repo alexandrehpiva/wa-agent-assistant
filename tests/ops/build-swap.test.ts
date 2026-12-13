@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildContracts, swapBuild } from "../../scripts/build.mjs";
+import { buildContracts, copyContracts, swapBuild } from "../../scripts/build.mjs";
 
 let root: string | null = null;
 afterEach(() => {
@@ -119,5 +119,52 @@ describe("buildContracts", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.outDir.endsWith(join("packages", "contracts", "dist"))).toBe(true);
     expect(typeof calls[0]?.compile).toBe("function");
+  });
+});
+
+describe("copyContracts", () => {
+  function fakeRepo(): string {
+    const { root: repo } = workspace();
+    writeTree(join(repo, "packages", "contracts"), {
+      "dist/index.js": "export const x = 1;",
+      "dist/panel/api.js": "export const y = 2;",
+      "package.json": JSON.stringify({
+        name: "@wa-agent/contracts",
+        version: "1.2.3",
+        type: "module",
+        license: "MIT",
+        main: "./dist/index.js",
+        exports: { ".": { default: "./dist/index.js" } },
+        scripts: { build: "x" },
+        dependencies: { zod: "4.6.7" },
+        devDependencies: { vitest: "5.1.1" },
+      }),
+    });
+    return repo;
+  }
+
+  it("Given built contracts, when copied, then the compiled files and a trimmed manifest land in the work folder", () => {
+    const repo = fakeRepo();
+    const work = join(repo, "work");
+
+    const target = copyContracts(work, repo);
+
+    expect(target).toBe(join(work, "node_modules", "@wa-agent", "contracts"));
+    expect(readFileSync(join(target, "dist", "panel", "api.js"), "utf8")).toBe("export const y = 2;");
+    const manifest = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
+    expect(manifest).toEqual({
+      name: "@wa-agent/contracts",
+      version: "1.2.3",
+      type: "module",
+      license: "MIT",
+      main: "./dist/index.js",
+      exports: { ".": { default: "./dist/index.js" } },
+    });
+  });
+
+  it("Given contracts that were not built, when copied, then it fails instead of shipping a dist that cannot start", () => {
+    const { root: repo } = workspace();
+
+    expect(() => copyContracts(join(repo, "work"), repo)).toThrow(/not built/);
   });
 });
