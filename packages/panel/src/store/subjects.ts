@@ -1,19 +1,10 @@
-import { type Actor, type SessionRef, SUBJECT_DEFAULTS, type SubjectState } from "../contracts/domain.js";
+import { type Actor, SUBJECT_DEFAULTS, type SubjectState } from "../contracts/domain.js";
 import type { NewSubject, SubjectRepository } from "../contracts/ports.js";
+import { mergeSessions } from "../contracts/sessions.js";
 import type { Collections } from "./collections.js";
 import { NotFoundError, newId, type SubjectDocument, subjectFromDocument } from "./documents.js";
 import { countOpenPendings } from "./pending-count.js";
-
-/** Merges sessions by code. A non-null name replaces a null one; an existing name is kept. */
-export function mergeSessions(current: SessionRef[], added: SessionRef[]): SessionRef[] {
-  const merged = current.map((session) => ({ ...session }));
-  for (const session of added) {
-    const existing = merged.find((candidate) => candidate.code === session.code);
-    if (existing === undefined) merged.push({ ...session });
-    else if (existing.name === null && session.name !== null) existing.name = session.name;
-  }
-  return merged;
-}
+import { normalizeSubjectVersion } from "./versioning.js";
 
 export function createSubjectRepository(collections: Collections, now: () => number): SubjectRepository {
   const { subjects } = collections;
@@ -26,7 +17,9 @@ export function createSubjectRepository(collections: Collections, now: () => num
 
   return {
     async list({ state, limit }) {
-      const filter = state === undefined ? {} : { state };
+      // Without a state, the default lists leave out tombstones and archived subjects.
+      const filter =
+        state === undefined ? { state: { $in: ["open", "closed"] as SubjectState[] } } : { state };
       const documents = await subjects
         .find(filter)
         .sort({ lastActivityAt: -1, _id: -1 })
@@ -66,9 +59,10 @@ export function createSubjectRepository(collections: Collections, now: () => num
       if (patch.status !== undefined) set.status = patch.status;
       if (patch.state !== undefined) set.state = patch.state as SubjectState;
       if (patch.addSessions !== undefined) set.sessions = mergeSessions(current.sessions, patch.addSessions);
+      await normalizeSubjectVersion(subjects, id);
       const updated = await subjects.findOneAndUpdate(
         { _id: id },
-        { $set: set },
+        { $set: set, $inc: { version: 1 } },
         { returnDocument: "after" },
       );
       if (updated === null) throw new NotFoundError("subject", id);
@@ -78,12 +72,17 @@ export function createSubjectRepository(collections: Collections, now: () => num
     async touch(id, at) {
       await require(id);
       const count = await countOpenPendings(collections, id);
+      await normalizeSubjectVersion(subjects, id);
       const updated = await subjects.findOneAndUpdate(
         { _id: id },
         [
           {
             $set: {
               lastActivityAt: { $max: ["$lastActivityAt", at] },
+              // A new event only refreshes the activity; a changed count is a write to the subject.
+              version: {
+                $cond: [{ $ne: ["$openPendingCount", count] }, { $add: ["$version", 1] }, "$version"],
+              },
               openPendingCount: count,
               updatedAt: now(),
             },

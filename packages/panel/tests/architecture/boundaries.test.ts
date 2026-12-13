@@ -18,7 +18,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   classifier: ["contracts"],
   ingest: ["contracts"],
   store: ["contracts"],
-  actions: ["contracts"],
+  organize: ["contracts"],
+  actions: ["contracts", "organize"],
   http: ["contracts", "actions"],
   cli: ["contracts", "config", "main"],
 };

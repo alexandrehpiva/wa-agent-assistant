@@ -10,6 +10,7 @@ import { createViewRepository } from "./views.js";
 
 export { connectMongo, DATABASE_NAME, type MongoConnection } from "./connection.js";
 export { NotFoundError } from "./documents.js";
+export { createOrganizeStore } from "./organize.js";
 
 export interface RepositoryOptions {
   /** Clock in epoch ms; tests inject a fixed one. */

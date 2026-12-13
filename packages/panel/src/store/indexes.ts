@@ -12,5 +12,14 @@ export async function ensureIndexes(collections: Collections): Promise<void> {
     ),
     collections.views.createIndex({ subjectId: 1, updatedAt: -1 }),
     collections.outgoing.createIndex({ createdAt: -1 }),
+    collections.groups.createIndex({ state: 1, order: 1, createdAt: 1 }),
+    collections.changes.createIndex({ at: -1 }),
+    collections.changes.createIndex({ subjectIds: 1, at: -1 }),
+    collections.changes.createIndex({ groupIds: 1, at: -1 }),
+    collections.changes.createIndex(
+      { batchId: 1 },
+      { partialFilterExpression: { batchId: { $type: "string" } } },
+    ),
+    collections.changes.createIndex({ actor: 1, at: -1 }),
   ]);
 }
