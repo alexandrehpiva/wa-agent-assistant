@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { createFakeFetch, FakeEventSource, json, kitchen, makeSubject } from "../test/fakes.js";
+import { createFakeFetch, FakeEventSource, json, kitchen, makeGroup, makeSubject } from "../test/fakes.js";
 import { renderApp } from "../test/render-app.js";
 import { baseRoutes } from "../test/routes.js";
 import { matcherFor, parseChange } from "./live.js";
@@ -51,11 +51,75 @@ describe("live updates", () => {
   });
 });
 
+describe("live updates of the organization", () => {
+  it("Given the list shows folders, When a group notice arrives, Then the folders and the subject rows are fetched again", async () => {
+    const routes = baseRoutes();
+    routes["GET /api/groups"] = () => json({ groups: [makeGroup({ id: "g1", title: "Projeto Atlas" })] });
+    const fake = createFakeFetch(routes);
+    renderApp(fake);
+    await screen.findByText("Projeto Atlas");
+    expect(fake.count("GET /api/groups")).toBe(1);
+
+    fake.setRoute("GET /api/groups", () =>
+      json({ groups: [makeGroup({ id: "g1", title: "Atlas renomeado" })] }),
+    );
+    act(() => FakeEventSource.last().emitChange({ type: "group", groupId: "g1" }));
+
+    expect(await screen.findByText("Atlas renomeado")).toBeInTheDocument();
+    expect(fake.count("GET /api/subjects")).toBe(2);
+  });
+
+  it("Given the list is open, When an organize notice arrives, Then subjects and folders are fetched again", async () => {
+    const fake = createFakeFetch(baseRoutes());
+    renderApp(fake);
+    await screen.findByText("Reforma da cozinha");
+
+    fake.setRoute("GET /api/subjects", () =>
+      json({ subjects: [makeSubject({ id: "s-merged", title: "Depois da mesclagem" })] }),
+    );
+    act(() => FakeEventSource.last().emitChange({ type: "organize", batchId: "b1" }));
+
+    expect(await screen.findByText("Depois da mesclagem")).toBeInTheDocument();
+    expect(fake.count("GET /api/groups")).toBe(2);
+  });
+
+  it("Given each kind of notice, When matched, Then it reaches exactly the queries it can change", () => {
+    const organize = matcherFor({ type: "organize", changeId: "c1" });
+    const group = matcherFor({ type: "group", groupId: "g1" });
+    const proposal = matcherFor({ type: "proposal", proposalId: "p1" });
+
+    for (const matches of [organize, group]) {
+      expect(matches("subjects:open")).toBe(true);
+      expect(matches("subject:s1")).toBe(true);
+      expect(matches("groups:active")).toBe(true);
+      expect(matches("changes:subject:s1:50")).toBe(true);
+      expect(matches("undo-preview:batch:b1")).toBe(true);
+      expect(matches("events:s1:all")).toBe(true);
+      expect(matches("views:s1")).toBe(false);
+      expect(matches("health")).toBe(false);
+    }
+    expect(proposal("proposals:pending")).toBe(true);
+    expect(proposal("subjects:open")).toBe(false);
+  });
+});
+
 describe("change parsing", () => {
   it("Given malformed stream data, When parsed, Then it is rejected and everything is refreshed", () => {
     expect(parseChange("not json")).toBeNull();
     expect(parseChange(JSON.stringify({ type: "unknown" }))).toBeNull();
     expect(matcherFor(null)("anything")).toBe(true);
+  });
+
+  it("Given organize, group and proposal notices, When parsed, Then well-formed ones pass and an organize notice needs exactly one of batch or change", () => {
+    expect(parseChange(JSON.stringify({ type: "group", groupId: "g1" }))).toEqual({
+      type: "group",
+      groupId: "g1",
+    });
+    expect(parseChange(JSON.stringify({ type: "proposal", proposalId: "p1" }))).not.toBeNull();
+    expect(parseChange(JSON.stringify({ type: "organize", batchId: "b1" }))).not.toBeNull();
+    expect(parseChange(JSON.stringify({ type: "organize", changeId: "c1" }))).not.toBeNull();
+    expect(parseChange(JSON.stringify({ type: "organize" }))).toBeNull();
+    expect(parseChange(JSON.stringify({ type: "organize", batchId: "b1", changeId: "c1" }))).toBeNull();
   });
 
   it("Given a subject change, When matched, Then only that subject and the lists are affected", () => {
