@@ -9,6 +9,7 @@ import type {
   GroupPatchBody,
   GroupWriteResponse,
   OrganizeStepBody,
+  PendingContext,
   Proposal,
   ProposalApplyBody,
   ProposalState,
@@ -52,7 +53,8 @@ import { registryLimits } from "./limits.js";
 import { messageOf } from "./messages.js";
 import { type ChangesQuery, compare, listChanges, similar } from "./organize-reads.js";
 import { organizeStep } from "./organize-step.js";
-import { reopenPending, resolvePending } from "./pending.js";
+import { type PendingStatusResult, reopenPending, resolvePending } from "./pending.js";
+import { loadPendingContext } from "./pending-context.js";
 import { applyProposalAction, proposalsOf, propose, rejectProposalAction } from "./proposals.js";
 import {
   cancelAssistantSettings,
@@ -92,8 +94,10 @@ export interface Actions {
   /** Owner: each field present is its own change, in one batch. */
   updateSubject(id: string, patch: SubjectPatchBody): Promise<SubjectPatchResponse>;
   listEvents(query: EventQuery): Promise<EventsView>;
-  resolvePending(eventId: string, by: OrganizeActor): Promise<PanelEvent>;
-  reopenPending(eventId: string, by: OrganizeActor): Promise<PanelEvent>;
+  resolvePending(eventId: string, by: OrganizeActor): Promise<PendingStatusResult>;
+  reopenPending(eventId: string, by: OrganizeActor): Promise<PendingStatusResult>;
+  /** Everything the panel holds about one pending item (owner only): detail, origin, history. */
+  pendingContext(eventId: string): Promise<PendingContext>;
   moveEvent(eventId: string, subjectId: string | null): Promise<PanelEvent>;
   listGroups(state: PanelGroupState): Promise<GroupView[]>;
   createGroup(body: GroupCreateBody): Promise<GroupWriteResponse>;
@@ -168,6 +172,7 @@ export function createActions(deps: ActionDeps): Actions {
     listEvents: (query) => listEvents(context, query),
     resolvePending: (eventId, by) => resolvePending(context, eventId, by),
     reopenPending: (eventId, by) => reopenPending(context, eventId, by),
+    pendingContext: (eventId) => loadPendingContext(context, eventId),
     moveEvent: (eventId, subjectId) => moveEvent(context, eventId, subjectId),
     listGroups: (state) => groupsOf(context, state),
     createGroup: (body) => createGroup(context, body),

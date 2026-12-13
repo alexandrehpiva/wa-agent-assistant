@@ -33,9 +33,7 @@ import type { Repositories } from "../contracts/ports.js";
 import { resolveRefs } from "./assistant.js";
 import { type Catalog, catalogFor } from "./catalog.js";
 import { ActionError, notFound } from "./errors.js";
-
-/** Prefix of the id that links a pending item to a chat message in `pending.linkedOutgoingIds`. */
-export const CHAT_LINK_PREFIX = "chat:";
+import { CHAT_LINK_PREFIX, dossierOf, type PendingContextDeps } from "./pending-context.js";
 
 const DAEMON_NOT_FOUND = "NOT_FOUND";
 const DAEMON_UNSUPPORTED = "UNSUPPORTED";
@@ -45,6 +43,10 @@ const DAEMON_RATE_LIMITED = "RATE_LIMITED";
 
 export interface ChatActionDeps {
   repos: Repositories;
+  /** Reads of the organization data (the changes of a pending item) for the dossier a reference carries. */
+  organize: PendingContextDeps["organize"];
+  /** The source message of a pending item is read from the assistant on demand. */
+  daemon: PendingContextDeps["daemon"];
   chat: ChatDaemonPort;
   bus: ChangeBus;
   /** Language of the texts the actions write (`pt-BR` or `en`). */
@@ -131,7 +133,7 @@ async function viaAssistant<T>(catalog: Catalog, call: () => Promise<T>): Promis
 }
 
 export function createChatActions(deps: ChatActionDeps): ChatActions {
-  const { repos, chat, bus } = deps;
+  const { repos, organize, daemon, chat, bus } = deps;
   const catalog = catalogFor(deps.language);
   const call = <T>(work: () => Promise<T>): Promise<T> => viaAssistant(catalog, work);
 
@@ -145,16 +147,23 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     // The title the browser sent is not trusted: the panel's record is, and it says who wrote it.
     const refs = await resolveRefs({ repos }, body.pendingRefs ?? [], body.subjectId ?? null);
     const { pendingRefs: _browserRefs, ...rest } = body;
+    // The dossier is what the panel holds about each item (detail, origin, history): read here, never taken from the browser.
     const forwarded: ChatSendInput =
       refs.length === 0
         ? rest
         : {
             ...rest,
-            pendingRefs: refs.map(({ eventId, title, ownerTitle }) => ({
-              eventId,
-              title,
-              titleVerified: ownerTitle,
-            })),
+            pendingRefs: await Promise.all(
+              refs.map(async ({ eventId, title, ownerTitle }) => {
+                const dossier = await dossierOf({ repos, organize, daemon }, eventId);
+                return {
+                  eventId,
+                  title,
+                  titleVerified: ownerTitle,
+                  ...(dossier === undefined ? {} : { dossier }),
+                };
+              }),
+            ),
           };
 
     const result = await call(() => chat.send(forwarded));

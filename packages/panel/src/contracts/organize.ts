@@ -78,6 +78,8 @@ export interface ChangeQuery {
   changeId?: string;
   subjectId?: string;
   groupId?: string;
+  /** Changes whose `affectedEventIds` name this event. */
+  eventId?: string;
   batchId?: string;
   actor?: OrganizeActor;
   since?: number;

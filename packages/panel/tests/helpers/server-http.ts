@@ -72,6 +72,8 @@ export async function buildTestServer(
     chat: {
       actions: createChatActions({
         repos: stack.repos,
+        organize: stack.organize,
+        daemon: stack.daemon,
         chat: chatDaemon,
         bus: stack.bus,
         language: "pt-BR",

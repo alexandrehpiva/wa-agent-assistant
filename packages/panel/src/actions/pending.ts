@@ -7,18 +7,24 @@ import {
 import { setPendingStatus } from "../organize/pending.js";
 import type { ActionContext } from "./context.js";
 
+/** The event after the call and the change it recorded (`null` when the item was already in that state). */
+export interface PendingStatusResult {
+  event: PanelEvent;
+  changeId: string | null;
+}
+
 async function setStatus(
   context: ActionContext,
   eventId: string,
   actor: OrganizeActor,
   status: PendingStatus,
-): Promise<PanelEvent> {
+): Promise<PendingStatusResult> {
   const env = { actor, reason: null, batchId: null, proposalId: null, now: context.now };
   const { event, change } = await context.organize.transaction((data) =>
     setPendingStatus(data, env, eventId, status),
   );
   if (change !== null) publishPendingChange(context, event, change);
-  return event;
+  return { event, changeId: change?.id ?? null };
 }
 
 function publishPendingChange(context: ActionContext, event: PanelEvent, change: ChangeRecord): void {
@@ -32,7 +38,7 @@ export function resolvePending(
   context: ActionContext,
   eventId: string,
   actor: OrganizeActor,
-): Promise<PanelEvent> {
+): Promise<PendingStatusResult> {
   return setStatus(context, eventId, actor, PendingStatus.Done);
 }
 
@@ -41,6 +47,6 @@ export function reopenPending(
   context: ActionContext,
   eventId: string,
   actor: OrganizeActor,
-): Promise<PanelEvent> {
+): Promise<PendingStatusResult> {
   return setStatus(context, eventId, actor, PendingStatus.Open);
 }

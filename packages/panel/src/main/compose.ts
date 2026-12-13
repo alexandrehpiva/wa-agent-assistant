@@ -72,6 +72,8 @@ export async function createApp(deps: AppDeps): Promise<App> {
   const relay = createChatRelay({ daemon: deps.chatDaemon, timers: realTimers });
   const chatActions = createChatActions({
     repos: deps.repos,
+    organize: deps.organize,
+    daemon: deps.daemon,
     chat: deps.chatDaemon,
     bus: deps.bus,
     language: deps.config.language,

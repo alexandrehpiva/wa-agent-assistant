@@ -14,6 +14,7 @@ import { titleAuthorOf } from "../organize/guards.js";
 import { clip, type PendingRefLine } from "./catalog.js";
 import type { ActionContext } from "./context.js";
 import { notFound } from "./errors.js";
+import { dossierOf } from "./pending-context.js";
 
 /** A pending item the owner referenced, read from the panel's own record. */
 export interface ResolvedRef extends PendingRef {
@@ -103,8 +104,15 @@ export async function askAssistant(
   const subject = subjectId === null ? null : await context.repos.subjects.get(subjectId);
   if (subjectId !== null && subject === null) throw notFound("subject", subjectId);
   const refs = await resolveRefs(context, pendingRefs, subjectId);
+  // What the panel holds about each item travels with it, so the assistant starts with the facts.
+  const lines: PendingRefLine[] = await Promise.all(
+    refs.map(async (ref) => {
+      const dossier = await dossierOf(context, ref.eventId);
+      return { ...ref, ...(dossier === undefined ? {} : { dossier }) };
+    }),
+  );
 
-  const { result, failed } = await sendToDaemon(context, messageFor(context, subject, refs, text));
+  const { result, failed } = await sendToDaemon(context, messageFor(context, subject, lines, text));
   const outgoing: Outgoing = await context.repos.outgoing.create({
     subjectId,
     text,

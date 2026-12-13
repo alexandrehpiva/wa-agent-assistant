@@ -325,6 +325,9 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
       async list() {
         return [];
       },
+      async getMany() {
+        return [];
+      },
     },
     ingest: ingestRepo,
     settings: {
