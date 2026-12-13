@@ -47,6 +47,7 @@ import type {
   WaitForMessagesInput,
 } from "../core/api.js";
 import type { DriverEvent, DriverSendResult, WaDriver } from "../core/driver.js";
+import type { EphemeralSecretLedger } from "../core/ephemeral-secret.js";
 import {
   isJid,
   jidKind,
@@ -159,6 +160,11 @@ export interface WaServiceOptions {
   secretScreen?: InboundSecretScreen;
   /** `secret_scrubs` ledger (the `SqliteStore`). Without it a redelivery is not recognized and nothing is resumed. */
   scrubLedger?: SecretScrubLedger;
+  /**
+   * Ledger of ephemeral secret messages (ids and times only). Without it `sendSelfEphemeralText` refuses to send
+   * (a message that could not be recognized when it echoes back, or deleted later, must not go out unredacted).
+   */
+  ephemeralLedger?: EphemeralSecretLedger;
   /** Waits between revoke attempts (tests inject short values). */
   scrubRetryDelaysMs?: readonly number[];
   /** Called once when the attempts run out (the owner has to delete by hand). Receives ids only. */
@@ -390,6 +396,7 @@ export class WaService implements RpcTarget, AssistantHost {
   private readonly humanGate: Pick<HumanGate, "require"> | null;
   private secretScreen: InboundSecretScreen | null;
   private readonly scrubLedger: SecretScrubLedger | null;
+  private readonly ephemeralLedger: EphemeralSecretLedger | null;
   private readonly scrubRetryDelaysMs: readonly number[];
   private readonly onScrubExhausted: ((claimed: ClaimedSecret) => void) | null;
   private readonly scrubsInFlight = new Set<string>();
@@ -420,6 +427,7 @@ export class WaService implements RpcTarget, AssistantHost {
     this.humanGate = options.humanGate ?? null;
     this.secretScreen = options.secretScreen ?? null;
     this.scrubLedger = options.scrubLedger ?? null;
+    this.ephemeralLedger = options.ephemeralLedger ?? null;
     this.scrubRetryDelaysMs = options.scrubRetryDelaysMs ?? DEFAULT_SCRUB_RETRY_DELAYS_MS;
     this.onScrubExhausted = options.onScrubExhausted ?? null;
     this.resolver = new ChatResolver(this.store, this.driver);
@@ -549,7 +557,8 @@ export class WaService implements RpcTarget, AssistantHost {
    * A screen failure fails closed for the own chat: the owner's text messages are left out of this round
    * (and the error is logged without text), because writing them could leak a secret.
    */
-  private screenInbound(messages: Omit<Message, "seq">[]): Omit<Message, "seq">[] {
+  private screenInbound(incoming: Omit<Message, "seq">[]): Omit<Message, "seq">[] {
+    const messages = this.dropEphemeralSecrets(incoming);
     const screen = this.secretScreen;
     if (!screen) return messages;
     const selfJid = this.accountJid;
@@ -579,8 +588,40 @@ export class WaService implements RpcTarget, AssistantHost {
     return pass;
   }
 
+  /**
+   * The echo (or a redelivery after a reconnect) of an ephemeral secret message is never written: not to `messages`,
+   * not to the chat preview, not to the listeners. The engine's in-RAM copy of the content is wiped too. Runs with
+   * or without a secret screen.
+   */
+  private dropEphemeralSecrets(messages: Omit<Message, "seq">[]): Omit<Message, "seq">[] {
+    const ledger = this.ephemeralLedger;
+    if (!ledger) return messages;
+    let kept: Omit<Message, "seq">[] | null = null;
+    for (const [index, message] of messages.entries()) {
+      if (!ledger.hasEphemeralSecret(message.chatJid, message.id)) {
+        kept?.push(message);
+        continue;
+      }
+      kept ??= messages.slice(0, index);
+      this.scrubEphemeralRaw(message.chatJid, message.id);
+    }
+    return kept ?? messages;
+  }
+
+  private scrubEphemeralRaw(chatJid: string, id: string): void {
+    try {
+      this.driver.scrubRaw(chatJid, id);
+    } catch (error) {
+      this.log.warn({ err: error instanceof Error ? error.message : String(error) }, "scrubRaw failed");
+    }
+  }
+
   /** `message_update`: returns true when the event must NOT be applied (claimed id, or the edit becomes a secret). */
   private screenUpdate(event: Extract<DriverEvent, { type: "message_update" }>): boolean {
+    if (this.ephemeralLedger?.hasEphemeralSecret(event.chatJid, event.id)) {
+      this.scrubEphemeralRaw(event.chatJid, event.id);
+      return true;
+    }
     const screen = this.secretScreen;
     if (!screen) return false;
     const known = this.scrubLedger?.getSecretScrub(event.chatJid, event.id) ?? null;
@@ -944,6 +985,71 @@ export class WaService implements RpcTarget, AssistantHost {
           },
         ]);
       }
+      audit("ok", detail, pendingId);
+      return { id: sent.id, timestamp: sent.timestamp, outcome: "sent" };
+    } catch (error) {
+      audit("error", `code=${error instanceof WaError ? error.code : "INTERNAL"} ${detail}`, pendingId);
+      throw error;
+    }
+  }
+
+  /**
+   * INTERNAL (outside `WaApi`, RPC routes and MCP tools): sends to the own chat a message that is NOT redacted (a
+   * one-time login link) and that the caller deletes for everyone at `expiresAt`. The caller has already validated
+   * the text (only allowed URLs, short, the rest redacted); this method is the transport and keeps the text out of
+   * every store:
+   *  - the id goes to the ephemeral ledger BEFORE the driver, so the echo is dropped before any write;
+   *  - nothing is upserted into `messages` (unlike `sendSelfText`);
+   *  - the engine sends it with no link preview (it would open the link) and its in-RAM copy is wiped;
+   *  - the audit line carries the length only.
+   * Fixed destination (the own chat), dry-run honored, own limiter.
+   */
+  async sendSelfEphemeralText(input: {
+    text: string;
+    messageId: string;
+    sessionId: string | null;
+    expiresAt: number;
+  }): Promise<{ id: string; timestamp: number; outcome: "sent" | "dry_run" }> {
+    const ledger = this.ephemeralLedger;
+    if (!ledger) throw new WaError("UNSUPPORTED", t("misc.waService.ephemeralUnavailable"));
+    const text = sanitizeOutboundText(input.text);
+    if (text.trim() === "") throw new WaError("INVALID_INPUT", t("misc.waService.textEmpty"));
+    if (text.length > MAX_SELF_TEXT_CHARS)
+      throw new WaError("INVALID_INPUT", t("misc.waService.textTooLong", { max: MAX_SELF_TEXT_CHARS }));
+    if (!isSafeMessageId(input.messageId))
+      throw new WaError("INVALID_INPUT", t("misc.waService.messageIdUnsafe"));
+    const selfJid = this.accountJid;
+    if (selfJid === null) {
+      throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountNotConnected"));
+    }
+    const detail = `textLength=${text.length}`;
+    const audit = this.selfChatAudit("assistant_secret_link", selfJid);
+    try {
+      this.requireConnected();
+      this.selfSendLimiter?.check();
+    } catch (error) {
+      const denied = error instanceof WaError && error.code === "RATE_LIMITED";
+      audit(denied ? "denied" : "error", `code=${error instanceof WaError ? error.code : "INTERNAL"}`);
+      throw error;
+    }
+    if (this.policy.isDryRun()) {
+      audit("dry_run", detail);
+      return { id: input.messageId, timestamp: this.now(), outcome: "dry_run" };
+    }
+    const pendingId = this.selfChatPendingAudit("assistant_secret_link", selfJid, detail);
+    try {
+      this.runSelfChatHooks({ messageId: input.messageId, chatJid: selfJid, purpose: "notice" });
+      ledger.recordEphemeralSecret({
+        chatJid: selfJid,
+        messageId: input.messageId,
+        sessionId: input.sessionId,
+        createdAt: this.now(),
+        expiresAt: input.expiresAt,
+      });
+      const sent = await this.callDriver(() =>
+        this.driver.sendText(selfJid, text, { messageId: input.messageId, noLinkPreview: true }),
+      );
+      this.scrubEphemeralRaw(selfJid, sent.id);
       audit("ok", detail, pendingId);
       return { id: sent.id, timestamp: sent.timestamp, outcome: "sent" };
     } catch (error) {

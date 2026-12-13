@@ -34,6 +34,8 @@ export interface HarnessOptions {
   policy?: Partial<PolicyConfig>;
   connected?: boolean;
   logger?: Logger;
+  /** Gives the service the ledger of ephemeral secret messages (the store implements it). */
+  ephemeralLedger?: boolean;
 }
 
 export function createHarness(options: HarnessOptions = {}): Harness {
@@ -58,6 +60,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     paths: { stateDir, mediaDir: join(stateDir, "media"), qrPngPath: join(stateDir, "qr.png") },
     clock,
     logger: options.logger,
+    ...(options.ephemeralLedger ? { ephemeralLedger: store } : {}),
   });
   if (options.connected !== false)
     driver.setState("connected", { accountJid: "5511900000000:3@s.whatsapp.net", accountName: "Me" });

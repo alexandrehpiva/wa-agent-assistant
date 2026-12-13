@@ -172,6 +172,7 @@ export default {
     leaveGroupCard: "Leave the group.",
     ownAccountUnknown: "The own account is not known yet, so the self chat cannot be addressed.",
     ownAccountNotConnected: "The own account is not known yet; WhatsApp is not connected.",
+    ephemeralUnavailable: "Temporary secret messages are not available (no ledger), so nothing was sent.",
     ledgerUnavailable: "The outbound ledger is unavailable, so the self chat send was not attempted.",
     auditUnavailable: "The audit log is unavailable, so the action was not attempted.",
     loggedOut: "WhatsApp session is logged out. Call login to link the device again.",

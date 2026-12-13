@@ -174,6 +174,8 @@ const ptBR: Shape<typeof en> = {
     ownAccountUnknown:
       "A conta própria ainda não é conhecida, então não dá para endereçar o chat consigo mesmo.",
     ownAccountNotConnected: "A conta própria ainda não é conhecida; o WhatsApp não está conectado.",
+    ephemeralUnavailable:
+      "As mensagens secretas temporárias não estão disponíveis (sem registro), então nada foi enviado.",
     ledgerUnavailable:
       "O registro de saídas está indisponível, então o envio para o chat consigo mesmo não foi tentado.",
     auditUnavailable: "O log de auditoria está indisponível, então a ação não foi tentada.",

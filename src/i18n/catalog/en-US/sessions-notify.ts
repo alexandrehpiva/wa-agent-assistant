@@ -64,7 +64,9 @@ export default {
     unexpectedError: "unexpected error",
     commandDescription:
       "From a delegated session: send the assistant a question or the final report (text on stdin)",
-    kindOption: "question or final_report",
+    ttlOption:
+      "seconds the secret_link message stays before it is deleted for everyone (default 120, at most 600)",
+    kindOption: "question, final_report or secret_link (a temporary unredacted link, see --ttl)",
     sessionOption: "an ordinary session of yours (no delegation token): its id",
     sourceOption:
       "a local external tool (not a Claude Code session), final_report only; mutually exclusive with --session. Pattern ^[a-z0-9][a-z0-9._-]{0,39}$",
@@ -99,6 +101,33 @@ export default {
     shortText: "6. Write short, self-contained text: it is read by another agent and then by the user.",
     laterTurns:
       "7. In any later turn that does NOT start with a new `[wa-assistant-run <id>]` header, do NOT call the tool or the command and do not send anything to the bot: the user is talking to you directly.",
+  },
+  secretLink: {
+    usage:
+      "Usage: wa notify --kind secret_link --session <id> [--ttl <seconds>] --text - (text on stdin: a link and a short phrase)",
+    attachNotAllowed: "A secret_link message takes no attachments; nothing was sent.",
+    ttlNotNumber: "--ttl must be a whole number of seconds; nothing was sent.",
+    ttlOnlyForSecretLink: "--ttl only applies to --kind secret_link.",
+    sentOk: "ok (the message is deleted for everyone in {ttl} s)",
+    sentRedacted:
+      "ok (the message is deleted for everyone in {ttl} s; {count} span(s) outside the links were masked by the normal redaction)",
+    dryRun: "ok (dry run: nothing was sent)",
+    disabled:
+      "Temporary secret links are turned off (assistant.notify.secretLink.enabled); nothing was sent.",
+    ttlInvalid: "The ttl must be a whole number of seconds from 1 to {max}; nothing was sent.",
+    tooLong:
+      "The text has {length} characters and the limit is {max}. Send only the link and one short phrase; nothing was sent.",
+    noUrl: "The text must contain at least one http(s) link; nothing was sent.",
+    tooManyUrls: "At most {max} links per message; nothing was sent.",
+    otherScheme: "Only http(s) links are accepted (found another kind of link); nothing was sent.",
+    badUrl: "A link could not be read as a valid URL; nothing was sent.",
+    credentialsInUrl: "A link with a user or password before the host is not accepted; nothing was sent.",
+    hostNotAllowed:
+      'The link host "{host}" is not on the allowed list (assistant.notify.secretLink.allowedHosts); nothing was sent.',
+    knownSecret: "A link carries a secret the daemon already knows (a run or MCP token); nothing was sent.",
+    sendFailed: "WhatsApp did not take the message ({reason}); nothing was sent.",
+    deleteFailedNotice:
+      "I could not delete a temporary message with a link from this chat. Please delete it by hand (hold the message, Delete, Delete for everyone). I never kept its content, so I cannot repeat it.",
   },
   service: {
     attachmentsUnavailable: "Attachments are not available in this daemon.",
