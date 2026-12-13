@@ -64,7 +64,7 @@ function MessageView({ item }: { item: Extract<TimelineItem, { kind: "message" }
       {message.text === "" && cards.length === 0 ? null : (
         <article className="chat-bubble" data-role={mine ? "owner" : "assistant"}>
           <span className="sr-only">{mine ? t.chat.whoOwner : t.chat.whoAssistant}: </span>
-          {message.text === "" ? null : <MessageBody text={message.text} />}
+          {message.text === "" ? null : <MessageBody text={message.text} markdown={!mine} />}
           {cards}
           {mine ? <PendingRefChips refs={message.pendingRefs} /> : null}
           <time className="chat-time" dateTime={new Date(message.at).toISOString()}>
@@ -91,7 +91,7 @@ function LiveView({ turn }: { turn: TurnView }) {
         {turn.live === null || turn.live === "" ? (
           <span className="chat-writing">{t.chat.writing}</span>
         ) : (
-          <MessageBody text={turn.live} />
+          <MessageBody text={turn.live} streaming={!interrupted} />
         )}
         {interrupted ? <span className="chat-interrupted">{t.chat.interrupted}</span> : null}
       </article>
@@ -113,7 +113,7 @@ function OutboxView({
     <li className="chat-row" data-role="owner">
       <article className="chat-bubble" data-role="owner" data-state={item.status}>
         <span className="sr-only">{t.chat.whoOwner}: </span>
-        <MessageBody text={item.text} />
+        <MessageBody text={item.text} markdown={false} />
         <PendingRefChips refs={item.pendingRefs} />
         {failed ? (
           <div className="chat-failed" role="alert">

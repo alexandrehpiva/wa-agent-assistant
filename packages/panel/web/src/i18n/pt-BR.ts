@@ -413,6 +413,17 @@ export const t = {
     draftReplace: "Substituir",
     draftKeep: "Manter o meu",
     pendingRefs: "Pendências citadas",
+    md: {
+      copy: "Copiar",
+      copied: "Copiado",
+      copyFailed: "Não foi possível copiar",
+      copyCode: "Copiar o código",
+      codeBlock: (language: string | null) =>
+        language === null ? "Trecho de código" : `Trecho de código em ${language}`,
+      externalImage: "Imagem externa não carregada",
+      externalImageNamed: (alt: string) => `Imagem externa não carregada: ${alt}`,
+      tableRegion: "Tabela. Role para o lado para ver o resto.",
+    },
   },
 
   // Configurações: limites do assistente e ajustes do painel. Cada ajuste novo do registro ganha o seu texto em `keys`.
