@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
+import { editSubjectDirectly } from "../helpers/seed-subjects.js";
 import { buildStack, type TestStack } from "../helpers/server-actions.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
 
@@ -208,7 +209,7 @@ describe("versions (S-07)", () => {
   it("Given the classifier-style write after a read (AC-O-14), When the stale version is used, Then it is refused", async () => {
     const subject = await world.subject("Reforma");
     const readAt = (await stack.actions.getSubject(subject.id)).version;
-    await stack.repos.subjects.update(subject.id, { status: "Atualizado pelo classificador" });
+    await editSubjectDirectly(database.db, subject.id, { status: "Atualizado pelo classificador" });
 
     const failure = await failureOf(
       world.step(
@@ -383,7 +384,7 @@ describe("redirects (S-03, S-04, S-05)", () => {
     const live = await world.subject("Chamados");
     await world.step("subject_redirect", { fromSubjectId: tomb.id, toSubjectId: live.id });
     const archived = await world.subject("Arquivado");
-    await stack.repos.subjects.update(archived.id, { state: "archived" });
+    await editSubjectDirectly(database.db, archived.id, { state: "archived" });
 
     for (const destination of [tomb.id, source.id, archived.id, "nope"]) {
       const failure = await failureOf(
@@ -438,6 +439,41 @@ describe("counts (S-10) and history (S-01, S-11)", () => {
     }
     const groups = await stack.actions.listGroups("active");
     expect(groups[0]?.subjectCount).toBe(2);
+  });
+
+  it("Given a batch that moves events, redirects and moves a subject, When it finishes, Then the totals and the folder counts equal a recount of the stored events (AC-O-19)", async () => {
+    const group = await world.group("Atlas");
+    const a = await world.subject("Chamados", group);
+    const b = await world.subject("Janela");
+    const c = await world.subject("Viagem");
+    const e1 = await world.pendingEvent(a.id, 100);
+    const e2 = await world.pendingEvent(a.id, 110);
+    await world.event(a.id, 115);
+    await world.pendingEvent(b.id, 120);
+    await world.event(c.id, 130);
+
+    const response = await stack.actions.organizeBatch(
+      {
+        steps: [
+          { tool: "events_move", input: { eventIds: [e1.id, e2.id], toSubjectId: b.id } },
+          { tool: "subject_move", input: { subjectId: c.id, groupId: group } },
+        ],
+        reason: "organizando",
+      },
+      "assistant",
+    );
+
+    expect(response.totals.groups).toEqual([{ id: group, subjectCount: 2 }]);
+    for (const total of response.totals.subjects) {
+      const stored = (await stack.actions.listEvents({ subjectId: total.id, filter: "all", limit: 200 }))
+        .events;
+      const open = stored.filter((event) => event.pending?.status === "open");
+      expect(total.eventCount, total.id).toBe(stored.length);
+      expect(total.openPendingCount, total.id).toBe(open.length);
+    }
+    const byId = new Map(response.totals.subjects.map((total) => [total.id, total]));
+    expect(byId.get(a.id)).toMatchObject({ eventCount: 1, openPendingCount: 0 });
+    expect(byId.get(b.id)).toMatchObject({ eventCount: 3, openPendingCount: 3 });
   });
 
   it("Given a sequence of steps, When history is read, Then nothing was deleted and every row has actor, target and time", async () => {

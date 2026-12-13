@@ -209,24 +209,16 @@ export interface ClassifierPort {
 
 // ---- repositories ------------------------------------------------------------------------------------------
 
-export interface NewSubject {
-  title: string;
-  status: string;
-  sessions: SessionRef[];
-  createdBy: Actor;
-  at: number;
-}
-
 export interface SubjectRepository {
   /** Ordered by `lastActivityAt` desc. */
   list(query: { state?: SubjectState; limit: number }): Promise<Subject[]>;
   get(id: string): Promise<Subject | null>;
-  create(input: NewSubject): Promise<Subject>;
-  /** Owner or classifier edits. `sessions` are merged by code, never duplicated. */
-  update(
-    id: string,
-    patch: { title?: string; status?: string; state?: SubjectState; addSessions?: SessionRef[] },
-  ): Promise<Subject>;
+  /**
+   * Links the sessions a message names to the subject: merged by code, never duplicated. The only write to a subject
+   * that ingestion makes itself; titles, statuses, states, lines of history and every other write go through the
+   * organization engine (`ClassifierWriter` for the classifier).
+   */
+  addSessions(id: string, sessions: SessionRef[]): Promise<Subject>;
   /** Moves `lastActivityAt` forward (never back) and recomputes `openPendingCount`. */
   touch(id: string, at: number): Promise<Subject>;
 }
@@ -260,10 +252,6 @@ export interface EventRepository {
   get(id: string): Promise<PanelEvent | null>;
   /** Idempotent for WhatsApp events: a second insert with the same `source.messageId` returns the existing one. */
   insert(event: NewEvent): Promise<PanelEvent>;
-  /** Marks done (`by` and `at` recorded) or reopens (`doneAt` and `doneBy` cleared). Recounts the subject. */
-  setPending(id: string, status: PendingStatus, by: Actor, at: number): Promise<PanelEvent>;
-  /** Replaces the title of an existing pending item. */
-  retitlePending(id: string, title: string): Promise<PanelEvent>;
   move(id: string, subjectId: string | null): Promise<PanelEvent>;
   openPendings(limit: number): Promise<PanelEvent[]>;
   /** Pending items finished at or after `since` (epoch ms), most recently finished first. */

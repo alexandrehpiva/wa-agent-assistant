@@ -138,21 +138,46 @@ describe("undo restores the previous value (AC-O-24)", () => {
   });
 });
 
-describe("undo of a subject creation (AC-O-26)", () => {
-  it("Given an empty subject created by a step, When undone, Then it is archived; with an event inside it is undo_blocked", async () => {
+describe("undo of a subject creation (AC-O-30)", () => {
+  it("Given an empty subject created by a step, When undone, Then it is archived and leaves the default list", async () => {
     const empty = await world.step("subject_create", { title: "Reforma" });
+
+    await undo(empty.changeId);
+
+    expect((await server.actions.getSubject(empty.target.id)).state).toBe("archived");
+    const listed = await server.actions.listSubjects({ limit: 50 });
+    expect(listed.some((subject) => subject.id === empty.target.id)).toBe(false);
+  });
+
+  it("Given a created subject that events arrived in with no change naming them, When undone, Then rule_violation names the subject, not an empty undo_blocked", async () => {
     const full = await world.step("subject_create", { title: "Cozinha" });
     await world.event(full.target.id, 100);
 
-    await undo(empty.changeId);
-    const blocked = await failureOf(undo(full.changeId));
+    const failure = await failureOf(undo(full.changeId));
 
-    expect((await server.actions.getSubject(empty.target.id)).state).toBe("archived");
-    expect(blocked.code).toBe("undo_blocked");
+    expect(failure.code).toBe("rule_violation");
+    expect(failure.details).toMatchObject({
+      rule: "tombstone_not_empty",
+      targetKind: "subject",
+      targetId: full.target.id,
+    });
+    expect((await server.actions.getSubject(full.target.id)).state).toBe("open");
+  });
+
+  it("Given a created subject that a later move put events into, When undone, Then undo_blocked names that move", async () => {
+    const source = await world.subject("Origem");
+    const event = await world.event(source.id, 100);
+    const created = await world.step("subject_create", { title: "Destino" });
+    const moved = await world.step("events_move", { eventIds: [event.id], toSubjectId: created.target.id });
+
+    const failure = await failureOf(undo(created.changeId));
+
+    expect(failure.code).toBe("undo_blocked");
+    expect(failure.details).toMatchObject({ blockedBy: [{ changeId: moved.changeId, op: "events_move" }] });
   });
 });
 
-describe("dependency rule (AC-O-25, AC-O-29)", () => {
+describe("dependency rule (AC-O-25, AC-O-27)", () => {
   it("Given a rename followed by another rename, When the first is undone, Then undo_blocked names the later change; after undoing the later one it works", async () => {
     const subject = await world.subject("Reforma");
     const first = await world.step("subject_rename", { subjectId: subject.id, title: "Cozinha" });
@@ -217,7 +242,7 @@ describe("dependency rule (AC-O-25, AC-O-29)", () => {
   });
 });
 
-describe("authority (AC-O-27)", () => {
+describe("authority (AC-O-28)", () => {
   it("Given an assistant step, When another label and then the same label undo it, Then only the same label may", async () => {
     const subject = await world.subject("Reforma");
     const written = await assistantRename(subject.id, "Cozinha");
@@ -283,7 +308,7 @@ describe("authority (AC-O-27)", () => {
   });
 });
 
-describe("undo of an undo and repeats (AC-O-28)", () => {
+describe("undo of an undo and repeats (AC-O-31)", () => {
   it("Given an undone change, When the undo row is undone, Then rule_violation undo_of_undo; the original again is no_change", async () => {
     const subject = await world.subject("Reforma");
     const written = await world.step("subject_rename", { subjectId: subject.id, title: "Cozinha" });
@@ -299,7 +324,7 @@ describe("undo of an undo and repeats (AC-O-28)", () => {
   });
 });
 
-describe("undo of a batch (AC-O-30)", () => {
+describe("undo of a batch (AC-O-29)", () => {
   async function applyBatch() {
     const subject = await world.subject("Reforma");
     const response = await server.actions.organizeBatch(
@@ -369,7 +394,7 @@ describe("undo of a batch (AC-O-30)", () => {
   });
 });
 
-describe("undo of what a step forced (AC-O-31)", () => {
+describe("undo of what a step forced (AC-O-08)", () => {
   it("Given a redirect chain, When the later redirect is undone, Then the earlier tombstone returns to its own target", async () => {
     const a = await world.subject("A");
     const b = await world.subject("B");
@@ -400,6 +425,80 @@ describe("undo of what a step forced (AC-O-31)", () => {
     const failure = await failureOf(undo(child));
 
     expect(failure.code).toBe("forbidden");
+  });
+});
+
+describe("undoing a redirect never puts a live subject in an archived folder (S-13)", () => {
+  /** A subject inside a folder, redirected away (so the folder counts it no more) and the folder then archived. */
+  async function redirectedThenFolderArchived() {
+    const group = await world.group("Projeto Atlas");
+    const source = await world.subject("Chamados duplicados", group);
+    const destination = await world.subject("Chamados de produção");
+    const redirect = await world.step("subject_redirect", {
+      fromSubjectId: source.id,
+      toSubjectId: destination.id,
+    });
+    await world.step("group_archive", { groupId: group });
+    return { group, source, destination, redirect };
+  }
+
+  it("Given a redirected subject whose folder was archived, When the redirect is undone, Then group_archived and the tombstone stays", async () => {
+    const { group, source, redirect } = await redirectedThenFolderArchived();
+
+    const failure = await failureOf(undo(redirect.changeId));
+
+    expect(failure.code).toBe("rule_violation");
+    expect(failure.details).toMatchObject({ rule: "group_archived", targetKind: "group", targetId: group });
+    expect(await server.actions.getSubject(source.id)).toMatchObject({ state: "merged", groupId: group });
+    expect((await rows()).some((row) => row.op === "undo")).toBe(false);
+  });
+
+  it("Given the folder reactivated, When the redirect is undone, Then the subject returns live inside the folder", async () => {
+    const { group, source, redirect } = await redirectedThenFolderArchived();
+    const archive = (await rows()).find((row) => row.op === "group_archive");
+    await undo(archive?.id as string);
+
+    await undo(redirect.changeId);
+
+    expect(await server.actions.getSubject(source.id)).toMatchObject({ state: "open", groupId: group });
+  });
+
+  it("Given a batch with a redirect whose folder was archived, When the batch is undone, Then nothing is reverted", async () => {
+    const group = await world.group("Projeto Atlas");
+    const source = await world.subject("Chamados duplicados", group);
+    const destination = await world.subject("Chamados de produção");
+    const other = await world.subject("Reforma");
+    const applied = await server.actions.organizeBatch(
+      {
+        steps: [
+          { tool: "subject_rename", input: { subjectId: other.id, title: "Cozinha" } },
+          { tool: "subject_redirect", input: { fromSubjectId: source.id, toSubjectId: destination.id } },
+        ],
+        reason: REASON,
+      },
+      "assistant",
+    );
+    await world.step("group_archive", { groupId: group });
+
+    const failure = await failureOf(undoBatch(applied.batchId as string, "owner"));
+
+    expect(failure.details).toMatchObject({ rule: "group_archived" });
+    expect((await server.actions.getSubject(other.id)).title).toBe("Cozinha");
+    expect((await server.actions.getSubject(source.id)).state).toBe("merged");
+    expect((await rows()).some((row) => row.op === "undo")).toBe(false);
+  });
+
+  it("Given a subject moved into a folder that was archived after it left, When the move is undone, Then group_archived", async () => {
+    const origin = await world.group("Origem");
+    const subject = await world.subject("Reforma", origin);
+    const target = await world.group("Destino");
+    const move = await world.step("subject_move", { subjectId: subject.id, groupId: target });
+    await world.step("group_archive", { groupId: origin });
+
+    const failure = await failureOf(undo(move.changeId));
+
+    expect(failure.details).toMatchObject({ rule: "group_archived", targetId: origin });
+    expect((await server.actions.getSubject(subject.id)).groupId).toBe(target);
   });
 });
 
@@ -442,6 +541,75 @@ describe("history filters (undone flag, changeId)", () => {
     expect(byActor.every((row) => row.actor === "assistant")).toBe(true);
     expect(byBatch).toHaveLength(1);
     expect(byGroup.map((row) => row.op)).toEqual(["group_create"]);
+  });
+});
+
+describe("undoing a move keeps what was decided meanwhile (AC-O-26)", () => {
+  it("Given moved events of which one pending was resolved afterwards, When the move is undone, Then the events return and the resolved status stays", async () => {
+    const source = await world.subject("Origem");
+    const target = await world.subject("Destino");
+    const first = await world.pendingEvent(source.id, 100, "Enviar planta");
+    const second = await world.pendingEvent(source.id, 110, "Pagar sinal");
+    const moved = await world.step("events_move", {
+      eventIds: [first.id, second.id],
+      toSubjectId: target.id,
+    });
+    await server.actions.resolvePending(first.id, "owner");
+
+    await undo(moved.changeId);
+
+    const back = (await server.actions.listEvents({ subjectId: source.id, filter: "all", limit: 50 })).events;
+    expect(back.map((event) => event.id).sort()).toEqual([first.id, second.id].sort());
+    const resolved = back.find((event) => event.id === first.id);
+    const untouched = back.find((event) => event.id === second.id);
+    expect(resolved?.pending).toMatchObject({ status: "done", doneBy: "owner" });
+    expect(untouched?.pending?.status).toBe("open");
+    expect(await server.actions.getSubject(source.id)).toMatchObject({ openPendingCount: 1 });
+    expect(await server.actions.getSubject(target.id)).toMatchObject({ openPendingCount: 0 });
+  });
+});
+
+describe("merging two subjects in one batch and undoing it (AC-O-05)", () => {
+  it("Given a batch that moves the events and redirects, When it is read and then undone, Then every count, the tombstone and the events go back", async () => {
+    const a = await world.subject("Reforma A");
+    const b = await world.subject("Reforma B");
+    const aEvents = [
+      await world.pendingEvent(a.id, 100, "Um"),
+      await world.pendingEvent(a.id, 110, "Dois"),
+      await world.pendingEvent(a.id, 120, "Tres"),
+    ];
+    const bEvent = await world.pendingEvent(b.id, 130, "Quatro");
+
+    const applied = await server.actions.organizeBatch(
+      {
+        steps: [
+          { tool: "events_move", input: { eventIds: aEvents.map((event) => event.id), toSubjectId: b.id } },
+          { tool: "subject_redirect", input: { fromSubjectId: a.id, toSubjectId: b.id } },
+        ],
+        reason: REASON,
+      },
+      "assistant",
+    );
+
+    expect(await server.actions.getSubject(b.id)).toMatchObject({ openPendingCount: 4 });
+    expect(await server.actions.getSubject(a.id)).toMatchObject({ state: "merged", mergedInto: b.id });
+    const followed = await server.actions.listEvents({ subjectId: a.id, filter: "all", limit: 50 });
+    expect(followed.events).toHaveLength(4);
+    expect(followed.redirectedFrom).toBe(a.id);
+    expect(followed.subject?.id).toBe(b.id);
+
+    await undoBatch(applied.batchId as string);
+
+    const backA = (await server.actions.listEvents({ subjectId: a.id, filter: "all", limit: 50 })).events;
+    const backB = (await server.actions.listEvents({ subjectId: b.id, filter: "all", limit: 50 })).events;
+    expect(backA.map((event) => event.id).sort()).toEqual(aEvents.map((event) => event.id).sort());
+    expect(backB.map((event) => event.id)).toEqual([bEvent.id]);
+    expect(await server.actions.getSubject(a.id)).toMatchObject({
+      state: "open",
+      mergedInto: null,
+      openPendingCount: 3,
+    });
+    expect(await server.actions.getSubject(b.id)).toMatchObject({ openPendingCount: 1 });
   });
 });
 

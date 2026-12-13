@@ -134,6 +134,29 @@ describe("history of a subject", () => {
     expect(await within(dialog).findByText("Ainda não dá para desfazer.")).toBeInTheDocument();
   });
 
+  it("Given the undo of a subject creation that already holds messages, When the owner presses Desfazer, Then the message says why instead of naming a later change", async () => {
+    const { dialog, user, fake } = await openHistory([secondRename]);
+    fake.setRoute("POST /api/organize/undo", () =>
+      json(
+        {
+          error: {
+            code: "rule_violation",
+            message: "x",
+            details: { rule: "tombstone_not_empty", targetKind: "subject", targetId: "s-kitchen" },
+          },
+        },
+        422,
+      ),
+    );
+
+    await user.click(await within(dialog).findByRole("button", { name: "Desfazer" }));
+
+    expect(
+      await within(dialog).findByText("Não dá para desfazer a criação: o assunto já tem mensagens."),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/há uma alteração posterior/)).not.toBeInTheDocument();
+  });
+
   it("Given a change that can be undone, When the owner presses Desfazer, Then the undo is sent for that change", async () => {
     const { dialog, user, fake } = await openHistory([secondRename]);
 

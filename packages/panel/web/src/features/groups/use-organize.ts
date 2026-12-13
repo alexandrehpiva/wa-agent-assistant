@@ -4,10 +4,10 @@ import type { GroupCreateBody, SubjectPatchBody, UndoTarget } from "../../api/cl
 import type { BatchBody, GroupPatchBody, GroupView, Subject } from "../../api/types.js";
 import { useApi, useCache, useToastStore } from "../../data/context.js";
 import { isOrganizationQuery } from "../../data/keys.js";
-import { undoToastSeconds } from "../../data/organize-settings.js";
+import { useUndoToastSeconds } from "../../data/organize-settings.js";
 import { t } from "../../i18n/pt-BR.js";
 import { type Direction, reorderPatches } from "./group-order.js";
-import { leavesScreenStale, organizeErrorMessage } from "./organize-errors.js";
+import { leavesScreenStale, organizeErrorMessage, undoErrorMessage } from "./organize-errors.js";
 
 export type OrganizeResult = { ok: true } | { ok: false; message: string };
 
@@ -43,26 +43,31 @@ export function useOrganize() {
   const api = useApi();
   const cache = useCache();
   const toasts = useToastStore();
+  const toastSeconds = useUndoToastSeconds();
   const [pending, setPending] = useState(0);
 
   const refresh = useCallback(() => cache.invalidate(isOrganizationQuery), [cache]);
 
   const run = useCallback(
-    async (locked: boolean, work: () => Promise<unknown>): Promise<OrganizeResult> => {
+    async (
+      locked: boolean,
+      work: () => Promise<unknown>,
+      describeFailure?: (cause: unknown) => string | undefined,
+    ): Promise<OrganizeResult> => {
       setPending((count) => count + 1);
       try {
         await work();
         refresh();
-        if (locked) toasts.push({ text: t.organization.lockedNotice.touched, seconds: undoToastSeconds() });
+        if (locked) toasts.push({ text: t.organization.lockedNotice.touched, seconds: toastSeconds() });
         return { ok: true };
       } catch (cause) {
         if (leavesScreenStale(cause)) refresh();
-        return { ok: false, message: organizeErrorMessage(cause) };
+        return { ok: false, message: describeFailure?.(cause) ?? organizeErrorMessage(cause) };
       } finally {
         setPending((count) => count - 1);
       }
     },
-    [refresh, toasts],
+    [refresh, toasts, toastSeconds],
   );
 
   const actions = useMemo(() => {
@@ -178,16 +183,16 @@ export function useOrganize() {
         return run(locked, () => api.organizeBatch({ steps }));
       },
 
-      undo: (target: UndoTarget) => run(false, () => api.undo(target)),
+      undo: (target: UndoTarget) => run(false, () => api.undo(target), undoErrorMessage),
     };
   }, [api, run]);
 
   /** Shows the message of a failed write as a notice, for actions that have no form of their own. */
   const report = useCallback(
     (result: OrganizeResult) => {
-      if (!result.ok) toasts.push({ text: result.message, tone: "error", seconds: undoToastSeconds() });
+      if (!result.ok) toasts.push({ text: result.message, tone: "error", seconds: toastSeconds() });
     },
-    [toasts],
+    [toasts, toastSeconds],
   );
 
   return { busy: pending > 0, ...actions, report };

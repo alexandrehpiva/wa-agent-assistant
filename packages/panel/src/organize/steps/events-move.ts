@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind, NO_SUBJECT_TARGET, type PanelEvent } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange, notFound } from "../errors.js";
 import { assertExpectedVersion, assertUnlocked } from "../guards.js";
 import { assertLive, requireSubject } from "../load.js";
@@ -53,7 +54,7 @@ export const eventsMove: StepHandler<StepInput<"events_move">> = async (context,
   await context.record({
     op: ChangeOp.EventsMove,
     target: { kind: ChangeTargetKind.Subject, id: targetId },
-    fields: ["events"],
+    fields: [ChangeField.Events],
     before: {
       moved: moving.map((event) => ({
         eventId: event.id,

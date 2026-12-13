@@ -4,10 +4,12 @@ import {
   type ChangeRecord,
   ChangeTargetKind,
   type MovedEvent,
+  PanelGroupState,
   SubjectState,
 } from "../contracts/domain.js";
 import { ActionError } from "../contracts/errors.js";
 import type { OrganizeData } from "../contracts/organize.js";
+import { ChangeField } from "./change-fields.js";
 
 /** Creating something is undone by archiving it, which is blocked by ANY later change that names the new thing. */
 const CREATES: ReadonlySet<ChangeOp> = new Set([ChangeOp.GroupCreate, ChangeOp.SubjectCreate]);
@@ -22,8 +24,10 @@ const NEEDS_LIVE_SUBJECT: ReadonlySet<ChangeOp> = new Set([
   ChangeOp.SessionUnlink,
 ]);
 
-export const undoBlocked = (blockers: readonly ChangeRecord[]): ActionError =>
-  new ActionError("undo_blocked", "a later change depends on this one and must be undone first", {
+/** The refusal for a later change: it must name at least one, or the owner has nothing to undo first. */
+export function undoBlocked(blockers: readonly ChangeRecord[]): ActionError {
+  if (blockers.length === 0) throw new Error("undo_blocked must name the later changes that block it");
+  return new ActionError("undo_blocked", "a later change depends on this one and must be undone first", {
     blockedBy: blockers.map(
       (change): BlockedByEntry => ({
         changeId: change.id,
@@ -33,6 +37,7 @@ export const undoBlocked = (blockers: readonly ChangeRecord[]): ActionError =>
       }),
     ),
   });
+}
 
 /** The events an `events_move` change moved. */
 export function movedOf(change: ChangeRecord): MovedEvent[] {
@@ -49,7 +54,7 @@ export function movedOf(change: ChangeRecord): MovedEvent[] {
 function blocks(change: ChangeRecord, later: ChangeRecord, eventIds: ReadonlySet<string>): boolean {
   if (CREATES.has(change.op)) return true;
   if (change.op === ChangeOp.EventsMove) {
-    return later.fields.includes("events") && later.affectedEventIds.some((id) => eventIds.has(id));
+    return later.fields.includes(ChangeField.Events) && later.affectedEventIds.some((id) => eventIds.has(id));
   }
   return (
     later.target.kind === change.target.kind &&
@@ -139,8 +144,8 @@ export async function blockersOf(
     change.target.kind === ChangeTargetKind.Group &&
     (change.op === ChangeOp.GroupCreate ||
       (change.op === ChangeOp.GroupEdit &&
-        change.fields.includes("state") &&
-        change.before.state === "archived"));
+        change.fields.includes(ChangeField.State) &&
+        change.before[ChangeField.State] === PanelGroupState.Archived));
   if (groupBecomesEmpty) {
     const holders = await holdersOfGroup(data, change.target.id);
     found.push(...holders.filter((row) => !ignore.has(row.id)));

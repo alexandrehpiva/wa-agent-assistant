@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind, PanelGroupState, RuleCode } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange, ruleViolation } from "../errors.js";
 import { assertExpectedVersion, assertUnlocked } from "../guards.js";
 import { requireGroup } from "../load.js";
@@ -22,7 +23,7 @@ export const groupArchive: StepHandler<StepInput<"group_archive">> = async (
   await context.record({
     op: ChangeOp.GroupArchive,
     target: { kind: ChangeTargetKind.Group, id: group.id },
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: PanelGroupState.Active },
     after: { state: PanelGroupState.Archived },
     subjectIds: [],

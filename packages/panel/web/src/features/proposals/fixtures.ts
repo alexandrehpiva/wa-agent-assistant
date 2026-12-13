@@ -99,7 +99,13 @@ export function proposalsServer(proposals: Proposal[], overrides: Record<string,
     const steps = (proposal?.steps ?? []).filter((_, index) => !skipped.has(index));
     state.proposals = state.proposals.map((candidate) =>
       candidate.id === params.id
-        ? { ...candidate, state: "applied", decidedAt: Date.now(), appliedBatchId: "b-proposal" }
+        ? {
+            ...candidate,
+            state: "applied",
+            decidedAt: Date.now(),
+            appliedBatchId: "b-proposal",
+            skippedSteps: [...skipped].sort((a, b) => a - b),
+          }
         : candidate,
     );
     return json({

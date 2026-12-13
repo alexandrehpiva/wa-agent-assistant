@@ -4,6 +4,7 @@
  */
 import type { ClassifierCorrection } from "@wa-agent/contracts";
 import {
+  type Actor,
   EVENT_DEFAULTS,
   type PanelEvent,
   PendingStatus,
@@ -21,12 +22,36 @@ import {
   type IngestStateRepository,
   type NewClassifierCorrection,
   type NewEvent,
-  type NewSubject,
   type Repositories,
   type SubjectRepository,
 } from "../../src/contracts/ports.js";
+import { retitleWriteVerdict, statusWriteVerdict } from "../../src/organize/classifier-rules.js";
+import { requirePendingItem } from "../../src/organize/load.js";
+import type { NewSubject } from "./seed-subjects.js";
 
-export interface MemoryRepos extends Repositories {
+/** Writes the ingestion tests use to set a scene. The real repositories have no such doors. */
+export interface SubjectFixtures {
+  create(input: NewSubject): Promise<Subject>;
+  update(
+    id: string,
+    patch: {
+      title?: string;
+      status?: string;
+      state?: SubjectState;
+      locked?: boolean;
+      mergedInto?: string | null;
+    },
+  ): Promise<Subject>;
+}
+
+export interface EventFixtures {
+  setPending(id: string, status: PendingStatus, by: Actor, at: number): Promise<PanelEvent>;
+  retitlePending(id: string, title: string): Promise<PanelEvent>;
+}
+
+export interface MemoryRepos extends Omit<Repositories, "subjects" | "events"> {
+  subjects: SubjectRepository & SubjectFixtures;
+  events: EventRepository & EventFixtures;
   /** The classifier's writer over these repositories: honours locks, follows merges, ignores archived subjects. */
   writer: ClassifierWriter;
   /** Every subject, in creation order. */
@@ -80,7 +105,7 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
     return event;
   };
 
-  const subjectRepo: SubjectRepository = {
+  const subjectRepo: SubjectRepository & SubjectFixtures = {
     async list(query) {
       return [...subjects.values()]
         .filter((s) => query.state === undefined || s.state === query.state)
@@ -116,7 +141,18 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
         title: patch.title ?? current.title,
         status: patch.status ?? current.status,
         state: patch.state ?? current.state,
-        sessions: patch.addSessions ? mergeSessions(current.sessions, patch.addSessions) : current.sessions,
+        locked: patch.locked ?? current.locked,
+        mergedInto: patch.mergedInto === undefined ? current.mergedInto : patch.mergedInto,
+        updatedAt: clock(),
+      };
+      subjects.set(id, next);
+      return next;
+    },
+    async addSessions(id, sessions) {
+      const current = requireSubject(id);
+      const next: Subject = {
+        ...current,
+        sessions: mergeSessions(current.sessions, sessions),
         updatedAt: clock(),
       };
       subjects.set(id, next);
@@ -135,7 +171,7 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
     },
   };
 
-  const eventRepo: EventRepository = {
+  const eventRepo: EventRepository & EventFixtures = {
     async list(query: EventQuery) {
       return [...events.values()]
         .filter((e) => query.subjectId === undefined || e.subjectId === query.subjectId)
@@ -232,25 +268,24 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
       return current.state === SubjectState.Open || current.state === SubjectState.Closed ? current : null;
     },
     async setStatus(subjectId, status) {
-      const current = requireSubject(subjectId);
-      if (current.locked) return { result: ClassifierWriteResult.Locked, changeId: null };
-      if (current.status === status) return { result: ClassifierWriteResult.Unchanged, changeId: null };
+      // The same verdicts as the writer over the engine: one function says when nothing is written.
+      const verdict = statusWriteVerdict(requireSubject(subjectId), status);
+      if (verdict !== ClassifierWriteResult.Applied) return { result: verdict, changeId: null };
       await subjectRepo.update(subjectId, { status });
       return { result: ClassifierWriteResult.Applied, changeId: `change-status-${subjectId}` };
     },
     async setPending(eventId, status, at) {
       const current = requireEvent(eventId);
-      if (current.pending?.status === status) return { event: current, changeId: null };
+      if (requirePendingItem(current).status === status) return { event: current, changeId: null };
       const event = await eventRepo.setPending(eventId, status, "classifier", at);
       return { event, changeId: `change-pending-${eventId}` };
     },
     async retitlePending(eventId, title) {
       const current = requireEvent(eventId);
-      const holder = current.subjectId === null ? undefined : subjects.get(current.subjectId);
-      if (holder?.locked) return { result: ClassifierWriteResult.Locked, event: null, changeId: null };
-      if (current.pending === null || current.pending.title === title) {
-        return { result: ClassifierWriteResult.Unchanged, event: null, changeId: null };
-      }
+      requirePendingItem(current);
+      const holder = current.subjectId === null ? null : (subjects.get(current.subjectId) ?? null);
+      const verdict = retitleWriteVerdict(current, holder, title);
+      if (verdict !== ClassifierWriteResult.Applied) return { result: verdict, event: null, changeId: null };
       const event = await eventRepo.retitlePending(eventId, title);
       return { result: ClassifierWriteResult.Applied, event, changeId: `change-retitle-${eventId}` };
     },

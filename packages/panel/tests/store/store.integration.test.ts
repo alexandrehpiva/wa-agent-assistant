@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { NewEvent, Repositories } from "../../src/contracts/ports.js";
 import { createMongoRepositories } from "../../src/store/index.js";
+import { editSubjectDirectly, seedSubject } from "../helpers/seed-subjects.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
 
 let database: TestDatabase;
@@ -45,7 +46,7 @@ beforeEach(async () => {
 });
 
 async function subject(title: string, at: number) {
-  return repos.subjects.create({ title, status: "", sessions: [], createdBy: "classifier", at });
+  return seedSubject(database.db, { title, status: "", sessions: [], createdBy: "classifier", at });
 }
 
 describe("indexes", () => {
@@ -77,18 +78,18 @@ describe("subjects", () => {
   it("Given an open and a closed subject, When listed by state, Then only that state returns", async () => {
     const a = await subject("Reforma da cozinha", 100);
     await subject("Viagem", 200);
-    await repos.subjects.update(a.id, { state: "closed" });
+    await editSubjectDirectly(database.db, a.id, { state: "closed" });
 
     const closed = await repos.subjects.list({ state: "closed", limit: 10 });
 
     expect(closed.map((s) => s.title)).toEqual(["Reforma da cozinha"]);
   });
 
-  it("Given an unknown id, When fetched, Then null returns, and updating it fails", async () => {
+  it("Given an unknown id, When fetched, Then null returns, and linking a session to it fails", async () => {
     expect(await repos.subjects.get("0123456789abcdef01234567")).toBeNull();
-    await expect(repos.subjects.update("0123456789abcdef01234567", { title: "x" })).rejects.toThrow(
-      /not found/,
-    );
+    await expect(
+      repos.subjects.addSessions("0123456789abcdef01234567", [{ code: "abc", name: null }]),
+    ).rejects.toThrow(/not found/);
   });
 
   it("Given a subject, When touched with an older time, Then lastActivityAt does not go back", async () => {
@@ -118,7 +119,7 @@ describe("subjects", () => {
   });
 
   it("Given a session with no name, When the same code arrives with a name, Then the name replaces the null", async () => {
-    const s = await repos.subjects.create({
+    const s = await seedSubject(database.db, {
       title: "Reforma da cozinha",
       status: "",
       sessions: [{ code: "abc", name: null }],
@@ -126,14 +127,12 @@ describe("subjects", () => {
       at: 1,
     });
 
-    const updated = await repos.subjects.update(s.id, {
-      addSessions: [
-        { code: "abc", name: "obra" },
-        { code: "def", name: null },
-        { code: "def", name: "pedidos" },
-      ],
-    });
-    const again = await repos.subjects.update(s.id, { addSessions: [{ code: "abc", name: "outro" }] });
+    const updated = await repos.subjects.addSessions(s.id, [
+      { code: "abc", name: "obra" },
+      { code: "def", name: null },
+      { code: "def", name: "pedidos" },
+    ]);
+    const again = await repos.subjects.addSessions(s.id, [{ code: "abc", name: "outro" }]);
 
     expect(updated.sessions).toEqual([
       { code: "abc", name: "obra" },
@@ -222,60 +221,23 @@ describe("events", () => {
     expect(await database.db.collection("events").countDocuments({})).toBe(2);
   });
 
-  it("Given an open pending, When resolved and reopened, Then the item and the subject count follow", async () => {
-    const s = await subject("Reforma da cozinha", 1);
-    const created = await repos.events.insert(event({ subjectId: s.id, pending: OPEN_PENDING }));
-    expect((await repos.subjects.get(s.id))?.openPendingCount).toBe(1);
-
-    const done = await repos.events.setPending(created.id, "done", "owner", 777);
-    expect(done.pending).toMatchObject({ status: "done", doneAt: 777, doneBy: "owner" });
-    expect((await repos.subjects.get(s.id))?.openPendingCount).toBe(0);
-
-    const reopened = await repos.events.setPending(created.id, "open", "owner", 800);
-    expect(reopened.pending).toMatchObject({ status: "open", doneAt: null, doneBy: null });
-    expect((await repos.subjects.get(s.id))?.openPendingCount).toBe(1);
-  });
-
-  it("Given an open pending, When it is retitled, Then only the title changes and the count stays", async () => {
-    const s = await subject("Reforma da cozinha", 1);
-    const created = await repos.events.insert(event({ subjectId: s.id, pending: OPEN_PENDING }));
-
-    const retitled = await repos.events.retitlePending(created.id, "Escolher a cor da bancada");
-
-    expect(retitled.pending).toEqual({ ...OPEN_PENDING, title: "Escolher a cor da bancada" });
-    expect((await repos.events.get(created.id))?.pending?.title).toBe("Escolher a cor da bancada");
-    expect((await repos.subjects.get(s.id))?.openPendingCount).toBe(1);
-  });
-
-  it("Given a missing event or one without pending, When it is retitled, Then it fails", async () => {
-    const created = await repos.events.insert(event());
-
-    await expect(repos.events.retitlePending(created.id, "x")).rejects.toThrow(/no pending/);
-    await expect(repos.events.retitlePending("does-not-exist", "x")).rejects.toThrow(
-      /not found|does-not-exist/,
-    );
-  });
-
   it("Given pending items done at different times, When recentlyDone is asked, Then it lists the ones since the cut, latest first", async () => {
     const s = await subject("Reforma da cozinha", 1);
-    const old = await repos.events.insert(event({ subjectId: s.id, pending: OPEN_PENDING }));
-    const recent = await repos.events.insert(event({ subjectId: s.id, pending: OPEN_PENDING }));
-    const latest = await repos.events.insert(event({ subjectId: s.id, pending: OPEN_PENDING }));
+    const doneAt = (at: number, doneBy: "owner" | "classifier") => ({
+      ...OPEN_PENDING,
+      status: "done" as const,
+      doneAt: at,
+      doneBy,
+    });
+    await repos.events.insert(event({ subjectId: s.id, pending: doneAt(100, "owner") }));
+    const recent = await repos.events.insert(event({ subjectId: s.id, pending: doneAt(500, "classifier") }));
+    const latest = await repos.events.insert(event({ subjectId: s.id, pending: doneAt(900, "owner") }));
     await repos.events.insert(event({ subjectId: s.id, pending: OPEN_PENDING }));
-    await repos.events.setPending(old.id, "done", "owner", 100);
-    await repos.events.setPending(recent.id, "done", "classifier", 500);
-    await repos.events.setPending(latest.id, "done", "owner", 900);
 
     const listed = await repos.events.recentlyDone(200, 10);
 
     expect(listed.map((e) => e.id)).toEqual([latest.id, recent.id]);
     expect(await repos.events.recentlyDone(200, 1)).toHaveLength(1);
-  });
-
-  it("Given an event without pending, When setPending is called, Then it fails", async () => {
-    const created = await repos.events.insert(event());
-
-    await expect(repos.events.setPending(created.id, "done", "owner", 1)).rejects.toThrow(/no pending/);
   });
 
   it("Given an open pending, When the event moves to another subject, Then both counters are recomputed", async () => {

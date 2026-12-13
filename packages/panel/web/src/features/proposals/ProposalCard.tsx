@@ -17,7 +17,9 @@ import { useEntityLookup } from "./use-proposals.js";
 const text = t.proposals;
 
 /** What the owner did with a suggestion on this screen: kept here so the card stays after the lists read again. */
-export type Outcome = { kind: "applied"; batchId: string | null; steps: number } | { kind: "rejected" };
+export type Outcome =
+  | { kind: "applied"; batchId: string | null; steps: number; notApplied: readonly number[] }
+  | { kind: "rejected" };
 
 interface Props {
   proposal: Proposal;
@@ -54,6 +56,11 @@ export function ProposalCard({ proposal, outcome, onOutcome, onSeeChanges }: Pro
   const lost = stepsLostWith(steps, new Set([...left, ...invalid]));
   const skipped = new Set([...left, ...invalid, ...lost]);
   const applying = steps.length - skipped.size;
+  // Once applied, the steps that did not run: what the server stored, or what this screen just sent.
+  const notApplied: ReadonlySet<number> =
+    decision === "applied"
+      ? new Set(outcome?.kind === "applied" ? outcome.notApplied : (proposal.skippedSteps ?? []))
+      : new Set();
   const touchesLock = steps.some(
     (step, index) => verdicts[index]?.lockMark === true || (lookup ? touchesLocked(step, lookup) : false),
   );
@@ -82,6 +89,7 @@ export function ProposalCard({ proposal, outcome, onOutcome, onSeeChanges }: Pro
         kind: "applied",
         batchId: result.batchId,
         steps: result.steps.filter((step) => step.status === "applied").length || applying,
+        notApplied: [...skipped].sort((a, b) => a - b),
       });
     } catch (cause) {
       if (cause instanceof ApiRequestError && cause.code === PanelErrorCode.ProposalStale) {
@@ -120,7 +128,12 @@ export function ProposalCard({ proposal, outcome, onOutcome, onSeeChanges }: Pro
           ? text.staleBadge
           : null;
   const batchId = outcome?.kind === "applied" ? outcome.batchId : proposal.appliedBatchId;
-  const appliedCount = outcome?.kind === "applied" ? outcome.steps : null;
+  const appliedCount =
+    outcome?.kind === "applied"
+      ? outcome.steps
+      : proposal.skippedSteps === undefined
+        ? null
+        : steps.length - proposal.skippedSteps.length;
 
   return (
     <li className="proposal-card" data-decision={decision} aria-label={proposal.title}>
@@ -155,7 +168,11 @@ export function ProposalCard({ proposal, outcome, onOutcome, onSeeChanges }: Pro
           const key = `${index}:${step.tool}`;
           const sentence = sentences[index] ?? "";
           return (
-            <li key={key} className="proposal-step" data-skipped={!decided && skipped.has(index)}>
+            <li
+              key={key}
+              className="proposal-step"
+              data-skipped={decided ? notApplied.has(index) : skipped.has(index)}
+            >
               {decided ? (
                 <span className="proposal-step-text">{sentence}</span>
               ) : (
@@ -169,6 +186,7 @@ export function ProposalCard({ proposal, outcome, onOutcome, onSeeChanges }: Pro
                   <span className="proposal-step-text">{sentence}</span>
                 </label>
               )}
+              {decided && notApplied.has(index) ? <span className="badge">{text.stepNotApplied}</span> : null}
               {marked ? <span className="badge">{text.lockedStep}</span> : null}
               {!decided && invalidStep?.error ? (
                 <span className="proposal-step-note">

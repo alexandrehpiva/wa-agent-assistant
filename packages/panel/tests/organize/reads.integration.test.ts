@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
+import { editSubjectDirectly } from "../helpers/seed-subjects.js";
 import { buildStack, type TestStack } from "../helpers/server-actions.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
 
@@ -29,7 +30,7 @@ describe("wa_panel_subjects (AC-O-33)", () => {
     const duplicate = await world.subject("Chamados duplicado");
     await world.step("subject_redirect", { fromSubjectId: duplicate.id, toSubjectId: inside.id });
     const archived = await world.subject("Engano");
-    await stack.repos.subjects.update(archived.id, { state: "archived" });
+    await editSubjectDirectly(database.db, archived.id, { state: "archived" });
 
     const none = await stack.actions.listSubjects({ groupId: "none", limit: 50 });
     const inFolder = await stack.actions.listSubjects({ groupId: atlas, limit: 50 });

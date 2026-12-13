@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ActionError } from "../../src/actions/index.js";
+import { seedSubject } from "../helpers/seed-subjects.js";
 import { buildStack, type TestStack } from "../helpers/server-actions.js";
 import { chatMessage, SELF_CHAT } from "../helpers/server-fake-daemon.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
@@ -141,7 +142,7 @@ describe("resolve and reopen", () => {
 describe("moveEvent and updateSubject", () => {
   it("Given an event, When it moves to another subject, Then both subjects are published and the target is touched", async () => {
     const event = await kitchenWithPending();
-    const other = await stack.repos.subjects.create({
+    const other = await seedSubject(database.db, {
       title: "Viagem",
       status: "",
       sessions: [],

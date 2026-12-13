@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { ApiClient } from "../../api/client.js";
 import type { Change, ChangeView } from "../../api/types.js";
 import { useApi, useCache, useChangeFeed, useToastStore } from "../../data/context.js";
-import { undoToastSeconds } from "../../data/organize-settings.js";
+import { useUndoToastSeconds } from "../../data/organize-settings.js";
 import { t } from "../../i18n/pt-BR.js";
 import { ToastRegion } from "../../ui/ToastRegion.js";
 import { describeBatch } from "./describe-change.js";
@@ -34,6 +34,7 @@ export function OrganizeToasts() {
   const cache = useCache();
   const feed = useChangeFeed();
   const toasts = useToastStore();
+  const toastSeconds = useUndoToastSeconds();
   const organize = useOrganize();
   const undoRef = useRef(organize.undo);
   undoRef.current = organize.undo;
@@ -65,7 +66,7 @@ export function OrganizeToasts() {
       const titles = await loadTitles(api, cache, shown);
       const actor = t.organization.actors[first.actor];
       const target = notice.batchId ? { batchId: notice.batchId } : { changeId: first.id };
-      const seconds = undoToastSeconds();
+      const seconds = toastSeconds();
       toasts.push({
         text: t.organization.toast.sentence(actor, describeBatch(shown, titles)),
         seconds,
@@ -91,7 +92,7 @@ export function OrganizeToasts() {
     return feed.subscribe((change) => {
       if (change.type === "organize") void announce(change);
     });
-  }, [api, cache, feed, toasts]);
+  }, [api, cache, feed, toasts, toastSeconds]);
 
   return <ToastRegion store={toasts} />;
 }

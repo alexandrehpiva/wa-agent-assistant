@@ -2,6 +2,7 @@ import { STEP_NAMES, STEP_TOOLS } from "@wa-agent/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Change } from "../../src/contracts/bus.js";
 import { createWorld, type World } from "../helpers/organize-world.js";
+import { editSubjectDirectly } from "../helpers/seed-subjects.js";
 import { buildTestServer, type TestServer } from "../helpers/server-http.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
 
@@ -243,7 +244,7 @@ describe("write responses hold only identifiers, numbers and states (S-16, AC-O-
     const a = await world.subject(`Assunto ${MARKER}`);
     const b = await world.subject(`Outro ${MARKER}`);
     const c = await world.subject(`Terceiro ${MARKER}`);
-    await server.repos.subjects.update(a.id, { status: `Status ${MARKER}` });
+    await editSubjectDirectly(database.db, a.id, { status: `Status ${MARKER}` });
     const event = await world.pendingEvent(a.id, 100, `Pendência ${MARKER}`);
     await world.event(a.id, 110, { summary: `Resumo ${MARKER}` });
     const post = (url: string, payload: object) =>

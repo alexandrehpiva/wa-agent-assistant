@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { settingEntry } from "@wa-agent/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { undoToastSeconds } from "../../data/organize-settings.js";
+import { DEFAULT_UNDO_TOAST_SECONDS } from "../../data/organize-settings.js";
 import { createFakeFetch, FakeEventSource, json, makeChange } from "../../test/fakes.js";
 import { organizationServer } from "../../test/organization-server.js";
 import { renderApp } from "../../test/render-app.js";
@@ -31,9 +31,10 @@ const mergeBatch = [
 ];
 
 /** The screen open on a panel where the assistant has just merged "Reforma da cozinha" into "Viagem de fim de ano". */
-async function openWithMerge() {
+async function openWithMerge(panelSettings?: () => ReturnType<typeof json>) {
   const server = organizationServer({ subjects: allSubjects, groups: [atlas] });
   server.state.changes = mergeBatch;
+  if (panelSettings) server.routes["GET /api/settings/panel"] = panelSettings;
   const fake = createFakeFetch(server.routes);
   const view = renderApp(fake);
   await screen.findByText("Reforma da cozinha");
@@ -247,15 +248,44 @@ describe("the notice with Desfazer", () => {
 
 describe("how long the notice stays", () => {
   it("Given the default of the registry, When the notice shows, Then it leaves after exactly that many seconds", async () => {
-    expect(undoToastSeconds()).toBe(settingEntry("panel.undoToastSeconds")?.default);
+    expect(DEFAULT_UNDO_TOAST_SECONDS).toBe(settingEntry("panel.undoToastSeconds")?.default);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { merge } = await openWithMerge();
     merge();
     const region = screen.getByRole("status", { name: "Avisos" });
     await within(region).findByText(/mesclou/);
-    const ms = undoToastSeconds() * 1000;
+    const ms = DEFAULT_UNDO_TOAST_SECONDS * 1000;
 
     act(() => vi.advanceTimersByTime(ms - 200));
+    expect(within(region).getByText(/mesclou/)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(400));
+
+    expect(within(region).queryByText(/mesclou/)).not.toBeInTheDocument();
+  });
+
+  it("Given the owner saved 4 seconds in Settings, When the notice shows, Then it leaves after 4 seconds, not the default", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { merge } = await openWithMerge(() => json({ undoToastSeconds: 4 }));
+    await waitFor(() => expect(DEFAULT_UNDO_TOAST_SECONDS).not.toBe(4));
+    merge();
+    const region = screen.getByRole("status", { name: "Avisos" });
+    await within(region).findByText(/mesclou/);
+
+    act(() => vi.advanceTimersByTime(3800));
+    expect(within(region).getByText(/mesclou/)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(400));
+
+    expect(within(region).queryByText(/mesclou/)).not.toBeInTheDocument();
+  });
+
+  it("Given the panel route fails, When the notice shows, Then it lasts the default of the registry", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { merge } = await openWithMerge(() => json({ error: { code: "internal", message: "down" } }, 500));
+    merge();
+    const region = screen.getByRole("status", { name: "Avisos" });
+    await within(region).findByText(/mesclou/);
+
+    act(() => vi.advanceTimersByTime(DEFAULT_UNDO_TOAST_SECONDS * 1000 - 200));
     expect(within(region).getByText(/mesclou/)).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(400));
 
@@ -268,7 +298,7 @@ describe("how long the notice stays", () => {
     merge();
     const region = screen.getByRole("status", { name: "Avisos" });
     const text = await within(region).findByText(/mesclou/);
-    const ms = undoToastSeconds() * 1000;
+    const ms = DEFAULT_UNDO_TOAST_SECONDS * 1000;
 
     await user.hover(text);
     act(() => vi.advanceTimersByTime(ms * 3));
@@ -285,7 +315,7 @@ describe("how long the notice stays", () => {
     merge();
     const region = screen.getByRole("status", { name: "Avisos" });
     await within(region).findByText(/mesclou/);
-    const ms = undoToastSeconds() * 1000;
+    const ms = DEFAULT_UNDO_TOAST_SECONDS * 1000;
 
     const undo = within(region).getByRole("button", { name: "Desfazer" });
     undo.focus();

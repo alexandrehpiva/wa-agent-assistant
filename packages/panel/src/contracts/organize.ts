@@ -181,7 +181,13 @@ export interface ProposalStore {
    */
   decide(
     id: string,
-    decision: { state: "applied" | "rejected"; at: number; appliedBatchId: string | null },
+    decision: {
+      state: Exclude<ProposalState, typeof ProposalState.Pending>;
+      at: number;
+      appliedBatchId: string | null;
+      /** The steps the owner left out when applying, ascending; left out of the document when none. */
+      skippedSteps?: readonly number[];
+    },
   ): Promise<Proposal | null>;
 }
 

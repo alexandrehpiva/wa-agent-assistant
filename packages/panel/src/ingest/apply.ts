@@ -175,7 +175,7 @@ export async function applyClassification(
         if (sessions.length > 0) {
           // The sessions a message names are linked to its subject, unless the owner locked it (S-06).
           if ((await repos.subjects.get(subjectId))?.locked === true) result.lockedSkipped += 1;
-          else await repos.subjects.update(subjectId, { addSessions: sessions });
+          else await repos.subjects.addSessions(subjectId, sessions);
         }
         touch(subjectId, message.at);
       }

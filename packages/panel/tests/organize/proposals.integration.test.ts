@@ -1,5 +1,6 @@
 import { batchResponseSchema, proposalSchema, proposalStaleDetailsSchema } from "@wa-agent/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { holdFirstThenRun } from "../helpers/organize-gate.js";
 import { createWorld, type World } from "../helpers/organize-world.js";
 import { buildTestServer, type TestServer } from "../helpers/server-http.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
@@ -110,19 +111,41 @@ describe("proposing (AC-O-44)", () => {
 
     expect(blocked.statusCode).toBe(429);
     expect(blocked.json().error.code).toBe("rate_limited");
+    expect(blocked.json().error.details).toMatchObject({ limit: 30 });
+    expect(blocked.json().error.details.retryAfterSec).toBeGreaterThan(0);
     expect(accepted.statusCode).toBe(200);
   });
 
-  it("Given 31 proposals sent at once, When they race, Then at most 30 are stored", async () => {
-    const responses = await Promise.all(
-      Array.from({ length: 33 }, (_, i) =>
-        propose([{ tool: "group_create", input: { title: `Pasta ${i}` } }]),
-      ),
+  it("Given 29 proposals waiting and the 30th held open, When a 31st starts meanwhile, Then the 30th is stored and the 31st is rate_limited (exactly 30 stored)", async () => {
+    for (let i = 0; i < 29; i += 1) {
+      await server.actions.propose(
+        {
+          title: `Pasta ${i}`,
+          explanation: "x",
+          steps: [{ tool: "group_create", input: { title: `P${i}` } }],
+        },
+        "assistant",
+      );
+    }
+    const input = (title: string) => ({
+      title,
+      explanation: "x",
+      steps: [{ tool: "group_create" as const, input: { title } }],
+    });
+
+    const race = await holdFirstThenRun(
+      server,
+      (actions) => actions.propose(input("Trigésima"), "assistant"),
+      (actions) => actions.propose(input("Trigésima primeira"), "assistant"),
     );
 
-    const stored = await server.actions.listProposals("pending");
-    expect(stored.length).toBeLessThanOrEqual(30);
-    expect(responses.filter((r) => r.statusCode === 200).length).toBe(stored.length);
+    expect(race.first.ok).toBe(true);
+    expect(race.second.ok).toBe(false);
+    expect(!race.second.ok && race.second.error).toMatchObject({
+      code: "rate_limited",
+      details: { limit: 30 },
+    });
+    expect((await server.actions.listProposals("pending")).length).toBe(30);
   });
 });
 
@@ -164,7 +187,7 @@ describe("applying (AC-O-45, AC-O-46)", () => {
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.actor === "owner")).toBe(true);
     const stored = (await server.actions.listProposals(undefined))[0];
-    expect(stored).toMatchObject({ state: "applied", appliedBatchId: body.batchId });
+    expect(stored).toMatchObject({ state: "applied", appliedBatchId: body.batchId, skippedSteps: [] });
     expect(stored?.decidedAt).toEqual(expect.any(Number));
   });
 
@@ -195,7 +218,65 @@ describe("applying (AC-O-45, AC-O-46)", () => {
     expect((await server.actions.getSubject(c.id)).title).toBe("C novo");
   });
 
-  it("Given a skipped creation that a later step cites, When applied, Then the batch fails as proposal_stale and nothing is written", async () => {
+  it("Given a proposal applied with a step left out, When it is read, Then skippedSteps lists the left-out indexes, ascending", async () => {
+    const a = await world.subject("A");
+    const b = await world.subject("B");
+    const c = await world.subject("C");
+    const { proposal } = (
+      await propose([rename(a.id, "A novo"), rename(b.id, "B novo"), rename(c.id, "C novo")])
+    ).json();
+
+    await apply(proposal.id, { skipSteps: [2, 0] });
+
+    const stored = (await server.asOwner({ method: "GET", url: "/api/proposals?state=applied" })).json()
+      .proposals[0];
+    expect(proposalSchema.parse(stored).skippedSteps).toEqual([0, 2]);
+    expect((await server.actions.getSubject(b.id)).title).toBe("B novo");
+  });
+
+  it("Given a pending proposal and a rejected one, When read, Then neither carries skippedSteps", async () => {
+    const subject = await world.subject("Reforma");
+    const pending = (await propose([rename(subject.id, "Cozinha")])).json().proposal;
+    const rejected = (await propose([rename(subject.id, "Outro")])).json().proposal;
+    await server.asOwner({ method: "POST", url: `/api/proposals/${rejected.id}/reject` });
+
+    const all = (await server.asOwner({ method: "GET", url: "/api/proposals" })).json().proposals as {
+      id: string;
+      skippedSteps?: number[];
+    }[];
+
+    expect(all.find((p) => p.id === pending.id)?.skippedSteps).toBeUndefined();
+    expect(all.find((p) => p.id === rejected.id)?.skippedSteps).toBeUndefined();
+  });
+
+  it("Given an index beyond the steps of the proposal, When applied, Then invalid_input names it and nothing is written", async () => {
+    const subject = await world.subject("Reforma");
+    const { proposal } = (await propose([rename(subject.id, "Cozinha")])).json();
+    const before = await changeCount();
+
+    const response = await apply(proposal.id, { skipSteps: [7] });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: "invalid_input", details: { stepIndex: 7 } });
+    expect(await changeCount()).toBe(before);
+    expect((await server.actions.getSubject(subject.id)).title).toBe("Reforma");
+    expect((await server.actions.listProposals("pending")).length).toBe(1);
+  });
+
+  it("Given the same index twice, When applied, Then invalid_input and nothing is written", async () => {
+    const a = await world.subject("A");
+    const b = await world.subject("B");
+    const { proposal } = (await propose([rename(a.id, "A novo"), rename(b.id, "B novo")])).json();
+    const before = await changeCount();
+
+    const response = await apply(proposal.id, { skipSteps: [0, 0] });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: "invalid_input", details: { stepIndex: 0 } });
+    expect(await changeCount()).toBe(before);
+  });
+
+  it("Given a skipped creation that a later step cites, When applied, Then invalid_input names the dependent step and nothing is written", async () => {
     const { proposal } = (
       await propose([
         { tool: "group_create", as: "g", input: { title: "Obras" } },
@@ -206,10 +287,27 @@ describe("applying (AC-O-45, AC-O-46)", () => {
 
     const response = await apply(proposal.id, { skipSteps: [0] });
 
-    expect(response.statusCode).toBe(409);
-    expect(response.json().error.code).toBe("proposal_stale");
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatchObject({ code: "invalid_input", details: { stepIndex: 1 } });
     expect(await changeCount()).toBe(before);
     expect((await server.actions.listProposals("pending")).length).toBe(1);
+  });
+
+  it("Given a skipped creation and the step that cites it also skipped, When applied, Then the rest applies", async () => {
+    const subject = await world.subject("Reforma");
+    const { proposal } = (
+      await propose([
+        { tool: "group_create", as: "g", input: { title: "Obras" } },
+        { tool: "subject_move", input: { subjectId: subject.id, groupId: { ref: "g" } } },
+        rename(subject.id, "Cozinha"),
+      ])
+    ).json();
+
+    const response = await apply(proposal.id, { skipSteps: [0, 1] });
+
+    expect(response.statusCode).toBe(200);
+    expect((await server.actions.getSubject(subject.id)).title).toBe("Cozinha");
+    expect((await server.actions.listGroups("active")).length).toBe(0);
   });
 
   it("Given the agent token, When it applies or rejects, Then 403 and the proposal stays pending", async () => {
@@ -240,13 +338,19 @@ describe("applying (AC-O-45, AC-O-46)", () => {
     expect(await changeCount()).toBe(before);
   });
 
-  it("Given two applications at once, When they race, Then exactly one wins", async () => {
+  it("Given an application held open and a second one started meanwhile, When both finish, Then the first wins, the second is invalid_input and one batch was written", async () => {
     const { proposal } = (await propose([{ tool: "group_create", input: { title: "Obras" } }])).json();
 
-    const results = await Promise.all([apply(proposal.id), apply(proposal.id)]);
+    const race = await holdFirstThenRun(
+      server,
+      (actions) => actions.applyProposal(proposal.id, {}),
+      (actions) => actions.applyProposal(proposal.id, {}),
+    );
 
-    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400]);
+    expect(race.first.ok).toBe(true);
+    expect(!race.second.ok && race.second.error).toMatchObject({ code: "invalid_input" });
     expect((await server.actions.listGroups("active")).length).toBe(1);
+    expect(await changeCount()).toBe(1);
   });
 
   it("Given an unknown proposal, When applied, Then 404", async () => {

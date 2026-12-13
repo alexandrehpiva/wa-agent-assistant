@@ -16,11 +16,12 @@ import {
 } from "../contracts/domain.js";
 import type { GroupPatch, OrganizeData, SubjectPatch } from "../contracts/organize.js";
 import { mergeSessions } from "../contracts/sessions.js";
+import { ChangeField } from "./change-fields.js";
 import { noChange, notFound, ruleViolation } from "./errors.js";
 import { storedActorOf } from "./guards.js";
 import { assertActiveGroup, assertLive, requireGroup, requireSubject } from "./load.js";
 import type { Touched } from "./types.js";
-import { movedOf, undoBlocked } from "./undo-blockers.js";
+import { movedOf } from "./undo-blockers.js";
 
 export interface UndoEnv {
   actor: OrganizeActor;
@@ -49,7 +50,7 @@ function beforeValue<T>(change: ChangeRecord, field: string): T {
 
 /** The author of the title the change replaced, which rides along in the row; left alone when a row has none. */
 const titleByBefore = (change: ChangeRecord): { titleBy?: OrganizeActor } => {
-  const by = beforeValue<OrganizeActor | undefined>(change, "titleBy");
+  const by = beforeValue<OrganizeActor | undefined>(change, ChangeField.TitleBy);
   return by === undefined ? {} : { titleBy: by };
 };
 
@@ -61,18 +62,18 @@ async function assertGroupEmpty(data: OrganizeData, groupId: string): Promise<vo
 
 function groupPatchFor(change: ChangeRecord, field: string): GroupPatch {
   switch (field) {
-    case "title":
-      return { title: beforeValue<string>(change, "title"), ...titleByBefore(change) };
-    case "description":
-      return { description: beforeValue<string | null>(change, "description") };
-    case "color":
-      return { color: beforeValue<GroupPatch["color"]>(change, "color") };
-    case "order":
-      return { order: beforeValue<number>(change, "order") };
-    case "locked":
-      return { locked: beforeValue<boolean>(change, "locked") };
-    case "state":
-      return { state: beforeValue<GroupPatch["state"]>(change, "state") };
+    case ChangeField.Title:
+      return { title: beforeValue<string>(change, ChangeField.Title), ...titleByBefore(change) };
+    case ChangeField.Description:
+      return { description: beforeValue<string | null>(change, ChangeField.Description) };
+    case ChangeField.Color:
+      return { color: beforeValue<GroupPatch["color"]>(change, ChangeField.Color) };
+    case ChangeField.Order:
+      return { order: beforeValue<number>(change, ChangeField.Order) };
+    case ChangeField.Locked:
+      return { locked: beforeValue<boolean>(change, ChangeField.Locked) };
+    case ChangeField.State:
+      return { state: beforeValue<GroupPatch["state"]>(change, ChangeField.State) };
     default:
       throw new Error(`a folder edit with the unknown field ${field}`);
   }
@@ -99,7 +100,7 @@ const revertGroupCreate: Reverter = async (data, env, change) => {
   await assertGroupEmpty(data, group.id);
   await data.groups.update(group.id, { state: PanelGroupState.Archived }, env.now());
   return {
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: PanelGroupState.Active },
     after: { state: PanelGroupState.Archived },
     touched: groupTouched(group.id),
@@ -111,7 +112,7 @@ const revertGroupArchive: Reverter = async (data, env, change) => {
   if (group.state === PanelGroupState.Active) throw noChange(ChangeTargetKind.Group, group.id);
   await data.groups.update(group.id, { state: PanelGroupState.Active }, env.now());
   return {
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: PanelGroupState.Archived },
     after: { state: PanelGroupState.Active },
     touched: groupTouched(group.id),
@@ -122,11 +123,15 @@ const revertSubjectCreate: Reverter = async (data, env, change) => {
   const subject = await requireSubject(data, change.target.id);
   if (subject.state === SubjectState.Archived) throw noChange(ChangeTargetKind.Subject, subject.id);
   assertLive(subject);
-  // A subject that holds events stays: the events moved in or arrived by themselves, and no change names them all.
-  if ((await data.events.countBySubject(subject.id)) > 0) throw undoBlocked([]);
+  // A subject that holds events stays: they moved in or arrived by themselves (a change that moved them in would
+  // already have blocked this, naming it), so no later change is left to name. The rule that says it is the one of a
+  // subject that cannot lose its place while it has events (S-03).
+  if ((await data.events.countBySubject(subject.id)) > 0) {
+    throw ruleViolation(RuleCode.TombstoneNotEmpty, { kind: ChangeTargetKind.Subject, id: subject.id });
+  }
   await data.subjects.update(subject.id, { state: SubjectState.Archived }, env.now());
   return {
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: subject.state },
     after: { state: SubjectState.Archived },
     touched: { subjectIds: [subject.id], groupIds: subject.groupId === null ? [] : [subject.groupId] },
@@ -136,10 +141,10 @@ const revertSubjectCreate: Reverter = async (data, env, change) => {
 const revertSubjectRename: Reverter = async (data, env, change) => {
   const subject = await requireSubject(data, change.target.id);
   assertLive(subject);
-  const title = beforeValue<string>(change, "title");
+  const title = beforeValue<string>(change, ChangeField.Title);
   await data.subjects.update(subject.id, { title, ...titleByBefore(change) }, env.now());
   return {
-    fields: ["title"],
+    fields: [ChangeField.Title],
     before: { title: subject.title },
     after: { title },
     touched: subjectTouched(subject.id),
@@ -150,12 +155,12 @@ const revertSubjectEdit: Reverter = async (data, env, change) => {
   const field = change.fields[0] ?? "";
   const subject = await requireSubject(data, change.target.id);
   // The owner's lock is a `subject_edit` of `locked`: taking it back does not need a live subject.
-  if (field !== "locked") assertLive(subject);
+  if (field !== ChangeField.Locked) assertLive(subject);
   const value = beforeValue<unknown>(change, field);
   const patch: SubjectPatch =
-    field === "status"
+    field === ChangeField.Status
       ? { status: value as string }
-      : field === "description"
+      : field === ChangeField.Description
         ? { description: value as string | null }
         : { locked: value as boolean };
   await data.subjects.update(subject.id, patch, env.now());
@@ -170,7 +175,7 @@ const revertSubjectEdit: Reverter = async (data, env, change) => {
 const revertSubjectMove: Reverter = async (data, env, change) => {
   const subject = await requireSubject(data, change.target.id);
   assertLive(subject);
-  const groupId = beforeValue<string | null>(change, "groupId");
+  const groupId = beforeValue<string | null>(change, ChangeField.GroupId);
   if (groupId !== null) {
     assertActiveGroup(await requireGroup(data, groupId));
     // The decision rests on a folder this write does not touch: a concurrent archive or lock must conflict (S-12, S-13).
@@ -179,7 +184,7 @@ const revertSubjectMove: Reverter = async (data, env, change) => {
   if (subject.groupId !== null) await data.guards.touchGroup(subject.groupId);
   await data.subjects.update(subject.id, { groupId }, env.now());
   return {
-    fields: ["groupId"],
+    fields: [ChangeField.GroupId],
     before: { groupId: subject.groupId },
     after: { groupId },
     touched: {
@@ -192,10 +197,10 @@ const revertSubjectMove: Reverter = async (data, env, change) => {
 const revertSubjectState: Reverter = async (data, env, change) => {
   const subject = await requireSubject(data, change.target.id);
   assertLive(subject);
-  const state = beforeValue<SubjectPatch["state"]>(change, "state");
+  const state = beforeValue<SubjectPatch["state"]>(change, ChangeField.State);
   await data.subjects.update(subject.id, { state }, env.now());
   return {
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: subject.state },
     after: { state },
     touched: subjectTouched(subject.id),
@@ -232,7 +237,7 @@ const revertEventsMove: Reverter = async (data, env, change) => {
     await data.subjects.refresh(home, at, newest);
   }
   return {
-    fields: ["events"],
+    fields: [ChangeField.Events],
     // As the spec says, an undo swaps the two sides of the change it reverts.
     before: change.after,
     after: change.before,
@@ -245,14 +250,14 @@ const revertPendingRename: Reverter = async (data, env, change) => {
   const event = await data.events.get(change.target.id);
   if (event === null || event.pending === null) throw notFound("event", change.target.id);
   if (event.subjectId !== null) await data.guards.touchSubject(event.subjectId);
-  const title = beforeValue<string>(change, "pendingTitle");
+  const title = beforeValue<string>(change, ChangeField.PendingTitle);
   await data.events.setPendingTitle(
     event.id,
     title,
-    beforeValue<OrganizeActor | undefined>(change, "titleBy") ?? env.actor,
+    beforeValue<OrganizeActor | undefined>(change, ChangeField.TitleBy) ?? env.actor,
   );
   return {
-    fields: ["pendingTitle"],
+    fields: [ChangeField.PendingTitle],
     before: { pendingTitle: event.pending.title },
     after: { pendingTitle: title },
     touched: event.subjectId === null ? subjectTouched() : subjectTouched(event.subjectId),
@@ -263,15 +268,15 @@ const revertPendingRename: Reverter = async (data, env, change) => {
 const revertPendingStatus: Reverter = async (data, env, change) => {
   const event = await data.events.get(change.target.id);
   if (event === null || event.pending === null) throw notFound("event", change.target.id);
-  const status = beforeValue<PendingStatus>(change, "pendingStatus");
+  const status = beforeValue<PendingStatus>(change, ChangeField.PendingStatus);
   if (event.pending.status === status) throw noChange(ChangeTargetKind.Event, event.id);
-  const doneAt = beforeValue<number | null>(change, "doneAt");
-  const doneBy = beforeValue<"owner" | "agent" | "classifier" | null>(change, "doneBy");
+  const doneAt = beforeValue<number | null>(change, ChangeField.DoneAt);
+  const doneBy = beforeValue<"owner" | "agent" | "classifier" | null>(change, ChangeField.DoneBy);
   const at = env.now();
   await data.events.setPendingStatus(event.id, status, doneBy ?? storedActorOf(env.actor), doneAt ?? at);
   if (event.subjectId !== null) await data.subjects.refresh(event.subjectId, at, null);
   return {
-    fields: ["pendingStatus"],
+    fields: [ChangeField.PendingStatus],
     before: { pendingStatus: event.pending.status },
     after: { pendingStatus: status },
     touched: event.subjectId === null ? subjectTouched() : subjectTouched(event.subjectId),
@@ -295,7 +300,7 @@ const revertSessionLink: Reverter = async (data, env, change) => {
   });
   await data.subjects.update(subject.id, { sessions }, env.now());
   return {
-    fields: ["sessions"],
+    fields: [ChangeField.Sessions],
     before: { sessions: subject.sessions },
     after: { sessions },
     touched: subjectTouched(subject.id),
@@ -311,7 +316,7 @@ const revertSessionUnlink: Reverter = async (data, env, change) => {
   const sessions = mergeSessions(subject.sessions, removed);
   await data.subjects.update(subject.id, { sessions }, env.now());
   return {
-    fields: ["sessions"],
+    fields: [ChangeField.Sessions],
     before: { sessions: subject.sessions },
     after: { sessions },
     touched: subjectTouched(subject.id),
@@ -322,23 +327,32 @@ const revertSessionUnlink: Reverter = async (data, env, change) => {
 const revertSubjectRedirect: Reverter = async (data, env, change) => {
   const source = await requireSubject(data, change.target.id);
   if (source.state !== SubjectState.Merged) throw noChange(ChangeTargetKind.Subject, source.id);
-  const state = beforeValue<SubjectPatch["state"]>(change, "state");
+  const state = beforeValue<SubjectPatch["state"]>(change, ChangeField.State);
+  // The tombstone kept its folder, and archiving the folder did not count it (S-12). A live subject may not return into
+  // an archived folder (S-13): the owner reactivates the folder first. A concurrent archive of it must conflict.
+  if (source.groupId !== null) {
+    assertActiveGroup(await requireGroup(data, source.groupId));
+    await data.guards.touchGroup(source.groupId);
+  }
   await data.subjects.update(source.id, { state, mergedInto: null }, env.now());
   return {
-    fields: ["state", "mergedInto"],
+    fields: [ChangeField.State, ChangeField.MergedInto],
     before: { state: source.state, mergedInto: source.mergedInto },
     after: { state, mergedInto: null },
-    touched: subjectTouched(...change.subjectIds),
+    touched: {
+      subjectIds: change.subjectIds,
+      groupIds: source.groupId === null ? [] : [source.groupId],
+    },
   };
 };
 
 /** A tombstone that was re-pointed goes back to the destination it had (the redirect that forced it is undone next). */
 const revertRepoint: Reverter = async (data, env, change) => {
   const tombstone = await requireSubject(data, change.target.id);
-  const mergedInto = beforeValue<string>(change, "mergedInto");
+  const mergedInto = beforeValue<string>(change, ChangeField.MergedInto);
   await data.subjects.update(tombstone.id, { mergedInto }, env.now());
   return {
-    fields: ["mergedInto"],
+    fields: [ChangeField.MergedInto],
     before: { mergedInto: tombstone.mergedInto },
     after: { mergedInto },
     touched: subjectTouched(tombstone.id),

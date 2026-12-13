@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind, RuleCode, SubjectState } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { ruleViolation } from "../errors.js";
 import { assertUnlocked } from "../guards.js";
 import type { StepHandler, StepInput } from "../types.js";
@@ -40,7 +41,7 @@ export const subjectRedirect: StepHandler<StepInput<"subject_redirect">> = async
   const redirect = await context.record({
     op: ChangeOp.SubjectRedirect,
     target: { kind: ChangeTargetKind.Subject, id: source.id },
-    fields: ["state", "mergedInto"],
+    fields: [ChangeField.State, ChangeField.MergedInto],
     before: { state: source.state, mergedInto: null },
     after: { state: SubjectState.Merged, mergedInto: destination.id },
     subjectIds: [source.id, destination.id],
@@ -51,7 +52,7 @@ export const subjectRedirect: StepHandler<StepInput<"subject_redirect">> = async
     await context.record({
       op: ChangeOp.Repoint,
       target: { kind: ChangeTargetKind.Subject, id: tombstone.id },
-      fields: ["mergedInto"],
+      fields: [ChangeField.MergedInto],
       before: { mergedInto: source.id },
       after: { mergedInto: destination.id },
       subjectIds: [tombstone.id, destination.id],

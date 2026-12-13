@@ -266,7 +266,7 @@ describe("subjects the classifier creates (AC-O-23)", () => {
 });
 
 describe("what the owner sees of classifier rows", () => {
-  it("Given a classifier subject that already holds events, When the owner undoes its creation, Then undo_blocked (the events stay)", async () => {
+  it("Given a classifier subject that already holds events, When the owner undoes its creation, Then the undo is refused naming the subject (the events stay)", async () => {
     await apply([message(1, "Ana: oi")], {
       newSubjects: [{ ref: "new:a", title: "Reforma da cozinha", status: "" }],
       items: [item(1, { subjectRef: "new:a" })],
@@ -276,7 +276,8 @@ describe("what the owner sees of classifier rows", () => {
     const [row] = await classifierRows();
 
     await expect(stack.actions.organizeUndo({ changeId: row?.id as string }, "owner")).rejects.toMatchObject({
-      code: "undo_blocked",
+      code: "rule_violation",
+      details: { rule: "tombstone_not_empty", targetKind: "subject" },
     });
   });
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { executeStep, runSteps } from "../../src/organize/executor.js";
 import type { StepEnv } from "../../src/organize/types.js";
+import { holdFirstThenRun } from "../helpers/organize-gate.js";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
 import { buildStack, type TestStack } from "../helpers/server-actions.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
@@ -149,20 +150,31 @@ describe("storage", () => {
 });
 
 describe("concurrent writes with the same expected version (S-07)", () => {
-  it("Given two writes sent at once with the version both read, When they run, Then exactly one applies and the other is version_conflict", async () => {
+  it("Given a write held open and a second one with the same version started meanwhile, When both finish, Then the first applies and the second is version_conflict", async () => {
     const subject = await world.subject("Reforma");
 
-    const results = await Promise.allSettled([
-      world.step("subject_rename", { subjectId: subject.id, title: "Primeira", expectedVersion: 1 }),
-      world.step("subject_rename", { subjectId: subject.id, title: "Segunda", expectedVersion: 1 }),
-    ]);
+    const race = await holdFirstThenRun(
+      stack,
+      (actions) =>
+        actions.organizeStep(
+          "subject_rename",
+          { subjectId: subject.id, title: "Primeira", expectedVersion: 1 },
+          "owner",
+        ),
+      (actions) =>
+        actions.organizeStep(
+          "subject_rename",
+          { subjectId: subject.id, title: "Segunda", expectedVersion: 1 },
+          "owner",
+        ),
+    );
 
-    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect(failed).toHaveLength(1);
-    expect(failed[0]?.reason).toMatchObject({ code: "version_conflict", details: { currentVersion: 2 } });
+    expect(race.first.ok).toBe(true);
+    expect(!race.second.ok && race.second.error).toMatchObject({
+      code: "version_conflict",
+      details: { expectedVersion: 1, currentVersion: 2 },
+    });
     const after = await stack.actions.getSubject(subject.id);
-    expect(after.version).toBe(2);
-    expect(["Primeira", "Segunda"]).toContain(after.title);
+    expect(after).toMatchObject({ title: "Primeira", version: 2 });
   });
 });

@@ -1,13 +1,27 @@
-import type { BatchResponse, BatchStep, Proposal, ProposalState, ProposeInput } from "@wa-agent/contracts";
+import {
+  type BatchResponse,
+  type BatchStep,
+  type Proposal,
+  ProposalState,
+  type ProposeInput,
+} from "@wa-agent/contracts";
 import { LIMITS, OrganizeActor } from "../contracts/domain.js";
 import { ActionError } from "../contracts/errors.js";
 import type { OrganizeStore } from "../contracts/organize.js";
 import { runBatchSteps } from "./batch.js";
 import { previewBatch } from "./batch-run.js";
-import { notFound } from "./errors.js";
+import { notFound, rateLimited } from "./errors.js";
+import { citedAliases } from "./refs.js";
 import type { StepOutcome } from "./types.js";
 
 export const PROPOSAL_LIST_LIMIT = 200;
+
+/**
+ * What an agent that hits the limit of waiting proposals is told to wait. The limit lifts when the owner decides one,
+ * which has no schedule, so this is the interval after which asking again can make sense, not a promise. It is also the
+ * window the limit is stated over (a count that is not a rate has no window of its own).
+ */
+export const PROPOSALS_RETRY_AFTER_SEC = 60;
 
 export interface ProposalEnv {
   now: () => number;
@@ -41,11 +55,7 @@ export async function createProposal(
   return store.transaction(async (data) => {
     await data.guards.serializeProposals();
     if ((await data.proposals.countPending()) >= LIMITS.pendingProposals) {
-      throw new ActionError("rate_limited", "too many proposals are waiting for the owner", {
-        limit: LIMITS.pendingProposals,
-        windowSec: 0,
-        retryAfterSec: 0,
-      });
+      throw rateLimited(LIMITS.pendingProposals, PROPOSALS_RETRY_AFTER_SEC, PROPOSALS_RETRY_AFTER_SEC);
     }
     const proposal: Proposal = {
       id: data.newId(),
@@ -53,7 +63,7 @@ export async function createProposal(
       explanation: input.explanation,
       steps: input.steps,
       preview,
-      state: "pending",
+      state: ProposalState.Pending,
       createdBy: env.actor,
       createdAt: env.now(),
       decidedAt: null,
@@ -70,6 +80,37 @@ export function listProposals(store: OrganizeStore, state: ProposalState | undef
 
 const alreadyDecided = (): ActionError =>
   new ActionError("invalid_input", "the proposal was already applied or rejected");
+
+const invalidSkip = (message: string, stepIndex: number): ActionError =>
+  new ActionError("invalid_input", message, { stepIndex });
+
+/**
+ * The steps the owner left out must name steps of the proposal, once each, and no kept step may cite a name that a
+ * left-out step would have created (the screen unchecks such steps together; a caller that does not is told which
+ * kept step depends on what). Answers `invalid_input`, never `proposal_stale`: nothing about the proposal went stale.
+ */
+function assertValidSkips(proposal: Proposal, skipSteps: readonly number[]): void {
+  const skip = new Set<number>();
+  for (const index of skipSteps) {
+    if (index >= proposal.steps.length) {
+      throw invalidSkip(`step ${index} does not exist: the proposal has ${proposal.steps.length}`, index);
+    }
+    if (skip.has(index)) throw invalidSkip(`step ${index} is left out more than once`, index);
+    skip.add(index);
+  }
+  const leftOut = new Set(
+    [...skip].flatMap((index) => {
+      const alias = proposal.steps[index]?.as;
+      return alias === undefined ? [] : [alias];
+    }),
+  );
+  for (const [index, step] of proposal.steps.entries()) {
+    if (skip.has(index)) continue;
+    if (citedAliases(step.input as Record<string, unknown>).some((alias) => leftOut.has(alias))) {
+      throw invalidSkip(`step ${index} uses something a step left out would create`, index);
+    }
+  }
+}
 
 /** The steps the owner kept, with the index each had in the list the owner saw, and without the versions. */
 function keptSteps(proposal: Proposal, skip: ReadonlySet<number>): { steps: BatchStep[]; indexes: number[] } {
@@ -97,21 +138,26 @@ export async function applyProposal(
   proposalId: string,
   skipSteps: readonly number[],
 ): Promise<Applied> {
+  const existing = await store.read.proposals.get(proposalId);
+  if (existing === null) throw notFound("proposal", proposalId);
+  if (existing.state !== ProposalState.Pending) throw alreadyDecided();
+  assertValidSkips(existing, skipSteps);
   const skip = new Set(skipSteps);
   const call = { actor: OrganizeActor.Owner, reason: null, now: env.now, proposalId };
   try {
     return await store.transaction(async (data) => {
       const proposal = await data.proposals.get(proposalId);
       if (proposal === null) throw notFound("proposal", proposalId);
-      if (proposal.state !== "pending") throw alreadyDecided();
+      if (proposal.state !== ProposalState.Pending) throw alreadyDecided();
       const { steps, indexes } = keptSteps(proposal, skip);
       if (steps.length === 0) throw new ActionError("invalid_input", "no step is left to apply");
       const batchId = data.newId();
       const run = await runBatchSteps(data, { ...call, batchId }, steps, { dryRun: false, indexes });
       const decided = await data.proposals.decide(proposalId, {
-        state: "applied",
+        state: ProposalState.Applied,
         at: env.now(),
         appliedBatchId: batchId,
+        skippedSteps: [...skip].sort((a, b) => a - b),
       });
       if (decided === null) throw alreadyDecided();
       return { response: { ...run.response, batchId }, outcomes: run.outcomes, batchId, proposal: decided };
@@ -140,7 +186,7 @@ export async function rejectProposal(
     const proposal = await data.proposals.get(proposalId);
     if (proposal === null) throw notFound("proposal", proposalId);
     const decided = await data.proposals.decide(proposalId, {
-      state: "rejected",
+      state: ProposalState.Rejected,
       at: env.now(),
       appliedBatchId: null,
     });

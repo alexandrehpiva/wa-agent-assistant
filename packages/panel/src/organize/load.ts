@@ -1,11 +1,13 @@
 import {
   ChangeTargetKind,
   type Group,
+  type PanelEvent,
   PanelGroupState,
   RuleCode,
   type Subject,
   SubjectState,
 } from "../contracts/domain.js";
+import { ActionError } from "../contracts/errors.js";
 import type { OrganizeData } from "../contracts/organize.js";
 import { notFound, ruleViolation } from "./errors.js";
 
@@ -26,6 +28,12 @@ export function assertLive(subject: Subject): void {
   if (subject.state === SubjectState.Merged || subject.state === SubjectState.Archived) {
     throw ruleViolation(RuleCode.SubjectNotLive, { kind: ChangeTargetKind.Subject, id: subject.id });
   }
+}
+
+/** The pending item of an event; an event without one cannot be resolved, reopened or retitled. */
+export function requirePendingItem(event: PanelEvent): NonNullable<PanelEvent["pending"]> {
+  if (event.pending === null) throw new ActionError("invalid_input", `event ${event.id} has no pending item`);
+  return event.pending;
 }
 
 /** S-13: a subject goes only into an active folder. */

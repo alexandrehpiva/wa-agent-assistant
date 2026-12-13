@@ -1,4 +1,10 @@
 /** Settings of the panel and the assistant: the registry and the route shapes live in `@wa-agent/contracts`. */
+
+/** What `GET /api/settings/panel` answers: the panel's values the screen applies at once. */
+export interface PanelSettingsView {
+  undoToastSeconds: number;
+}
+
 export type {
   AccountUsageEntry,
   AssistantConfigConfirmOutput,

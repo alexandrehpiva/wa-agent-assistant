@@ -5,10 +5,10 @@ import {
   type PanelEvent,
   PendingStatus,
 } from "../contracts/domain.js";
-import { ActionError } from "../contracts/errors.js";
 import type { OrganizeData } from "../contracts/organize.js";
 import { notFound } from "./errors.js";
 import { storedActorOf } from "./guards.js";
+import { requirePendingItem } from "./load.js";
 import { changeOf } from "./record.js";
 import type { StepEnv } from "./types.js";
 
@@ -38,8 +38,8 @@ export async function setPendingStatus(
 ): Promise<PendingResult> {
   const event = await data.events.get(eventId);
   if (event === null) throw notFound("event", eventId);
-  if (event.pending === null) throw new ActionError("invalid_input", `event ${eventId} has no pending item`);
-  if (event.pending.status === status) return { event, change: null };
+  const pending = requirePendingItem(event);
+  if (pending.status === status) return { event, change: null };
   const at = env.now();
   // The item is done at the moment its cause happened (a message time for the classifier), the row is dated now.
   const updated = await data.events.setPendingStatus(
@@ -54,7 +54,7 @@ export async function setPendingStatus(
     target: { kind: ChangeTargetKind.Event, id: eventId },
     fields: ["pendingStatus"],
     // `doneAt` and `doneBy` ride along so that an undo gives the item back exactly as it was.
-    before: pendingState(event.pending),
+    before: pendingState(pending),
     after: pendingState(updated.pending),
     subjectIds: event.subjectId === null ? [] : [event.subjectId],
     groupIds: [],

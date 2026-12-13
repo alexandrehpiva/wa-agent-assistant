@@ -336,6 +336,62 @@ describe("refusing a suggestion", () => {
   });
 });
 
+describe("what an applied suggestion shows (steps that did not run)", () => {
+  const renameStep = /Renomear o assunto “Viagem de fim de ano”/;
+
+  it("Given one step left out, When the owner applies, Then the card marks that step Não aplicado and counts only what ran", async () => {
+    const { user } = await openProposals();
+    const card = await cardOf("Juntar os chamados em uma pasta");
+    await user.click(within(card).getByRole("checkbox", { name: renameStep }));
+    await user.click(within(card).getByRole("button", { name: "Aplicar" }));
+
+    expect(await within(card).findByText(/Aplicada com 3 passos\./)).toBeInTheDocument();
+    const notApplied = within(card).getAllByText("Não aplicado", { selector: ".badge" });
+    expect(notApplied).toHaveLength(1);
+    expect(notApplied[0]?.closest("li")).toHaveTextContent(renameStep);
+  });
+
+  it("Given an applied suggestion stored with the steps left out, When listed, Then only those steps are marked and the count is what ran", async () => {
+    const applied = {
+      ...makeProposal({ id: "p7", steps: reorganizeSteps, title: "Aplicada em parte" }),
+      state: "applied" as const,
+      decidedAt: Date.now() - 1000,
+      appliedBatchId: "b-proposal",
+      skippedSteps: [2, 3],
+    };
+    const { user } = await openProposals([applied]);
+
+    await user.click(screen.getByRole("button", { name: "Já decididas" }));
+
+    const decided = await screen.findByRole("listitem", { name: "Aplicada em parte" });
+    expect(within(decided).getByText(/Aplicada com 2 passos\./)).toBeInTheDocument();
+    const steps = within(decided).getAllByRole("listitem");
+    expect(steps.map((step) => within(step).queryByText("Não aplicado") !== null)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it("Given an applied suggestion with every step run, When listed, Then no step is marked", async () => {
+    const applied = {
+      ...makeProposal({ id: "p8", steps: mergeSteps, title: "Aplicada inteira" }),
+      state: "applied" as const,
+      decidedAt: Date.now() - 1000,
+      appliedBatchId: "b-proposal",
+      skippedSteps: [],
+    };
+    const { user } = await openProposals([applied]);
+
+    await user.click(screen.getByRole("button", { name: "Já decididas" }));
+
+    const decided = await screen.findByRole("listitem", { name: "Aplicada inteira" });
+    expect(within(decided).getByText(/Aplicada com 3 passos\./)).toBeInTheDocument();
+    expect(within(decided).queryByText("Não aplicado")).not.toBeInTheDocument();
+  });
+});
+
 describe("when the write fails", () => {
   it.each([
     ["locked", 409, { targetKind: "subject", targetId: "s-trip" }, "Está travado: só você pode alterar."],

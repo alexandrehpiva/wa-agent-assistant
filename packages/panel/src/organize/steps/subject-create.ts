@@ -1,5 +1,6 @@
 import type { Subject } from "../../contracts/domain.js";
 import { ChangeOp, ChangeTargetKind, OrganizeActor, SubjectState } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { forbidden } from "../errors.js";
 import { assertUnlocked, storedActorOf } from "../guards.js";
 import { assertActiveGroup, requireGroup } from "../load.js";
@@ -41,7 +42,7 @@ export const subjectCreate: StepHandler<StepInput<"subject_create">> = async (co
   await context.record({
     op: ChangeOp.SubjectCreate,
     target: { kind: ChangeTargetKind.Subject, id: subject.id },
-    fields: ["title", "status", "groupId", "state"],
+    fields: [ChangeField.Title, ChangeField.Status, ChangeField.GroupId, ChangeField.State],
     before: {},
     after: { title: subject.title, status: subject.status, groupId },
     subjectIds: [subject.id],

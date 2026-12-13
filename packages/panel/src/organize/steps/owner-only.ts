@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind, PanelGroupState } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange } from "../errors.js";
 import { assertExpectedVersion } from "../guards.js";
 import { requireGroup, requireSubject } from "../load.js";
@@ -17,7 +18,7 @@ export const subjectLock: StepHandler<OwnerStepInputs["subject_lock"]> = async (
   await context.record({
     op: ChangeOp.SubjectEdit,
     target: { kind: ChangeTargetKind.Subject, id: subject.id },
-    fields: ["locked"],
+    fields: [ChangeField.Locked],
     before: { locked: subject.locked },
     after: { locked: input.locked },
     subjectIds: [subject.id],
@@ -45,7 +46,7 @@ export const groupLock: StepHandler<OwnerStepInputs["group_lock"]> = async (
   await context.record({
     op: ChangeOp.GroupEdit,
     target: { kind: ChangeTargetKind.Group, id: group.id },
-    fields: ["locked"],
+    fields: [ChangeField.Locked],
     before: { locked: group.locked },
     after: { locked: input.locked },
     subjectIds: [],
@@ -70,7 +71,7 @@ export const groupReactivate: StepHandler<OwnerStepInputs["group_reactivate"]> =
   await context.record({
     op: ChangeOp.GroupEdit,
     target: { kind: ChangeTargetKind.Group, id: group.id },
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: PanelGroupState.Archived },
     after: { state: PanelGroupState.Active },
     subjectIds: [],
