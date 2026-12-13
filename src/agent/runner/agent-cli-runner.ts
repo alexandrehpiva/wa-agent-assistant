@@ -268,7 +268,7 @@ export class SpawnAgentCliRunner implements ClaudeRunner {
           // a faulty consumer does not break the runner
         }
       };
-      const streaming = new StreamParser(forward);
+      const streaming = new StreamParser(forward, (delta) => req.onTextDelta?.(delta));
       const env = scrubEnv(req.profile.env);
 
       try {

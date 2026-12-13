@@ -95,7 +95,11 @@ export class TestRunner implements ClaudeRunner {
     this.requests.push(req);
     const script = this.script.shift() ?? {};
     for (const e of script.events ?? []) req.onEvent?.(e);
-    for (const text of script.textDeltas ?? []) req.onTextDelta?.(text);
+    let blockText = "";
+    for (const text of script.textDeltas ?? []) {
+      blockText += text;
+      req.onTextDelta?.({ messageIndex: 0, blockIndex: 0, text, blockText });
+    }
     if (!this.hold) return Promise.resolve(this.build(req, script));
     return new Promise((resolve) => {
       const entry = { resolve, req };

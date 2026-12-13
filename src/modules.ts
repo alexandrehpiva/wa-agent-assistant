@@ -33,6 +33,7 @@ import { ttsModule } from "./tts/module.js";
 import { unlockOwnerModule } from "./unlock/module.js";
 import { unlockModule } from "./unlock/unlock-tools.js";
 import { watchModule } from "./watch/module.js";
+import { webChannelModule } from "./web-channel/descriptor.js";
 
 /** Surface modules (CLI and MCP). `approvals` and `daemon-admin` only have routes. */
 export const ASSISTANT_MODULES = [
@@ -62,6 +63,7 @@ export const ASSISTANT_MODULES = [
   routinesModule,
   panelModule,
   settingsModule,
+  webChannelModule,
 ] as unknown as readonly AssistantModuleDescriptor<CliRegistrar>[];
 
 /** Modules that only contribute CLI/MCP and mount no routes in the daemon (kept out of `DAEMON_MODULES`). */

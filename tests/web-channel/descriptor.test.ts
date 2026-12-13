@@ -1,0 +1,354 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { type IncomingMessage, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CHAT_RPC, CHAT_RPC_METHODS, CHAT_STREAM, CHAT_STREAM_ROUTES } from "@wa-agent/contracts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createDaemonServer, type DaemonServer } from "../../src/daemon/server.js";
+import type { RpcTarget } from "../../src/service/ports.js";
+import {
+  bindWebChannel,
+  RESERVED_CHAT_RPC,
+  SERVED_CHAT_RPC,
+  WEB_CHANNEL_ACTORS,
+  webChannelModule,
+} from "../../src/web-channel/descriptor.js";
+import { type Assembled, assemble } from "./helpers.js";
+
+let dir: string;
+let server: DaemonServer | undefined;
+let a: Assembled;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "wa-chat-daemon-"));
+  a = assemble();
+  bindWebChannel(a.service);
+  server = createDaemonServer({
+    api: {} as RpcTarget,
+    socketPath: join(dir, "d.sock"),
+    modules: [webChannelModule],
+  });
+  await server.listen();
+});
+afterEach(async () => {
+  bindWebChannel(null);
+  await server?.close();
+  server = undefined;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+interface Answer {
+  status: number;
+  body: {
+    ok: boolean;
+    data?: unknown;
+    error?: { code: string; message: string; details?: Record<string, unknown> };
+  };
+}
+
+function call(
+  method: string,
+  input: unknown,
+  headers: Record<string, string> = { "x-wa-actor": "cli" },
+): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ input });
+    const req = request(
+      {
+        socketPath: join(dir, "d.sock"),
+        path: `/rpc/${method}`,
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(payload),
+          ...headers,
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(payload);
+  });
+}
+
+/** Valid input for each served method, for the tests that go through all of them. */
+const VALID_INPUT: Record<string, unknown> = {
+  [CHAT_RPC.send]: { clientId: "c1", text: "hi" },
+  [CHAT_RPC.history]: {},
+  [CHAT_RPC.search]: { q: "hi" },
+  [CHAT_RPC.state]: {},
+  [CHAT_RPC.commands]: {},
+  [CHAT_RPC.cancel]: {},
+  [CHAT_RPC.approvalDecide]: { approvalId: "ap1", decision: "approve" },
+  [CHAT_RPC.gateSubmit]: { gateId: "g1", code: "123456" },
+  [CHAT_RPC.newConversation]: {},
+  [CHAT_RPC.presence]: { openTabs: 1 },
+};
+
+describe("the route table", () => {
+  it("Given the contract's methods, when comparing with the module, then each is served or reserved and none is both", () => {
+    expect([...SERVED_CHAT_RPC, ...RESERVED_CHAT_RPC].sort()).toEqual([...CHAT_RPC_METHODS].sort());
+    expect(SERVED_CHAT_RPC.filter((name) => RESERVED_CHAT_RPC.includes(name as never))).toEqual([]);
+    expect(Object.keys(VALID_INPUT).sort()).toEqual([...SERVED_CHAT_RPC].sort());
+  });
+
+  it("Given the reserved names, when listing them, then they are the file, pin and summary routes of later phases", () => {
+    expect([...RESERVED_CHAT_RPC].sort()).toEqual(
+      [
+        CHAT_RPC.fileList,
+        CHAT_RPC.fileLink,
+        CHAT_RPC.fileCleanup,
+        CHAT_RPC.pin,
+        CHAT_RPC.unpin,
+        CHAT_RPC.summaryGet,
+        CHAT_RPC.summarySet,
+        CHAT_RPC.summaryClear,
+      ].sort(),
+    );
+  });
+
+  it("Given the module, when reading what it declares, then every route lists only the command-line actor and there is no MCP tool", () => {
+    for (const [name, route] of Object.entries(webChannelModule.rpcRoutes)) {
+      expect(route.actors, name).toEqual(["cli"]);
+    }
+    expect(WEB_CHANNEL_ACTORS).toEqual(["cli"]);
+    expect(webChannelModule.streamRoutes?.["chat-events"]?.actors).toEqual(["cli"]);
+    expect(webChannelModule.mcpTools).toEqual([]);
+    expect(CHAT_STREAM_ROUTES.events.path).toBe("/stream/chat-events");
+  });
+});
+
+describe("actors (AC-C-14)", () => {
+  const forbidden: [string, Record<string, string>][] = [
+    ["mcp", { "x-wa-actor": "mcp" }],
+    ["no header (mcp, the least privileged)", {}],
+    ["assistant without a run token", { "x-wa-actor": "assistant" }],
+    ["assistant with a forged token", { "x-wa-actor": "assistant", "x-wa-run-token": "forged" }],
+    ["session without a notice token", { "x-wa-actor": "session" }],
+    ["session with a forged token", { "x-wa-actor": "session", "x-wa-notify-token": "forged" }],
+  ];
+
+  it.each(SERVED_CHAT_RPC)(
+    "Given %s, when called by anyone but the command line, then it is refused before it runs",
+    async (method) => {
+      for (const [who, headers] of forbidden) {
+        const answer = await call(method, VALID_INPUT[method], headers);
+        expect(answer.status, `${method} as ${who}`).toBe(403);
+        expect(answer.body.error?.code).toBe("POLICY_DENIED");
+      }
+      expect(a.turns.calls).toEqual([]);
+      expect(a.store.channelMessages.page("web", { limit: 5 }).messages).toEqual([]);
+    },
+  );
+
+  it.each(SERVED_CHAT_RPC)(
+    "Given %s, when called by the command line with valid input, then it answers with the contract's output",
+    async (method) => {
+      const answer = await call(method, VALID_INPUT[method]);
+      expect(answer.status).toBe(200);
+      expect(answer.body.ok).toBe(true);
+    },
+  );
+});
+
+describe("inputs, outputs and refusals through the daemon", () => {
+  it("Given a send, when it goes through the socket, then the answer is the stored message and the same clientId again is a duplicate", async () => {
+    const first = await call(CHAT_RPC.send, { clientId: "k1", text: "hello" });
+    expect(first.body.data).toMatchObject({
+      duplicate: false,
+      message: { seq: 1, text: "hello", clientId: "k1" },
+    });
+    const again = await call(CHAT_RPC.send, { clientId: "k1", text: "hello" });
+    expect(again.body.data).toMatchObject({ duplicate: true, message: { seq: 1 } });
+    expect(a.turns.submitted).toHaveLength(1);
+  });
+
+  it("Given an input with an unknown field or a bad value, when calling, then it is invalid input", async () => {
+    for (const input of [
+      { clientId: "k", text: "x", extra: 1 },
+      { clientId: "", text: "x" },
+      { clientId: "k", text: "x".repeat(8001) },
+      { clientId: "k", text: "x", attachmentIds: Array.from({ length: 11 }, (_, i) => `f${i}`) },
+    ]) {
+      const answer = await call(CHAT_RPC.send, input);
+      expect(answer.status).toBe(400);
+      expect(answer.body.error?.code).toBe("INVALID_INPUT");
+    }
+    expect((await call(CHAT_RPC.gateSubmit, { gateId: "g", code: "12345" })).status).toBe(400);
+    expect((await call(CHAT_RPC.history, { limit: 101 })).status).toBe(400);
+    expect(a.turns.submitted).toEqual([]);
+  });
+
+  it("Given the channel off, when calling, then the envelope carries the reason the panel maps", async () => {
+    a.config.enabled = false;
+    const answer = await call(CHAT_RPC.state, {});
+    expect(answer.status).toBe(403);
+    expect(answer.body.error).toMatchObject({
+      code: "POLICY_DENIED",
+      details: { reason: "channel_disabled" },
+    });
+  });
+
+  it("Given no service bound (the assistant is not running), when calling, then it is unsupported with no reason", async () => {
+    bindWebChannel(null);
+    const answer = await call(CHAT_RPC.state, {});
+    expect(answer.status).toBe(501);
+    expect(answer.body.error?.code).toBe("UNSUPPORTED");
+    expect(answer.body.error?.details).toBeUndefined();
+  });
+
+  it("Given a gate refusal, when calling, then attemptsLeft travels in the details", async () => {
+    const { WaError } = await import("../../src/core/types.js");
+    a.turns.gateError = new WaError("POLICY_DENIED", "wrong", { reason: "gate_denied", attemptsLeft: 1 });
+    const answer = await call(CHAT_RPC.gateSubmit, { gateId: "g1", code: "654321" });
+    expect(answer.status).toBe(403);
+    expect(answer.body.error?.details).toEqual({ reason: "gate_denied", attemptsLeft: 1 });
+    expect(JSON.stringify(answer.body)).not.toContain("654321");
+  });
+
+  it("Given an output that breaks the contract, when a route answers, then it is an internal error and the bad shape never leaves", async () => {
+    a.turns.pipelineState = { ...a.turns.pipelineState, status: "dancing" as never };
+    const answer = await call(CHAT_RPC.state, {});
+    expect(answer.status).toBe(500);
+    expect(answer.body.error?.code).toBe("INTERNAL");
+  });
+});
+
+// ---- the stream over the real socket -------------------------------------------------------------------
+
+function openStream(
+  query: string,
+  headers: Record<string, string> = { "x-wa-actor": "cli" },
+): Promise<{ res: IncomingMessage; close: () => void }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { socketPath: join(dir, "d.sock"), path: `/stream/chat-events${query}`, method: "GET", headers },
+      (res) => resolve({ res, close: () => req.destroy() }),
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+/** Reads NDJSON lines as they arrive. */
+function lineReader(res: IncomingMessage) {
+  const lines: Record<string, unknown>[] = [];
+  const waiters: { count: number; resolve: () => void }[] = [];
+  let buffer = "";
+  res.setEncoding("utf8");
+  res.on("data", (chunk: string) => {
+    buffer += chunk;
+    let at = buffer.indexOf("\n");
+    while (at >= 0) {
+      lines.push(JSON.parse(buffer.slice(0, at)) as Record<string, unknown>);
+      buffer = buffer.slice(at + 1);
+      at = buffer.indexOf("\n");
+    }
+    for (const waiter of [...waiters]) {
+      if (lines.length >= waiter.count) {
+        waiters.splice(waiters.indexOf(waiter), 1);
+        waiter.resolve();
+      }
+    }
+  });
+  return {
+    lines,
+    until: (count: number) =>
+      lines.length >= count
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => waiters.push({ count, resolve })),
+  };
+}
+
+describe("GET /stream/chat-events (AC-C-11)", () => {
+  it("Given nothing to replay, when a client connects, then the 200 headers arrive before any line", async () => {
+    const { res, close } = await openStream("");
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/x-ndjson");
+    const reader = lineReader(res);
+    expect(reader.lines).toEqual([]);
+    close();
+  });
+
+  it("Given stored events, when a client resumes after 1, then it gets the later ones in order, then live ones, then pings on the fake clock", async () => {
+    await call(CHAT_RPC.send, { clientId: "a", text: "one" });
+    await call(CHAT_RPC.send, { clientId: "b", text: "two" });
+    await call(CHAT_RPC.send, { clientId: "c", text: "three" });
+    const { res, close } = await openStream("?after=1");
+    const reader = lineReader(res);
+    await reader.until(2);
+    expect(reader.lines.map((l) => l.id)).toEqual([2, 3]);
+    await call(CHAT_RPC.send, { clientId: "d", text: "four" });
+    await reader.until(3);
+    expect(reader.lines[2]).toMatchObject({ type: "message.accepted", id: 4, conversationId: "web" });
+    a.clock.advance(CHAT_STREAM.daemonPingMs);
+    await reader.until(4);
+    expect(reader.lines[3]).toEqual({ type: "ping" });
+    close();
+  });
+
+  it("Given a turn in progress, when a client connects, then the snapshot follows the replay", async () => {
+    await call(CHAT_RPC.send, { clientId: "a", text: "one" });
+    a.adapter.onTurnEvent({ kind: "started", turnId: "t1" });
+    a.adapter.onTurnEvent({ kind: "delta", turnId: "t1", offset: 0, text: "Thinking out loud" });
+    const { res, close } = await openStream("?after=0");
+    const reader = lineReader(res);
+    await reader.until(3);
+    expect(reader.lines.map((l) => l.type)).toEqual([
+      "message.accepted",
+      "turn.started",
+      "assistant.snapshot",
+    ]);
+    expect(reader.lines[2]).toMatchObject({ id: 2, turnId: "t1", text: "Thinking out loud" });
+    close();
+  });
+
+  it("Given a client that closes, when events come, then the journal no longer follows it", async () => {
+    const { res, close } = await openStream("");
+    lineReader(res);
+    expect(a.journal.subscribers).toBe(1);
+    close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(a.journal.subscribers).toBe(0);
+  });
+
+  it("Given the channel off, when a client connects, then the answer is not 200 and carries the envelope with the reason", async () => {
+    a.config.enabled = false;
+    const { res } = await openStream("");
+    expect(res.statusCode).toBe(403);
+    const chunks: Buffer[] = [];
+    for await (const chunk of res) chunks.push(chunk as Buffer);
+    expect(JSON.parse(Buffer.concat(chunks).toString("utf8"))).toMatchObject({
+      ok: false,
+      error: { details: { reason: "channel_disabled" } },
+    });
+  });
+
+  it("Given a bad cursor, when a client connects, then it is invalid input", async () => {
+    for (const query of ["?after=abc", "?after=-1", "?after=1&extra=2"]) {
+      const { res } = await openStream(query);
+      expect(res.statusCode, query).toBe(400);
+      res.resume();
+    }
+  });
+
+  it("Given any actor but the command line, when connecting, then it is refused", async () => {
+    const callers: Record<string, string>[] = [
+      {},
+      { "x-wa-actor": "mcp" },
+      { "x-wa-actor": "assistant", "x-wa-run-token": "x" },
+    ];
+    for (const headers of callers) {
+      const { res } = await openStream("", headers);
+      expect(res.statusCode).toBe(403);
+      res.resume();
+    }
+    expect(a.journal.subscribers).toBe(0);
+  });
+});

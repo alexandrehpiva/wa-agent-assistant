@@ -76,6 +76,7 @@ import {
   saveAssistantEnabled,
   saveAssistantGroups,
   saveAssistantInboxOpenSessions,
+  saveAssistantWebChannel,
   savePolicyConfig,
 } from "./config.js";
 import {
@@ -687,6 +688,53 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       });
     };
 
+    // Same design as `updateGroups`: the panel chat only exists in the new assistant runtime, so it restarts after
+    // writing. Turning it off is the stricter direction and needs no code.
+    const updateWebChannel = async (enabled: boolean): Promise<{ enabled: boolean }> => {
+      const prepared = await serialized(async () => {
+        const current = await loadDaemonConfig(paths);
+        const assistant = parseAssistantConfig({
+          ...current.assistant,
+          webChannel: { ...current.assistant.webChannel, enabled },
+        });
+        return { current, assistant, base: approved ?? candidate };
+      });
+      const { current, assistant, base } = prepared;
+      const next: EffectiveConfig = { policy: current.policy, assistant };
+      const diff = await gate.requireForConfigChange("assistant.webChannel.update", base, next, "cli");
+      const askedOnWhatsApp = diff.requiresGate && currentCallHasNoTerminal();
+      return serialized(async () => {
+        const fresh = await loadDaemonConfig(paths);
+        const unchanged =
+          (approved ?? candidate) === base &&
+          JSON.stringify({ policy: fresh.policy, assistant: fresh.assistant }) ===
+            JSON.stringify({ policy: current.policy, assistant: current.assistant });
+        if (!unchanged) {
+          if (askedOnWhatsApp) {
+            wa?.sendSelfText({
+              text: t("daemon.main.webChannelChangedWhileWaiting"),
+              messageId: newSelfMessageId(),
+              purpose: "notice",
+            }).catch(() =>
+              logger.warn({}, "could not deliver the stale web channel notice to the self chat"),
+            );
+          }
+          throw new WaError(
+            "POLICY_DENIED",
+            "The configuration changed while this update was waiting; nothing was applied. Run it again.",
+            { reason: "web_channel_update_stale" },
+          );
+        }
+        await saveAssistantWebChannel(paths, enabled);
+        assistantConfig = assistant;
+        await adopt({ policy: current.policy, assistant });
+        await stopAssistant();
+        if (assistantConfig.enabled) await startAssistant();
+        logger.info({ enabled }, "assistant web channel updated");
+        return { enabled };
+      });
+    };
+
     // Same design as `updateGroups`, without a restart (the doctor reads the file on every run). The key is `neutral`:
     // the gate records "no escalation" and does not ask for a code.
     const updateAcceptedWarnings = async (requested: unknown[]): Promise<{ acceptedWarnings: unknown[] }> => {
@@ -805,6 +853,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       runningBackends: () => (assistant === null ? null : assistantBackends),
       inboxOpenUpdate: (requested) => updateOpenList(requested),
       groupsUpdate: (requested) => updateGroups(requested),
+      webChannelUpdate: (enabled) => updateWebChannel(enabled),
       doctorAcceptedUpdate: (requested) => updateAcceptedWarnings(requested),
     });
 

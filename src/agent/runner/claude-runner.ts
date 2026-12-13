@@ -323,6 +323,9 @@ export class SpawnClaudeRunner implements ClaudeRunner {
       "--output-format",
       "stream-json",
       "--verbose",
+      // Partial messages only for a caller that shows the text while it is written (the web chat); the rest keep the
+      // flags they always had.
+      ...(req.onTextDelta ? ["--include-partial-messages"] : []),
       ...(launch ? withProviderModel(profileArgv, launch) : profileArgv),
     ];
     // With an image, the turn goes as one stream-json message (text + image blocks), measured on claude 2.1.331.
@@ -403,7 +406,7 @@ export class SpawnClaudeRunner implements ClaudeRunner {
           // A consumer must not break the runner.
         }
       };
-      const streaming = new StreamParser(forward);
+      const streaming = new StreamParser(forward, (delta) => req.onTextDelta?.(delta));
 
       try {
         child = spawn(this.opts.command, [...(this.opts.commandPrefixArgs ?? []), ...claudeArgs], {

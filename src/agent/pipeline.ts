@@ -48,6 +48,7 @@ import type {
   RunRecord,
   RunTokenIssuer,
   RunTriggerKind,
+  TextDelta,
   TriggerDecision,
 } from "../core/agent-ports.js";
 import type { DownloadMediaResult, MessageTarget } from "../core/api.js";
@@ -1677,7 +1678,7 @@ export class AgentPipeline {
           onEvent: (event) => this.onEvent(runId, event),
           // Only a channel that shows the text while it is written gets the partial text; the others get the whole reply.
           ...(track && channel?.capabilities.streaming
-            ? { onTextDelta: (text: string) => this.onTextDelta(runId, text) }
+            ? { onTextDelta: (delta: TextDelta) => this.onTextDelta(runId, delta.text) }
             : {}),
           previousCostUsdTotal: session.resume ? session.conversation.sessionLastTotalCost : 0,
           approvalPending: () => this.hasPendingApproval(runId),

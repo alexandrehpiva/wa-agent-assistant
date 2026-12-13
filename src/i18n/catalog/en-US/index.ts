@@ -23,6 +23,7 @@ import unlockSecrets from "./unlock-secrets.js";
 import voice from "./voice.js";
 import watch from "./watch.js";
 import watchTeams from "./watch-teams.js";
+import webChannel from "./web-channel.js";
 
 /** Every namespace of the en-US catalog (kept alphabetical by Biome; order does not matter). */
 export const enUS = {
@@ -39,6 +40,7 @@ export const enUS = {
   cliCore,
   watch,
   watchTeams,
+  webChannel,
   sessions,
   sessionsNotify,
   inboxUnlock,

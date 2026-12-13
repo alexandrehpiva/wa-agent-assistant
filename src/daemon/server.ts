@@ -1,6 +1,7 @@
 /**
  * Daemon HTTP server over a unix socket (the socket's 0600 permission is the authentication).
  *  POST /rpc/<method>  { input }  -> { ok: true, data } | { ok: false, error }
+ *  GET  /stream/<name>   (long-lived stream of a module, for example the chat events)
  *  GET  /health
  *  POST /admin/reload-config
  *  POST /admin/shutdown
@@ -23,6 +24,8 @@ import type {
   HumanGate,
   ModuleAdminRoute,
   ModuleRpcRoute,
+  ModuleStreamRoute,
+  ModuleStreamSink,
   RunTokenVerifier,
 } from "../core/agent-ports.js";
 import { WA_API_METHODS, type WaApiMethod } from "../core/api.js";
@@ -89,6 +92,9 @@ export const UNTRUSTED_READ_METHODS: ReadonlySet<string> = new Set<WaApiMethod>(
   "downloadMedia",
   "listDrafts",
 ]);
+
+/** A stream client that is this far behind (bytes waiting to be written) is cut: it resumes by itself. */
+export const STREAM_BACKLOG_LIMIT_BYTES = 4 * 1024 * 1024;
 
 export interface DaemonServerOptions {
   /** Heartbeat interval of long calls (default 15 s; tests use a short value). */
@@ -257,12 +263,19 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
   // Second route table (assistant modules). A repeated name, or one equal to a `WaApi` method, is a composition error.
   const moduleRoutes = new Map<string, ModuleRpcRoute>();
   const adminRoutes = new Map<string, ModuleAdminRoute>();
+  const streamRoutes = new Map<string, ModuleStreamRoute>();
   for (const module of options.modules ?? []) {
     for (const [name, route] of Object.entries(module.rpcRoutes)) {
       if (isMethod(name) || moduleRoutes.has(name)) {
         throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate RPC route "${name}".`);
       }
       moduleRoutes.set(name, route);
+    }
+    for (const [name, route] of Object.entries(module.streamRoutes ?? {})) {
+      if (streamRoutes.has(name)) {
+        throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate stream route "${name}".`);
+      }
+      streamRoutes.set(name, route);
     }
     for (const [name, route] of Object.entries(module.adminRoutes ?? {})) {
       if (adminRoutes.has(name) || name === "reload-config" || name === "shutdown") {
@@ -367,6 +380,56 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
     send(res, 200, { ok: true, data: data ?? null });
   }
 
+  /**
+   * `GET /stream/<name>`: the route validates and opens (a refusal is the error envelope, since nothing was sent yet),
+   * then the 200 headers go out at once, before the first line, and the route writes until the client closes. A client
+   * that falls too far behind is cut instead of letting the daemon hold its backlog.
+   */
+  async function handleStream(
+    route: ModuleStreamRoute,
+    url: URL,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const { actor, runId } = identify(req, options.runTokens);
+    if (!route.actors.includes(actor)) {
+      throw new WaError("POLICY_DENIED", `${url.pathname} is not available to the "${actor}" actor.`, {
+        reason: "actor_not_allowed",
+      });
+    }
+    const stream = await route.open({ query: url.searchParams, actor, runId });
+    const controller = new AbortController();
+    res.on("close", () => controller.abort());
+    res.writeHead(200, {
+      "content-type": stream.contentType,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    });
+    res.flushHeaders();
+    const sink: ModuleStreamSink = {
+      write: (chunk) => {
+        if (res.destroyed || res.writableEnded) return false;
+        res.write(chunk);
+        if (res.writableLength > STREAM_BACKLOG_LIMIT_BYTES) {
+          res.destroy();
+          return false;
+        }
+        return true;
+      },
+    };
+    try {
+      await stream.run(sink, controller.signal);
+    } catch (error) {
+      log.error(
+        { err: error instanceof Error ? error.message : String(error), path: url.pathname },
+        "stream failed",
+      );
+      res.destroy();
+      return;
+    }
+    if (!res.writableEnded) res.end();
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The authenticator code typed in the terminal counts only for this call (async context, never logged).
     const header = req.headers["x-wa-gate-code"];
@@ -422,6 +485,13 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
       }
       const data = await runWithActor(actor, () => adminRoute.call({ actor, runId }), runId);
       send(res, 200, { ok: true, data: data ?? null });
+      return;
+    }
+    const streamMatch = /^\/stream\/([a-z0-9-]+)$/.exec(url.pathname);
+    const streamRoute = streamMatch?.[1] ? streamRoutes.get(streamMatch[1]) : undefined;
+    if (streamRoute) {
+      if (req.method !== "GET") throw new WaError("INVALID_INPUT", `Use GET ${url.pathname}.`);
+      await handleStream(streamRoute, url, req, res);
       return;
     }
     const match = /^\/rpc\/([A-Za-z0-9_]+)$/.exec(url.pathname);

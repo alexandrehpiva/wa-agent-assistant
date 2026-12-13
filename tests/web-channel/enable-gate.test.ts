@@ -1,0 +1,111 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { EffectiveConfig } from "../../src/agent/human-gate/config-diff.js";
+import {
+  createHumanGate,
+  type GateAuthenticator,
+  type GateOwnerAsk,
+} from "../../src/agent/human-gate/human-gate.js";
+import { runWithGateCode } from "../../src/agent/human-gate/terminal-code.js";
+import { loadAssistantConfig, saveAssistantWebChannel } from "../../src/daemon/config.js";
+import { resolveDaemonPaths } from "../../src/daemon/paths.js";
+import { defaultAssistantConfig } from "../../src/policy/assistant-config-schema.js";
+import { defaultPolicyConfig } from "../../src/policy/config-schema.js";
+import { FakeClock } from "../helpers/fake-clock.js";
+import { FakeHumanPresence } from "../helpers/fake-human-presence.js";
+
+function gateSetup(macDialog: boolean) {
+  const presence = new FakeHumanPresence().answer("approved");
+  const codes: string[] = [];
+  const asks: GateOwnerAsk[] = [];
+  const authenticator: GateAuthenticator = {
+    verifyTerminalCode: async (code) => {
+      codes.push(code);
+      return "approved";
+    },
+    askOwner: async (request) => {
+      asks.push(request);
+      return "approved";
+    },
+  };
+  const gate = createHumanGate({
+    presence,
+    authenticator,
+    macDialog: () => macDialog,
+    clock: new FakeClock(),
+    getMode: () => "dialog",
+    audit: () => undefined,
+  });
+  return { gate, presence, codes };
+}
+
+function configs(from: boolean, to: boolean): { before: EffectiveConfig; after: EffectiveConfig } {
+  const base = defaultAssistantConfig();
+  const policy = defaultPolicyConfig("/state", "darwin");
+  return {
+    before: { policy, assistant: { ...base, webChannel: { ...base.webChannel, enabled: from } } },
+    after: { policy, assistant: { ...base, webChannel: { ...base.webChannel, enabled: to } } },
+  };
+}
+
+describe("the gate for turning the panel chat on", () => {
+  it("Given the popup is on, When the chat is turned on from the terminal without a code, Then the gate asks the authenticator code and shows no popup", async () => {
+    const { gate, presence } = gateSetup(true);
+    const { before, after } = configs(false, true);
+
+    const error = await gate.requireForConfigChange("assistant.webChannel.update", before, after, "cli").then(
+      () => null,
+      (e: unknown) => e as { details?: { reason?: string } },
+    );
+
+    expect(error?.details?.reason).toBe("gate_code_required");
+    expect(presence.requests).toHaveLength(0);
+  });
+
+  it("Given the right code from the terminal, When the chat is turned on, Then it passes", async () => {
+    const { gate, codes } = gateSetup(true);
+    const { before, after } = configs(false, true);
+
+    await runWithGateCode("123456", () =>
+      gate.requireForConfigChange("assistant.webChannel.update", before, after, "cli"),
+    );
+
+    expect(codes).toEqual(["123456"]);
+  });
+
+  it("Given the chat is on, When it is turned off, Then no code is asked", async () => {
+    const { gate, presence, codes } = gateSetup(true);
+    const { before, after } = configs(true, false);
+
+    await gate.requireForConfigChange("assistant.webChannel.update", before, after, "cli");
+
+    expect(codes).toEqual([]);
+    expect(presence.requests).toHaveLength(0);
+  });
+});
+
+describe("saving the panel chat switch", () => {
+  let home = "";
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+  it("Given a config with other assistant keys, When the switch is saved, Then only webChannel.enabled changes and it loads back", async () => {
+    home = mkdtempSync(join(tmpdir(), "wa-webchannel-enable-"));
+    const paths = resolveDaemonPaths({ homeDir: home });
+    writeFileSync(
+      paths.configPath,
+      JSON.stringify({ assistant: { enabled: true, timezone: "America/Sao_Paulo" } }),
+    );
+
+    await saveAssistantWebChannel(paths, true);
+
+    const raw = JSON.parse(readFileSync(paths.configPath, "utf8")) as { assistant: Record<string, unknown> };
+    expect(raw.assistant.enabled).toBe(true);
+    expect(raw.assistant.timezone).toBe("America/Sao_Paulo");
+    expect((await loadAssistantConfig(paths)).webChannel.enabled).toBe(true);
+
+    await saveAssistantWebChannel(paths, false);
+    expect((await loadAssistantConfig(paths)).webChannel.enabled).toBe(false);
+  });
+});
