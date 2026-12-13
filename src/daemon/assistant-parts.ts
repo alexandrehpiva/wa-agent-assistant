@@ -179,6 +179,7 @@ import { DAEMON_RESTART_REQUEST_PREFIX, DaemonRestartService } from "../ops/daem
 import { bindDaemonRestart, bindTotpStatus } from "../ops/module.js";
 import type { OwnerChannel } from "../owner-channel/channel.js";
 import { createPanelBlockSource } from "../panel/block.js";
+import { bindViewPublished } from "../panel/descriptor.js";
 import {
   accountConfigDirs,
   assistantWorkspaceDir,
@@ -3617,6 +3618,25 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         logger: ctx.logger,
       });
       chatFilesRef = files;
+      // After a restore of the database the rows can point at bytes that are not there (the backup keeps the rows and
+      // their hashes, not the bytes): mark them unavailable so the history shows them as gone instead of failing.
+      // Temporary files a crash left behind (older than a day) go too.
+      void files
+        .reconcile()
+        .then((outcome) => {
+          if (outcome.missing > 0)
+            ctx.logger.warn({ event: "chat_files_missing", ...outcome }, "chat files missing on disk");
+        })
+        .then(() => files.sweepTemporary(24 * 60 * 60 * 1000))
+        .catch((error) =>
+          ctx.logger.warn(
+            {
+              event: "chat_files_reconcile_failed",
+              err: error instanceof Error ? error.message : String(error),
+            },
+            "could not check the chat files",
+          ),
+        );
       return files;
     },
     createWebChannel: (ctx) => {
@@ -3633,7 +3653,19 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         outboxDir,
       });
       webChannelRef = channel;
-      return channel;
+      return {
+        start() {
+          channel.start();
+          // A view the assistant publishes in a chat turn becomes a card in that turn.
+          bindViewPublished((runId, view) =>
+            channel.service.viewPublished(runId, { viewId: view.id, title: view.title }),
+          );
+        },
+        stop() {
+          bindViewPublished(null);
+          channel.stop();
+        },
+      };
     },
     conversationInstructions: (conversationId) =>
       conversationId === ChannelId.Web ? webChannelInstructions({ outboxDir }) : null,

@@ -251,6 +251,27 @@ function annotationsOf(entry: PanelToolEntry): ModuleMcpTool["annotations"] {
   return { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 }
 
+/** Told when the assistant publishes a view in a run (the panel chat shows it as a card in the turn). */
+export type ViewPublishedListener = (runId: string, view: { id: string; title: string }) => void;
+
+let viewPublished: ViewPublishedListener | null = null;
+
+/** Binds (or, with `null`, unbinds) the listener of published views. Called only by the composition root. */
+export function bindViewPublished(listener: ViewPublishedListener | null): void {
+  viewPublished = listener;
+}
+
+/** Hands a published view to the listener; a listener that fails never fails the publication. */
+function announceView(runId: string | null, title: string, result: unknown): void {
+  const id = (result as { view?: { id?: unknown } } | null)?.view?.id;
+  if (runId === null || typeof id !== "string" || viewPublished === null) return;
+  try {
+    viewPublished(runId, { id, title });
+  } catch {
+    // The card is a courtesy of the chat: the view exists on the panel either way.
+  }
+}
+
 export function createPanelModule(options: PanelModuleOptions = {}): AssistantModuleDescriptor {
   const env = options.env;
   const timeoutMs = options.timeoutMs ?? PANEL_TIMEOUT_MS;
@@ -272,10 +293,14 @@ export function createPanelModule(options: PanelModuleOptions = {}): AssistantMo
     rpcRoutes[entry.rpc] = {
       schema,
       actors: PANEL_RPC_ACTORS,
-      call: (input, ctx) =>
-        withPanel(ctx, (panel) =>
+      call: async (input, ctx) => {
+        const result = await withPanel(ctx, (panel) =>
           (run as (input: unknown, panel: PanelClient) => Promise<unknown>)(input, panel),
-        ),
+        );
+        if (entry.rpc === "panelViewPublish")
+          announceView(ctx.runId, (input as { title: string }).title, result);
+        return result;
+      },
     };
     mcpTools.push({
       name: entry.mcp,

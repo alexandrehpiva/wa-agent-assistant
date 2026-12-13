@@ -6,6 +6,7 @@
  * of the pipeline, the session rotation, the approval service or the usage alerts. The two observations must differ.
  */
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ASSISTANT_SETTING_KEYS, type SettingEntry, settingEntry } from "@wa-agent/contracts";
 import { describe, expect, it } from "vitest";
 import { approvalTtlMsOf } from "../../src/agent/approvals/approval-service.js";
@@ -16,9 +17,12 @@ import { createAssistantRuntimeFactory, RunLimiter, SqliteAgentStore } from "../
 import { SelfSendRateLimiter } from "../../src/agent/limits.js";
 import { alertThresholdsOf, UsageAlerts } from "../../src/agent/usage-alerts.js";
 import { type AssistantConfig, parseAssistantConfig } from "../../src/policy/index.js";
+import { ChatFileStore, fileLimitsOf } from "../../src/web-channel/files.js";
 import { askFor, flush, makeHarness } from "../agent/approvals/harness.js";
 import { candidate, createHarness } from "../agent/pipeline/helpers.js";
 import { FakeClock } from "../helpers/fake-clock.js";
+import { pdfBytes, pngBytes } from "../web-channel/file-fixtures.js";
+import { openStore, tempDir } from "../web-channel/helpers.js";
 
 const HOUR = 3_600_000;
 const sendToAlice = { chat: "Alice", text: "see you at 9" };
@@ -144,6 +148,59 @@ async function alertsSaid(key: string, value: number | null, runsToday: number):
   return said.length;
 }
 
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
+
+/** What the chat's file store does with a write once the key moved: the reason it refused, or the warnings it raised. */
+async function fileStoreWith(
+  key: string,
+  value: number | null,
+  bytes: Uint8Array,
+  stored: { size: number } | null,
+): Promise<unknown> {
+  const config = parseAssistantConfig({});
+  applyLive(config, key, value);
+  const clock = new FakeClock();
+  const stores = openStore(clock, tempDir());
+  const warnings: number[] = [];
+  const files = new ChatFileStore({
+    root: join(tempDir(), "files"),
+    stores,
+    clock,
+    settings: () => config.webChannel,
+    onQuotaWarning: (usage) => warnings.push(usage.percent),
+  });
+  // Space the store already uses (a row stands for bytes that were kept earlier).
+  if (stored !== null) {
+    stores.channelFiles.insert({
+      id: "earlier",
+      hash: "a".repeat(64),
+      name: "earlier.pdf",
+      mime: "application/pdf",
+      size: stored.size,
+      kind: "document",
+      origin: "owner",
+      available: true,
+      conversationId: "web",
+      messageId: null,
+      createdAt: 1,
+      lastUsedAt: 1,
+    });
+  }
+  const outcome = await files
+    .write(
+      { name: "probe", origin: "owner", conversationId: "web", limits: fileLimitsOf(config.webChannel) },
+      (async function* () {
+        yield bytes;
+      })(),
+    )
+    .then(
+      () => "stored",
+      (error: { details?: { reason?: string } }) => error.details?.reason ?? "failed",
+    );
+  return { outcome, warnings };
+}
+
 /** One observation of what the assistant does with the key at `value`. */
 type Probe = (value: number | null, entry: SettingEntry) => Promise<unknown>;
 
@@ -193,6 +250,15 @@ const PROBES: Readonly<Record<string, Probe>> = {
     resumesAfter("assistant.session.rotateAfterTurns", value, 5, 0),
   "assistant.session.rotateAfterIdleHours": async (value, entry) =>
     resumesAfter("assistant.session.rotateAfterIdleHours", value, 1, (entry.min + 0.5) * HOUR),
+  // The chat's file store reads the four limits at each write, so a change on the screen applies at once.
+  "assistant.webChannel.maxImageMb": (value) =>
+    fileStoreWith("assistant.webChannel.maxImageMb", value, pngBytes(Math.floor(1.5 * MIB)), null),
+  "assistant.webChannel.maxDocumentMb": (value) =>
+    fileStoreWith("assistant.webChannel.maxDocumentMb", value, pdfBytes(2 * MIB), null),
+  "assistant.webChannel.fileQuotaGb": (value) =>
+    fileStoreWith("assistant.webChannel.fileQuotaGb", value, pdfBytes(1000), { size: GIB }),
+  "assistant.webChannel.fileWarnPercent": (value) =>
+    fileStoreWith("assistant.webChannel.fileWarnPercent", value, pdfBytes(1000), { size: 3 * GIB }),
   "assistant.alerts.planUsagePercent": (value) => alertsSaid("assistant.alerts.planUsagePercent", value, 0),
   "assistant.alerts.dailyTurns": (value) => alertsSaid("assistant.alerts.dailyTurns", value, 30),
 };
@@ -210,12 +276,8 @@ const AWAITING_CONSUMER: Readonly<Record<string, string>> = {
   "assistant.continuity.maxSummaryChars": "the cut of the generated summary (phase 6)",
   "assistant.continuity.inWhatsapp": "the summary also applied to the WhatsApp conversation (phase 6)",
   "assistant.webChannel.approvalFallbackSec": "the approval card that also goes to WhatsApp (phase 4)",
-  "assistant.webChannel.maxImageMb": "the validation of a photo upload (phase 5)",
-  "assistant.webChannel.maxDocumentMb": "the validation of a document upload (phase 5)",
-  "assistant.webChannel.fileQuotaGb": "the quota of the chat file store (phase 5)",
-  "assistant.webChannel.fileWarnPercent": "the quota warning notice (phase 5)",
 };
-const MAX_AWAITING = 9;
+const MAX_AWAITING = 5;
 
 function entriesOfTheAssistant(): SettingEntry[] {
   return ASSISTANT_SETTING_KEYS.flatMap((key) => {
