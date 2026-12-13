@@ -31,10 +31,41 @@ export const assistantConfigVersionSchema = z.string().min(1).max(128);
 
 /* ---------- assistant RPC ---------- */
 
+/**
+ * What the Settings screen shows but never edits: send policy, authenticator gate, shell access, accounts and backends
+ * queue, permission mode, tool tiers, and whether the web channel is enabled.
+ */
+export const ReadOnlySettingId = {
+  SendPolicy: "send_policy",
+  Gate: "gate",
+  ShellAccess: "shell_access",
+  AccountsQueue: "accounts_queue",
+  PermissionMode: "permission_mode",
+  ToolTiers: "tool_tiers",
+  WebChannel: "web_channel",
+} as const;
+export type ReadOnlySettingId = (typeof ReadOnlySettingId)[keyof typeof ReadOnlySettingId];
+export const READ_ONLY_SETTING_IDS = Object.values(ReadOnlySettingId) as [
+  ReadOnlySettingId,
+  ...ReadOnlySettingId[],
+];
+
+const readOnlyScalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+
+/** An item of the Read only section: its id, a main value and named details. Modes, counts and states, no free text. */
+export const readOnlySettingSchema = z.object({
+  id: z.enum(READ_ONLY_SETTING_IDS),
+  value: readOnlyScalar,
+  details: z.record(z.string(), readOnlyScalar).optional(),
+});
+export type ReadOnlySetting = z.infer<typeof readOnlySettingSchema>;
+
 export const assistantConfigGetInputSchema = z.strictObject({});
 export const assistantConfigGetOutputSchema = z.object({
   version: assistantConfigVersionSchema,
   values: settingValuesSchema,
+  /** The items of the Read only section, read from the assistant's own configuration. Absent on an older assistant. */
+  readOnly: z.array(readOnlySettingSchema).optional(),
 });
 export type AssistantConfigGetOutput = z.infer<typeof assistantConfigGetOutputSchema>;
 
@@ -125,35 +156,6 @@ export const SETTINGS_RPC = {
 } as const;
 
 /* ---------- panel HTTP ---------- */
-
-/**
- * What the Settings screen shows but never edits: send policy, authenticator gate, shell access, accounts and backends
- * queue, permission mode, tool tiers, and whether the web channel is enabled.
- */
-export const ReadOnlySettingId = {
-  SendPolicy: "send_policy",
-  Gate: "gate",
-  ShellAccess: "shell_access",
-  AccountsQueue: "accounts_queue",
-  PermissionMode: "permission_mode",
-  ToolTiers: "tool_tiers",
-  WebChannel: "web_channel",
-} as const;
-export type ReadOnlySettingId = (typeof ReadOnlySettingId)[keyof typeof ReadOnlySettingId];
-export const READ_ONLY_SETTING_IDS = Object.values(ReadOnlySettingId) as [
-  ReadOnlySettingId,
-  ...ReadOnlySettingId[],
-];
-
-const readOnlyScalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-
-/** An item of the Read only section: its id, a main value and named details. Modes, counts and states, no free text. */
-export const readOnlySettingSchema = z.object({
-  id: z.enum(READ_ONLY_SETTING_IDS),
-  value: readOnlyScalar,
-  details: z.record(z.string(), readOnlyScalar).optional(),
-});
-export type ReadOnlySetting = z.infer<typeof readOnlySettingSchema>;
 
 /** `GET /api/settings`. `usage` is left out when the account manager is absent. */
 export const settingsResponseSchema = z.object({

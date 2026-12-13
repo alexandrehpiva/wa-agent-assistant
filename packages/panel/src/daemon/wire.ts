@@ -36,7 +36,7 @@ export {
 
 /**
  * `assistantConfigGet` as the panel reads it: the contract's `{ version, values }` plus the read-only items of the
- * Settings screen. Until the contract carries `readOnly`, an answer without it reads as an empty list.
+ * Settings screen. An older assistant leaves `readOnly` out; the panel reads that as an empty list.
  */
 export const configGetSchema = assistantConfigGetOutputSchema.extend({
   readOnly: z.array(readOnlySettingSchema).default([]),

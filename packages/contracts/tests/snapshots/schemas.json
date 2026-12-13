@@ -456,6 +456,39 @@
           },
           "required": ["value", "default", "min", "max", "offAllowed", "unit", "applies", "rule", "section"]
         }
+      },
+      "readOnly": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "enum": [
+                "send_policy",
+                "gate",
+                "shell_access",
+                "accounts_queue",
+                "permission_mode",
+                "tool_tiers",
+                "web_channel"
+              ]
+            },
+            "value": {
+              "type": ["string", "number", "boolean", "null"]
+            },
+            "details": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": ["string", "number", "boolean", "null"]
+              }
+            }
+          },
+          "required": ["id", "value"]
+        }
       }
     },
     "required": ["version", "values"]
@@ -6085,6 +6118,11 @@
         "minLength": 1,
         "maxLength": 128
       },
+      "changeId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
       "actor": {
         "type": "string",
         "enum": ["owner", "assistant", "session", "classifier"]
@@ -7245,6 +7283,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "titleBy": {
+                "type": "string",
+                "enum": ["owner", "assistant", "session", "classifier"]
               }
             },
             "required": ["title", "status", "openedAt", "doneAt", "doneBy"],
@@ -8155,6 +8197,10 @@
         "type": "string",
         "enum": ["owner", "assistant", "session"]
       },
+      "titleBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
+      },
       "createdAt": {
         "type": "integer",
         "minimum": -9007199254740991,
@@ -8244,6 +8290,10 @@
             "createdBy": {
               "type": "string",
               "enum": ["owner", "assistant", "session"]
+            },
+            "titleBy": {
+              "type": "string",
+              "enum": ["owner", "assistant", "session", "classifier"]
             },
             "createdAt": {
               "type": "integer",
@@ -8340,6 +8390,10 @@
         "type": "string",
         "enum": ["owner", "assistant", "session"]
       },
+      "titleBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
+      },
       "createdAt": {
         "type": "integer",
         "minimum": -9007199254740991,
@@ -8422,6 +8476,10 @@
           "createdBy": {
             "type": "string",
             "enum": ["owner", "assistant", "session"]
+          },
+          "titleBy": {
+            "type": "string",
+            "enum": ["owner", "assistant", "session", "classifier"]
           },
           "createdAt": {
             "type": "integer",
@@ -9851,6 +9909,10 @@
             "type": "null"
           }
         ]
+      },
+      "titleBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
       }
     },
     "required": ["title", "status", "openedAt", "doneAt", "doneBy"],
@@ -19035,6 +19097,39 @@
                 "section"
               ]
             }
+          },
+          "readOnly": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "send_policy",
+                    "gate",
+                    "shell_access",
+                    "accounts_queue",
+                    "permission_mode",
+                    "tool_tiers",
+                    "web_channel"
+                  ]
+                },
+                "value": {
+                  "type": ["string", "number", "boolean", "null"]
+                },
+                "details": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": ["string", "number", "boolean", "null"]
+                  }
+                }
+              },
+              "required": ["id", "value"]
+            }
           }
         },
         "required": ["version", "values"]
@@ -20395,6 +20490,10 @@
             "type": "string",
             "enum": ["classifier", "owner", "agent"]
           },
+          "titleBy": {
+            "type": "string",
+            "enum": ["owner", "assistant", "session", "classifier"]
+          },
           "groupId": {
             "type": ["string", "null"]
           },
@@ -20880,6 +20979,10 @@
       "createdBy": {
         "type": "string",
         "enum": ["classifier", "owner", "agent"]
+      },
+      "titleBy": {
+        "type": "string",
+        "enum": ["owner", "assistant", "session", "classifier"]
       },
       "groupId": {
         "type": ["string", "null"]

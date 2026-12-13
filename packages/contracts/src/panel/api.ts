@@ -478,6 +478,8 @@ export const changesQuerySchema = z.strictObject({
   subjectId: entityIdSchema.optional(),
   groupId: entityIdSchema.optional(),
   batchId: entityIdSchema.optional(),
+  /** One change by id: the undo notice of a single change reads it this way. */
+  changeId: entityIdSchema.optional(),
   actor: organizeActorSchema.optional(),
   since: queryInt(0, Number.MAX_SAFE_INTEGER).optional(),
   until: queryInt(0, Number.MAX_SAFE_INTEGER).optional(),

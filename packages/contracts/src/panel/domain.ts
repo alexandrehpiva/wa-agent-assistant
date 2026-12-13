@@ -161,6 +161,8 @@ export const subjectSchema = z
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
     createdBy: actorSchema,
+    /** Who last wrote the title; absent means the creator. Text written by anyone but the owner is read as unverified. */
+    titleBy: organizeActorSchema.optional(),
     /** Folder the subject is in; `null` = outside any folder. Must reference an active folder. */
     groupId: z.string().nullable(),
     /** Set by the owner only; refuses organization writes by the assistant, sessions and the classifier. */
@@ -197,6 +199,8 @@ export const pendingSchema = z.strictObject({
   openedAt: z.number().int(),
   doneAt: z.number().int().nullable(),
   doneBy: actorSchema.nullable(),
+  /** Who last wrote the title; absent means the creator. Text written by anyone but the owner is read as unverified. */
+  titleBy: organizeActorSchema.optional(),
 });
 export type Pending = z.infer<typeof pendingSchema>;
 
@@ -289,6 +293,8 @@ export const groupSchema = z.strictObject({
   locked: z.boolean(),
   /** A folder is never created by the classifier. */
   createdBy: organizeActorSchema.exclude([OrganizeActor.Classifier]),
+  /** Who last wrote the title; absent means the creator. Text written by anyone but the owner is read as unverified. */
+  titleBy: organizeActorSchema.optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
   /** Starts at 1; +1 on every write to the folder. */
