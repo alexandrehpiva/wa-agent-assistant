@@ -3,19 +3,17 @@
  * stands where the web adapter will stand, with the same scripted model. It compares what the core did (tools called and
  * their outcome, approvals cancelled at the end of the run, final texts, the state of the run and of the session).
  *
- * What the web slice that makes the web turn pass through the pipeline has to switch on here, in this order:
- * 1. enter the request with `ChatTurnPort.submit` instead of `ingest` of a web candidate (the entry filters are the
- *    same ones), and compare the same observations;
+ * Step 1 is done: the web request enters through `ChatTurnPort.submit` (`WebTurn`), the same entry filters, queue and
+ * pipeline as the WhatsApp one. The approval side of the parity (the card, the button, the same code on WhatsApp) is in
+ * `web-turn-port.test.ts`. Still for the web adapter slice, in this order:
  * 2. register the real web adapter in `channels` instead of `MemoryChannel`, and compare the text after its Markdown
- *    formatting step (`capabilities.format === "markdown"`) with the WhatsApp text after its own formatting;
- * 3. add the approval request: the card the web adapter publishes must carry the same summary as the WhatsApp
- *    message that asks for the code, and the decision by button must reach the same `ApprovalService`.
+ *    formatting step (`capabilities.format === "markdown"`) with the WhatsApp text after its own formatting.
  * Until then the formatting is the identity on both sides, so the final texts must be equal as they are.
  */
 import { describe, expect, it } from "vitest";
-import { InMemoryChannelRegistry } from "../../../src/agent/channels/index.js";
-import { MemoryChannel, webCandidate } from "./channel-helpers.js";
-import { candidate, createHarness, type RunScript } from "./helpers.js";
+import { InMemoryChannelRegistry, WebTurn } from "../../../src/agent/channels/index.js";
+import { MemoryChannel } from "./channel-helpers.js";
+import { candidate, createHarness, flush, type RunScript } from "./helpers.js";
 
 type Channel = "whatsapp" | "web";
 
@@ -44,6 +42,7 @@ async function run(channel: Channel) {
   registry.register(memory);
   const cancelled: string[] = [];
   const h = createHarness({
+    config: { webChannel: { enabled: true } },
     deps: {
       channels: registry,
       approvals: {
@@ -55,12 +54,36 @@ async function run(channel: Channel) {
       },
     },
   });
+  const port = new WebTurn({
+    pipeline: h.pipeline,
+    approvals: null,
+    gate: null,
+    conversations: h.store.conversations,
+    clock: h.clock,
+    config: () => h.config,
+  });
+  let counter = 0;
   // The failing turn is retried once in a fresh process: the script gives that attempt the same failure.
   for (const step of SCRIPT) {
     h.runner.enqueue(step.model);
     if (step.model.ok === false) h.runner.enqueue(step.model);
-    const make = channel === "web" ? webCandidate : candidate;
-    await h.send(make({ text: step.request, timestamp: h.clock.now() - 1000 }, h.clock.now()));
+    // The web request enters through the port the chat uses; the WhatsApp one through the candidate the daemon builds.
+    if (channel === "web") {
+      counter += 1;
+      port.submit({
+        messageId: `web-${counter}`,
+        clientId: `client-${counter}`,
+        text: step.request,
+        subjectId: null,
+        quoted: null,
+        attachments: [],
+        pendingRefs: [],
+        receivedAt: h.clock.now(),
+      });
+      await flush();
+    } else {
+      await h.send(candidate({ text: step.request, timestamp: h.clock.now() - 1000 }, h.clock.now()));
+    }
     await h.drain();
   }
   const runs = h.store.runs.list(20).reverse();
@@ -100,11 +123,32 @@ describe("a request has the same result on either channel", () => {
       const registry = new InMemoryChannelRegistry();
       const memory = new MemoryChannel();
       registry.register(memory);
-      const h = createHarness({ deps: { channels: registry } });
+      const h = createHarness({ config: { webChannel: { enabled: true } }, deps: { channels: registry } });
+      const port = new WebTurn({
+        pipeline: h.pipeline,
+        approvals: null,
+        gate: null,
+        conversations: h.store.conversations,
+        clock: h.clock,
+        config: () => h.config,
+      });
       for (const step of failing) {
         h.runner.enqueue(step.model, step.model);
-        const make = channel === "web" ? webCandidate : candidate;
-        await h.send(make({ text: step.request }));
+        if (channel === "web") {
+          port.submit({
+            messageId: "web-failing",
+            clientId: "client-failing",
+            text: step.request,
+            subjectId: null,
+            quoted: null,
+            attachments: [],
+            pendingRefs: [],
+            receivedAt: h.clock.now(),
+          });
+          await flush();
+        } else {
+          await h.send(candidate({ text: step.request }));
+        }
         await h.drain();
       }
       outputs[channel] = channel === "web" ? memory.texts() : h.reply.texts();

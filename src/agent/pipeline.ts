@@ -2570,6 +2570,11 @@ export class AgentPipeline {
     return { running: run ? run.primary : null, waiting };
   }
 
+  /** Items waiting in the shared queue (the running turn is not counted). */
+  queueDepth(): number {
+    return this.queue.depth;
+  }
+
   /** When every account that could answer is at its usage limit, the moment one is back; `null` when a turn could start. */
   usageWaitUntil(): number | null {
     const verdict = this.deps.limiter.check();
@@ -2617,6 +2622,11 @@ export class AgentPipeline {
 
   /** What `/cancel` does, from the chat or a command: the delegations and code request too, then the turn and the queue. */
   async cancelFromOwner(): Promise<{ cancelledRun: boolean; dropped: number }> {
+    return this.cancelNow();
+  }
+
+  /** The same, finished before it returns (the chat answers its request with the outcome). */
+  cancelNow(): { cancelledRun: boolean; dropped: number } {
     try {
       this.deps.onCancel?.();
     } catch (error) {

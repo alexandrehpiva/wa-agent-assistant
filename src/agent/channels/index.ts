@@ -9,4 +9,14 @@ export {
   type WebContextBlocks,
   type WebTurnInput,
 } from "./web-context.js";
+export { type GateCardEvent, WebGate, type WebGateOptions, type WebGateSource } from "./web-gate.js";
+export {
+  bindWebChannelHost,
+  liveWebChannelHost,
+  PRESENCE_STALE_MS,
+  type WebChannelHost,
+  WebTurn,
+  type WebTurnDeps,
+  type WebTurnPipeline,
+} from "./web-turn.js";
 export { WhatsAppAdapter, type WhatsAppAdapterDeps } from "./whatsapp-adapter.js";
