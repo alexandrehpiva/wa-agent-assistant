@@ -44,3 +44,30 @@ tests/architecture/packages.test.ts rule between packages
 - The assistant package check (`pack:check`) must carry the contracts with it, either as an embedded workspace dependency or as compiled output; which of the two works with pnpm is decided when the workspace is created and recorded here.
 - A service of the panel installed from the old repository path must be reinstalled pointing at `packages/panel`, on every machine where it runs.
 - Panel v2 can add its parts to the contract phase by phase (folders and batches first, chat events and routes next, attachments last), each in the same branch as the code that uses it.
+
+## Implementation notes
+
+How `@wa-agent/contracts` is resolved, in development and in a built package.
+
+- Development (tsx, Vitest, `tsc --noEmit`, the Vite dev server): the package resolves to its source, so nothing needs
+  to be built first. The mapping is written once per consumer: `paths` in `tsconfig.json` (root, `packages/panel`,
+  `packages/panel/web`), and `resolve.alias` in `vitest.config.ts` (root and each panel project) and in the panel
+  `vite.config.ts`. tsx reads the same `paths`. The panel `tsconfig.json` sets `rootDir` to `packages/` because the
+  contract source lies outside the panel folder.
+- Build: `pnpm build` compiles the contracts first (`scripts/build.mjs`, same atomic swap as `dist/`), then the
+  assistant. The build configs (`tsconfig.build.json`) clear `paths`, so `tsc` reads the compiled package through the
+  workspace link in `node_modules`, whose `exports` point at `packages/contracts/dist`. The panel build runs the
+  contracts build before its own. The panel `dist` resolves the package through its workspace link at run time. The Vite
+  bundle of the web UI is built from the contract source, and `zod` does not end up in it (the UI imports types only).
+- Package check (`pack:check` and the "Build and pack" job): both options were tried with `npm pack --dry-run --json
+  --ignore-scripts`. `bundledDependencies` does not work with a pnpm workspace link: npm bundled the link target
+  with its own `node_modules` (840 `zod` files under `packages/contracts/`) and no usable `node_modules/@wa-agent/contracts`.
+  Copying the compiled contracts into the assistant `dist` works: the build writes
+  `dist/node_modules/@wa-agent/contracts` (compiled files plus a trimmed manifest) in the same work folder, so it goes in
+  with the atomic swap and `files: ["dist"]` ships it (1037 files instead of 1021). Because of that the root lists the
+  contracts as a `devDependency` (`workspace:*`, only for the link in development): the tarball then carries no
+  `workspace:` specifier that npm could not install. `zod` stays a regular dependency of the assistant and is the single
+  copy the contract uses.
+- Proof: the tarball made by `npm pack` was extracted into a temporary folder, its production dependencies were installed
+  there with npm, and `node dist/cli/main.js --version` printed the version, with the panel module (which imports the
+  contract) loading from the vendored copy.
