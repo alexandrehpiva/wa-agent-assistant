@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { ActionMenu } from "../../ui/ActionMenu.js";
-import { Dialog } from "../../ui/Dialog.js";
+import { Dialog, FOCUSABLE } from "../../ui/Dialog.js";
 import { ApprovalCard, GateCard } from "./ChatCards.js";
 import { ChatInput } from "./ChatInput.js";
 import { useChatInternals } from "./chat-internals.js";
@@ -50,7 +50,32 @@ export function ChatSheet() {
     (target ?? sheet.current)?.focus({ preventScroll: true });
   }, [coarse]);
 
+  /**
+   * On a phone the sheet is a modal dialog: what is behind it is `inert`, and Tab goes round inside it instead of
+   * leaving for the page chrome. A window over the sheet is in a portal, outside this element, and traps its own Tab.
+   */
+  function keepFocusInside(event: KeyboardEvent) {
+    const root = sheet.current;
+    if (!phone || event.key !== "Tab" || event.defaultPrevented || root === null) return;
+    if (!(event.target instanceof Node) || !root.contains(event.target)) return;
+    const controls = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (control) => control.closest("[inert], [hidden]") === null,
+    );
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (first === undefined || last === undefined) return;
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === root)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent) {
+    keepFocusInside(event);
     // A window over the sheet (it is part of this tree) closes on its own Escape first.
     const windowOpen = confirmingNew || draftConflict !== null || filesOpen || summaryOpen || searchOpen;
     if (event.key === "Escape" && !event.defaultPrevented && !windowOpen) {

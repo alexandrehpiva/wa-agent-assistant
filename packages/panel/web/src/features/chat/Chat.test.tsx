@@ -1,6 +1,7 @@
 import { fireEvent, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeEventSource } from "../../test/fakes.js";
+import { FOCUSABLE } from "../../ui/Dialog.js";
 import { useChatSheet } from "./ChatProvider.js";
 import {
   act,
@@ -907,6 +908,30 @@ describe("the sheet on a phone", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAttribute("data-mode", "sheet");
     expect(document.querySelector(".shell")).toHaveAttribute("inert");
+  });
+
+  it("Given the focus is on the last control of the sheet, When Tab is pressed, Then it goes to the first one, and Shift+Tab goes back to the last (it never leaves the dialog)", async () => {
+    restore = pretendPhone();
+    const page = renderChat(createFakeChat());
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await page.user.click(screen.getByRole("button", { name: BUTTON }));
+    const dialog = await screen.findByRole("dialog", { name: "Chat com o assistente" });
+    await screen.findByText("Pronto");
+    const controls = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const first = controls[0] as HTMLElement;
+    const last = controls.at(-1) as HTMLElement;
+    expect(controls.length).toBeGreaterThan(2);
+    act(() => last.focus());
+    await page.user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(first);
+    await page.user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(last);
+    // From the sheet itself (where the focus lands on a phone), Shift+Tab also goes to the last control.
+    act(() => dialog.focus());
+    await page.user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(last);
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   it("Given the system back button, Then the sheet closes and the screen behind stays where it was", async () => {
