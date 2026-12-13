@@ -1,0 +1,334 @@
+# Spec: panel v2, the chat (phases 3 to 6)
+
+Status: planned. Nothing in this document is implemented yet; the acceptance criteria say how each part is verified.
+
+Related: the repository ADRs [0005](../../../../docs/adr/0005-channel-adapters.md) and [0006](../../../../docs/adr/0006-conversation-per-channel-and-continuity.md), the panel ADRs [0007](../adr/0007-panel-chat-as-assistant-channel.md) and [0008](../adr/0008-chat-attachments.md), and [panel-v2-organization.md](panel-v2-organization.md) (folders, duty, Settings), whose error envelope, settings mechanism and owner rules apply here too.
+
+## Objective
+
+A floating button in the panel opens a conversation with the same assistant that answers on WhatsApp, with the answer appearing while it is written, tools visible while they run, approvals by button, formatted Markdown, files, voice and photos, and replying by quoting a message. WhatsApp and the panel become two channels over one assistant core.
+
+## Scope by phase
+
+| Phase | What | Where |
+| --- | --- | --- |
+| 3 | Channel core: adapter interface, WhatsApp behind it unchanged, conversation per channel, event journal, chat RPC routes with a continuous stream, partial messages in the harness | assistant |
+| 4 | Minimal chat with SSE: button, sheet, live text, queue, tools, stop, approvals, authenticator code, resume | panel |
+| 5 | Markdown and CSP, view cards, photo, document and audio upload, files from the assistant, download, file storage, quote replies, pins | panel and assistant |
+| 6 | Long history: continuity summary, context trigger, summary screen, search, infinite scroll, summary also on WhatsApp | panel and assistant |
+
+Out: the health screen, observability numbers, the phone end-to-end run and release notes (phase 7); many conversations; sharing the history with WhatsApp; antivirus scanning (a hook exists, off by default); an S3 adapter; a panel actor with smaller permissions.
+
+Fixed rules: the assistant owns the conversation, the tools and the gates; the browser talks only to the panel; the panel talks to the assistant only through the daemon socket; no message text or file bytes are copied into the panel's database; the web channel is off by default and every existing WhatsApp behavior stays as it is.
+
+## 1. Phase 3: channel core (assistant)
+
+### 1.1 Interface and types
+
+`ChannelAdapter`, `TurnEvent`, `OutboundItem`, `DeliveryReceipt`, `MessageRef`, `QuotedText`, `ChannelId` (`whatsapp`, `web`) and `ConversationId` (`whatsapp`, `web`) are types in `src/core/channel-ports.ts`, as in the repository ADR 0005. `TriggerSource` gains `"web"`. `InboundCandidate` gains `conversationId`. `core/file-store.ts` declares the `FileStore` port (write as stream, open by byte range, look up, delete, usage), implemented in phase 5.
+
+`TurnEvent` kinds (adapter level): `queued`, `started`, `delta`, `tool`, `approval`, `gate`, `file`, `notice`, `finished`, `failed`, `rotated`. The web adapter maps each to the SSE types in 2.2.
+
+### 1.2 The WhatsApp adapter and the capture adapter
+
+- `agent/channels/whatsapp-adapter.ts` wraps the existing reply sender, redaction, presence ("typing" every 8 s), cards and quote lookup. Behavior toward WhatsApp does not change: no test expectation of the current suite is edited.
+- `agent/channels/capture-adapter.ts` replaces the array detour of `wa agent simulate`; the command uses it and its output stays the same.
+- The pipeline's input and output go through the adapter of the conversation. No new WhatsApp rule is added to the pipeline.
+
+### 1.3 Conversations
+
+Table `conversations` replaces the single state field. Columns: `id` (`whatsapp` or `web`), `channel`, `claude_session_id`, `turns_in_session`, `last_activity_at`, `instructions_hash`, `tainted`, `context_percent`, `summary_text`, `summary_at`, `summary_edited`. The migration (after the usual backup, numbered after the highest migration present at integration) creates the table and turns the current state into the `whatsapp` row; `web` starts empty. A web turn never resumes the WhatsApp session and the reverse. Session rotation rules apply per conversation.
+
+The queue stays global: one turn at a time across channels. A web request made while another turn runs gets `turn.queued` with its position. Each channel's turn receives a block `<other_channel_requests>` with the last three requests of the other channel (time and text of the owner's own messages only).
+
+New tables for the web channel (names fixed, columns indicative and finalized in the migration):
+
+| Table | Holds |
+| --- | --- |
+| `channel_messages` | `id`, `conversation_id`, `seq` (increasing per conversation), `role`, `text`, `reply_to_id`, `reply_excerpt`, `pinned_at`, `subject_id`, `client_id` (unique per conversation), `turn_id`, `cards_json`, `attachments_json`, `at` |
+| `channel_events` | `conversation_id`, `seq`, `type`, `payload_json`, `at`; structural events only, kept 7 days |
+| `channel_files` | `id`, `sha256`, `name`, `mime`, `size`, `kind`, `origin`, `conversation_id`, `message_id`, `created_at`, `last_used_at`, `available` |
+
+All tables live in the encrypted database of the assistant.
+
+### 1.4 Web channel module
+
+`src/web-channel/` with `descriptor.ts` (RPC routes), `adapter.ts` (implements `ChannelAdapter`, publishes to the journal), `journal.ts`, `files.ts` (phase 5), `instructions.ts`. It imports only `core` and `policy`; the daemon binds it to the pipeline through a port, as the panel module is bound. Catalog `i18n/catalog/*/web-channel.ts`. With `assistant.webChannel.enabled` false (default) every chat route answers `channel_disabled` (HTTP 409 at the panel) and the module does nothing.
+
+### 1.5 Daemon routes
+
+Control routes use the existing `POST /rpc/<method>` envelope and accept only the command-line actor (the panel acts as `cli`). Inputs and outputs are contract schemas (`chat/rpc.ts`).
+
+| RPC method | Input | Output |
+| --- | --- | --- |
+| `chatSend` | `{ clientId, text, subjectId?, replyToId?, attachmentIds? }` | `{ message, duplicate }` |
+| `chatHistory` | `{ before?: seq, around?: messageId, limit? (1 to 100, default 50) }` | `{ messages, hasMoreBefore, hasMoreAfter }` |
+| `chatSearch` | `{ q (1 to 200), limit? (1 to 50, default 20) }` | `{ results: [{ messageId, seq, at, role, excerpt }] }` |
+| `chatState` | `{}` | `{ lastEventId, status, queuePosition, turnId, pins, pendingApprovals, pendingGate, contextPercent, summary: { at, edited } or null, resetAt }` |
+| `chatCommands` | `{}` | `{ commands: [{ name, description }] }` |
+| `chatCancel` | `{}` | `{ cancelled }` |
+| `chatApprovalDecide` | `{ approvalId, decision: "approve" or "reject" }` | `{ state }` |
+| `chatGateSubmit` | `{ gateId, code }` | `{ result: "accepted" or "rejected", attemptsLeft }` |
+| `chatNewConversation` | `{}` | `{ rotatedAt }` (same effect as `/new`) |
+| `chatSummaryGet`, `chatSummarySet` (`{ text }`), `chatSummaryClear` | | `{ summary }` |
+| `chatPin`, `chatUnpin` | `{ messageId }` | `{ pins }` |
+| `chatPresence` | `{ openTabs }` | `{}` |
+| `chatFileList` (phase 5) | `{ direction: "received" or "sent", before?, limit? }` | `{ files }` |
+| `chatFileLink` (phase 5) | `{ fileId }` | `{ token, expiresAt }` |
+| `chatFileCleanup` (phase 5) | `{ olderThanDays, dryRun }` | `{ files, bytes }` |
+
+Streaming routes, beside `/rpc`, same socket, command-line actor only:
+
+| Route | Behavior |
+| --- | --- |
+| `GET /stream/chat-events?after=<id>` | `application/x-ndjson`. First replays journal events with id greater than `after`; then, if a turn is running, one `assistant.snapshot` line; then live events, one JSON object per line, plus `{ "type": "ping" }` every 15 s. Closes when the client closes |
+| `PUT /stream/chat-files?name=&conversation=web` | request body is the file bytes (phase 5); returns the `FileRef` as JSON after validation |
+| `GET /stream/chat-files/<id>` | file bytes, honors `Range`, `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` (phase 5) |
+
+### 1.6 Journal
+
+Every structural event gets an increasing integer `id` per conversation and is stored in `channel_events` for 7 days (older rows pruned daily). Text deltas are not stored one by one. A client resuming in the middle of a turn receives an `assistant.snapshot` (full accumulated text) that carries the id of the last stored event and does not consume a new id.
+
+### 1.7 Live text
+
+The harness adds `--include-partial-messages` to the Claude invocation for the web channel (the WhatsApp channel keeps its current flags). The stream parser turns partial text into `delta` turn events, tolerant of unknown event shapes; when no partial text arrives (another backend, a parser that cannot read the shape), the reply is delivered as whole blocks and everything else works. The Grok fallback behaves the same as the main backend through the same harness; it receives no images, as today.
+
+### 1.8 Instruction pack of the channel
+
+Section of the fixed instructions active only in the `web` conversation (catalog keys `webChannel.instructions.*`): write Markdown (tables, lists, code blocks); deliver files with `wa_chat_send_file`, not WhatsApp media; the subject open on screen is the default context; answers may be longer than on WhatsApp. It also carries the panel-duty reminder adapted to the chat.
+
+## 2. Phase 4: minimal chat with SSE (panel)
+
+### 2.1 Panel HTTP routes
+
+Owner cookie only (the agent token is refused with `forbidden`); writes need an accepted `Origin`. Errors use the common envelope; new codes: `channel_disabled` (409), `already_resolved` (409), `too_many_pins` (409), `message_not_found` (404), `unsupported_type` (415), `file_too_large` (413), `quota_exceeded` (507), `link_expired` (410), `invalid_signature` (403), plus `rule_violation` with `rule` `reply_other_conversation`.
+
+| Method | Path | Body or query | Response |
+| --- | --- | --- | --- |
+| POST | `/api/chat/messages` | `{ clientId (1 to 64), text (up to 8000), subjectId?, replyToId?, attachmentIds? (up to 10) }` | 202 `{ message }`; the same `clientId` again returns 200 with the same message and no new turn |
+| GET | `/api/chat/messages` | `?before=<seq>&around=<messageId>&limit=` | `{ messages, hasMoreBefore, hasMoreAfter }` |
+| GET | `/api/chat/search` | `?q=&limit=` | `{ results }` |
+| GET | `/api/chat/state` | | the `chatState` output |
+| GET | `/api/chat/commands` | | `{ commands }` |
+| POST | `/api/chat/cancel` | | `{ cancelled }` |
+| POST | `/api/chat/approvals/:id/decision` | `{ decision }` | `{ state }`; a second decision is `already_resolved` |
+| POST | `/api/chat/gates/:id/code` | `{ code (6 digits) }` | `{ result, attemptsLeft }`; the code is never logged or stored |
+| POST | `/api/chat/new` | | `{ rotatedAt }` |
+| GET, PUT, DELETE | `/api/chat/summary` | PUT `{ text }` | `{ summary }` (phase 6) |
+| POST, DELETE | `/api/chat/messages/:id/pin` | | `{ pins }` (phase 5) |
+| GET | `/api/stream` | `?lastEventId=` or header `Last-Event-ID` | `text/event-stream` with `change` and `chat` events |
+
+The panel relay keeps one subscription to `GET /stream/chat-events` while at least one browser stream is open or the assistant has pending approvals, reports `chatPresence` (`openTabs`) when the count changes (debounced 2 s) and every 30 s, and keeps a ring of the last 1000 events. A reconnection older than the ring is served by asking the assistant to replay from the journal.
+
+### 2.2 SSE
+
+`/api/stream` carries two event names. `change` is as today and has no `id`. `chat` has `id: <event id>` and `data: <json>`. The data envelope is `{ id, at, conversationId: "web", type, ... }`; the types and their fields:
+
+| Type | Fields |
+| --- | --- |
+| `message.accepted` | `message` (with `replyTo: { id, excerpt }` when quoting), `clientId` |
+| `message.updated` | `messageId`, `fields` (for example `transcript` once an audio is transcribed) |
+| `turn.queued` | `turnId`, `position` |
+| `turn.started` | `turnId` |
+| `assistant.delta` | `turnId`, `offset`, `text` (text appended since the previous delta, batched every 80 ms; `offset` is the character offset where it starts) |
+| `assistant.snapshot` | `turnId`, `text` (full text so far) |
+| `assistant.message` | `turnId`, `message` (final Markdown and cards; replaces the deltas) |
+| `tool.started` | `turnId`, `toolCallId`, `tool`, `label` (readable, localized by the assistant catalog; never arguments or content) |
+| `tool.finished` | `turnId`, `toolCallId`, `ok`, `durationMs` |
+| `approval.requested` | `approvalId`, `summary`, `destination` or null, `expiresAt`, `messageId` |
+| `approval.resolved` | `approvalId`, `decision` (`approved`, `rejected`, `expired`), `via` (`web` or `whatsapp`) |
+| `gate.requested` | `gateId`, `reason`, `attemptsLeft`, `expiresAt` |
+| `gate.resolved` | `gateId`, `result` (`accepted`, `rejected`, `expired`) |
+| `file.ready` | `messageId`, `file` (FileRef) |
+| `notice` | `code` (`account_switched`, `usage_wait`, `paused`, `plan_usage_high`, `files_quota_warning`, and others), `text` |
+| `turn.finished` | `turnId`, `durationMs` |
+| `turn.failed` | `turnId`, `reason` (`cancelled`, `timeout`, `limit`, `error`) |
+| `context.rotated` | `summaryAt` or null |
+| `message.pinned`, `message.unpinned` | `messageId` |
+| `summary.updated` | `at` |
+
+Transport rules:
+
+- Resuming: the browser reconnects by itself and sends `Last-Event-ID`; the panel replays what it missed. The first connection of a page takes `lastEventId` from `GET /api/chat/state` and passes it as `?lastEventId=` so nothing falls between the fetch and the connection.
+- A heartbeat comment every 25 s. `retry: 3000`.
+- Back pressure: each connection has a 1 MB pending ceiling; a slower client is disconnected and resumes by id.
+- Deltas are batched at 80 ms; a reconnecting client in the middle of a turn receives `assistant.snapshot`.
+- The screen reconnects when the tab becomes visible again and resumes from the last id; an approval that arrived meanwhile shows at the top.
+- Sending is a POST with a client-generated id; resending does not duplicate.
+
+### 2.3 Approvals and the authenticator code
+
+- An approval card is a message of the assistant with a card (`approval`: id, summary, destination, `expiresAt`, state). The Approve and Reject buttons call the decision route; the assistant's approval service uses the card's single-use code, tied to the turn, expiring with `assistant.approvals.ttlSec`; five wrong codes in ten minutes pause the assistant as today. The decision never reaches the model as owner text; the result is stored on the card.
+- A gate card (`gate`) has a six-digit field outside the message box (numeric keyboard, one-time-code autofill). The code goes through the gate route to the assistant gate with its attempt limits (3 requests in 10 minutes) and is never logged, stored, put in the conversation or sent to the model.
+- WhatsApp fallback: when an approval is requested by a web turn and `chatPresence` says zero open tabs, or no decision arrives within `assistant.webChannel.approvalFallbackSec` (default 60, 15 to 600, or null for never), the same card with the same code is also sent to the owner's own WhatsApp chat. The first answer in either place wins; the other becomes resolved with `via` set accordingly. Presence not refreshed for 90 s counts as zero.
+- Cards of approval and gate have no "Reply" action.
+
+### 2.4 Screen
+
+Floating button 56 px, bottom right above the Android gesture area, with a badge for pending approvals or codes, pulsing lightly while a turn runs, hidden while the chat is open. Phone: a sheet that fills the screen, closes by dragging down or the system back button. Desktop: a 420 px side panel that does not cover the list. Closing keeps the conversation. Context label "Assunto: X" when a subject is open, removable, sent as `subjectId`. Message box grows to 6 lines, remembers its draft while the tab is open, suggests commands when typing `/` (from `/api/chat/commands`). Send turns into Stop while a turn runs (same effect as `/cancel`). Scroll sticks to the end; when scrolled up, "↓ N novas". Status line: ready, working, queued (N ahead), paused, waiting for usage limit (back at HH:MM), no connection (retrying). Tools show as short labels, collapsed into "N etapas" when many. The overflow menu holds search, the summary (phase 6), start from scratch (`/new`) and files (phase 5). Accessibility: AA contrast, 44 px targets, reduced motion, a screen-reader announcement when the answer ends, light and dark themes. All strings from the single pt-BR catalog.
+
+## 3. Phase 5: Markdown, files and quotes
+
+### 3.1 Markdown and CSP
+
+- Markdown rendered into React components (tables, task lists), no raw HTML, no `dangerouslySetInnerHTML`.
+- Links only `https`, `http` and `mailto`, opening in a new tab with `rel="noopener noreferrer"` and showing the domain; external images do not load; images from the chat itself do.
+- Code blocks with light syntax highlighting and a copy button; wide tables scroll horizontally inside the bubble.
+- Real HTML from the assistant is a view (the existing sandboxed iframe route); the chat shows a card "Abrir relatório" (message card `view`: `viewId`, `title`).
+- The main application sends a Content-Security-Policy: `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. The inline style allowance exists only for styles and is revisited if the build no longer needs it. The view frame keeps its own stricter policy.
+
+### 3.2 Files
+
+| Case | Behavior |
+| --- | --- |
+| Photo from the owner | upload, then passed to the model as WhatsApp photos are; up to `assistant.webChannel.maxImageMb` (default 10); allowed types: JPEG, PNG, WebP, GIF; the phone camera reduces before sending |
+| Document | PDF, Word, spreadsheet, presentation, plain text, CSV, ZIP, up to `assistant.webChannel.maxDocumentMb` (default 25, at most 64); read on demand by the existing media reader; its content counts as third-party text |
+| Audio | recorded in the browser (Opus), converted and transcribed by the same path as WhatsApp voice notes, transcript shown under the audio through `message.updated`; the request text is the transcript |
+| File from the assistant | tool `wa_chat_send_file` (`{ path, name?, caption? }` returns `{ fileId }`), only for a turn of the web conversation, only for files under the outbox folder (real path checked), registered by hash and moved or hard-linked into the file store, appears as a card with name, size and download; approval tier T0 (it only delivers to the owner's own panel) |
+| Voice reply | same voice as WhatsApp, with a player in the chat |
+
+Validation: the type is detected from the content against an allowlist, never from the extension; the stored name is cleaned and never used as a path; an executable renamed as a document is refused with `unsupported_type`; sizes above the per-kind limit are `file_too_large`.
+
+### 3.3 Storage
+
+Implements panel ADR 0008. Files are in `<state>/files/sha256/<2 hex>/<hash>.<ext>`, folder 0700, file 0600, written to a temporary file then renamed. The same bytes stored twice make one file. A file from WhatsApp media cited in the chat is a `FileRef` whose `hash` is null and whose id starts with `wa:` followed by the WhatsApp message id; it is served from the media folder and never copied. Quota `assistant.webChannel.fileQuotaGb` (default 5); at `assistant.webChannel.fileWarnPercent` (default 80) a `files_quota_warning` notice; at 100% new uploads and assistant files are refused with `quota_exceeded`. Nothing is deleted by itself; `POST /api/chat/files/cleanup` (owner, `{ olderThanDays, dryRun }`, only files unused for that long) deletes on request and its screen belongs to phase 7. The existing backup of the database gains the list of hashes; a restore checks each hash and marks missing files `available: false` without breaking the conversation.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| POST | `/api/chat/files` | multipart upload streamed to `PUT /stream/chat-files`; response `{ file: FileRef }` |
+| GET | `/api/chat/files` | `?direction=` (`received` or `sent`), `&before=`, `&limit=` |
+| GET | `/api/chat/files/:id` | streams through the assistant with `Range`; auth is the owner cookie, or `?token=` from `GET /api/chat/files/:id/link`; always `Content-Disposition: attachment` (inline for the audio player's `media` requests only when `?inline=1` and the type is audio) and `nosniff` |
+| GET | `/api/chat/files/:id/link` | `{ url, expiresAt }`; the token is signed by the assistant, valid 5 minutes for one file and one conversation |
+| POST | `/api/chat/files/cleanup` | as above |
+
+`FileRef` (contract `chat/messages.ts`): `id`, `hash` (sha256 hex or null), `name`, `mime`, `size`, `kind` (`image`, `document`, `audio`, `other`), `origin` (`owner`, `assistant`, `whatsapp`), `available`.
+
+### 3.4 Replying to a quoted message
+
+- Each chat message may carry `replyToId` (a message of the same conversation; another conversation is refused with `rule_violation` `reply_other_conversation`) and `replyExcerpt` (up to 300 characters, stored when sent). Pinning stores `pinnedAt`; at most 3 messages are pinned (`too_many_pins`).
+- The prompt uses the block the assistant already builds when the owner replies on WhatsApp (`<quoted_message>` and `<quoted_chain>`): the quoted text cut at the current limit, with the message id; a quoted assistant message carries the trust mark of the turn that wrote it; a quoted owner message enters as the owner's text (if the existing block does not cover this case it gets a variant). A quoted file carries its name and id so the assistant can open it again.
+- The web adapter implements `quoteOf` by reading the text from its own history, so the quote works when the original has left the model's context.
+- `message.accepted` carries `replyTo` with the id and excerpt so other tabs draw the same bubble.
+- Phone: drag the message to the right. The first 10 px decide the direction; a movement more vertical than horizontal lets the list scroll (`touch-action: pan-y`) and the gesture never starts. After 40 px the bubble follows with resistance (half the finger speed) up to 72 px. The reply icon appears gradually and is full at 56 px with one short vibration (once). Released after the threshold: the quote goes to the message box and the keyboard opens. Released before: the bubble returns in 150 ms, no effect (no animation under reduced motion). A touch that starts within 24 px of the left edge never begins the gesture. A 500 ms long press opens the options in a bottom sheet.
+- Desktop: each message has an arrow (on hover or keyboard focus) that opens the options: Responder, Copiar texto, Copiar como Markdown, Baixar anexo (when any), Fixar no topo, Ver no assunto (when the message made an event). Approval and gate cards have no Responder.
+- Quote bar above the message box: colored bar, author ("Você" or "Assistente"), two lines of excerpt or the file name, a close button (Esc on desktop); one quote at a time, dragging another replaces it. In the bubble, the quoted excerpt at the top scrolls to and highlights the original for 1.5 s, fetching the surrounding history page when needed; if the original no longer exists the stored excerpt stays with "mensagem original indisponível" and is not clickable.
+- Accessibility: the gesture is never the only way; every message takes focus with Tab, arrows move between messages, Enter or the menu key opens the options, arrows navigate them, Esc closes; the arrow button is named "Opções da mensagem"; the quoted excerpt is a button "Ir para a mensagem citada"; the screen reader announces "Respondendo ao Assistente".
+- Pinned messages show in a strip below the header (up to 3).
+
+## 4. Phase 6: long history
+
+### 4.1 Rotation and summary
+
+Implements repository ADR 0006.
+
+- New trigger: the context usage reported by Claude at the end of a turn, as a percentage of the window, above `assistant.session.rotateAtContextPercent` (default 60, 40 to 85). When usage is not reported, the trigger is inactive and the other triggers (turns, idle hours, instructions changed, `/new`, tainted) work as today.
+- Rotation happens at a safe point: after the turn ends, the conversation is marked for rotation; at the start of the next turn, a dedicated summarizing turn runs on the old session with tools disabled, then the new session starts.
+- The summary is generated by that turn from the owner's messages and the assistant's replies of the conversation, as the trusted history is; text read from third parties is excluded. It preserves decisions, open requests, commitments with dates, names and numbers cited, and what the assistant promised. It passes the reply redaction, and is cut at `assistant.continuity.maxSummaryChars` (default 3000, 1000 to 8000).
+- The new session receives the block `<conversation_summary>` (text and date), the last `assistant.continuity.recentMessages` literal messages (default 20, 5 to 50), the directive memory, the topics and the panel state. A previous summary is input to the next one.
+- WhatsApp: `assistant.continuity.inWhatsapp` (default true) applies the same mechanism to the `whatsapp` conversation, in addition to the current 24-hour window and without removing anything of it.
+- A `context.rotated` event and a quiet line "Conversa resumida às HH:MM" mark the point in the chat.
+
+### 4.2 Screen
+
+Menu "Resumo da conversa": shows the current text and date; the owner may edit it (saved with `summary_edited` true, up to the maximum size) or delete it (the next rotation then starts without a summary). Search in the conversation (`/api/chat/search`, result opens the message in context). Infinite scroll backwards by pages of 50. The screen history is always the whole conversation; only what goes to the model is summarized.
+
+## 5. Settings registered by these phases
+
+Registered in the `@wa-agent/contracts` settings list and shown in Settings (organization spec, section 10). Loosening follows `config-diff`: a larger size limit loosens (asks for the code), conversation parameters and alerts are neutral.
+
+| Key | Phase | Default | Range | Applies | Rule |
+| --- | --- | --- | --- | --- | --- |
+| `assistant.webChannel.enabled` | 3 | false | boolean | at reload | true is loosening; read only on screen, set from the terminal |
+| `assistant.webChannel.approvalFallbackSec` | 4 | 60 | 15 to 600, or null (never) | at once | neutral |
+| `assistant.webChannel.maxImageMb` | 5 | 10 | 1 to 25 | at once | raising asks for the code |
+| `assistant.webChannel.maxDocumentMb` | 5 | 25 | 1 to 64 | at once | raising asks for the code |
+| `assistant.webChannel.fileQuotaGb` | 5 | 5 | 0.5 to 50 | at once | neutral |
+| `assistant.webChannel.fileWarnPercent` | 5 | 80 | 50 to 100 | at once | neutral |
+| `assistant.session.rotateAtContextPercent` | 6 | 60 | 40 to 85 | next turn | neutral |
+| `assistant.continuity.recentMessages` | 6 | 20 | 5 to 50 | next rotation | neutral |
+| `assistant.continuity.maxSummaryChars` | 6 | 3000 | 1000 to 8000 | next rotation | neutral |
+| `assistant.continuity.inWhatsapp` | 6 | true | boolean | next rotation | neutral |
+
+## 6. Acceptance criteria
+
+"Fake Claude" is the scripted model of the assistant tests. Panel database tests use the real MongoDB of the panel test setup. End-to-end browser tests use Playwright with a Pixel 7 profile and touch emulation. Criteria marked (manual) are checked by a person with captures.
+
+### 6.1 Phase 3
+
+- AC-C-01. Given the existing WhatsApp test suite, when it runs after the refactor, then it passes with no expectation edited.
+- AC-C-02. Given the same script of requests, when it runs through the WhatsApp adapter and through the web adapter with a fake Claude, then the tools called, the approvals requested and the final texts (after formatting) are equal.
+- AC-C-03. Given an existing installation, when the migration runs, then the `whatsapp` conversation holds the previous session id and turn count, the `web` conversation is empty, a backup exists, and WhatsApp behaves the same; given the previous version of the assistant, then it ignores the new tables.
+- AC-C-04. Given a web turn and a WhatsApp turn, then their Claude session ids differ and a rotation of one does not rotate the other.
+- AC-C-05. Given a WhatsApp turn running, when a web request arrives, then `turn.queued` carries `position` 1 and the web turn starts after it.
+- AC-C-06. Given requests on one channel, then the other channel's next turn receives `<other_channel_requests>` with at most the last three requests and only the owner's own text.
+- AC-C-07. Given `assistant.webChannel.enabled` false, then every chat route answers `channel_disabled` and no web conversation row is written.
+- AC-C-08. Given `wa agent simulate`, then it uses the capture adapter and its output equals the previous output for the existing simulate tests.
+- AC-C-09. Given a stream of partial messages from a recorded Claude output, then the parser yields deltas whose concatenation equals the final text; given a stream with an unknown event shape or without partial messages, then the reply is delivered as whole blocks without error.
+- AC-C-10. Given events published to the journal, then ids increase by one per conversation with no gaps, rows older than 7 days are pruned, and text deltas are not stored.
+- AC-C-11. Given `GET /stream/chat-events?after=N`, then it replays events after N in order, then live ones, with a ping line every 15 s (fake clock); given a turn in progress at connection, then one `assistant.snapshot` follows the replay and carries the id of the last stored event.
+- AC-C-12. Given the Grok fallback active, then the web turn completes through the same harness and shows the answer by blocks when no partial text arrives.
+- AC-C-13. Given the architecture test, then `web-channel` imports only `core` and `policy`, and `core/channel-ports.ts` and `core/file-store.ts` import no module.
+- AC-C-14. Given each chat RPC method, then the actors `assistant`, `session` and `mcp` are refused.
+
+### 6.2 Phase 4
+
+- AC-C-15. Given a request in the chat, then the first text delta reaches the browser within 3 s after `turn.started` (fake Claude with a streamed reply).
+- AC-C-16. Given the network dropping in the middle of an answer, when it returns, then the screen completes the answer through `Last-Event-ID` and a snapshot with no duplicated or missing text and no duplicated message.
+- AC-C-17. Given a request that needs an approval, then an approval card appears in the chat and the Approve button resolves it once; given a second press or a second tab, then the answer is `already_resolved` and nothing runs twice.
+- AC-C-18. Given a gate request, then the code field is outside the message box, and after submitting a code, grep of the logs, the database and the conversation finds no code; given a wrong code, then `attemptsLeft` decreases; given the gate's limit, then further attempts are refused.
+- AC-C-19. Given an approval with zero open tabs (`chatPresence` 0), then the same card with the same code is also sent to WhatsApp; given 60 s with a tab open and no decision, then the same; given the owner approves on WhatsApp first, then the chat card becomes resolved with `via: whatsapp`; given `approvalFallbackSec` null, then nothing is sent to WhatsApp.
+- AC-C-20. Given the same `clientId` posted twice, then there is one message and one turn.
+- AC-C-21. Given a turn running, when Stop is pressed, then the turn is cancelled as `/cancel` does and `turn.failed` has `reason: cancelled`.
+- AC-C-22. Given a slow SSE client with more than 1 MB pending, then it is disconnected and resumes by id without loss; given an idle connection, then a heartbeat comment arrives every 25 s.
+- AC-C-23. Given the panel restarting in the middle of a turn, then the turn finishes in the assistant and the screen resumes from the journal; given the assistant restarting, then the screen shows "no connection" and recovers.
+- AC-C-24. Given the agent token or a request without the cookie or with a foreign `Origin` on a write, then every chat route refuses it.
+- AC-C-25. Given a subject open on screen, then a sent message carries its `subjectId` and the assistant turn receives it as context; given the label removed, then none is sent.
+- AC-C-26. Given a tool running, then `tool.started` and `tool.finished` carry a readable label and a duration and never arguments or results.
+- AC-C-27. Given the viewport of a Pixel 7, then the sheet opens, closes by dragging down and by the back button, the button badge counts pending approvals, scroll sticks to the end and shows "↓ N novas" when scrolled up, and the draft survives closing the sheet. (browser)
+- AC-C-28. Given Chrome Android going to the background, then on return the screen reconnects at once. (manual, on a phone)
+
+### 6.3 Phase 5
+
+- AC-C-29. Given a 5 MB PDF sent, then the assistant reads it on demand through the media reader and the turn is treated as having read third-party text.
+- AC-C-30. Given an executable renamed to `.pdf`, then the upload is refused with `unsupported_type`; given a PNG renamed `.pdf`, then it is stored as an image with the cleaned name.
+- AC-C-31. Given a photo above `maxImageMb`, then `file_too_large`; given a document at `maxDocumentMb` plus one byte, then `file_too_large`.
+- AC-C-32. Given a recorded audio, then it is transcribed by the same path as WhatsApp voice notes, the request text is the transcript and `message.updated` carries it.
+- AC-C-33. Given an answer containing `<script>`, an `onerror` image, a `javascript:` link, an `iframe` and a list of known XSS payloads, then nothing executes, raw HTML is shown as text or dropped, and the links are filtered to https, http and mailto; given an external image, then it does not load.
+- AC-C-34. Given a code block, then it has syntax highlighting and a working copy button; given a wide table, then it scrolls inside the bubble.
+- AC-C-35. Given the main application response, then it carries the Content-Security-Policy of section 3.1, and the view frame keeps its own.
+- AC-C-36. Given the assistant publishes a view during a turn, then the chat shows an "Abrir relatório" card that opens the isolated frame.
+- AC-C-37. Given `wa_chat_send_file` with a file in the outbox, then a file card with name, size and download appears; given a path outside the outbox, or a call from a WhatsApp turn, then it is refused.
+- AC-C-38. Given the same PDF sent twice, then exactly one file exists in the store and two index rows reference it.
+- AC-C-39. Given a WhatsApp image cited in the chat, then it is served from the media folder and no copy is created.
+- AC-C-40. Given a download link, then it works within 5 minutes, is refused after (`link_expired`), refused for another file or conversation (`invalid_signature`), and every download response has `Content-Disposition: attachment` and `nosniff`.
+- AC-C-41. Given the store at its quota, then a new upload is refused with `quota_exceeded`, nothing is deleted, and at 80% a `files_quota_warning` notice is raised; given the cleanup route with `dryRun`, then it lists what would go and removes nothing.
+- AC-C-42. Given the files folder, then the folder mode is 0700, files 0600, and a file name with `../` or odd characters is never used as a path.
+- AC-C-43. Given a restore where a hash is missing, then the file is marked unavailable and the conversation still loads.
+- AC-C-44. Given a drag of 60 px to the right on an assistant message, then the quote bar appears and the device vibrates once; given a drag more vertical than horizontal, then the list only scrolls; given a touch starting within 24 px of the left edge, then nothing is quoted. (unit tests of the gesture recognizer for direction, threshold, resistance, edge zone and single vibration, plus the browser test with touch emulation)
+- AC-C-45. Given a drag released before 56 px, then the bubble returns in 150 ms with no effect, and with reduced motion without animation.
+- AC-C-46. Given a message sent with a quote, then the assistant turn receives the quoted excerpt and the message id in the quote block, and tapping the quote in the bubble scrolls to and highlights the original, loading the surrounding page when needed.
+- AC-C-47. Given a quote of a message of another conversation, then the server refuses it with `reply_other_conversation`.
+- AC-C-48. Given a quoted original that no longer exists, then the stored excerpt stays visible with the unavailable mark and is not clickable.
+- AC-C-49. Given only the keyboard, then the owner can quote, copy as text and as Markdown, and pin; given a fourth pin, then `too_many_pins`.
+- AC-C-50. Given a quoted file, then the prompt carries its name and id; given an approval or a gate card, then no Reply action exists.
+- AC-C-51. Given the owner on desktop, then the options menu shows Responder, Copiar texto, Copiar como Markdown, Baixar anexo only when there is one, Fixar no topo, and Ver no assunto only when the message made an event; the quoted bubble button is named "Ir para a mensagem citada". (browser)
+
+### 6.4 Phase 6
+
+- AC-C-52. Given a conversation of 41 turns (fake Claude, `rotateAfterTurns` 40), then the session rotates, a summary is stored and shown in the menu, a request made in turn 5 is still remembered in turn 42 through the summary, and the chat shows the "Conversa resumida" line.
+- AC-C-53. Given the context usage reported above the configured percentage at the end of a turn, then the next turn is preceded by the summarizing turn and a new session; given the usage not reported, then no rotation by this trigger occurs.
+- AC-C-54. Given a conversation with a secret-looking string and a document read from a third party, then the summary contains neither (redaction and trusted-only input), and the summarizing turn runs with no tools.
+- AC-C-55. Given the owner edits the summary, then the next session receives the edited text and `summary_edited` is true; given the owner deletes it, then the next rotation starts without one.
+- AC-C-56. Given a rotation, then the new session receives the configured number of literal recent messages, the directive memory, the topics and the panel state; directives never depend on the summary.
+- AC-C-57. Given the screen after a rotation, then the whole conversation is still shown, infinite scroll loads older pages of 50, and search finds a message from before the rotation and opens it in context.
+- AC-C-58. Given `assistant.continuity.inWhatsapp` true, then a WhatsApp rotation also produces a summary, the 24-hour window is still delivered and no existing behavior is removed; given false, then the WhatsApp behavior is exactly as before.
+- AC-C-59. Given each setting of section 5, then values outside the range are rejected, the direction of change is classified as listed, and loosening ones need the authenticator code.
+
+### 6.5 Contract and packages
+
+- AC-C-60. Given the contracts package, then every chat schema (events, messages, FileRef, RPC inputs and outputs, settings) round-trips in tests, a JSON snapshot fails on an incompatible change, and the panel and the assistant import the same schemas.
+- AC-C-61. Given the root architecture test, then the rules between packages hold (the assistant never imports the panel; the panel imports only the contracts; the contracts import only zod).
+
+## 7. Definitions added by this specification
+
+The earlier design left these open; this specification fixes them so that the implementation slices share one contract: the exact panel routes under `/api/chat/*` and their bodies; the daemon RPC method names and the `/stream/*` routes; the SSE envelope and the extra types `message.updated`, `message.pinned`, `message.unpinned`, `summary.updated`; the `assistant.delta` offset semantics and the snapshot id rule; the error codes; the `chatPresence` mechanism for the WhatsApp fallback; the message and card shapes and `FileRef`; the table names of the web channel; the file kinds, allowed types and the signed-link rules; the `wa_chat_send_file` tool; the CSP; the settings keys and ranges of phases 4 to 6 (the document limit is capped at 64 MB, the size ceiling of the assistant, and the quota default is 5 GB with a warning at 80%).
