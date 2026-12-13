@@ -12,6 +12,7 @@
  * and turning it on is done from the terminal, with the authenticator code, so the propose route must refuse it.
  */
 import { z } from "zod";
+import { CHAT_LIMITS } from "../chat/constants.js";
 
 export const SettingOwner = { Assistant: "assistant", Panel: "panel" } as const;
 export type SettingOwner = (typeof SettingOwner)[keyof typeof SettingOwner];
@@ -275,7 +276,7 @@ export const SETTINGS_REGISTRY: readonly SettingEntry[] = [
     section: SettingSection.Conversation,
     unit: SettingUnit.Characters,
     min: 1000,
-    max: 8000,
+    max: CHAT_LIMITS.summaryMax,
     default: 3000,
     offAllowed: false,
     applies: SettingApplies.NextRotation,

@@ -1,6 +1,7 @@
 /** Chat routes (spec 2.1). Owner cookie only: the guard refuses the agent token, and a write also needs the Origin. */
 
 import {
+  CHAT_FILE_HARD_MAX_BYTES,
   CHAT_ROUTES,
   chatApprovalDecisionBodySchema,
   chatFileDownloadQuerySchema,
@@ -27,8 +28,12 @@ const HTTP_CREATED = 201;
 /** The owner cookie, or a link token the assistant checks (a download opened by a link has no cookie). */
 const OWNER_OR_LINK = { config: { access: ["owner", "link"] as const } };
 
-/** The most of an upload the panel reads after it already refused it; a body that goes on past it is cut. */
-const MAX_DISCARD_BYTES = 80 * 1024 * 1024;
+const MULTIPART_FRAMING_ALLOWANCE_BYTES = 16 * 1024 * 1024;
+/**
+ * The most of an upload the panel reads after it already refused it; a body that goes on past it is cut. It is the
+ * largest file the assistant accepts (`CHAT_FILE_HARD_MAX_BYTES`) plus room for the multipart framing around it.
+ */
+const MAX_DISCARD_BYTES = CHAT_FILE_HARD_MAX_BYTES + MULTIPART_FRAMING_ALLOWANCE_BYTES;
 
 export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   app.post(CHAT_ROUTES.messagesPost.path, OWNER_ONLY, async (request, reply) => {

@@ -14,12 +14,14 @@
  * Nothing here reads the text of a message to decide anything: events are forwarded as they are.
  */
 import {
+  CHAT_CONNECTION_EVENT_TYPE,
   CHAT_STREAM,
   CHAT_UNSTORED_EVENT_TYPES,
   type ChatConnectionEvent,
   ChatConnectionReason,
   type ChatEvent,
   ChatEventType,
+  WEB_CONVERSATION_ID,
 } from "@wa-agent/contracts";
 import type {
   ChatDaemonPort,
@@ -67,6 +69,14 @@ interface RunningTurn {
 }
 
 const UNSTORED = new Set<string>(CHAT_UNSTORED_EVENT_TYPES);
+
+/** Defaults of the pauses of the relay (each can be changed through its options). */
+const DEFAULT_RETRY_BASE_MS = 1000;
+const DEFAULT_RETRY_MAX_MS = 30_000;
+/** How long to wait before looking again at an assistant whose web channel is off. */
+const DEFAULT_DISABLED_RETRY_MS = 60_000;
+/** The longest the journal of a long-absent browser is waited for. */
+const DEFAULT_JOURNAL_WAIT_MS = 10_000;
 
 function isStored(event: ChatEvent): boolean {
   return !UNSTORED.has(event.type);
@@ -124,10 +134,10 @@ class Relay implements ChatRelay {
     this.timers = options.timers;
     this.now = options.now ?? Date.now;
     this.ringSize = options.ringSize ?? CHAT_STREAM.relayRingSize;
-    this.retryBaseMs = options.retryBaseMs ?? 1000;
-    this.retryMaxMs = options.retryMaxMs ?? 30_000;
-    this.disabledRetryMs = options.disabledRetryMs ?? 60_000;
-    this.journalWaitMs = options.journalWaitMs ?? 10_000;
+    this.retryBaseMs = options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
+    this.retryMaxMs = options.retryMaxMs ?? DEFAULT_RETRY_MAX_MS;
+    this.disabledRetryMs = options.disabledRetryMs ?? DEFAULT_DISABLED_RETRY_MS;
+    this.journalWaitMs = options.journalWaitMs ?? DEFAULT_JOURNAL_WAIT_MS;
     this.presenceDebounceMs = options.presenceDebounceMs ?? CHAT_STREAM.presenceDebounceMs;
     this.presenceRefreshMs = options.presenceRefreshMs ?? CHAT_STREAM.presenceRefreshMs;
   }
@@ -211,7 +221,7 @@ class Relay implements ChatRelay {
       type: ChatEventType.AssistantSnapshot,
       id: this.lastId ?? 0,
       at: this.now(),
-      conversationId: "web",
+      conversationId: WEB_CONVERSATION_ID,
       turnId: turn.turnId,
       text: turn.text,
     };
@@ -309,7 +319,7 @@ class Relay implements ChatRelay {
   private connectionMessage(): ChatRelayMessage {
     const state = this.connection ?? { connected: false, reason: ChatConnectionReason.Unavailable };
     const connection: ChatConnectionEvent = {
-      type: "chat.connection",
+      type: CHAT_CONNECTION_EVENT_TYPE,
       at: this.now(),
       connected: state.connected,
       reason: state.connected ? null : state.reason,

@@ -4,6 +4,7 @@
  * serves; the tolerant shapes the assistant uses to read the panel are in `api.ts`.
  */
 import { z } from "zod";
+import { CHAT_LIMITS } from "../chat/constants.js";
 
 /** Size limits of the panel contract (the panel refuses anything larger). */
 export const PANEL_LIMITS = {
@@ -18,8 +19,8 @@ export const PANEL_LIMITS = {
   viewTitle: 200,
   viewBody: 500_000,
   outgoingText: 4000,
-  /** Pending items one message can reference. */
-  pendingRefs: 5,
+  /** Pending items one message can reference (the chat's own limit, one number for one rule). */
+  pendingRefs: CHAT_LIMITS.pendingRefsMax,
   /** Links from messages to one pending item that are kept (`linkedOutgoingIds`); past it the oldest are dropped. */
   pendingLinkedOutgoing: 200,
   /** Entries of the history the panel hands over with a pending item (events, owner messages and changes together). */

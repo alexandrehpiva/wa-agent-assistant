@@ -77,8 +77,9 @@ export const CHAT_CONNECTION_REASONS = Object.values(ChatConnectionReason) as [
  * assistant's chat stream. It carries no `id` (the SSE frame has no `id:` line), so it never moves the resume point.
  * `reason` is `null` while connected.
  */
+export const CHAT_CONNECTION_EVENT_TYPE = "chat.connection";
 export const chatConnectionEventSchema = z.object({
-  type: z.literal("chat.connection"),
+  type: z.literal(CHAT_CONNECTION_EVENT_TYPE),
   at: epochMsSchema,
   connected: z.boolean(),
   reason: z.enum(CHAT_CONNECTION_REASONS).nullable(),
