@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending` (default: all).                                                                                                        |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `chat` (default: all).                                                                                                  |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -52,6 +52,19 @@ and keeps the isolated panel up until Ctrl+C.
    and a tap chooses; sending hands the assistant a labelled block with the item, stores the reference and the item
    shows "Ligada a 1 mensagem sua". The open list and the chips are swept like every other state (44 px, contrast,
    fit).
+
+5. `chat` (Pixel 7 by touch, plus desktop and dark): a second isolated panel connected to the fake assistant of the
+   chat (`tests/helpers/chat-fake-assistant.ts`, a real daemon protocol on a temporary socket). Checks: without a chat
+   channel there is no floating button, and none when the assistant turns the channel off; the button is 56 px at the
+   bottom right and rises above the message box without covering it; the sheet opens, sends, shows the live text with
+   its line breaks, a tool step and the final message, and announces the end of the answer once; an approval waits in
+   the tray at the top and the button decides it; the authenticator code goes in a numeric one-time-code field outside
+   the message box, a wrong code leaves the field empty and a right one closes the card, and no code is left in the page
+   or the browser storage; Parar cancels; pulling the header down (real touch events) and the system back button close
+   the sheet, the draft and the conversation stay, focus returns to the button; scrolled up, news are counted in
+   "↓ N novas" and the button goes to the end; the button pulses while a turn runs and does not with reduced motion;
+   the desktop side panel is 420 px, does not cover the list and Esc closes it. The states are swept like every other
+   (44 px, contrast, fit) in light and dark.
 
 The last lines print how many targets and text blocks the sweeps looked at, so a sweep that sees nothing cannot pass
 unnoticed.

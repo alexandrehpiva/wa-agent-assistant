@@ -19,6 +19,7 @@ import {
   type ChatStateOutput,
   chatEventSchema,
   chatMessageSchema,
+  type PendingGate,
 } from "@wa-agent/contracts";
 
 export const VALID_GATE_CODE = "246810";
@@ -72,6 +73,8 @@ export class FakeChatAssistant {
   readonly presence: number[] = [];
   readonly approvals = new Map<string, "pending" | "approved" | "rejected">();
   gate = { id: "gate-1", attemptsLeft: 3 };
+  /** The code request the state reports while it waits (set by a test that asks for a code). */
+  pendingGate: PendingGate | null = null;
   /** A scripted refusal for every call of a method, until it is removed. */
   readonly refusals = new Map<string, Refusal>();
   /** The turn running now (the snapshot a new stream gets). */
@@ -205,6 +208,29 @@ export class FakeChatAssistant {
     return message;
   }
 
+  /** A message of the assistant: kept in the history and published, as the daemon does when it answers. */
+  say(text: string, options: { turnId?: string | null; cards?: ChatMessage["cards"] } = {}): ChatMessage {
+    const seq = this.messages.length + 1;
+    const message = chatMessageSchema.parse({
+      id: `msg-${seq}`,
+      seq,
+      role: "assistant",
+      text,
+      replyTo: null,
+      pinnedAt: null,
+      subjectId: null,
+      clientId: null,
+      turnId: options.turnId ?? null,
+      cards: options.cards ?? [],
+      attachments: [],
+      pendingRefs: [],
+      at: NOW + seq,
+    });
+    this.messages.push(message);
+    this.publish({ type: "assistant.message", turnId: message.turnId ?? "turn-0", message });
+    return message;
+  }
+
   /** The `chatState` answer the fake gives. */
   state(): ChatStateOutput {
     const pending = [...this.approvals.entries()].filter(([, state]) => state === "pending");
@@ -221,7 +247,7 @@ export class FakeChatAssistant {
         expiresAt: NOW + 600_000,
         messageId: "msg-1",
       })),
-      pendingGate: null,
+      pendingGate: this.pendingGate,
       contextPercent: null,
       summary: null,
       resetAt: null,
@@ -391,6 +417,7 @@ export class FakeChatAssistant {
       };
     }
     if (input.code === VALID_GATE_CODE) {
+      this.pendingGate = null;
       this.publish({ type: "gate.resolved", gateId: input.gateId, result: "accepted" });
       return { data: { result: "accepted", attemptsLeft: this.gate.attemptsLeft } };
     }
