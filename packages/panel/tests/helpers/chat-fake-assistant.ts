@@ -126,6 +126,8 @@ export class FakeChatAssistant {
   /** False answers every call and the stream with `channel_disabled`. */
   enabled = true;
   readonly calls: RecordedCall[] = [];
+  /** A misbehaving assistant: serves any file inline when asked (the panel must not trust it). */
+  inlineAnything = false;
   readonly streamRequests: RecordedStream[] = [];
   readonly journal: ChatEvent[] = [];
   readonly messages: ChatMessage[] = [];
@@ -484,7 +486,7 @@ export class FakeChatAssistant {
     const headers: Record<string, string> = {
       "content-type": held.ref.mime,
       "accept-ranges": "bytes",
-      "content-disposition": `${url.searchParams.get("inline") === "1" && held.ref.kind === "audio" ? "inline" : "attachment"}; filename="${held.ref.name}"`,
+      "content-disposition": `${url.searchParams.get("inline") === "1" && (this.inlineAnything || held.ref.kind === "audio") ? "inline" : "attachment"}; filename="${held.ref.name}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
     };

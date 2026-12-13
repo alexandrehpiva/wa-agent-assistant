@@ -247,6 +247,34 @@ describe("the download (AC-C-33, 34)", () => {
     expect(response.rawPayload.length).toBe(209);
   });
 
+  it("Given inline=1 on audio, Then it plays inline; on anything else, even when the assistant says inline, Then it stays an attachment (the panel imposes it)", async () => {
+    const audio = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(60, 1)]);
+    const audioId = (
+      (await upload([{ field: "file", filename: "note.ogg", content: audio }])).json() as {
+        file: { id: string };
+      }
+    ).file.id;
+    const docId = await stored(pdf(50));
+
+    const player = await server.asOwner({ method: "GET", url: `/api/chat/files/${audioId}?inline=1` });
+    expect(player.headers["content-disposition"]).toMatch(/^inline;/);
+    // Without the flag the same audio is a download.
+    const plain = await server.asOwner({ method: "GET", url: `/api/chat/files/${audioId}` });
+    expect(plain.headers["content-disposition"]).toMatch(/^attachment;/);
+
+    // An assistant that serves a PDF inline when asked is not believed.
+    fake.inlineAnything = true;
+    const forced = await server.asOwner({ method: "GET", url: `/api/chat/files/${docId}?inline=1` });
+    expect(forced.statusCode).toBe(200);
+    expect(forced.headers["content-disposition"]).toMatch(/^attachment;/);
+    expect(forced.headers["x-content-type-options"]).toBe("nosniff");
+    // And the same through a link, which is the way a browser without the cookie reaches a file.
+    const link = await server.asOwner({ method: "GET", url: `/api/chat/files/${docId}/link` });
+    const { url } = link.json() as { url: string };
+    const viaLink = await server.anonymous({ method: "GET", url: `${url}&inline=1` });
+    expect(viaLink.headers["content-disposition"]).toMatch(/^attachment;/);
+  });
+
   it("Given a Range, When the owner opens the file, Then 206 with Content-Range, and an impossible range is 416", async () => {
     const id = await stored(Buffer.from("%PDF-0123456789"));
 

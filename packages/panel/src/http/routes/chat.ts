@@ -17,6 +17,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ActionError, type ChatActions } from "../../actions/index.js";
+import { withSafeDisposition } from "../file-disposition.js";
 import { boundaryOf, fileNameOf, MultipartError, MultipartReader, streamedBody } from "../multipart.js";
 
 const OWNER_ONLY = { config: { access: ["owner"] as const } };
@@ -132,8 +133,11 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
       ...(query.inline === "1" ? { inline: true } : {}),
     });
     reply.code(download.status);
-    for (const [name, value] of Object.entries(download.headers)) reply.header(name, value);
-    // Whatever the assistant said, the panel never lets a file be rendered: an attachment, never sniffed.
+    for (const [name, value] of Object.entries(withSafeDisposition(download.headers, query.inline === "1"))) {
+      reply.header(name, value);
+    }
+    // Whatever the assistant said, only audio the player asked for inline is rendered; the rest is an attachment (see
+    // `withSafeDisposition`), and nothing is ever sniffed.
     reply.header("x-content-type-options", "nosniff");
     reply.header("cache-control", "no-store");
     request.raw.once("close", () => download.body.destroy());
