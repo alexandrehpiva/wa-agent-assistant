@@ -22,19 +22,19 @@ The panel is a local web application that organises the traffic of the owner's s
 
 ## Modules and allowed imports
 
-| Module       | Role                                                                                   | May import                               |
-| ------------ | -------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `contracts`  | Domain types, zod schemas, ports, API contract, in-process change bus                  | nothing inside `src`                     |
-| `config`     | State directory, `config.json`, tokens, environment (the only reader of `process.env`) | `contracts`                              |
-| `daemon`     | `DaemonPort` over HTTP on the daemon's unix socket                                     | `contracts`                              |
-| `classifier` | `ClassifierPort` running the model CLI without tools                                   | `contracts`                              |
-| `ingest`     | Follows the self chat, batches, classifies, applies results to the repositories        | `contracts`                              |
-| `store`      | MongoDB implementation of `Repositories`, indexes                                      | `contracts`                              |
-| `actions`    | Use cases shared by the HTTP layer                                                     | `contracts`                              |
-| `http`       | Fastify server, auth, routes, SSE, static web assets                                   | `contracts`, `actions`                   |
-| `cli`        | `wa-panel` commands                                                                    | `contracts`, `config`, `main`            |
-| `main`       | Composition root: builds the real implementations and wires them                       | everything                               |
-| `web/`       | Browser UI                                                                             | `src/contracts` (types and schemas only) |
+| Module       | Role                                                                                                      | May import                               |
+| ------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `contracts`  | Domain types, zod schemas, ports (and the errors of the daemon port), API contract, in-process change bus | nothing inside `src`                     |
+| `config`     | State directory, `config.json`, tokens, environment (the only reader of `process.env`)                    | `contracts`                              |
+| `daemon`     | `DaemonPort` over HTTP on the daemon's unix socket                                                        | `contracts`                              |
+| `classifier` | `ClassifierPort` running the model CLI without tools                                                      | `contracts`                              |
+| `ingest`     | Follows the self chat, batches, classifies, applies results to the repositories                           | `contracts`                              |
+| `store`      | MongoDB implementation of `Repositories`, indexes                                                         | `contracts`                              |
+| `actions`    | Use cases shared by the HTTP layer                                                                        | `contracts`                              |
+| `http`       | Fastify server, auth, routes, SSE, static web assets                                                      | `contracts`, `actions`                   |
+| `cli`        | `wa-panel` commands                                                                                       | `contracts`, `config`, `main`            |
+| `main`       | Composition root: builds the real implementations and wires them                                          | everything                               |
+| `web/`       | Browser UI                                                                                                | `src/contracts` (types and schemas only) |
 
 `tests/architecture/boundaries.test.ts` enforces the table; `pnpm cycles` forbids import cycles.
 
@@ -49,13 +49,21 @@ The panel is a local web application that organises the traffic of the owner's s
 
 ## Storage (MongoDB database `wa_panel`)
 
-| Collection     | Content                            | Main indexes                                                                                             |
-| -------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `subjects`     | `Subject`                          | `{ state: 1, lastActivityAt: -1 }`                                                                       |
-| `events`       | `PanelEvent`                       | `{ subjectId: 1, at: -1 }`, `{ "pending.status": 1, at: -1 }`, unique sparse `{ "source.messageId": 1 }` |
-| `views`        | `View`                             | `{ subjectId: 1, updatedAt: -1 }`                                                                        |
-| `outgoing`     | `Outgoing`                         | `{ createdAt: -1 }`                                                                                      |
-| `ingest_state` | single document `_id: "self_chat"` |                                                                                                          |
+| Collection         | Content                                                                                                                            | Main indexes                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `subjects`         | `Subject`                                                                                                                          | `{ state: 1, lastActivityAt: -1 }`                                                                       |
+| `events`           | `PanelEvent`                                                                                                                       | `{ subjectId: 1, at: -1 }`, `{ "pending.status": 1, at: -1 }`, unique sparse `{ "source.messageId": 1 }` |
+| `views`            | `View`                                                                                                                             | `{ subjectId: 1, updatedAt: -1 }`                                                                        |
+| `outgoing`         | `Outgoing`                                                                                                                         | `{ createdAt: -1 }`                                                                                      |
+| `ingest_state`     | single document `_id: "self_chat"`                                                                                                 |                                                                                                          |
+| `settings`         | single document `_id: "panel"`: `version` and the panel keys that differ from their default                                        | none beyond `_id`                                                                                        |
+| `settings_changes` | one row per change to a panel setting or to the assistant's configuration: `at`, `scope`, `key`, `from`, `to`, `confirmedWithCode` | `{ at: -1 }`, `{ scope: 1, at: -1 }`                                                                     |
+
+## Settings
+
+The Settings area (`/api/settings*`, owner only) shows and adjusts two kinds of values. The assistant's limits live in the assistant: the panel reads them with `assistantConfigGet`, sends a change with `assistantConfigPropose` and, for what loosens a limit, the authenticator code with `assistantConfigConfirm`, always as the command-line actor. The assistant alone decides what loosens a limit and keeps the gate; the panel only forwards, translates the refusals (`gate_denied` with `details.attemptsLeft`, `confirmation_expired`, `rate_limited`, `version_conflict`) and writes the history. The code passes through one request body to the assistant and is never stored, logged, put in an error or returned.
+
+The panel's own keys (`panel.organizeStepsPerHour`, `panel.undoToastSeconds`) live in the `settings` collection with a version that writes check (`SettingsRepository.apply` replaces the document only while the stored version is the one read). `SettingsRepository` also implements `PanelSettingsReader`, the port the engine reads (`organizeStepsPerHour()`); a key that was never saved reads as the registry default. What each key is (range, unit, when it applies, direction rule) comes from `SETTINGS_REGISTRY` in `@wa-agent/contracts`; the screen shows only the keys the registry has.
 
 ## Remote access
 

@@ -3,6 +3,15 @@
  * `DaemonPort`; the AI classifier implements `ClassifierPort`. Tests use fakes of these ports; production wires the
  * real implementations in `src/main`.
  */
+import type {
+  AccountUsageOutput,
+  AssistantConfigConfirmOutput,
+  AssistantConfigGetOutput,
+  AssistantConfigProposeInput,
+  AssistantConfigProposeOutput,
+  ReadOnlySetting,
+  SettingChangeRecord,
+} from "@wa-agent/contracts";
 import { z } from "zod";
 import {
   type Actor,
@@ -45,8 +54,29 @@ export interface AskResult {
   runId: string | null;
 }
 
+/** The approved assistant configuration as the Settings screen reads it, with what the screen shows but never edits. */
+export interface AssistantConfigSnapshot extends AssistantConfigGetOutput {
+  readOnly: ReadOnlySetting[];
+}
+
+/**
+ * The configuration calls of the daemon (actor `cli`, the only actor the assistant accepts for them). `code` of
+ * `assistantConfigConfirm` goes straight to the assistant's gate: it is never stored, logged or returned.
+ */
+export interface SettingsDaemonPort {
+  assistantConfigGet(): Promise<AssistantConfigSnapshot>;
+  assistantConfigPropose(input: AssistantConfigProposeInput): Promise<AssistantConfigProposeOutput>;
+  assistantConfigConfirm(input: {
+    confirmationId: string;
+    code: string;
+  }): Promise<AssistantConfigConfirmOutput>;
+  assistantConfigCancel(input: { confirmationId: string }): Promise<{ cancelled: boolean }>;
+  /** Plan usage of the accounts; `available` is false when the assistant has no account manager. */
+  accountUsage(): Promise<AccountUsageOutput>;
+}
+
 /** Everything the panel needs from the assistant's daemon (unix socket RPC, actor `cli`). */
-export interface DaemonPort {
+export interface DaemonPort extends SettingsDaemonPort {
   status(): Promise<DaemonStatus>;
   /** Long-poll for self-chat messages after `sinceSeq` (own messages included). */
   waitSelfChat(input: { selfChat: string; sinceSeq: number; timeoutMs: number; limit: number }): Promise<{
@@ -250,7 +280,46 @@ export interface IngestStateRepository {
   save(patch: Partial<IngestState>): Promise<IngestState>;
 }
 
+/** The panel's own settings, with the version the Settings routes check (`0` until the first change). */
+export interface PanelSettingsSnapshot {
+  version: number;
+  /** Only keys that differ from the default; a key that is absent is at its default. */
+  values: Record<string, number | null>;
+}
+
+/** What the engine reads from the panel settings. Defaults come from the registry, so the answer is always a number. */
+export interface PanelSettingsReader {
+  /** Steps per hour the assistant and sessions may take in the organization (S-09); 0 means proposals only. */
+  organizeStepsPerHour(): Promise<number>;
+  /** Seconds the undo notice stays on screen. */
+  undoToastSeconds(): Promise<number>;
+}
+
+export interface SettingsRepository extends PanelSettingsReader {
+  read(): Promise<PanelSettingsSnapshot>;
+  /**
+   * Writes the new values and bumps the version only when the stored version is still `expectedVersion`, and records
+   * one history row per change. Returns the new version, or `null` when the version moved meanwhile.
+   */
+  apply(
+    expectedVersion: number,
+    values: Record<string, number | null>,
+    records: SettingRecordInput[],
+  ): Promise<number | null>;
+  /** Records history rows of changes made elsewhere (the assistant's configuration). */
+  record(records: SettingRecordInput[]): Promise<void>;
+  history(query: {
+    scope?: SettingChangeRecord["scope"];
+    limit: number;
+    before?: number;
+  }): Promise<SettingChangeRecord[]>;
+}
+
+/** A history row to insert; the id and the time are given by the repository. */
+export type SettingRecordInput = Omit<SettingChangeRecord, "id" | "at">;
+
 export interface Repositories {
+  settings: SettingsRepository;
   subjects: SubjectRepository;
   events: EventRepository;
   views: ViewRepository;

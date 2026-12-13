@@ -236,6 +236,26 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
       },
     },
     ingest: ingestRepo,
+    settings: {
+      async read() {
+        return { version: 0, values: {} };
+      },
+      async apply() {
+        throw new Error("settings are not used by the ingestion tests");
+      },
+      async record() {
+        throw new Error("settings are not used by the ingestion tests");
+      },
+      async history() {
+        return [];
+      },
+      async organizeStepsPerHour() {
+        throw new Error("settings are not used by the ingestion tests");
+      },
+      async undoToastSeconds() {
+        throw new Error("settings are not used by the ingestion tests");
+      },
+    },
     allSubjects: () => [...subjects.values()],
     allEvents: () => [...events.values()],
     insertCalls: () => insertCalls,

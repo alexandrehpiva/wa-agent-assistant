@@ -20,7 +20,7 @@ export async function buildStack(database: TestDatabase, language = "pt-BR"): Pr
   let current = 1_000_000;
   const now = () => current++;
   const repos = await createMongoRepositories(database.db, { now });
-  const daemon = new FakeDaemon();
+  const daemon = new FakeDaemon(now);
   const bus = createChangeBus();
   const changes: Change[] = [];
   bus.subscribe((change) => changes.push(change));

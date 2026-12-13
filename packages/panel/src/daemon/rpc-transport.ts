@@ -13,7 +13,11 @@ const envelopeSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), data: z.unknown() }),
   z.object({
     ok: z.literal(false),
-    error: z.object({ code: z.string(), message: z.string() }),
+    error: z.object({
+      code: z.string(),
+      message: z.string(),
+      details: z.record(z.string(), z.unknown()).optional(),
+    }),
   }),
 ]);
 
@@ -95,7 +99,11 @@ export async function callRpc(call: RpcCall): Promise<unknown> {
     throw new DaemonRpcError(BAD_RESPONSE_CODE, `${call.method} answered with an unknown envelope`);
   }
   if (!envelope.data.ok) {
-    throw new DaemonRpcError(envelope.data.error.code, envelope.data.error.message);
+    throw new DaemonRpcError(
+      envelope.data.error.code,
+      envelope.data.error.message,
+      envelope.data.error.details,
+    );
   }
   return envelope.data.data;
 }

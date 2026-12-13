@@ -31,6 +31,8 @@ export const COLLECTIONS = {
   views: "views",
   outgoing: "outgoing",
   ingestState: "ingest_state",
+  settings: "settings",
+  settingsChanges: "settings_changes",
 } as const;
 
 export function newId(): string {

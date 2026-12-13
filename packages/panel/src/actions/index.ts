@@ -1,3 +1,11 @@
+import type {
+  AssistantConfigConfirmOutput,
+  AssistantConfigProposeInput,
+  AssistantConfigProposeOutput,
+  SettingChangeRecord,
+  SettingsPanelPatchBody,
+  SettingsResponse,
+} from "@wa-agent/contracts";
 import type { AskResponse, HealthResponse, MessageView } from "../contracts/api.js";
 import type { Actor, PanelEvent, Subject, SubjectState, View } from "../contracts/domain.js";
 import type { EventQuery } from "../contracts/ports.js";
@@ -9,12 +17,22 @@ import { listEvents, moveEvent } from "./events.js";
 import { health } from "./health.js";
 import { messageOf } from "./messages.js";
 import { reopenPending, resolvePending } from "./pending.js";
+import {
+  cancelAssistantSettings,
+  confirmAssistantSettings,
+  getSettings,
+  patchAssistantSettings,
+  patchPanelSettings,
+  type SettingsHistoryQuery,
+  settingsHistory,
+} from "./settings.js";
 import { getSubject, listSubjects, updateSubject } from "./subjects.js";
 import { createView, getView, listViews, updateView, type ViewBody, type ViewUpdate } from "./views.js";
 
 export type { AgentEventBody } from "./agent.js";
 export type { ActionDeps } from "./context.js";
 export { ActionError } from "./errors.js";
+export type { SettingsHistoryQuery } from "./settings.js";
 export type { ViewBody, ViewUpdate } from "./views.js";
 
 /** The use cases the HTTP layer calls. Each write publishes its change on the bus. */
@@ -37,6 +55,16 @@ export interface Actions {
     by: Extract<Actor, "owner" | "agent">,
   ): Promise<{ view: View; event: PanelEvent }>;
   updateView(id: string, patch: ViewUpdate): Promise<View>;
+  getSettings(): Promise<SettingsResponse>;
+  patchAssistantSettings(body: AssistantConfigProposeInput): Promise<AssistantConfigProposeOutput>;
+  /** The code goes to the assistant's gate and is not kept anywhere. */
+  confirmAssistantSettings(body: {
+    confirmationId: string;
+    code: string;
+  }): Promise<AssistantConfigConfirmOutput>;
+  cancelAssistantSettings(body: { confirmationId: string }): Promise<{ cancelled: boolean }>;
+  patchPanelSettings(body: SettingsPanelPatchBody): Promise<{ applied: string[]; version: number }>;
+  settingsHistory(query: SettingsHistoryQuery): Promise<{ changes: SettingChangeRecord[] }>;
 }
 
 export function createActions(deps: ActionDeps): Actions {
@@ -64,5 +92,11 @@ export function createActions(deps: ActionDeps): Actions {
     getView: (id) => getView(context, id),
     createView: (body, by) => createView(context, body, by),
     updateView: (id, patch) => updateView(context, id, patch),
+    getSettings: () => getSettings(context),
+    patchAssistantSettings: (body) => patchAssistantSettings(context, body),
+    confirmAssistantSettings: (body) => confirmAssistantSettings(context, body),
+    cancelAssistantSettings: (body) => cancelAssistantSettings(context, body),
+    patchPanelSettings: (body) => patchPanelSettings(context, body),
+    settingsHistory: (query) => settingsHistory(context, query),
   };
 }

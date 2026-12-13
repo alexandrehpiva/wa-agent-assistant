@@ -4,8 +4,13 @@ import { ZodError } from "zod";
 import { ActionError } from "../actions/index.js";
 import type { ApiError, ApiErrorCode } from "../contracts/api.js";
 
-export function sendError(reply: FastifyReply, code: ApiErrorCode, message: string): FastifyReply {
-  const body: ApiError = { error: { code, message } };
+export function sendError(
+  reply: FastifyReply,
+  code: ApiErrorCode,
+  message: string,
+  details?: Readonly<Record<string, unknown>>,
+): FastifyReply {
+  const body: ApiError = { error: { code, message, ...(details === undefined ? {} : { details }) } };
   return reply.status(PANEL_ERROR_STATUS[code]).send(body);
 }
 
@@ -16,7 +21,7 @@ function describeZod(error: ZodError): string {
 
 export function registerErrorHandling(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => {
-    if (error instanceof ActionError) return sendError(reply, error.code, error.message);
+    if (error instanceof ActionError) return sendError(reply, error.code, error.message, error.details);
     if (error instanceof ZodError) return sendError(reply, "invalid_input", describeZod(error));
     if (error.name === "NotFoundError") return sendError(reply, "not_found", "Not found");
     const status = (error as FastifyError).statusCode;
