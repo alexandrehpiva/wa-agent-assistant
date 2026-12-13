@@ -199,3 +199,26 @@ CREATE TABLE IF NOT EXISTS secret_scrubs (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_secret_scrubs_state ON secret_scrubs (state, next_attempt_at);
 `;
+
+/**
+ * Schema version 8 (additive): `ephemeral_secrets`, the ledger of messages the daemon sent WITHOUT redaction to the
+ * owner's own chat (a one-time login link) and must delete for everyone at `expires_at`. It stores ONLY ids,
+ * times and state: never text. The inbound path drops any event for these ids before it writes anything, so the
+ * text is not kept in `messages` either. `state`: `pending` (to delete or retry), `deleted`, `failed` (attempts
+ * exhausted; `owner_notified` says whether the owner was told).
+ */
+export const SCHEMA_V8 = `
+CREATE TABLE IF NOT EXISTS ephemeral_secrets (
+  chat_jid TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  session_id TEXT,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER,
+  owner_notified INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (chat_jid, message_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_ephemeral_secrets_state ON ephemeral_secrets (state, expires_at);
+`;
