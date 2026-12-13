@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema } from "./constants.js";
+import { chatEventSchema } from "./events.js";
 import { chatMessageSchema, fileRefSchema } from "./messages.js";
 import {
   CHAT_APPROVAL_DECISIONS,
@@ -56,6 +57,37 @@ export const CHAT_ROUTES = {
 
 /** Names of the two kinds of event on `/api/stream`. `change` is the one of the subjects panel and has no id. */
 export const STREAM_EVENT_NAMES = { Change: "change", Chat: "chat" } as const;
+
+/**
+ * Why the panel has no live link to the assistant's chat: the assistant did not answer, or its web channel is off
+ * (`assistant.webChannel.enabled`).
+ */
+export const ChatConnectionReason = {
+  Unavailable: "unavailable",
+  ChannelDisabled: "channel_disabled",
+} as const;
+export type ChatConnectionReason = (typeof ChatConnectionReason)[keyof typeof ChatConnectionReason];
+export const CHAT_CONNECTION_REASONS = Object.values(ChatConnectionReason) as [
+  ChatConnectionReason,
+  ...ChatConnectionReason[],
+];
+
+/**
+ * The only `chat` event that does not come from the assistant: the panel says whether it has the live link to the
+ * assistant's chat stream. It carries no `id` (the SSE frame has no `id:` line), so it never moves the resume point.
+ * `reason` is `null` while connected.
+ */
+export const chatConnectionEventSchema = z.object({
+  type: z.literal("chat.connection"),
+  at: epochMsSchema,
+  connected: z.boolean(),
+  reason: z.enum(CHAT_CONNECTION_REASONS).nullable(),
+});
+export type ChatConnectionEvent = z.infer<typeof chatConnectionEventSchema>;
+
+/** The `data` of an SSE `chat` event as the browser reads it: an assistant event or the panel's connection event. */
+export const chatSseDataSchema = z.union([chatEventSchema, chatConnectionEventSchema]);
+export type ChatSseData = z.infer<typeof chatSseDataSchema>;
 
 /* ---------- bodies, queries and answers ---------- */
 

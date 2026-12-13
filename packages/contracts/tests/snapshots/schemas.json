@@ -1240,6 +1240,9 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200
+                },
+                "titleVerified": {
+                  "type": "boolean"
                 }
               },
               "required": ["eventId", "title"]
@@ -8224,6 +8227,36 @@
     },
     "required": ["commands"]
   },
+  "chatConnectionEventSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "chat.connection"
+      },
+      "at": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "connected": {
+        "type": "boolean"
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": ["unavailable", "channel_disabled"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["type", "at", "connected", "reason"]
+  },
   "chatEventSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "oneOf": [
@@ -8590,6 +8623,9 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    },
+                    "titleVerified": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["eventId", "title"]
@@ -9402,6 +9438,9 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    },
+                    "titleVerified": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["eventId", "title"]
@@ -10970,6 +11009,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "titleVerified": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["eventId", "title"]
@@ -11605,6 +11647,9 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "titleVerified": {
+              "type": "boolean"
             }
           },
           "required": ["eventId", "title"]
@@ -11679,6 +11724,9 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "titleVerified": {
+              "type": "boolean"
             }
           },
           "required": ["eventId", "title"]
@@ -12026,6 +12074,9 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200
+                },
+                "titleVerified": {
+                  "type": "boolean"
                 }
               },
               "required": ["eventId", "title"]
@@ -12418,6 +12469,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "titleVerified": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["eventId", "title"]
@@ -12498,6 +12552,9 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 200
+      },
+      "titleVerified": {
+        "type": "boolean"
       }
     },
     "required": ["eventId", "title"]
@@ -12518,6 +12575,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "titleVerified": {
+          "type": "boolean"
         }
       },
       "required": ["eventId", "title"]
@@ -12916,6 +12976,9 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            },
+            "titleVerified": {
+              "type": "boolean"
             }
           },
           "required": ["eventId", "title"]
@@ -13263,6 +13326,9 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200
+                },
+                "titleVerified": {
+                  "type": "boolean"
                 }
               },
               "required": ["eventId", "title"]
@@ -13295,6 +13361,1845 @@
       }
     },
     "required": ["message", "duplicate"]
+  },
+  "chatSseDataSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+      {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "message.accepted"
+              },
+              "message": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": ["owner", "assistant", "system"]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "excerpt": {
+                            "type": "string",
+                            "maxLength": 300
+                          }
+                        },
+                        "required": ["id", "excerpt"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pinnedAt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "subjectId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "clientId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "turnId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "approval"
+                            },
+                            "approvalId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "summary": {
+                              "type": "string"
+                            },
+                            "destination": {
+                              "type": ["string", "null"]
+                            },
+                            "expiresAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["pending", "approved", "rejected", "expired"]
+                            },
+                            "via": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["web", "whatsapp"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "approvalId",
+                            "summary",
+                            "destination",
+                            "expiresAt",
+                            "state",
+                            "via"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "gate"
+                            },
+                            "gateId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "attemptsLeft": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "expiresAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["pending", "accepted", "rejected", "expired"]
+                            }
+                          },
+                          "required": ["kind", "gateId", "reason", "attemptsLeft", "expiresAt", "state"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "view"
+                            },
+                            "viewId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": ["kind", "viewId", "title"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "file"
+                            },
+                            "file": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "hash": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{64}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 255
+                                },
+                                "mime": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 255
+                                },
+                                "size": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["image", "document", "audio", "other"]
+                                },
+                                "origin": {
+                                  "type": "string",
+                                  "enum": ["owner", "assistant", "whatsapp"]
+                                },
+                                "available": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "hash",
+                                "name",
+                                "mime",
+                                "size",
+                                "kind",
+                                "origin",
+                                "available"
+                              ]
+                            }
+                          },
+                          "required": ["kind", "file"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "notice"
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["kind", "code", "text"]
+                        }
+                      ]
+                    }
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "hash": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "mime": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "size": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["image", "document", "audio", "other"]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": ["owner", "assistant", "whatsapp"]
+                        },
+                        "available": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
+                    }
+                  },
+                  "pendingRefs": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "eventId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "titleVerified": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["eventId", "title"]
+                    }
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "seq",
+                  "role",
+                  "text",
+                  "replyTo",
+                  "pinnedAt",
+                  "subjectId",
+                  "clientId",
+                  "turnId",
+                  "cards",
+                  "attachments",
+                  "pendingRefs",
+                  "at"
+                ]
+              },
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "message", "clientId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "message.updated"
+              },
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "fields": {
+                "type": "object",
+                "properties": {
+                  "transcript": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "approval"
+                            },
+                            "approvalId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "summary": {
+                              "type": "string"
+                            },
+                            "destination": {
+                              "type": ["string", "null"]
+                            },
+                            "expiresAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["pending", "approved", "rejected", "expired"]
+                            },
+                            "via": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["web", "whatsapp"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "approvalId",
+                            "summary",
+                            "destination",
+                            "expiresAt",
+                            "state",
+                            "via"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "gate"
+                            },
+                            "gateId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "attemptsLeft": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "expiresAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["pending", "accepted", "rejected", "expired"]
+                            }
+                          },
+                          "required": ["kind", "gateId", "reason", "attemptsLeft", "expiresAt", "state"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "view"
+                            },
+                            "viewId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": ["kind", "viewId", "title"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "file"
+                            },
+                            "file": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "hash": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{64}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 255
+                                },
+                                "mime": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 255
+                                },
+                                "size": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["image", "document", "audio", "other"]
+                                },
+                                "origin": {
+                                  "type": "string",
+                                  "enum": ["owner", "assistant", "whatsapp"]
+                                },
+                                "available": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "hash",
+                                "name",
+                                "mime",
+                                "size",
+                                "kind",
+                                "origin",
+                                "available"
+                              ]
+                            }
+                          },
+                          "required": ["kind", "file"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "notice"
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["kind", "code", "text"]
+                        }
+                      ]
+                    }
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "hash": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "mime": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "size": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["image", "document", "audio", "other"]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": ["owner", "assistant", "whatsapp"]
+                        },
+                        "available": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
+                    }
+                  }
+                }
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "messageId", "fields"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "turn.queued"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "position"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "turn.started"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "assistant.delta"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "offset", "text"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "assistant.snapshot"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "text"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "assistant.message"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "message": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": ["owner", "assistant", "system"]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "excerpt": {
+                            "type": "string",
+                            "maxLength": 300
+                          }
+                        },
+                        "required": ["id", "excerpt"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pinnedAt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "subjectId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "clientId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "turnId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "approval"
+                            },
+                            "approvalId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "summary": {
+                              "type": "string"
+                            },
+                            "destination": {
+                              "type": ["string", "null"]
+                            },
+                            "expiresAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["pending", "approved", "rejected", "expired"]
+                            },
+                            "via": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["web", "whatsapp"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "approvalId",
+                            "summary",
+                            "destination",
+                            "expiresAt",
+                            "state",
+                            "via"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "gate"
+                            },
+                            "gateId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "attemptsLeft": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "expiresAt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": ["pending", "accepted", "rejected", "expired"]
+                            }
+                          },
+                          "required": ["kind", "gateId", "reason", "attemptsLeft", "expiresAt", "state"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "view"
+                            },
+                            "viewId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": ["kind", "viewId", "title"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "file"
+                            },
+                            "file": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "hash": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{64}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 255
+                                },
+                                "mime": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 255
+                                },
+                                "size": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["image", "document", "audio", "other"]
+                                },
+                                "origin": {
+                                  "type": "string",
+                                  "enum": ["owner", "assistant", "whatsapp"]
+                                },
+                                "available": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "hash",
+                                "name",
+                                "mime",
+                                "size",
+                                "kind",
+                                "origin",
+                                "available"
+                              ]
+                            }
+                          },
+                          "required": ["kind", "file"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "notice"
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["kind", "code", "text"]
+                        }
+                      ]
+                    }
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "hash": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "mime": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        },
+                        "size": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": ["image", "document", "audio", "other"]
+                        },
+                        "origin": {
+                          "type": "string",
+                          "enum": ["owner", "assistant", "whatsapp"]
+                        },
+                        "available": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
+                    }
+                  },
+                  "pendingRefs": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "eventId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "titleVerified": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["eventId", "title"]
+                    }
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "seq",
+                  "role",
+                  "text",
+                  "replyTo",
+                  "pinnedAt",
+                  "subjectId",
+                  "clientId",
+                  "turnId",
+                  "cards",
+                  "attachments",
+                  "pendingRefs",
+                  "at"
+                ]
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "message"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "tool.started"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "toolCallId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "tool": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "toolCallId", "tool", "label"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "tool.finished"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "toolCallId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "toolCallId", "ok", "durationMs"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "approval.requested"
+              },
+              "approvalId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "summary": {
+                "type": "string"
+              },
+              "destination": {
+                "type": ["string", "null"]
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "id",
+              "at",
+              "conversationId",
+              "type",
+              "approvalId",
+              "summary",
+              "destination",
+              "expiresAt",
+              "messageId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "approval.resolved"
+              },
+              "approvalId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "decision": {
+                "type": "string",
+                "enum": ["approved", "rejected", "expired"]
+              },
+              "via": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["web", "whatsapp"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "approvalId", "decision", "via"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "gate.requested"
+              },
+              "gateId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "attemptsLeft": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "at",
+              "conversationId",
+              "type",
+              "gateId",
+              "reason",
+              "attemptsLeft",
+              "expiresAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "gate.resolved"
+              },
+              "gateId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "result": {
+                "type": "string",
+                "enum": ["accepted", "rejected", "expired"]
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "gateId", "result"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "file.ready"
+              },
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "file": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "hash": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "mime": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["image", "document", "audio", "other"]
+                  },
+                  "origin": {
+                    "type": "string",
+                    "enum": ["owner", "assistant", "whatsapp"]
+                  },
+                  "available": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "messageId", "file"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "notice"
+              },
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "code", "text"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "turn.finished"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "durationMs"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "turn.failed"
+              },
+              "turnId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["cancelled", "timeout", "limit", "error"]
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "turnId", "reason"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "context.rotated"
+              },
+              "summaryAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "summaryAt"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "message.pinned"
+              },
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "messageId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "message.unpinned"
+              },
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "messageId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
+                "const": "summary.updated"
+              }
+            },
+            "required": ["id", "at", "conversationId", "type"]
+          }
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "chat.connection"
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["unavailable", "channel_disabled"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["type", "at", "connected", "reason"]
+      }
+    ]
   },
   "chatStateInputSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -14060,6 +15965,9 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    },
+                    "titleVerified": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["eventId", "title"]
@@ -14872,6 +16780,9 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    },
+                    "titleVerified": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["eventId", "title"]
@@ -18629,6 +20540,9 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200
+                },
+                "titleVerified": {
+                  "type": "boolean"
                 }
               },
               "required": ["eventId", "title"]
