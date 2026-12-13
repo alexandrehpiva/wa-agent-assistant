@@ -64,7 +64,7 @@ interface Scenario1 {
   duplicate: string;
 }
 
-/** "Production tickets" (in "Atlas project", session infra-atlas) and "Production change window" (2 events, 1 pending). */
+/** "Production tickets" (in "Atlas project", session infra-atlas) and "Production tickets window" (2 events, 1 pending). */
 async function scenario1World(
   sizes: { ticketEvents: number; ticketPending: number } = { ticketEvents: 14, ticketPending: 2 },
 ): Promise<Scenario1> {
@@ -81,7 +81,7 @@ async function scenario1World(
     if (i < sizes.ticketPending) await world.pendingEvent(tickets.id, T0 + i * MINUTE, `Ticket ${i + 1}`);
     else await world.event(tickets.id, T0 + i * MINUTE, { summary: `Ticket note ${i + 1}` });
   }
-  const duplicate = await world.subject("Production change window");
+  const duplicate = await world.subject("Production tickets window");
   await world.step("subject_edit", {
     subjectId: duplicate.id,
     field: "status",
@@ -102,7 +102,9 @@ async function scenario1World(
 async function mergeTurn(tools: ModelTools, from: string, into: string): Promise<string> {
   const fromId = await subjectIdByTitle(tools, from);
   const intoId = await subjectIdByTitle(tools, into);
-  await tools.call("wa_panel_find_similar", { subjectId: fromId });
+  const similar = await tools.call("wa_panel_find_similar", { subjectId: fromId });
+  // AC-O-39: a clear duplicate shows up as a candidate of the similarity signal, so the model does not have to guess.
+  expect((similar.candidates as Json[]).map((candidate) => candidate.subjectId)).toContain(intoId);
   const compare = await tools.call("wa_panel_compare", { subjectIdA: fromId, subjectIdB: intoId });
   const events = await tools.call("wa_panel_events", { subjectId: fromId, limit: 50 });
   const eventIds = (events.events as Json[]).map((event) => event.id as string);
@@ -148,7 +150,7 @@ describe("scenario 1, clear duplicate", () => {
     // Given
     const w = await scenario1World();
     const baseline = await scenario.changeCount();
-    script((tools) => mergeTurn(tools, "Production change window", "Production tickets"));
+    script((tools) => mergeTurn(tools, "Production tickets window", "Production tickets"));
 
     // When
     await ownerAsks("join the two production subjects");
@@ -209,7 +211,7 @@ describe("scenario 1, clear duplicate", () => {
     const w = await scenario1World();
     await scenario.server.actions.updateSubject(w.tickets, { locked: true });
     const baseline = await scenario.changeCount();
-    script((tools) => mergeTurn(tools, "Production change window", "Production tickets"));
+    script((tools) => mergeTurn(tools, "Production tickets window", "Production tickets"));
 
     // When
     await ownerAsks("join the two production subjects");
@@ -395,7 +397,7 @@ describe("the message to the owner", () => {
     async (sizes) => {
       // Given: the same story with different sizes, so a message that is a fixed text cannot pass
       const w = await scenario1World(sizes);
-      script((tools) => mergeTurn(tools, "Production change window", "Production tickets"));
+      script((tools) => mergeTurn(tools, "Production tickets window", "Production tickets"));
 
       // When
       await ownerAsks("join the two production subjects");
@@ -406,7 +408,7 @@ describe("the message to the owner", () => {
       const redirected = totalsOf(applied, w.duplicate);
       const message = lastReply();
       expect(message).toContain('"Production tickets"');
-      expect(message).toContain('"Production change window"');
+      expect(message).toContain('"Production tickets window"');
       expect(message).toContain(`${totals.eventCount} events`);
       expect(message).toContain(`${totals.openPendingCount} open pending items`);
       expect(totals.eventCount).toBe(sizes.ticketEvents + 2);
