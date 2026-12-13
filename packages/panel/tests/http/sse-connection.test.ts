@@ -21,12 +21,13 @@ function stalledSink() {
   return new Writable({ highWaterMark: 16, write: () => undefined });
 }
 
-function open(sink: Writable, timers: ManualTimers, ceilingBytes = 1_048_576) {
+function open(sink: Writable, timers: ManualTimers, ceilingBytes = 1_048_576, resumeAllowanceBytes?: number) {
   let closed = 0;
   const connection = new SseConnection(sink, {
     timers,
     heartbeatMs: 25_000,
     ceilingBytes,
+    ...(resumeAllowanceBytes === undefined ? {} : { resumeAllowanceBytes }),
     retryMs: 3000,
     onClose: () => {
       closed += 1;
@@ -131,6 +132,44 @@ describe("SseConnection back pressure (AC-C-22)", () => {
     connection.send({ event: "chat", id: 13, data: { big } });
     expect(connection.closed).toBe(true);
     expect(closes()).toBe(1);
+  });
+
+  it("Given a backlog bigger than the resume allowance, When it is written before settling, Then the client is cut instead of growing without limit", () => {
+    // Given a stalled client, a 1 KB ceiling and a 2 KB allowance for the backlog
+    const sink = stalledSink();
+    const { connection, closes } = open(sink, new ManualTimers(), 1024, 2048);
+    const big = "x".repeat(400);
+    // When the backlog goes past ceiling plus allowance before settle() was ever called
+    for (let id = 1; id <= 12 && !connection.closed; id += 1)
+      connection.send({ event: "chat", id, data: { big } });
+    // Then it is cut: before settling there is a limit too
+    expect(connection.closed).toBe(true);
+    expect(closes()).toBe(1);
+  });
+
+  it("Given a client that drained its backlog, When it later falls behind, Then it is held to the ceiling, not to the ceiling plus the old backlog", () => {
+    // Given a sink whose unread bytes the test controls, and a backlog of about 3 KB written while resuming
+    let unread = 0;
+    const sink = new Writable({ write: () => undefined });
+    Object.defineProperty(sink, "writableLength", { get: () => unread, configurable: true });
+    const realWrite = sink.write.bind(sink);
+    sink.write = ((chunk: string | Buffer) => {
+      unread += Buffer.byteLength(chunk);
+      return realWrite(chunk);
+    }) as typeof sink.write;
+    const { connection } = open(sink, new ManualTimers(), 1024, 8192);
+    const big = "x".repeat(400);
+    for (let id = 1; id <= 7; id += 1) connection.send({ event: "chat", id, data: { big } });
+    expect(connection.closed).toBe(false);
+    connection.settle();
+    // When the client reads everything, the slack is gone, and 1.5 KB then piles up
+    unread = 0;
+    connection.send({ event: "chat", id: 8, data: { big } });
+    expect(connection.closed).toBe(false);
+    connection.send({ event: "chat", id: 9, data: { big } });
+    connection.send({ event: "chat", id: 10, data: { big } });
+    // Then it is cut by the ceiling alone (it used to be allowed the old 3 KB of backlog on top)
+    expect(connection.closed).toBe(true);
   });
 
   it("Given a client that reads, When much more than the ceiling has gone through, Then it stays connected", () => {

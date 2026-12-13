@@ -66,6 +66,8 @@ export const CHAT_STREAM = {
   deltaBatchMs: 80,
   /** A browser connection with more than this pending is disconnected and resumes by id. */
   pendingCeilingBytes: 1_048_576,
+  /** Extra bytes a connection may hold unread while the backlog of its resume is written (a healthy client is not cut for it). */
+  sseResumeAllowanceBytes: 8_388_608,
   /** Events the panel relay keeps to serve a reconnection without asking the assistant. */
   relayRingSize: 1000,
   /** Days the assistant keeps structural events in the journal. */

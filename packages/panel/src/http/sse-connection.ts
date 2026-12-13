@@ -4,6 +4,7 @@
  * memory grow, and the browser reconnects with its last event id and gets what it missed.
  */
 import type { Writable } from "node:stream";
+import { CHAT_STREAM } from "@wa-agent/contracts";
 import type { TimerHandle, Timers } from "../contracts/chat.js";
 
 export interface SseConnectionOptions {
@@ -12,6 +13,8 @@ export interface SseConnectionOptions {
   heartbeatMs: number;
   /** Bytes allowed to wait unread before the connection is cut. */
   ceilingBytes: number;
+  /** Extra bytes allowed unread while the backlog of a resume is written; it never grows once the backlog is done. */
+  resumeAllowanceBytes?: number;
   /** `retry:` the browser waits before it reconnects, in ms. */
   retryMs: number;
   /** Called once when the connection ends, whatever the reason. */
@@ -29,10 +32,13 @@ export class SseConnection {
   private readonly heartbeat: TimerHandle;
   private ended = false;
   /**
-   * Bytes allowed to stay unread on top of the ceiling. Until `settle()` there is no limit: a browser that resumes is
-   * sent what it missed in one go, which can exceed the ceiling while it is perfectly healthy.
+   * Bytes allowed to stay unread on top of the ceiling: a browser that resumes is sent what it missed in one go, which
+   * can exceed the ceiling while it is perfectly healthy, so the backlog gets a bounded slack from the first byte. The
+   * slack only ever shrinks: once the backlog is written (`settle()`) it follows the unread bytes down as they drain,
+   * so a client that falls behind later is held to the ceiling, not to the ceiling plus the old backlog.
    */
-  private allowance = Number.POSITIVE_INFINITY;
+  private allowance: number;
+  private settled = false;
 
   constructor(
     private readonly raw: Writable,
@@ -40,6 +46,7 @@ export class SseConnection {
   ) {
     raw.on("error", () => this.close());
     raw.on("close", () => this.close());
+    this.allowance = options.resumeAllowanceBytes ?? CHAT_STREAM.sseResumeAllowanceBytes;
     this.write(`retry: ${options.retryMs}\n: connected\n\n`);
     this.heartbeat = options.timers.setInterval(() => this.comment("ping"), options.heartbeatMs);
   }
@@ -58,11 +65,12 @@ export class SseConnection {
   }
 
   /**
-   * The backlog of a resume has been written: from now on the ceiling counts what piles up beyond what is still
-   * waiting from the backlog, so a slow client is cut but a big resume is not.
+   * The backlog of a resume has been written: from now on the slack is what is still waiting from the backlog, and it
+   * shrinks as that drains, so a slow client is cut but a big resume is not.
    */
   settle(): void {
-    this.allowance = this.raw.writableLength;
+    this.settled = true;
+    this.allowance = Math.min(this.allowance, this.raw.writableLength);
   }
 
   /** Ends the connection; `cut` drops what is still unread instead of waiting for it to drain. */
@@ -77,6 +85,9 @@ export class SseConnection {
 
   private write(chunk: string): void {
     if (this.ended) return;
+    // What the backlog left unread can only have gone down since the last write: the slack follows it before the new
+    // bytes are added, so the new bytes count against the ceiling.
+    if (this.settled) this.allowance = Math.min(this.allowance, this.raw.writableLength);
     this.raw.write(chunk);
     if (this.raw.writableLength > this.options.ceilingBytes + this.allowance) this.close(true);
   }
