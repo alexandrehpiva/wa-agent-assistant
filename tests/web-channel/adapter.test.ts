@@ -352,6 +352,7 @@ describe("turn events", () => {
     adapter.onTurnEvent({ kind: "rotated", summaryAt: 5 });
     adapter.onTurnEvent({ kind: "notice", code: "paused", text: "Paused." });
     expect(seen.lines).toMatchObject([
+      { type: "summary.updated" },
       { type: "context.rotated", summaryAt: 5 },
       { type: "notice", code: "paused", text: "Paused." },
     ]);

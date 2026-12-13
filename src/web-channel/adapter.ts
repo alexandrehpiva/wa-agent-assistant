@@ -13,6 +13,7 @@ import {
   type ChatCard,
   ChatCardKind,
   type ChatMessage,
+  ChatNoticeCode,
   ChatRole,
   type FileRef,
   type QuotedText,
@@ -213,10 +214,43 @@ export class WebChannelAdapter implements ChannelAdapter {
     return this.rotatedEvents;
   }
 
+  /**
+   * The session was replaced. The line the owner sees at this point is stored as a quiet system message (so a reload
+   * shows it where it happened) and told live by `context.rotated`; both carry data only, the screen words the line.
+   * `summaryAt` is the time of the summary written at this rotation, or `null` when none was. A summary written now
+   * is also announced by `summary.updated`, ahead of the rotation, so a screen that reads the summary on the
+   * rotation already finds the new one.
+   */
   publishRotated(summaryAt: number | null): void {
     this.flush();
+    this.conversations.ensure(WEB_CONVERSATION_ID);
+    this.messages.insert(WEB_CONVERSATION_ID, {
+      role: ChatRole.System,
+      text: "",
+      replyTo: null,
+      subjectId: null,
+      clientId: null,
+      turnId: null,
+      cards: [
+        {
+          kind: ChatCardKind.Notice,
+          code: summaryAt === null ? ChatNoticeCode.ContextRotated : ChatNoticeCode.ContextSummarized,
+          text: "",
+        },
+      ],
+      attachments: [],
+      pendingRefs: [],
+      at: this.clock.now(),
+    });
+    if (summaryAt !== null) this.journal.publish({ type: "summary.updated" });
     this.journal.publish({ type: "context.rotated", summaryAt });
     this.rotatedEvents++;
+  }
+
+  /** The owner saved or deleted the summary: the screens read it again. */
+  publishSummaryUpdated(): void {
+    this.flush();
+    this.journal.publish({ type: "summary.updated" });
   }
 
   private handle(event: TurnEvent): void {

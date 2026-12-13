@@ -81,7 +81,7 @@ export interface WebTurnDeps {
   /** Where the attached files are kept (the turn reads photos from it and transcribes recordings from it). */
   files: FileStore | null;
   clock: Clock;
-  config: () => Pick<AssistantConfig, "webChannel" | "trigger">;
+  config: () => Pick<AssistantConfig, "webChannel" | "trigger" | "continuity">;
 }
 
 interface ApprovalRecord {
@@ -347,8 +347,13 @@ export class WebTurn implements ChatTurnPort {
   }
 
   setSummary(text: string): ChatSummary {
-    if (text.length > CHAT_LIMITS.summaryMax) {
-      throw new WaError("INVALID_INPUT", "The summary is too long.", { reason: ChatReason.InvalidInput });
+    // The owner's correction is bounded by the same setting that cuts the generated summary.
+    const limit = Math.min(CHAT_LIMITS.summaryMax, this.deps.config().continuity.maxSummaryChars);
+    if (text.trim() === "" || text.length > limit) {
+      throw new WaError("INVALID_INPUT", "The summary is empty or longer than the limit.", {
+        reason: ChatReason.InvalidInput,
+        limit,
+      });
     }
     const at = this.deps.clock.now();
     this.deps.conversations.ensure(WEB);

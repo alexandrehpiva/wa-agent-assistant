@@ -36,6 +36,8 @@ import {
   type ChatSendOutput,
   type ChatSendPendingRef,
   type ChatStateOutput,
+  type ChatSummaryOutput,
+  type ChatSummarySetInput,
   chatFileGetQuerySchema,
   chatFilePutOutputSchema,
   chatFilePutQuerySchema,
@@ -367,8 +369,31 @@ export class WebChannelService {
     const before = this.adapter.rotations;
     const { rotatedAt } = this.turns.newConversation();
     // The pipeline announces the rotation through the adapter; when it did not, the other tabs still need to know.
-    if (this.adapter.rotations === before) this.adapter.publishRotated(this.turns.summary()?.at ?? null);
+    if (this.adapter.rotations === before) this.adapter.publishRotated(null);
     return { rotatedAt };
+  }
+
+  // ---- summary --------------------------------------------------------------------------------------
+
+  summaryGet(): ChatSummaryOutput {
+    this.assertEnabled();
+    return { summary: this.turns.summary() };
+  }
+
+  /** The owner's correction: stored as written (the size limit is the setting's), marked as edited, told to the screens. */
+  summarySet(input: ChatSummarySetInput): ChatSummaryOutput {
+    this.assertEnabled();
+    const summary = this.turns.setSummary(input.text);
+    this.adapter.publishSummaryUpdated();
+    return { summary };
+  }
+
+  /** The next rotation then starts without this summary. */
+  summaryClear(): ChatSummaryOutput {
+    this.assertEnabled();
+    this.turns.clearSummary();
+    this.adapter.publishSummaryUpdated();
+    return { summary: null };
   }
 
   presence(input: ChatPresenceInput): Record<string, never> {
