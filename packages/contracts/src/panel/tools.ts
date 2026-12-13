@@ -363,6 +363,8 @@ export const proposalSchema = z.strictObject({
   createdAt: z.number().int(),
   decidedAt: z.number().int().nullable(),
   appliedBatchId: z.string().nullable(),
+  /** Indexes of the steps the owner unchecked when applying; absent until the proposal is applied. */
+  skippedSteps: z.array(z.number().int().min(0)).optional(),
 });
 export type Proposal = z.infer<typeof proposalSchema>;
 
