@@ -200,7 +200,10 @@ export const ChatNoticeCode = {
   Paused: "paused",
   PlanUsageHigh: "plan_usage_high",
   FilesQuotaWarning: "files_quota_warning",
+  /** The session was replaced and no summary was written at that point (`/new`, or the summarizing turn failed). */
   ContextRotated: "context_rotated",
+  /** The session was replaced and a new summary was written at that point (`at` of the message is the time). */
+  ContextSummarized: "context_summarized",
 } as const;
 export type ChatNoticeCode = (typeof ChatNoticeCode)[keyof typeof ChatNoticeCode];
 
