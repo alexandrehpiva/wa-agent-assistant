@@ -1,5 +1,6 @@
 import { batchResponseSchema, proposalSchema, proposalStaleDetailsSchema } from "@wa-agent/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { holdFirstThenRun } from "../helpers/organize-gate.js";
 import { createWorld, type World } from "../helpers/organize-world.js";
 import { buildTestServer, type TestServer } from "../helpers/server-http.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
@@ -115,16 +116,36 @@ describe("proposing (AC-O-44)", () => {
     expect(accepted.statusCode).toBe(200);
   });
 
-  it("Given 31 proposals sent at once, When they race, Then at most 30 are stored", async () => {
-    const responses = await Promise.all(
-      Array.from({ length: 33 }, (_, i) =>
-        propose([{ tool: "group_create", input: { title: `Pasta ${i}` } }]),
-      ),
+  it("Given 29 proposals waiting and the 30th held open, When a 31st starts meanwhile, Then the 30th is stored and the 31st is rate_limited (exactly 30 stored)", async () => {
+    for (let i = 0; i < 29; i += 1) {
+      await server.actions.propose(
+        {
+          title: `Pasta ${i}`,
+          explanation: "x",
+          steps: [{ tool: "group_create", input: { title: `P${i}` } }],
+        },
+        "assistant",
+      );
+    }
+    const input = (title: string) => ({
+      title,
+      explanation: "x",
+      steps: [{ tool: "group_create" as const, input: { title } }],
+    });
+
+    const race = await holdFirstThenRun(
+      server,
+      (actions) => actions.propose(input("Trigésima"), "assistant"),
+      (actions) => actions.propose(input("Trigésima primeira"), "assistant"),
     );
 
-    const stored = await server.actions.listProposals("pending");
-    expect(stored.length).toBeLessThanOrEqual(30);
-    expect(responses.filter((r) => r.statusCode === 200).length).toBe(stored.length);
+    expect(race.first.ok).toBe(true);
+    expect(race.second.ok).toBe(false);
+    expect(!race.second.ok && race.second.error).toMatchObject({
+      code: "rate_limited",
+      details: { limit: 30 },
+    });
+    expect((await server.actions.listProposals("pending")).length).toBe(30);
   });
 });
 
@@ -317,13 +338,19 @@ describe("applying (AC-O-45, AC-O-46)", () => {
     expect(await changeCount()).toBe(before);
   });
 
-  it("Given two applications at once, When they race, Then exactly one wins", async () => {
+  it("Given an application held open and a second one started meanwhile, When both finish, Then the first wins, the second is invalid_input and one batch was written", async () => {
     const { proposal } = (await propose([{ tool: "group_create", input: { title: "Obras" } }])).json();
 
-    const results = await Promise.all([apply(proposal.id), apply(proposal.id)]);
+    const race = await holdFirstThenRun(
+      server,
+      (actions) => actions.applyProposal(proposal.id, {}),
+      (actions) => actions.applyProposal(proposal.id, {}),
+    );
 
-    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400]);
+    expect(race.first.ok).toBe(true);
+    expect(!race.second.ok && race.second.error).toMatchObject({ code: "invalid_input" });
     expect((await server.actions.listGroups("active")).length).toBe(1);
+    expect(await changeCount()).toBe(1);
   });
 
   it("Given an unknown proposal, When applied, Then 404", async () => {

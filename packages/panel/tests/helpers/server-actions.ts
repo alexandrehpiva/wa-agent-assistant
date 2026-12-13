@@ -16,6 +16,8 @@ export interface TestStack {
   daemon: FakeDaemon;
   bus: ReturnType<typeof createChangeBus>;
   changes: Change[];
+  /** The clock the stack's actions use (a counter), so a second set of actions can share it. */
+  now(): number;
   setNow(value: number): void;
 }
 
@@ -49,6 +51,7 @@ export async function buildStack(database: TestDatabase, language = "pt-BR"): Pr
     daemon,
     bus,
     changes,
+    now,
     setNow: (value) => {
       current = value;
     },

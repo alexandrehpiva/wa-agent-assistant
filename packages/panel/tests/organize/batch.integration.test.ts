@@ -1,6 +1,7 @@
 import { type BatchBody, batchResponseSchema } from "@wa-agent/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { holdFirstThenRun } from "../helpers/organize-gate.js";
 import { createWorld, failureOf, type World } from "../helpers/organize-world.js";
 import { buildTestServer, type TestServer } from "../helpers/server-http.js";
 import { MONGO_START_TIMEOUT_MS, openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
@@ -51,7 +52,7 @@ const plan = (title: string): Steps => [
 ];
 
 describe("batch apply (AC-O-15)", () => {
-  it("Given a plan that creates a folder and a subject in it, When the assistant applies it, Then everything lands in one batch and the response matches the contract", async () => {
+  it("Given a plan that creates a folder and a subject in it, When the assistant applies it, Then everything lands in one batch and the response matches the contract (AC-O-17)", async () => {
     const response = await post({ steps: plan("Reforma da cozinha"), reason: REASON });
 
     expect(response.statusCode).toBe(200);
@@ -89,7 +90,7 @@ describe("batch apply (AC-O-15)", () => {
     expect(after.groups).toEqual(before.groups);
   });
 
-  it("Given a reference to an unknown alias, a duplicate alias and a ref to a step that makes nothing, Then each is a rule violation with its step index", async () => {
+  it("Given a reference to an unknown alias, a duplicate alias and a ref to a step that makes nothing, Then each is a rule violation with its step index (AC-O-17)", async () => {
     const subject = await world.subject("Reforma");
     const cases: [Steps, string, number][] = [
       [
@@ -324,58 +325,82 @@ describe("batch size and concurrency", () => {
     expect(new Set(body.steps.flatMap((step) => step.changeIds ?? [])).size).toBe(50);
   });
 
-  it("Given a batch and a single step racing for the same subject, When both run, Then both end well-formed and the rows agree with the title", async () => {
+  it("Given a batch held open and a single step started meanwhile on the same subject, When both finish, Then both applied one after the other with no lost update", async () => {
     server.limits.stepsPerHour = 100;
     const subject = await world.subject("Reforma");
 
-    const results = await Promise.allSettled([
-      post({
-        steps: [
-          { tool: "subject_rename", input: { subjectId: subject.id, title: "Do lote" } },
-          { tool: "subject_edit", input: { subjectId: subject.id, field: "status", value: "em andamento" } },
-        ],
-        reason: REASON,
-      }),
-      server.asAgent({
-        method: "POST",
-        url: "/api/organize/subject-rename",
-        headers: AS_ASSISTANT,
-        payload: { subjectId: subject.id, title: "Avulso", reason: REASON },
-      }),
-    ]);
+    const race = await holdFirstThenRun(
+      server,
+      (actions) =>
+        actions.organizeBatch(
+          {
+            steps: [
+              { tool: "subject_rename", input: { subjectId: subject.id, title: "Do lote" } },
+              {
+                tool: "subject_edit",
+                input: { subjectId: subject.id, field: "status", value: "em andamento" },
+              },
+            ],
+            reason: REASON,
+          },
+          "assistant",
+        ),
+      (actions) =>
+        actions.organizeStep(
+          "subject_rename",
+          { subjectId: subject.id, title: "Avulso", reason: REASON },
+          "assistant",
+        ),
+    );
 
-    for (const result of results) {
-      expect(result.status).toBe("fulfilled");
-      if (result.status === "fulfilled") expect([200, 409]).toContain(result.value.statusCode);
-    }
+    // The held batch commits first; the step that started while it was open had to wait and rebuild on its result.
+    expect(race.first.ok).toBe(true);
+    expect(race.second.ok).toBe(true);
+    expect(race.finishedAt.first).toBeLessThan(race.finishedAt.second);
     const final = await server.actions.getSubject(subject.id);
+    expect(final).toMatchObject({ title: "Avulso", status: "em andamento", version: 4 });
     const renames = (await server.actions.listChanges({ subjectId: subject.id, limit: 50 }))
       .filter((row) => row.op === "subject_rename")
       .sort((a, b) => a.at - b.at);
-    expect(renames.length).toBeGreaterThan(0);
-    expect(renames[renames.length - 1]?.after).toMatchObject({ title: final.title });
+    expect(renames.map((row) => row.after.title)).toEqual(["Do lote", "Avulso"]);
+    expect(renames[1]?.before.title).toBe("Do lote");
+    expect(renames[0]?.batchId).not.toBeNull();
+    expect(renames[1]?.batchId).toBeNull();
   });
 
-  it("Given two batches racing for the same subject, When both run, Then each is all-or-nothing and the history is consistent", async () => {
+  it("Given a batch held open and a second batch started meanwhile on the same subject, When both finish, Then both applied in order, each whole", async () => {
     server.limits.stepsPerHour = 100;
     const subject = await world.subject("Reforma");
-    const batch = (title: string) =>
-      post({
-        steps: [
-          { tool: "subject_rename", input: { subjectId: subject.id, title } },
-          { tool: "subject_edit", input: { subjectId: subject.id, field: "status", value: title } },
-        ],
-        reason: REASON,
-      });
+    const batch = (title: string) => (actions: TestServer["actions"]) =>
+      actions.organizeBatch(
+        {
+          steps: [
+            { tool: "subject_rename", input: { subjectId: subject.id, title } },
+            { tool: "subject_edit", input: { subjectId: subject.id, field: "status", value: title } },
+          ],
+          reason: REASON,
+        },
+        "assistant",
+      );
 
-    const [a, b] = await Promise.all([batch("Lote A"), batch("Lote B")]);
+    const race = await holdFirstThenRun(server, batch("Lote A"), batch("Lote B"));
 
-    expect([a.statusCode, b.statusCode].filter((code) => code === 200).length).toBeGreaterThanOrEqual(1);
+    expect(race.first.ok).toBe(true);
+    expect(race.second.ok).toBe(true);
+    expect(race.finishedAt.first).toBeLessThan(race.finishedAt.second);
     const final = await server.actions.getSubject(subject.id);
-    expect(final.title).toBe(final.status);
-    const rows = await server.actions.listChanges({ subjectId: subject.id, limit: 50 });
-    const batchIds = new Set(rows.filter((row) => row.batchId !== null).map((row) => row.batchId));
-    for (const id of batchIds) expect(rows.filter((row) => row.batchId === id)).toHaveLength(2);
+    expect(final).toMatchObject({ title: "Lote B", status: "Lote B", version: 5 });
+    const rows = (await server.actions.listChanges({ subjectId: subject.id, limit: 50 }))
+      .filter((row) => row.batchId !== null)
+      .sort((a, b) => a.at - b.at);
+    expect(rows.map((row) => [row.op, row.after.title ?? row.after.status])).toEqual([
+      ["subject_rename", "Lote A"],
+      ["subject_edit", "Lote A"],
+      ["subject_rename", "Lote B"],
+      ["subject_edit", "Lote B"],
+    ]);
+    expect(rows[2]?.before.title).toBe("Lote A");
+    expect(new Set(rows.map((row) => row.batchId)).size).toBe(2);
   });
 
   it("Given the same alias used by the owner route with a stale expectedVersion, When the step is refused, Then the batch writes nothing", async () => {
