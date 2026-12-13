@@ -16,6 +16,8 @@ export interface SessionPlan {
   /** `--resume` only after Claude has recorded at least one turn in this session. */
   resume: boolean;
   conversation: ConversationRecord;
+  /** A session that already had turns was replaced by a new one (a rotation rule applied); not the first start. */
+  rotated: boolean;
 }
 
 /** What a finished run says about the session it answered in. */
@@ -62,6 +64,7 @@ export class ConversationSessions {
       conversation.personaVersion !== this.deps.personaVersion() ||
       conversation.sessionTurns >= config.rotateAfterTurns ||
       now - lastActivity > config.rotateAfterIdleHours * 3_600_000;
+    const rotated = rotate && conversation.claudeSessionId !== null && conversation.sessionTurns > 0;
     if (rotate) {
       conversation = conversations.patch(conversationId, {
         claudeSessionId: randomUUID(),
@@ -76,6 +79,7 @@ export class ConversationSessions {
       sessionId: conversation.claudeSessionId ?? randomUUID(),
       resume: conversation.sessionTurns > 0,
       conversation,
+      rotated,
     };
   }
 

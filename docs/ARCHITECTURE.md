@@ -300,6 +300,16 @@ sequenceDiagram
 8. **Reply.** The final text is redacted, split, prefixed and sent to the self chat. Replies that cannot be delivered wait in memory for a short time and are retried when the connection returns.
 9. **Failure.** A run that never started is repeated once; a run that failed midway is retried once in a fresh process and told which side-effecting tools already ran; if that fails you get one notice. Cancel, pause and shutdown are never retried.
 
+#### The panel chat as a second way in (ADR 0005)
+
+A request typed in the panel chat is a turn of the same pipeline. The web channel module stores the message and calls `ChatTurnPort.submit`, which the agent implements in `src/agent/channels/web-turn.ts`; the daemon hands the module that port through a late binding, so the module never imports the agent.
+
+1. **Entry.** `submit` refuses what the chat can say no to (chat off, empty or oversized text, paused, usage limit, full queue) and otherwise enters a candidate with `source: "web"` through `ingest`: the same loop guard (only the duplicate and age checks apply, since there is no phone), commands, lone-code filter and queue as WhatsApp. A slash command also works while paused. The result is the turn id and how many turns are ahead (0 starts now, 1 means one is running). Sending the same message id again returns the same turn and never runs it twice.
+2. **Turn context.** The screen subject and the pending items the owner pointed at go into the prompt as labeled blocks, and a quoted message goes through the same quote block as on WhatsApp. A pending item whose title is not marked as verified is third-party text: the run is marked `unverified`.
+3. **Events.** The pipeline tells the web adapter what happens to the turn (`queued`, `started`, `delta`, `tool`, `approval`, `gate`, `finished`, `failed`, `rotated`). A tool event carries a readable label from a structural map of tool names, never arguments or results. WhatsApp ignores the events it has no use for.
+4. **Approvals.** The approval service stores a request of a chat run and shows it as a card with Approve and Reject buttons instead of sending the code. The button decides with the same checks as a typed code (deadline, run still active, once only); the decision never becomes text for the model. When no chat tab is open (or the tab stopped reporting for 90 s), or `assistant.webChannel.approvalFallbackSec` passes with no answer, the same card with the same code also goes to WhatsApp. The first answer wins and the other side shows how it ended. Wrong codes on that WhatsApp message count toward the same pause as today.
+5. **Authenticator code.** A code request opened while a chat turn runs also appears as a card. The code typed there is handed to the same gate (its attempt limits and lockout apply), is never logged, stored or sent to the model, and its outcome reaches the module that asked exactly as a code typed on WhatsApp does.
+
 ### 4. Notification: a session or local tool tells you something
 
 ```mermaid

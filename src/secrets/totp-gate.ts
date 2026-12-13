@@ -104,6 +104,14 @@ export interface PendingCodeRequest {
   validUntil: number;
 }
 
+/**
+ * What happens to the pending request, for a part that shows it somewhere else (the panel chat). Carries ids and
+ * deadlines only, never a code.
+ */
+export type GateRequestEvent =
+  | { phase: "opened"; id: string; validUntil: number }
+  | { phase: "closed"; id: string; reason: "accepted" | "cancelled" | "expired" | "superseded" };
+
 export type GateOutcome =
   | "accepted"
   | "wrong"
@@ -138,6 +146,7 @@ export interface TotpGateOptions {
 
 export class TotpGate {
   private pending: PendingCodeRequest | null = null;
+  private readonly observers = new Set<(event: GateRequestEvent) => void>();
   private readonly keychain: SeedKeychain;
   private readonly store: TotpStateStore;
   private readonly clock: () => number;
@@ -152,22 +161,47 @@ export class TotpGate {
 
   // --- pending request -------------------------------------------------------
 
+  /** Follows the opening and closing of the pending request. Returns what removes the listener. */
+  observe(listener: (event: GateRequestEvent) => void): () => void {
+    this.observers.add(listener);
+    return () => {
+      this.observers.delete(listener);
+    };
+  }
+
+  private notify(event: GateRequestEvent): void {
+    for (const listener of [...this.observers]) {
+      try {
+        listener(event);
+      } catch {
+        // A listener that fails must not change what the gate decides.
+      }
+    }
+  }
+
   /** Opens the request. At most one: a new one replaces the previous (returns the replaced id). */
   openRequest(request: PendingCodeRequest): { superseded: string | null } {
     const superseded = this.pending && this.pending.id !== request.id ? this.pending.id : null;
     this.pending = { ...request };
+    if (superseded !== null) this.notify({ phase: "closed", id: superseded, reason: "superseded" });
+    this.notify({ phase: "opened", id: request.id, validUntil: request.validUntil });
     return { superseded };
   }
 
   cancelRequest(id: string): boolean {
     if (this.pending?.id !== id) return false;
     this.pending = null;
+    this.notify({ phase: "closed", id, reason: "cancelled" });
     return true;
   }
 
   /** The pending request that is valid now, or `null` (an expired request is discarded). */
   pendingRequest(now: number = this.clock()): PendingCodeRequest | null {
-    if (this.pending && now >= this.pending.validUntil) this.pending = null;
+    if (this.pending && now >= this.pending.validUntil) {
+      const expired = this.pending.id;
+      this.pending = null;
+      this.notify({ phase: "closed", id: expired, reason: "expired" });
+    }
     return this.pending ? { ...this.pending } : null;
   }
 
@@ -203,7 +237,9 @@ export class TotpGate {
 
   /** `wa totp reset`: forgets the enrollment (the seed was already removed from the Keychain by the caller). */
   reset(): void {
+    const dropped = this.pending?.id ?? null;
     this.pending = null;
+    if (dropped !== null) this.notify({ phase: "closed", id: dropped, reason: "cancelled" });
     this.store.save({
       lastCounter: 0,
       failedCount: 0,
@@ -260,7 +296,10 @@ export class TotpGate {
       return { outcome: "no_request", requestId: input.proposalId };
     }
     const result = this.verify(input.code, input.at, request.id);
-    if (result.outcome === "accepted") this.pending = null;
+    if (result.outcome === "accepted") {
+      this.pending = null;
+      this.notify({ phase: "closed", id: request.id, reason: "accepted" });
+    }
     return result;
   }
 

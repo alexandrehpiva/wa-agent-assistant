@@ -239,6 +239,11 @@ export interface ClaudeRunRequest {
   limits: { wallClockMs: number; idleMs: number; maxTurns: number; maxBudgetUsd: number | null };
   /** For taint tracking, tool auditing and "still working". */
   onEvent?: (e: ClaudeEvent) => void;
+  /**
+   * Text the model wrote since the previous call, while it is still writing (partial messages). Only a runner that
+   * can read partial text calls it; without it the reply arrives whole in the result. Set by a channel that streams.
+   */
+  onTextDelta?: (text: string) => void;
   /** Called with the child's pid as soon as it is spawned (the per-session lock and cancellation follow that pid). */
   onSpawn?: (pid: number) => void;
   /** The `wa-notify` server of this run; goes into the 0600 `--mcp-config` as `wa-notify`. */
@@ -570,6 +575,39 @@ export interface ApprovalRecord {
   decidedByMessageId: string | null;
 }
 
+/**
+ * What an approval of a chat conversation (not the WhatsApp one) goes through: asked, then resolved. The chat shows the
+ * request as a card and answers it with a button; the service reports both ends here.
+ */
+export type ApprovalCardEvent =
+  | {
+      phase: "requested";
+      approvalId: string;
+      runId: string;
+      conversationId: ConversationId;
+      /** What will be done, as the daemon wrote it from the real input (redacted). */
+      summary: string;
+      /** Where the action goes (a person, a group), or `null` when it has no destination. */
+      destination: string | null;
+      expiresAt: number;
+    }
+  | {
+      phase: "resolved";
+      approvalId: string;
+      runId: string;
+      conversationId: ConversationId;
+      /** `expired` also covers a request that ended with no decision (cancelled, or its run ended). */
+      state: "approved" | "rejected" | "expired";
+      /** Where the owner decided; `null` when nobody did (it expired or was cancelled) or the owner's terminal did. */
+      via: "web" | "whatsapp" | null;
+    };
+
+/** How a decision by button ended. */
+export type ApprovalButtonResult =
+  | { outcome: "decided"; state: "approved" | "rejected" }
+  | { outcome: "not_found" }
+  | { outcome: "already_resolved"; state: "approved" | "rejected" | "expired" };
+
 export interface ApprovalService {
   /** Blocks until the decision or the expiry. */
   request(req: ApprovalRequest): Promise<ApprovalDecision>;
@@ -583,6 +621,19 @@ export interface ApprovalService {
   /** `/cancel`, `/pause`, end of the run. */
   cancelRun(runId: string, reason: string): void;
   listPending(): ApprovalRecord[];
+  /**
+   * Optional: the part that serves a chat conversation. A service without it asks every approval on WhatsApp.
+   * Subscribes to the requests and resolutions of approvals whose run belongs to a chat conversation; returns what removes it.
+   * While at least one subscriber exists, such a request goes to the chat and NOT to WhatsApp until `sendCardToWhatsApp`.
+   */
+  observeCards?(listener: (event: ApprovalCardEvent) => void): () => void;
+  /** Optional: the owner pressed Approve or Reject on the card of a chat approval. Never throws for a state it does not know. */
+  decideByButton?(input: { approvalId: string; approve: boolean }): ApprovalButtonResult;
+  /**
+   * Optional: sends the card of a chat approval to the owner's WhatsApp too, with the same code, so he can answer there.
+   * `false` when there was nothing to send (already decided or sent) or the send failed; the card stays answerable in the chat.
+   */
+  sendCardToWhatsApp?(approvalId: string): Promise<boolean>;
 }
 export type ApprovalMatch =
   | { matched: false }
