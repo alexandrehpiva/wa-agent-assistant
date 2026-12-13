@@ -728,6 +728,8 @@ export class AgentPipeline {
       personaVersion: () => personaVersionFor(),
       instructionsHash: (id) => deps.conversationInstructions?.(id)?.hash ?? null,
       contextTrigger: (id) => continuityApplies(id, deps.config().continuity),
+      lastActivityOverride: (id) =>
+        id === ChannelId.WhatsApp ? (deps.store.runs.list(1)[0]?.endedAt ?? null) : undefined,
       isTainted: (sessionId) => this.isSessionTainted(sessionId),
       onTaintedRotation: () =>
         deps.logger.info({ event: "main_conversation_rotated" }, "tainted main conversation rotated"),

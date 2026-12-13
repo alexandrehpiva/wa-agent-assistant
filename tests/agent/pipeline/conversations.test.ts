@@ -94,6 +94,35 @@ describe("one Claude session per conversation", () => {
     expect(requests[4]?.resume).toBe(true);
   });
 
+  it("Given a WhatsApp session whose last turn is older than the idle limit but a detached run ended inside it, when the next turn comes, then it resumes as it always did", async () => {
+    const { h } = twoChannels({ session: { rotateAfterIdleHours: 12 } });
+    await turnOf(h, fromWa(h, "wa one"));
+    h.clock.advance(8 * 3_600_000);
+    const reply = h.pipeline.startDetached({ prompt: "answer the card", kind: "card_reply", tainted: false });
+    await reply.outcome;
+    h.clock.advance(8 * 3_600_000);
+
+    await turnOf(h, fromWa(h, "wa two"));
+
+    const owner = turnRequests(h.runner).filter((request) => request.prompt.includes("<owner_request"));
+    const [first, second] = owner;
+    expect(owner).toHaveLength(2);
+    expect(second?.resume).toBe(true);
+    expect(second?.sessionId).toBe(first?.sessionId);
+  });
+
+  it("Given a WhatsApp session with no run of any kind inside the idle limit, when the next turn comes, then it rotates", async () => {
+    const { h } = twoChannels({ session: { rotateAfterIdleHours: 12 } });
+    await turnOf(h, fromWa(h, "wa one"));
+    h.clock.advance(13 * 3_600_000);
+
+    await turnOf(h, fromWa(h, "wa two"));
+
+    const [first, second] = turnRequests(h.runner);
+    expect(second?.resume).toBe(false);
+    expect(second?.sessionId).not.toBe(first?.sessionId);
+  });
+
   it("Given a web turn that read third-party text, when the WhatsApp conversation runs, then it stays clean and resumes", async () => {
     const { h } = twoChannels();
     await turnOf(h, fromWa(h, "wa one"));
