@@ -15,7 +15,9 @@ import type {
   ChatMessage,
   ChatPendingRef,
   ChatPin,
+  ChatSearchResult,
   ChatStateOutput,
+  ChatSummary,
   DutyResponse,
   FileRef,
   GroupPatchBody,
@@ -197,6 +199,13 @@ export interface ApiClient {
   /** The code is sent once, in this call, and is not kept by the client. */
   chatSubmitGateCode(gateId: string, code: string): Promise<ChatGateSubmitOutput>;
   chatNewConversation(): Promise<{ rotatedAt: number }>;
+  /** Looks for text in the whole conversation, newest hit first; the query is data, never read as a command. */
+  chatSearch(query: string, limit?: number): Promise<ChatSearchResult[]>;
+  /** The continuity summary, or `null` when the conversation has none. */
+  chatSummaryGet(): Promise<ChatSummary | null>;
+  /** Saves the owner's corrected text (the summary then counts as edited). */
+  chatSummaryPut(text: string): Promise<ChatSummary | null>;
+  chatSummaryDelete(): Promise<ChatSummary | null>;
   /** Pins a message (at most three: the error `too_many_pins`) and answers with the pins now in place. */
   chatPin(messageId: string): Promise<ChatPin[]>;
   chatUnpin(messageId: string): Promise<ChatPin[]>;
@@ -420,6 +429,15 @@ export function createApiClient(
     chatSubmitGateCode: (gateId, code) =>
       request<ChatGateSubmitOutput>("POST", `/api/chat/gates/${encodeURIComponent(gateId)}/code`, { code }),
     chatNewConversation: () => request<{ rotatedAt: number }>("POST", "/api/chat/new", {}),
+    chatSearch: async (q, limit) =>
+      (await request<{ results: ChatSearchResult[] }>("GET", `/api/chat/search${query({ q, limit })}`))
+        .results,
+    chatSummaryGet: async () =>
+      (await request<{ summary: ChatSummary | null }>("GET", "/api/chat/summary")).summary,
+    chatSummaryPut: async (text) =>
+      (await request<{ summary: ChatSummary | null }>("PUT", "/api/chat/summary", { text })).summary,
+    chatSummaryDelete: async () =>
+      (await request<{ summary: ChatSummary | null }>("DELETE", "/api/chat/summary")).summary,
     chatPin: async (messageId) =>
       (
         await request<{ pins: ChatPin[] }>(

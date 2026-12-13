@@ -68,6 +68,30 @@ export interface QuietLine {
   text: string;
   /** The `seq` of the last message when it arrived: the line is shown after it. */
   afterSeq: number;
+  /** When the event happened. */
+  at: number;
+  /** For a `rotated` line: when the summary the new session starts from was written, or `null` when it has none. */
+  summaryAt: number | null;
+}
+
+/**
+ * The notice codes of a stored system message that marks a restart of the session: a summary was carried over, or the
+ * new session began without one. The words are the screen's own (`t.chat.rotated`).
+ */
+export const ROTATION_CODES = { withSummary: "context_rotated", fresh: "context_restarted" } as const;
+
+/** A stored rotation marker and the event of the same rotation are the same line when they are this close in time. */
+const ROTATION_MATCH_MS = 5000;
+
+/** The rotation a stored system message marks, or `null` when the message is anything else. */
+export function rotationOf(message: ChatMessage): { summary: boolean } | null {
+  if (message.role !== "system") return null;
+  for (const card of message.cards) {
+    if (card.kind !== ChatCardKind.Notice) continue;
+    if (card.code === ROTATION_CODES.withSummary) return { summary: true };
+    if (card.code === ROTATION_CODES.fresh) return { summary: false };
+  }
+  return null;
 }
 
 export type ChatPhase =
@@ -93,6 +117,12 @@ export interface ChatState {
   resetAt: number | null;
   messages: ChatMessage[];
   hasMoreBefore: boolean;
+  /** True while the messages shown are a window around an old message and the newest ones are not loaded. */
+  hasMoreAfter: boolean;
+  /** The summary the conversation has (when it was written and whether the owner edited it), or `null`. */
+  summary: { at: number; edited: boolean } | null;
+  /** The share of the model's context in use, as the last turn reported it, or `null` when not reported. */
+  contextPercent: number | null;
   outbox: OutboxItem[];
   turns: Record<string, TurnView>;
   quiet: QuietLine[];
@@ -118,6 +148,9 @@ export const initialChatState: ChatState = {
   resetAt: null,
   messages: [],
   hasMoreBefore: false,
+  hasMoreAfter: false,
+  summary: null,
+  contextPercent: null,
   outbox: [],
   turns: {},
   quiet: [],
@@ -144,6 +177,8 @@ export type ChatAction =
   | { type: "sendAccepted"; message: ChatMessage }
   /** A page fetched around a message that was not loaded (a quote's original): joins the messages already known. */
   | { type: "pageMerged"; page: ChatHistoryOutput }
+  /** An older page (`before`): joins above the loaded messages. */
+  | { type: "olderLoaded"; page: ChatHistoryOutput }
   | { type: "pinsSet"; pins: ChatPin[] }
   | { type: "approvalDecided"; approvalId: string; state: ChatApprovalState }
   | { type: "gateAnswered"; gateId: string; attemptsLeft: number }
@@ -197,13 +232,22 @@ function withTurn(state: ChatState, turn: TurnView): ChatState {
   return { ...state, turns: { ...state.turns, [turn.id]: turn } };
 }
 
-function addQuiet(state: ChatState, kind: QuietLine["kind"], code: string, text: string): ChatState {
+function addQuiet(
+  state: ChatState,
+  kind: QuietLine["kind"],
+  code: string,
+  text: string,
+  at: number,
+  summaryAt: number | null = null,
+): ChatState {
   const line: QuietLine = {
     id: `quiet-${state.nextQuietId}`,
     kind,
     code,
     text,
     afterSeq: lastSeq(state.messages),
+    at,
+    summaryAt,
   };
   return { ...state, quiet: [...state.quiet, line], nextQuietId: state.nextQuietId + 1 };
 }
@@ -254,6 +298,8 @@ function applyStateFields(base: ChatState, state: ChatStateOutput): ChatState {
     activeTurnId: state.turnId,
     resetAt: state.resetAt,
     pins: [...state.pins],
+    summary: state.summary,
+    contextPercent: state.contextPercent,
     ...pendingFromState(state),
   };
 }
@@ -286,6 +332,7 @@ function applyLoaded(prev: ChatState, state: ChatStateOutput, page: ChatHistoryO
     connected: true,
     messages,
     hasMoreBefore: page.hasMoreBefore,
+    hasMoreAfter: false,
     outbox: prev.outbox.filter((item) => !clientIds.has(item.clientId)),
     lastEventId: Math.max(prev.lastEventId, state.lastEventId),
     buffered: [],
@@ -445,15 +492,15 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
       };
     }
     case ChatEventType.Notice:
-      return addQuiet(state, "notice", data.code, data.text);
+      return addQuiet(state, "notice", data.code, data.text, data.at);
     case ChatEventType.TurnFinished: {
-      return endTurn(state, data.turnId, "finished", null);
+      return endTurn(state, data.turnId, "finished", null, data.at);
     }
     case ChatEventType.TurnFailed: {
-      return endTurn(state, data.turnId, "failed", data.reason);
+      return endTurn(state, data.turnId, "failed", data.reason, data.at);
     }
     case ChatEventType.ContextRotated:
-      return addQuiet(state, "rotated", "context_rotated", "");
+      return addQuiet(state, "rotated", ROTATION_CODES.withSummary, "", data.at, data.summaryAt);
     case ChatEventType.MessagePinned: {
       const target = state.messages.find((message) => message.id === data.messageId);
       if (!target) return state;
@@ -473,7 +520,8 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
       };
     }
     case ChatEventType.SummaryUpdated:
-      return state;
+      // What the summary says is read when the menu opens; here only the facts the state keeps.
+      return { ...state, summary: { at: data.at, edited: state.summary?.edited ?? false } };
   }
 }
 
@@ -482,13 +530,44 @@ function endTurn(
   turnId: string,
   ended: TurnEnd,
   failReason: ChatTurnFailReason | null,
+  at: number,
 ): ChatState {
   const turn = turnOf(state, turnId);
   const wasActive = state.activeTurnId === turnId;
   const marked = withTurn(state, { ...turn, ended, failReason });
-  const next = failReason === null ? marked : addQuiet(marked, "notice", `turn_${failReason}`, "");
+  const next = failReason === null ? marked : addQuiet(marked, "notice", `turn_${failReason}`, "", at);
   if (!wasActive) return next;
   return { ...next, status: ChatStatus.Ready, queuePosition: null, activeTurnId: null };
+}
+
+/**
+ * A page around a message (a quote, a pin, a search hit). When it touches what is loaded it joins it; when it lies away
+ * from it the screen shows that window alone (the newest messages are fetched again when the owner goes to the end),
+ * so the list never holds a hole.
+ */
+function mergeWindow(state: ChatState, page: ChatHistoryOutput): ChatState {
+  if (page.messages.length === 0) return state;
+  const oldest = page.messages[0]?.seq ?? 0;
+  const newest = lastSeq(page.messages);
+  const loadedOldest = state.messages[0]?.seq ?? Number.POSITIVE_INFINITY;
+  const loadedNewest = lastSeq(state.messages);
+  const touches = oldest <= loadedNewest + 1 && newest >= loadedOldest - 1;
+  if (touches || state.messages.length === 0) {
+    const known = new Set(state.messages.map((message) => message.id));
+    const added = page.messages.filter((message) => !known.has(message.id));
+    return {
+      ...state,
+      messages: added.reduce(upsertMessage, state.messages),
+      hasMoreBefore: oldest < loadedOldest ? page.hasMoreBefore : state.hasMoreBefore,
+      hasMoreAfter: newest > loadedNewest ? page.hasMoreAfter : state.hasMoreAfter,
+    };
+  }
+  return {
+    ...state,
+    messages: [...page.messages].sort((a, b) => a.seq - b.seq),
+    hasMoreBefore: page.hasMoreBefore,
+    hasMoreAfter: page.hasMoreAfter,
+  };
 }
 
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
@@ -545,10 +624,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         outbox: clientId === null ? state.outbox : state.outbox.filter((item) => item.clientId !== clientId),
       };
     }
-    case "pageMerged": {
+    case "pageMerged":
+      return mergeWindow(state, action.page);
+    case "olderLoaded": {
       const known = new Set(state.messages.map((message) => message.id));
       const added = action.page.messages.filter((message) => !known.has(message.id));
-      return added.length === 0 ? state : { ...state, messages: added.reduce(upsertMessage, state.messages) };
+      return {
+        ...state,
+        messages: [...added, ...state.messages].sort((a, b) => a.seq - b.seq),
+        hasMoreBefore: action.page.hasMoreBefore,
+      };
     }
     case "pinsSet": {
       // The answer of a pin call is the whole list: the loaded messages follow it without waiting for the event.
@@ -601,7 +686,12 @@ export type TimelineItem =
  */
 export function timelineOf(state: ChatState): TimelineItem[] {
   const items: TimelineItem[] = [];
-  const quietAfter = (seq: number) => state.quiet.filter((line) => line.afterSeq === seq);
+  // A rotation the journal also stored as a system message is drawn from the message, not twice.
+  const stored = state.messages.flatMap((message) => (rotationOf(message) === null ? [] : [message.at]));
+  const covered = (line: QuietLine): boolean =>
+    line.kind === "rotated" && stored.some((at) => Math.abs(at - line.at) <= ROTATION_MATCH_MS);
+  const quiet = state.quiet.filter((line) => !covered(line));
+  const quietAfter = (seq: number) => quiet.filter((line) => line.afterSeq === seq);
   for (const line of quietAfter(0)) items.push({ kind: "quiet", key: line.id, line });
   // The tools of a turn are shown above the first message that turn wrote.
   const stepsShown = new Set<string>();
@@ -616,7 +706,7 @@ export function timelineOf(state: ChatState): TimelineItem[] {
   }
   // A line that followed a message the page does not hold any more still shows, at the end of the stored messages.
   const placed = new Set(items.flatMap((item) => (item.kind === "quiet" ? [item.key] : [])));
-  for (const line of state.quiet) if (!placed.has(line.id)) items.push({ kind: "quiet", key: line.id, line });
+  for (const line of quiet) if (!placed.has(line.id)) items.push({ kind: "quiet", key: line.id, line });
   for (const turn of Object.values(state.turns)) {
     // The text being written, or a turn that is working and has not written anything yet (its tools show).
     const working =
