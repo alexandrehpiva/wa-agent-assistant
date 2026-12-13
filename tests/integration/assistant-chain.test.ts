@@ -136,6 +136,8 @@ async function boot(
         enabled: true,
         runner: { command: "/bin/true" },
         trigger: { coalesceWindowMs: 0 },
+        // The suite scripts the model call by call and describes WhatsApp without the summarizing turn of a rotation.
+        continuity: { inWhatsapp: false },
         ...assistant,
       },
     }),
