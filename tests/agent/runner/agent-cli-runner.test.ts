@@ -64,6 +64,26 @@ describe("SpawnAgentCliRunner", () => {
     expect(result).toMatchObject({ ok: true, text: "ok", sessionId: SESSION });
   });
 
+  it("Given a text callback and an agent that sends no partial text, when running, then the answer comes whole and the flag is not added", async () => {
+    fake.setScenario({
+      steps: [
+        ev.init({ apiKeySource: "login" }),
+        ev.text("whole block"),
+        ev.result({ result: "whole block" }),
+      ],
+    });
+    const deltas: unknown[] = [];
+    const runner = new SpawnAgentCliRunner({
+      ...fake.runnerOptions(workspace),
+      clock: new FakeClock(),
+      killGraceMs: 300,
+    });
+    const result = await runner.run(request({ onTextDelta: (d) => deltas.push(d) }));
+    expect(result).toMatchObject({ ok: true, text: "whole block" });
+    expect(deltas).toEqual([]);
+    expect(fake.record().argv).not.toContain("--include-partial-messages");
+  });
+
   it("Given stderr saying not logged in, when the process exits, then the failure is not_logged_in", async () => {
     fake.setScenario({ steps: [{ stderr: "Error: Not logged in\n" }, { exit: 1 }] });
     const runner = new SpawnAgentCliRunner({

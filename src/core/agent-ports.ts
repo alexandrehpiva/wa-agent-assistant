@@ -239,6 +239,12 @@ export interface ClaudeRunRequest {
   limits: { wallClockMs: number; idleMs: number; maxTurns: number; maxBudgetUsd: number | null };
   /** For taint tracking, tool auditing and "still working". */
   onEvent?: (e: ClaudeEvent) => void;
+  /**
+   * Receives the text of the answer while the model writes it. Giving it turns on partial messages in the `claude`
+   * invocation (`--include-partial-messages`); a request without it keeps the flags it always had. When the backend
+   * sends no partial text the callback is never called and the answer comes in whole blocks through `onEvent`.
+   */
+  onTextDelta?: (delta: TextDelta) => void;
   /** Called with the child's pid as soon as it is spawned (the per-session lock and cancellation follow that pid). */
   onSpawn?: (pid: number) => void;
   /** The `wa-notify` server of this run; goes into the 0600 `--mcp-config` as `wa-notify`. */
@@ -396,6 +402,19 @@ export interface ClaudeRunResult {
 export interface ClaudeRunner {
   run(req: ClaudeRunRequest): Promise<ClaudeRunResult>;
 }
+/**
+ * A piece of the answer text, read from the partial messages of the stream. `text` is what was appended, `blockText` is
+ * the whole text of that block so far, `blockIndex` the block inside the message and `messageIndex` which message of the
+ * run it belongs to (a run that calls tools writes one message before and one after each call, and the last one is the
+ * answer). Subagent output never reaches here.
+ */
+export interface TextDelta {
+  messageIndex: number;
+  blockIndex: number;
+  text: string;
+  blockText: string;
+}
+
 export type ClaudeEvent =
   | { type: "init"; sessionId: string; tools: string[]; mcpServers: { name: string; status: string }[] }
   | { type: "tool_use"; toolUseId: string; name: string; input: unknown }

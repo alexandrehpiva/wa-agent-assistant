@@ -4,7 +4,7 @@
  * to Claude Code and changes between versions). All content is untrusted data: nothing here interprets
  * text as instructions.
  */
-import type { ClaudeEvent } from "../../core/agent-ports.js";
+import type { ClaudeEvent, TextDelta } from "../../core/agent-ports.js";
 import { GROUP_BROWSER_TOOL_PREFIX, GROUP_BUILTIN_TOOLS } from "./launch-profile.js";
 
 /** Maximum size of one line: above it the buffer is dropped and the line counts as malformed. */
@@ -35,6 +35,8 @@ export interface StreamState {
   rateLimit: { status: string; resetsAt: number | null } | null;
   malformedLines: number;
   unknownEvents: number;
+  /** Pieces of text read from partial messages; 0 when the stream carried none (flag off or a backend without it). */
+  partialDeltas: number;
   result: ParsedResult | null;
 }
 
@@ -72,9 +74,31 @@ function resultText(content: unknown): string {
   return parts.join("\n").slice(0, WEB_RESULT_TEXT_CAP);
 }
 
+/**
+ * Events of `stream_event` (the partial messages `--include-partial-messages` adds) that carry no text of the answer.
+ * They are known, so they do not count as unknown events.
+ */
+const PARTIAL_IGNORED_EVENTS: ReadonlySet<string> = new Set([
+  "ping",
+  "content_block_stop",
+  "message_delta",
+  "message_stop",
+]);
+/** Deltas of a block that are not answer text (reasoning, tool input, signatures, citations). */
+const PARTIAL_IGNORED_DELTAS: ReadonlySet<string> = new Set([
+  "thinking_delta",
+  "signature_delta",
+  "input_json_delta",
+  "citations_delta",
+]);
+
 export class StreamParser {
   /** Tool name of each `tool_use` seen, to know which tool a `tool_result` came from. */
   private readonly toolNames = new Map<string, string>();
+  /** Text of each block of the message being written, by block index (reset when a message starts). */
+  private partialBlocks = new Map<number, string>();
+  /** Messages started so far in this run. */
+  private messageIndex = -1;
 
   readonly state: StreamState = {
     sessionId: null,
@@ -84,12 +108,16 @@ export class StreamParser {
     rateLimit: null,
     malformedLines: 0,
     unknownEvents: 0,
+    partialDeltas: 0,
     result: null,
   };
   private buffer = "";
   private overflow = false;
 
-  constructor(private readonly onEvent: (e: ClaudeEvent) => void = () => {}) {}
+  constructor(
+    private readonly onEvent: (e: ClaudeEvent) => void = () => {},
+    private readonly onTextDelta: (delta: TextDelta) => void = () => {},
+  ) {}
 
   /** Feeds a chunk of stdout; processes the complete lines. */
   feed(chunk: string): void {
@@ -156,6 +184,9 @@ export class StreamParser {
       case "user":
         this.handleMessage(obj, "user");
         return;
+      case "stream_event":
+        this.handlePartial(obj);
+        return;
       case "rate_limit_event":
         this.handleRateLimit(obj);
         return;
@@ -166,6 +197,65 @@ export class StreamParser {
         return;
       default:
         this.state.unknownEvents++;
+    }
+  }
+
+  /**
+   * A partial message: `{ type: "stream_event", event: { type, index, delta | content_block } }`, the raw events of the
+   * API. Only the text of the answer is used; a shape that is not understood is counted and skipped, never an error. What
+   * a subagent writes (`parent_tool_use_id` set) is not the answer and is dropped.
+   */
+  private handlePartial(obj: Json): void {
+    if (obj.parent_tool_use_id !== undefined && obj.parent_tool_use_id !== null) return;
+    const event = obj.event;
+    if (!isObject(event)) {
+      this.state.unknownEvents++;
+      return;
+    }
+    const type = str(event.type);
+    if (type === "message_start") {
+      this.messageIndex++;
+      this.partialBlocks = new Map();
+      return;
+    }
+    if (type !== null && PARTIAL_IGNORED_EVENTS.has(type)) return;
+    const index = num(event.index);
+    if (type === "content_block_start") {
+      const block = event.content_block;
+      if (index === null || !isObject(block)) {
+        this.state.unknownEvents++;
+        return;
+      }
+      if (block.type !== "text") return;
+      this.partialBlocks.set(index, "");
+      if (typeof block.text === "string" && block.text !== "") this.appendPartial(index, block.text);
+      return;
+    }
+    if (type === "content_block_delta") {
+      const delta = event.delta;
+      if (index === null || !isObject(delta)) {
+        this.state.unknownEvents++;
+        return;
+      }
+      const deltaType = str(delta.type);
+      if (deltaType === "text_delta" && typeof delta.text === "string") {
+        if (delta.text !== "") this.appendPartial(index, delta.text);
+        return;
+      }
+      if (deltaType === null || !PARTIAL_IGNORED_DELTAS.has(deltaType)) this.state.unknownEvents++;
+      return;
+    }
+    this.state.unknownEvents++;
+  }
+
+  private appendPartial(blockIndex: number, text: string): void {
+    const blockText = (this.partialBlocks.get(blockIndex) ?? "") + text;
+    this.partialBlocks.set(blockIndex, blockText);
+    this.state.partialDeltas++;
+    try {
+      this.onTextDelta({ messageIndex: Math.max(0, this.messageIndex), blockIndex, text, blockText });
+    } catch {
+      // A faulty consumer does not break reading the stream.
     }
   }
 

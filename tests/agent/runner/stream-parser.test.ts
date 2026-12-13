@@ -4,17 +4,21 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { mapFailure } from "../../../src/agent/runner/claude-runner.js";
 import { StreamParser } from "../../../src/agent/runner/stream-parser.js";
-import type { ClaudeEvent } from "../../../src/core/agent-ports.js";
+import type { ClaudeEvent, TextDelta } from "../../../src/core/agent-ports.js";
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
 
 function parse(text: string, chunk = Number.POSITIVE_INFINITY) {
   const events: ClaudeEvent[] = [];
-  const parser = new StreamParser((e) => events.push(e));
+  const deltas: TextDelta[] = [];
+  const parser = new StreamParser(
+    (e) => events.push(e),
+    (d) => deltas.push(d),
+  );
   for (let i = 0; i < text.length; i += Math.min(chunk, text.length)) parser.feed(text.slice(i, i + chunk));
   parser.end();
-  return { events, state: parser.state };
+  return { events, deltas, state: parser.state };
 }
 
 describe("StreamParser with captured real streams", () => {
@@ -160,5 +164,93 @@ describe("mapFailure", () => {
   it("given no result and a nonzero exit, when mapping, then exit_nonzero; with exit zero, parse_error", () => {
     expect(mapFailure(stateOf(""), { code: 2, signal: null })).toEqual({ failure: "exit_nonzero" });
     expect(mapFailure(stateOf(""), exit0)).toEqual({ failure: "parse_error" });
+  });
+});
+
+describe("StreamParser with partial messages (recorded shape of `--include-partial-messages`)", () => {
+  it("given a stream of partial messages, when parsing, then the deltas add up to the final text", () => {
+    const { deltas, state, events } = parse(fixture("partial-text.jsonl"));
+    expect(deltas.map((d) => d.text)).toEqual(["Here is ", "the **summary**:\n", "- one\n- two"]);
+    expect(deltas.map((d) => d.text).join("")).toBe(state.result?.text);
+    expect(deltas.at(-1)?.blockText).toBe(state.result?.text);
+    // The text block is the second block of the message (a reasoning block came first and is not answer text).
+    expect(new Set(deltas.map((d) => d.blockIndex))).toEqual(new Set([1]));
+    expect(state.partialDeltas).toBe(3);
+    // The ordinary events do not change.
+    expect(events.map((e) => e.type)).toEqual(["init", "text", "result"]);
+    // Every event shape of the stream is known: nothing counts as unknown.
+    expect(state.unknownEvents).toBe(0);
+  });
+
+  it("given the stream split in one-byte chunks, when parsing, then the deltas are the same", () => {
+    expect(parse(fixture("partial-text.jsonl"), 1).deltas).toEqual(
+      parse(fixture("partial-text.jsonl")).deltas,
+    );
+  });
+
+  it("given text, a tool call and text again, when parsing, then each message restarts its blocks and a subagent is dropped", () => {
+    const { deltas, events } = parse(fixture("partial-tools.jsonl"));
+    expect(deltas).toEqual([
+      { messageIndex: 0, blockIndex: 0, text: "Let me check. ", blockText: "Let me check. " },
+      { messageIndex: 1, blockIndex: 0, text: "Done: ", blockText: "Done: " },
+      { messageIndex: 1, blockIndex: 0, text: "it worked.", blockText: "Done: it worked." },
+    ]);
+    expect(deltas.some((d) => d.text.includes("subagent"))).toBe(false);
+    expect(events.filter((e) => e.type === "tool_use")).toHaveLength(1);
+  });
+
+  it("given a stream without partial messages, when parsing, then no delta comes and the whole block is delivered", () => {
+    const { deltas, events, state } = parse(fixture("real-success.jsonl"));
+    expect(deltas).toEqual([]);
+    expect(state.partialDeltas).toBe(0);
+    expect(events[1]).toEqual({ type: "text", text: "pong" });
+  });
+
+  it("given partial events of a shape it does not know, when parsing, then they are skipped without an error", () => {
+    const lines = [
+      '{"type":"stream_event","event":{"type":"brand_new_event","index":0}}',
+      '{"type":"stream_event","event":"not an object"}',
+      '{"type":"stream_event"}',
+      '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"new_delta","text":"x"}}}',
+      '{"type":"stream_event","event":{"type":"content_block_delta","index":"zero","delta":{"type":"text_delta","text":"x"}}}',
+      '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":7}}}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"whole"}]}}',
+      '{"type":"result","is_error":false,"result":"whole","total_cost_usd":0}',
+    ].join("\n");
+    const { deltas, events, state } = parse(`${lines}\n`);
+    expect(deltas).toEqual([]);
+    expect(events).toEqual([
+      { type: "text", text: "whole" },
+      { type: "result", raw: expect.anything() },
+    ]);
+    expect(state.unknownEvents).toBe(6);
+    expect(state.result?.text).toBe("whole");
+  });
+
+  it("given text deltas without a block start, when parsing, then the parser still accumulates them", () => {
+    const line = (text: string) =>
+      JSON.stringify({
+        type: "stream_event",
+        event: { type: "content_block_delta", index: 2, delta: { type: "text_delta", text } },
+      });
+    const { deltas } = parse(`${line("a")}\n${line("b")}\n`);
+    expect(deltas).toEqual([
+      { messageIndex: 0, blockIndex: 2, text: "a", blockText: "a" },
+      { messageIndex: 0, blockIndex: 2, text: "b", blockText: "ab" },
+    ]);
+  });
+
+  it("given a delta consumer that throws, when parsing, then the stream keeps being read", () => {
+    const parser = new StreamParser(
+      () => {},
+      () => {
+        throw new Error("boom");
+      },
+    );
+    parser.feed(
+      `${JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } } })}\n{"type":"result","result":"r"}\n`,
+    );
+    expect(parser.state.result?.text).toBe("r");
+    expect(parser.state.partialDeltas).toBe(1);
   });
 });
