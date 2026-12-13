@@ -13,7 +13,7 @@ export const subjectRename: StepHandler<StepInput<"subject_rename">> = async (
   return writeSubject(context, {
     op: ChangeOp.SubjectRename,
     subject,
-    patch: { title: input.title },
+    patch: { title: input.title, titleBy: context.actor },
     fields: ["title"],
     before: { title: subject.title },
     after: { title: input.title },

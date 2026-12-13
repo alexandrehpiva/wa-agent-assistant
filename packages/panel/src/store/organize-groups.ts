@@ -37,6 +37,7 @@ export function createGroupStore(collections: Collections, session: ClientSessio
     async update(id, patch, at) {
       const set: Partial<GroupDocument> = { updatedAt: at };
       if (patch.title !== undefined) set.title = patch.title;
+      if (patch.titleBy !== undefined) set.titleBy = patch.titleBy;
       if (patch.description !== undefined) set.description = patch.description;
       if (patch.color !== undefined) set.color = patch.color;
       if (patch.order !== undefined) set.order = patch.order;

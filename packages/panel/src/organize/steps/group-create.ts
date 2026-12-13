@@ -20,6 +20,7 @@ export const groupCreate: StepHandler<StepInput<"group_create">> = async (contex
   const group: Group = {
     id: data.newId(),
     title: input.title,
+    titleBy: context.actor,
     description: input.description ?? null,
     color: input.color ?? DEFAULT_GROUP_COLOR,
     order: Math.min(LIMITS.groupOrderMax, (highest ?? 0) + LIMITS.groupOrderStep),

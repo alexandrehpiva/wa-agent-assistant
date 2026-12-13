@@ -22,6 +22,7 @@ export const subjectCreate: StepHandler<StepInput<"subject_create">> = async (co
   const subject: Subject = {
     id: data.newId(),
     title: input.title,
+    titleBy: context.actor,
     status: input.status ?? "",
     state: SubjectState.Open,
     sessions: [],

@@ -7,6 +7,7 @@ import { normalizeSubjectVersion, sessionOptions } from "./versioning.js";
 
 const PATCH_FIELDS = [
   "title",
+  "titleBy",
   "status",
   "state",
   "groupId",

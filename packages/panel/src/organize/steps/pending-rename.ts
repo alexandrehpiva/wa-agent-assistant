@@ -19,7 +19,7 @@ export const pendingRename: StepHandler<StepInput<"pending_rename">> = async (co
     }
   }
   if (event.pending.title === input.title) throw noChange(ChangeTargetKind.Event, event.id);
-  await data.events.setPendingTitle(event.id, input.title);
+  await data.events.setPendingTitle(event.id, input.title, context.actor);
   const subjectIds = event.subjectId === null ? [] : [event.subjectId];
   await context.record({
     op: ChangeOp.PendingRename,

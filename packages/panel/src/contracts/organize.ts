@@ -33,6 +33,8 @@ export interface SubjectListQuery {
 /** What a step may set on a subject. The store sets `updatedAt` and adds 1 to `version`. */
 export interface SubjectPatch {
   title?: string;
+  /** Who wrote the title; set together with `title`. */
+  titleBy?: OrganizeActor;
   status?: string;
   state?: SubjectState;
   groupId?: string | null;
@@ -44,6 +46,8 @@ export interface SubjectPatch {
 
 export interface GroupPatch {
   title?: string;
+  /** Who wrote the title; set together with `title`. */
+  titleBy?: OrganizeActor;
   description?: string | null;
   color?: Group["color"];
   order?: number;
@@ -122,7 +126,8 @@ export interface EventStore {
   list(query: EventQuery): Promise<PanelEvent[]>;
   /** Sets `subjectId` and `movedFrom` of each event. */
   move(moves: readonly EventMove[]): Promise<void>;
-  setPendingTitle(id: string, title: string): Promise<void>;
+  /** Sets the title of the pending item and `titleBy`, the actor that wrote it. */
+  setPendingTitle(id: string, title: string, by: OrganizeActor): Promise<void>;
   /** Marks the pending item done (by and at recorded) or open again (both cleared). */
   setPendingStatus(id: string, status: PendingStatus, by: Actor, at: number): Promise<PanelEvent>;
   insert(event: NewEvent, at: number): Promise<PanelEvent>;
