@@ -101,7 +101,8 @@ const limitFor = (kind: FileRef["kind"], limits: FileSizeLimits): number =>
 const isNotFound = (error: unknown): boolean =>
   typeof error === "object" && error !== null && (error as { code?: string }).code === "ENOENT";
 
-function toRef(record: ChannelFileRecord): FileRef {
+/** The reference of a stored file, every field the contract carries (the single place a row becomes a reference). */
+export function fileRefOf(record: ChannelFileRecord): FileRef {
   return {
     id: record.id,
     hash: record.hash,
@@ -111,6 +112,7 @@ function toRef(record: ChannelFileRecord): FileRef {
     kind: record.kind,
     origin: record.origin,
     available: record.available,
+    ...(record.recorded === true ? { recorded: true } : {}),
   };
 }
 
@@ -221,6 +223,10 @@ export class ChatFileStore implements FileStore {
     if (detected === null) {
       throw chatRefusal(ChatReason.UnsupportedType, "This type of file is not accepted.");
     }
+    // The mark is the writer's word; the bytes have to bear it out, and only the owner's upload can carry it.
+    if (request.recorded === true && (detected.kind !== "audio" || request.origin !== "owner")) {
+      throw chatRefusal(ChatReason.InvalidInput, "Only an audio file the owner uploaded can be a recording.");
+    }
     const limit = limitFor(detected.kind, request.limits);
     if (size > limit) {
       throw chatRefusal(ChatReason.FileTooLarge, "The file is larger than the chat accepts.", {
@@ -263,11 +269,12 @@ export class ChatFileStore implements FileStore {
       conversationId: WEB_CONVERSATION_ID,
       messageId: null,
       available: true,
+      ...(request.recorded === true ? { recorded: true } : {}),
       createdAt: now,
       lastUsedAt: now,
     };
     this.files.insert(record);
-    return toRef(record);
+    return fileRefOf(record);
   }
 
   private async linkOrCopy(source: string, final: string): Promise<void> {
@@ -334,7 +341,7 @@ export class ChatFileStore implements FileStore {
   lookup(id: string): FileRef | null {
     if (id.startsWith(WHATSAPP_FILE_ID_PREFIX)) return this.whatsappRef(id);
     const record = this.files.get(id);
-    return record === null ? null : toRef(record);
+    return record === null ? null : fileRefOf(record);
   }
 
   pathOf(id: string): string | null {

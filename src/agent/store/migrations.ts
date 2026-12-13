@@ -273,6 +273,16 @@ export function ensurePanelWriteCallsColumn(db: SqlDatabase): void {
   db.exec("ALTER TABLE agent_runs ADD COLUMN panel_write_calls INTEGER NOT NULL DEFAULT 0");
 }
 
+/**
+ * `channel_files.recorded` (1 for audio the owner recorded with the panel's microphone). A database that already had the
+ * table gets the column on open; existing rows read 0, so a file stored before it is never taken for the owner's voice.
+ */
+export function ensureChannelFilesRecordedColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_files")) return;
+  if (columnNames(db, "channel_files").has("recorded")) return;
+  db.exec("ALTER TABLE channel_files ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0");
+}
+
 /** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
 export const panelWriteCallsMigration: ModuleMigration = {
   name: "panel-write-calls",
@@ -377,7 +387,8 @@ CREATE TABLE IF NOT EXISTS channel_files (
   message_id TEXT,
   created_at INTEGER NOT NULL,
   last_used_at INTEGER NOT NULL,
-  available INTEGER NOT NULL DEFAULT 1
+  available INTEGER NOT NULL DEFAULT 1,
+  recorded INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_channel_files_conversation ON channel_files (conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_channel_files_hash ON channel_files (sha256);

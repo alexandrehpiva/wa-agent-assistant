@@ -45,6 +45,7 @@ import {
   buildAgentMigrations,
   ensureBackendStateTables,
   ensureBatch1Columns,
+  ensureChannelFilesRecordedColumn,
   ensureConversationTables,
   ensurePanelWriteCallsColumn,
   type ModuleMigration,
@@ -597,6 +598,7 @@ export class SqliteAgentStore implements AgentStoreEx {
         existing,
         ...(options.onBackupFailed ? { onBackupFailed: options.onBackupFailed } : {}),
       });
+      ensureChannelFilesRecordedColumn(this.db);
       this.ensureTrustedLog();
       this.ensureVoiceTranscripts();
       this.ensureVocabulary();

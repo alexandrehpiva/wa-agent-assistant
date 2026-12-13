@@ -418,6 +418,7 @@ function fileFromRow(r: Row): ChannelFileRecord {
     kind: String(r.kind) as FileRef["kind"],
     origin: String(r.origin) as FileRef["origin"],
     available: Number(r.available) === 1,
+    ...(Number(r.recorded) === 1 ? { recorded: true } : {}),
     conversationId: String(r.conversation_id) as ConversationId,
     messageId: nullableText(r.message_id),
     createdAt: Number(r.created_at),
@@ -430,8 +431,8 @@ export function buildChannelFileStore(db: SqlDatabase): ChannelFileStore {
     insert: (record) => {
       db.prepare(
         `INSERT INTO channel_files
-           (id, sha256, name, mime, size, kind, origin, conversation_id, message_id, created_at, last_used_at, available)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, sha256, name, mime, size, kind, origin, conversation_id, message_id, created_at, last_used_at, available, recorded)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         record.id,
         record.hash,
@@ -445,6 +446,7 @@ export function buildChannelFileStore(db: SqlDatabase): ChannelFileStore {
         record.createdAt,
         record.lastUsedAt,
         record.available ? 1 : 0,
+        record.recorded === true ? 1 : 0,
       );
     },
     get: (id) => {

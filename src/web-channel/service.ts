@@ -53,7 +53,7 @@ import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import type { WebChannelAdapter } from "./adapter.js";
 import type { FileLinks } from "./file-links.js";
-import { fileLimitsOf } from "./files.js";
+import { fileLimitsOf, fileRefOf } from "./files.js";
 import type { ChatJournal } from "./journal.js";
 import { excerptOf } from "./text.js";
 import { chatRefusal, noopWebChannelLogger, type WebChannelConfig, type WebChannelLogger } from "./types.js";
@@ -234,16 +234,7 @@ export class WebChannelService {
       if (record === null || record.conversationId !== WEB_CONVERSATION_ID || !record.available) {
         throw chatRefusal(ChatReason.NotFound, "An attached file does not exist.");
       }
-      return {
-        id: record.id,
-        hash: record.hash,
-        name: record.name,
-        mime: record.mime,
-        size: record.size,
-        kind: record.kind,
-        origin: record.origin,
-        available: record.available,
-      };
+      return fileRefOf(record);
     });
   }
 
@@ -442,7 +433,13 @@ export class WebChannelService {
     const query = chatFilePutQuerySchema.safeParse(Object.fromEntries(request.query));
     if (!query.success) throw chatRefusal(ChatReason.InvalidInput, "The upload query is not valid.");
     const file = await this.files.write(
-      { name: query.data.name, origin: "owner", conversationId: WEB_CONVERSATION_ID, limits: this.limits() },
+      {
+        name: query.data.name,
+        origin: "owner",
+        conversationId: WEB_CONVERSATION_ID,
+        limits: this.limits(),
+        ...(query.data.recorded === "1" ? { recorded: true } : {}),
+      },
       request.body,
     );
     return chatFilePutOutputSchema.parse({ file });
@@ -497,14 +494,7 @@ export class WebChannelService {
     });
     return {
       files: records.map((record) => ({
-        id: record.id,
-        hash: record.hash,
-        name: record.name,
-        mime: record.mime,
-        size: record.size,
-        kind: record.kind,
-        origin: record.origin,
-        available: record.available,
+        ...fileRefOf(record),
         createdAt: record.createdAt,
         messageId: record.messageId,
       })),

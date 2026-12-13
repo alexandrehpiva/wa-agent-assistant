@@ -89,7 +89,11 @@ export interface ChatActions {
   /** The next rotation then starts without a summary. */
   clearSummary(): Promise<ChatSummaryOutput>;
   /** Streams one uploaded file to the assistant; no byte stays in the panel. */
-  uploadFile(name: string, body: AsyncIterable<Uint8Array>): Promise<FileRef>;
+  uploadFile(
+    name: string,
+    body: AsyncIterable<Uint8Array>,
+    options?: { recorded?: boolean },
+  ): Promise<FileRef>;
   listFiles(query: ChatFilesQuery): Promise<ChatFileListOutput>;
   /** The download path with a token the assistant signed (five minutes, one file). */
   fileLink(fileId: string): Promise<ChatFileLinkResponse>;
@@ -214,7 +218,8 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     summary: () => call(() => chat.summaryGet()),
     setSummary: (text) => call(() => chat.summarySet({ text })),
     clearSummary: () => call(() => chat.summaryClear()),
-    uploadFile: async (name, body) => (await call(() => chat.putFile(name, body))).file,
+    uploadFile: async (name, body, options) =>
+      (await call(() => chat.putFile(name, body, options?.recorded === true))).file,
     listFiles: (query) =>
       call(() =>
         chat.fileList({

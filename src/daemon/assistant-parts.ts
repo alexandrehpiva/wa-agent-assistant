@@ -3369,7 +3369,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 if (!ref || path === null || !ref.available) return null;
                 if (ref.origin === "whatsapp") return null;
                 if (ref.kind !== "image" && ref.kind !== "document" && ref.kind !== "audio") return null;
-                return { path, name: ref.name, mime: ref.mime, kind: ref.kind, origin: ref.origin };
+                return {
+                  path,
+                  name: ref.name,
+                  mime: ref.mime,
+                  kind: ref.kind,
+                  origin: ref.origin,
+                  ...(ref.recorded === true ? { recorded: true } : {}),
+                };
               },
               codeRequestPending: () => pipeline.codeRequestPending(),
               markTainted: () => pipeline.markRunTainted(runId),

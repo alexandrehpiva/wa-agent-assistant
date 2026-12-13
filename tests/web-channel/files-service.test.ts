@@ -172,6 +172,54 @@ describe("the download link (AC-C-33)", () => {
   });
 });
 
+describe("a recording is only what the microphone made (AC-C-32)", () => {
+  const record = async (a: Assembled, name: string, bytes: Uint8Array): Promise<FileRef> =>
+    (
+      (await a.service.uploadFile(blob({ query: { name, conversation: "web", recorded: "1" }, bytes }))) as {
+        file: FileRef;
+      }
+    ).file;
+
+  it("Given audio uploaded marked as recorded, When the message is sent with it, Then the reference the turn gets says recorded, and so does the list", async () => {
+    const a = assemble();
+    const file = await record(a, "voice.webm", oggOpusBytes());
+    expect(file).toMatchObject({ kind: "audio", recorded: true });
+
+    await a.service.send(send({ text: "", attachmentIds: [file.id] }));
+
+    expect(a.turns.submitted[0]?.attachments[0]).toMatchObject({ id: file.id, recorded: true });
+    expect(a.service.fileList({ direction: "received" }).files[0]).toMatchObject({ recorded: true });
+  });
+
+  it("Given audio uploaded without the mark, When the message is sent with it, Then it is an ordinary file, not a recording", async () => {
+    const a = assemble();
+    const file = await upload(a, "clip.ogg", oggOpusBytes());
+    expect(file.kind).toBe("audio");
+    expect(file.recorded).toBeUndefined();
+
+    await a.service.send(send({ attachmentIds: [file.id] }));
+
+    expect(a.turns.submitted[0]?.attachments[0]?.recorded).toBeUndefined();
+  });
+
+  it("Given a PDF uploaded marked as recorded, When it is uploaded, Then it is refused and nothing is stored (the bytes decide)", async () => {
+    const a = assemble();
+    expect(await reasonOf(record(a, "voice.webm", pdfBytes(300)))).toBe("invalid_input");
+    expect(a.store.channelFiles.all()).toEqual([]);
+  });
+
+  it("Given a mark that is not 1, When it is uploaded, Then the query is refused", async () => {
+    const a = assemble();
+    expect(
+      await reasonOf(
+        a.service.uploadFile(
+          blob({ query: { name: "v.ogg", conversation: "web", recorded: "yes" }, bytes: oggOpusBytes() }),
+        ),
+      ),
+    ).toBe("invalid_input");
+  });
+});
+
 describe("files in messages, lists and the cleanup (AC-C-29, 38, 41)", () => {
   it("Given an uploaded file, When the message is sent with it, Then the message carries the file and the index row learns the message", async () => {
     const a = assemble();

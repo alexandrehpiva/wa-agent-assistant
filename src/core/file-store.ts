@@ -15,6 +15,11 @@ export interface FileWriteRequest {
   /** Where the file came from. */
   origin: FileRef["origin"];
   conversationId: "web";
+  /**
+   * The owner's microphone recording made in the panel (the writer says so; the store only checks the bytes are
+   * audio). Only the owner's own uploads can carry it.
+   */
+  recorded?: boolean;
   /** The largest file the writer accepts, by the kind the store detects from the content. */
   limits: FileSizeLimits;
 }

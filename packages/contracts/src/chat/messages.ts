@@ -37,6 +37,12 @@ export const fileRefSchema = z.object({
   kind: z.enum(CHAT_FILE_KINDS),
   origin: z.enum(CHAT_FILE_ORIGINS),
   available: z.boolean(),
+  /**
+   * Audio the owner recorded with the microphone in the panel and uploaded marked as recorded: his own speech, which the
+   * assistant transcribes as the request. Absent (or false) means any other file, an audio file included: it is
+   * content of unknown authorship and is read as third-party content, never as the owner's words.
+   */
+  recorded: z.boolean().optional(),
 });
 export type FileRef = z.infer<typeof fileRefSchema>;
 

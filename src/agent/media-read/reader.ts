@@ -122,6 +122,8 @@ export interface ChatFileSource {
   mime: string;
   kind: "image" | "document" | "audio";
   origin: "owner" | "assistant";
+  /** The owner's own microphone recording made in the panel (the store checked the bytes are audio). */
+  recorded?: boolean;
 }
 
 export interface ReadMessageInput {
@@ -213,7 +215,8 @@ export class MessageReader {
 
   /**
    * A file of the panel chat. Same trust rule as WhatsApp: the owner's own recording stays clean; photos and documents
-   * taint the run (their content is usually third-party), and so does anything the assistant produced.
+   * taint the run (their content is usually third-party), and so does anything the assistant produced. An audio file
+   * the owner merely attached is not his voice (the panel marks only what its microphone recorded): it taints too.
    */
   private async readChatFile(
     id: string,
@@ -221,7 +224,7 @@ export class MessageReader {
     offset: number,
     signal: AbortSignal,
   ): Promise<ReadMessageOutput> {
-    const ownerSpeech = file.kind === "audio" && file.origin === "owner";
+    const ownerSpeech = file.kind === "audio" && file.origin === "owner" && file.recorded === true;
     if (!ownerSpeech) this.ports.markTainted();
     const base: ReadMessageOutput = {
       status: "ok",

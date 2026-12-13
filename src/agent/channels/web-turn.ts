@@ -166,7 +166,8 @@ export class WebTurn implements ChatTurnPort {
     if (!config.webChannel.enabled) return refused("disabled");
     const attached = this.resolveAttachments(request.attachments);
     if (attached === null) return refused("empty");
-    // A recording is the request itself (its transcript); the other files travel next to the text.
+    // A recording made in the panel is the request itself (its transcript); the other files, audio files included,
+    // travel next to the text.
     const recording = attached.recording;
     const text =
       request.text.trim() === "" && attached.files.length > 0 && recording === null
@@ -242,7 +243,9 @@ export class WebTurn implements ChatTurnPort {
     for (const ref of attachments) {
       const path = store?.pathOf(ref.id) ?? null;
       if (path === null) return null;
-      if (ref.kind === "audio" && recording === null) {
+      // Only a recording the owner made with the panel's microphone is his speech. An audio file he attached (a clip
+      // someone sent him, a download) is content of unknown authorship: it travels as a file, never as his request.
+      if (ref.kind === "audio" && ref.recorded === true && recording === null) {
         recording = { ref, path };
         continue;
       }

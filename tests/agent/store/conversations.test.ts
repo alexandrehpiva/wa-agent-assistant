@@ -110,6 +110,44 @@ describe("conversations table", () => {
     );
   });
 
+  it("Given a file index created before the recorded mark existed, When the store opens, Then the column is added and the old rows are not recordings", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    new SqliteAgentStore({ path, clock: new FakeClock() }).close();
+    const raw = new DatabaseSync(path);
+    raw.exec(`
+      DROP TABLE channel_files;
+      CREATE TABLE channel_files (
+        id TEXT PRIMARY KEY, sha256 TEXT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+        kind TEXT NOT NULL, origin TEXT NOT NULL, conversation_id TEXT NOT NULL, message_id TEXT,
+        created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL, available INTEGER NOT NULL DEFAULT 1
+      ) WITHOUT ROWID;
+      INSERT INTO channel_files VALUES ('old', NULL, 'voice.ogg', 'audio/ogg', 10, 'audio', 'owner', 'web', NULL, 1, 1, 1);
+    `);
+    raw.close();
+
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+
+    expect(store.channelFiles.get("old")?.recorded).toBeUndefined();
+    store.channelFiles.insert({
+      id: "new",
+      hash: null,
+      name: "mic.webm",
+      mime: "audio/webm",
+      size: 10,
+      kind: "audio",
+      origin: "owner",
+      available: true,
+      recorded: true,
+      conversationId: "web",
+      messageId: null,
+      createdAt: 2,
+      lastUsedAt: 2,
+    });
+    expect(store.channelFiles.get("new")?.recorded).toBe(true);
+  });
+
   it("Given the state facade, when the session fields and the pause are read and written, then the facade is the old state and the session lives in the whatsapp row", () => {
     const dir = tempDir();
     const path = createPreviousInstallation(dir);
