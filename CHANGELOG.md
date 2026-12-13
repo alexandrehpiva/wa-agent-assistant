@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `panel` module: 21 new `wa_panel_*` tools and two extended ones, 27 in all. Reads: `wa_panel_subject_get`, `wa_panel_groups`, `wa_panel_compare`, `wa_panel_find_similar`, `wa_panel_changes`; `wa_panel_subjects` takes `groupId` and `includeRedirects` and more states, and `wa_panel_events` takes `kinds`, `from` and `to`. Organization writes, one small reversible step each: `wa_panel_group_create`, `wa_panel_group_edit`, `wa_panel_group_archive`, `wa_panel_subject_create`, `wa_panel_subject_rename`, `wa_panel_subject_edit`, `wa_panel_subject_move`, `wa_panel_subject_state`, `wa_panel_events_move`, `wa_panel_pending_rename`, `wa_panel_session_link`, `wa_panel_session_unlink`, `wa_panel_subject_redirect`. Controls: `wa_panel_batch` (up to 50 steps, all or nothing, with a preview), `wa_panel_undo` and `wa_panel_propose`. All are tier T0. The panel client sends `X-Panel-Actor` and translates the panel's refusals (`locked`, `version_conflict`, `rule_violation`, `undo_blocked`, `rate_limited`) into en-US and pt-BR texts with the structured code and details beside them.
+
+### Changed
+
+- A run that calls a panel write or control tool is no longer marked as tainted, because their answers hold only ids, numbers and states; the next message resumes the same Claude session. The panel read tools still taint the run.
+
 ## [0.4.0] - 2026-12-11
 
 ### Fixed
