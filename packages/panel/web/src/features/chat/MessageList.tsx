@@ -4,13 +4,20 @@ import { t } from "../../i18n/pt-BR.js";
 import { formatClock } from "../../i18n/time.js";
 import { ApprovalRecord, GateRecord } from "./ChatCards.js";
 import type { JumpRequest } from "./chat-internals.js";
-import type { OutboxItem, QuietLine, TimelineItem, TurnView } from "./chat-state.js";
+import {
+  type OutboxItem,
+  type QuietLine,
+  rotationOf,
+  type TimelineItem,
+  type TurnView,
+} from "./chat-state.js";
 import { FileCardView } from "./FileViews.js";
 import { MessageBody } from "./MessageBody.js";
 import { actionsFor, filesOf, type MessageAction } from "./message-actions.js";
 import { OptionsMenu, OptionsSheet } from "./OptionsMenu.js";
 import { authorOf } from "./QuoteBar.js";
 import { ToolSteps } from "./ToolSteps.js";
+import type { OlderStatus } from "./use-chat-controller.js";
 import { useSwipeToReply } from "./use-swipe-reply.js";
 import { ViewCard } from "./ViewCard.js";
 
@@ -24,7 +31,18 @@ function quietText(line: QuietLine): string {
   return t.chat.notices[line.code] ?? line.text;
 }
 
+/** The line that marks where the assistant started over: with the summary it carried, or from nothing. */
+const rotatedText = (at: number, summary: boolean): string =>
+  summary ? t.chat.rotated.withSummary(formatClock(at)) : t.chat.rotated.fresh(formatClock(at));
+
 function QuietView({ line }: { line: QuietLine }) {
+  if (line.kind === "rotated") {
+    return (
+      <li className="chat-quiet" data-kind="rotated">
+        {rotatedText(line.at, line.summaryAt !== null)}
+      </li>
+    );
+  }
   const text = quietText(line);
   if (text === "") return null;
   return (
@@ -165,6 +183,14 @@ function MessageView({
   });
 
   if (message.role === ChatRole.System) {
+    const rotation = rotationOf(message);
+    if (rotation !== null) {
+      return (
+        <li className="chat-quiet" data-kind="rotated" data-message-id={message.id}>
+          {rotatedText(message.at, rotation.summary)}
+        </li>
+      );
+    }
     return message.text === "" ? null : <li className="chat-quiet">{message.text}</li>;
   }
   const files = filesOf(message);
@@ -392,14 +418,36 @@ interface Props {
   jump: JumpRequest | null;
   onResend: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
+  /** Older messages exist above the first one shown. */
+  hasMoreBefore: boolean;
+  /** The list shows a window around an old message; the newest messages are not on screen. */
+  hasMoreAfter: boolean;
+  olderStatus: OlderStatus;
+  onLoadOlder: () => void;
+  onToEnd: () => void;
 }
+
+/** How near the top (px) the list asks for the page before. */
+const NEAR_TOP_PX = 160;
 
 /**
  * The conversation. It follows the end while the owner is there; once the owner scrolls up it leaves them where they
  * are and counts what arrives in a "↓ N novas" button that goes back to the end. A request to jump to a message scrolls
  * to it and highlights it for a moment.
  */
-export function MessageList({ items, empty, context, jump, onResend, onDiscard }: Props) {
+export function MessageList({
+  items,
+  empty,
+  context,
+  jump,
+  onResend,
+  onDiscard,
+  hasMoreBefore,
+  hasMoreAfter,
+  olderStatus,
+  onLoadOlder,
+  onToEnd,
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const seen = useRef(new Set<string>());
@@ -408,6 +456,34 @@ export function MessageList({ items, empty, context, jump, onResend, onDiscard }
   const [unseen, setUnseen] = useState(0);
   const [stuck, setStuck] = useState(true);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  /** Where the reader was (height and offset) when the page before was asked for: the reading place is kept. */
+  const keep = useRef<{ height: number; top: number } | null>(null);
+  const [announced, setAnnounced] = useState("");
+  const firstId = items.find((item) => item.kind === "message")?.key ?? null;
+  const previousFirst = useRef<string | null>(firstId);
+
+  function askOlder() {
+    const element = scroller.current;
+    if (!element || olderStatus === "loading" || !hasMoreBefore) return;
+    keep.current = { height: element.scrollHeight, top: element.scrollTop };
+    onLoadOlder();
+  }
+
+  // Older messages joined above: the reader stays on the same message (no jump), and it is said once.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (firstId !== previousFirst.current && keep.current !== null && element) {
+      element.scrollTop = keep.current.top + (element.scrollHeight - keep.current.height);
+      keep.current = null;
+      setAnnounced(t.chat.history.loadedAnnouncement);
+    }
+    previousFirst.current = firstId;
+  }, [firstId]);
+
+  // A page that came back empty or failed leaves nothing to keep.
+  useEffect(() => {
+    if (olderStatus !== "loading") keep.current = null;
+  }, [olderStatus]);
 
   const outboxCount = items.filter((item) => item.kind === "outbox").length;
   const liveLength = items.reduce(
@@ -475,6 +551,7 @@ export function MessageList({ items, empty, context, jump, onResend, onDiscard }
   function onScroll() {
     const element = scroller.current;
     if (!element) return;
+    if (element.scrollTop <= NEAR_TOP_PX) askOlder();
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
     const nowAtEnd = distance <= STICK_DISTANCE_PX;
     atEnd.current = nowAtEnd;
@@ -486,6 +563,12 @@ export function MessageList({ items, empty, context, jump, onResend, onDiscard }
   }
 
   function goToEnd() {
+    if (hasMoreAfter) {
+      atEnd.current = true;
+      setStuck(true);
+      onToEnd();
+      return;
+    }
     const element = scroller.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
@@ -495,6 +578,28 @@ export function MessageList({ items, empty, context, jump, onResend, onDiscard }
   return (
     <div className="chat-list-wrap">
       <div ref={scroller} className="chat-list" onScroll={onScroll} tabIndex={-1}>
+        {hasMoreBefore ? (
+          <div className="chat-history-edge">
+            {olderStatus === "loading" ? (
+              <p className="chat-history-note" role="status">
+                {t.chat.history.loading}
+              </p>
+            ) : olderStatus === "error" ? (
+              <p className="chat-history-note" role="alert">
+                {t.chat.history.error}{" "}
+                <button type="button" className="btn btn-quiet chat-small-button" onClick={askOlder}>
+                  {t.chat.history.retry}
+                </button>
+              </p>
+            ) : (
+              <button type="button" className="btn btn-quiet chat-small-button" onClick={askOlder}>
+                {t.chat.history.loadOlder}
+              </button>
+            )}
+          </div>
+        ) : items.some((item) => item.kind === "message") ? (
+          <p className="chat-history-start">{t.chat.history.start}</p>
+        ) : null}
         {empty ? <p className="chat-empty">{t.chat.empty}</p> : null}
         <ul className="chat-items" aria-label={t.chat.listLabel}>
           {items.map((item) => (
@@ -509,7 +614,20 @@ export function MessageList({ items, empty, context, jump, onResend, onDiscard }
           ))}
         </ul>
       </div>
-      {!stuck && unseen > 0 ? (
+      {/* `role="status"` is a polite region already; the sheet's own region for answers is the one with `aria-live`. */}
+      <p className="sr-only" role="status">
+        {announced}
+      </p>
+      {hasMoreAfter ? (
+        <button
+          type="button"
+          className="btn btn-primary chat-new-messages"
+          aria-label={t.chat.history.toEndLabel}
+          onClick={goToEnd}
+        >
+          {t.chat.history.toEnd}
+        </button>
+      ) : !stuck && unseen > 0 ? (
         <button
           type="button"
           className="btn btn-primary chat-new-messages"

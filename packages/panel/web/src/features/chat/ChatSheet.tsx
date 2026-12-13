@@ -10,7 +10,9 @@ import { FilesDialog } from "./FilesDialog.js";
 import { MessageList, type RowContext } from "./MessageList.js";
 import { PinnedStrip } from "./PinnedStrip.js";
 import { authorOf } from "./QuoteBar.js";
+import { SearchDialog } from "./SearchDialog.js";
 import { StatusLine } from "./StatusLine.js";
+import { SummaryDialog } from "./SummaryDialog.js";
 import { useDragToClose } from "./use-drag-to-close.js";
 import { useCoarsePointer } from "./use-media.js";
 import { useMessageActions } from "./use-message-actions.js";
@@ -38,6 +40,8 @@ export function ChatSheet() {
   const [confirmingNew, setConfirmingNew] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   // The focus goes into the chat when it opens: the message box with a keyboard, the sheet itself on a phone (so the
   // on-screen keyboard does not jump up). It goes back to where it came from when the chat closes (the provider does that).
@@ -101,6 +105,8 @@ export function ChatSheet() {
           <ActionMenu
             label={t.chat.menu}
             items={[
+              { id: "search", label: t.chat.search.menu, onSelect: () => setSearchOpen(true) },
+              { id: "summary", label: t.chat.summary.menu, onSelect: () => setSummaryOpen(true) },
               { id: "files", label: t.chat.filesList.menu, onSelect: () => setFilesOpen(true) },
               { id: "new", label: t.chat.newConversation, onSelect: () => setConfirmingNew(true) },
             ]}
@@ -138,6 +144,11 @@ export function ChatSheet() {
           jump={jump}
           onResend={controller.resend}
           onDiscard={controller.discard}
+          hasMoreBefore={state.hasMoreBefore}
+          hasMoreAfter={state.hasMoreAfter}
+          olderStatus={controller.olderStatus}
+          onLoadOlder={() => void controller.loadOlder()}
+          onToEnd={() => void controller.toEnd()}
         />
       ) : (
         <div className="chat-list-wrap chat-list-state">
@@ -168,6 +179,22 @@ export function ChatSheet() {
       <p className="sr-only" role="status" aria-live="polite">
         {quote === null ? "" : t.chat.quote.replying(authorOf(quote.role))}
       </p>
+      {searchOpen ? (
+        <SearchDialog
+          onClose={() => setSearchOpen(false)}
+          onOpenResult={(messageId) => {
+            setSearchOpen(false);
+            void goTo(messageId);
+          }}
+        />
+      ) : null}
+      {summaryOpen ? (
+        <SummaryDialog
+          summaryAt={state.summary?.at ?? null}
+          contextPercent={state.contextPercent}
+          onClose={() => setSummaryOpen(false)}
+        />
+      ) : null}
       {filesOpen ? (
         <FilesDialog onClose={() => setFilesOpen(false)} onGoTo={(messageId) => void goTo(messageId)} />
       ) : null}
