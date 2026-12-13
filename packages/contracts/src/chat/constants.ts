@@ -87,3 +87,29 @@ export const chatIdSchema = z.string().min(1).max(128);
 
 /** Epoch milliseconds. */
 export const epochMsSchema = z.number().int().min(0);
+
+/**
+ * What the owner may upload, by kind. The assistant decides from the content of the bytes, never from the name or the
+ * type the browser declares; this list is for the screen (the `accept` of the file picker) and for the tests that
+ * keep both sides on the same set.
+ */
+export const CHAT_FILE_ACCEPTED_TYPES = {
+  image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+  document: [
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/msword",
+    "application/vnd.ms-excel",
+    "application/vnd.ms-powerpoint",
+    "application/rtf",
+    "text/plain",
+    "text/csv",
+    "application/zip",
+  ],
+  audio: ["audio/ogg", "audio/webm", "audio/mp4"],
+} as const;
+
+/** The most a single file may be, whatever the settings say (the assistant's own download cap). */
+export const CHAT_FILE_HARD_MAX_BYTES = 64 * 1024 * 1024;
