@@ -2,7 +2,7 @@ import type { Actions, ChatActions } from "../actions/index.js";
 import type { ChangeBus } from "../contracts/bus.js";
 import type { ChatRelay, Timers } from "../contracts/chat.js";
 
-export type Role = "owner" | "agent";
+export type Role = "owner" | "agent" | "link";
 
 /** Who may call a route. `public` needs no credential. */
 export type Access = "public" | readonly Role[];

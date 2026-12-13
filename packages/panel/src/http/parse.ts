@@ -6,6 +6,8 @@ import { AGENT_ACTOR_HEADER, AGENT_HEADER_ACTORS, OrganizeActor } from "../contr
 /** The role of an authenticated request. A route without credentials never reaches its handler. */
 export function roleOf(request: FastifyRequest): "owner" | "agent" {
   if (request.role === null) throw new ActionError("unauthorized", "Authentication required");
+  // A download link opens one file and nothing else: no route that asks who wrote something takes it.
+  if (request.role === "link") throw new ActionError("forbidden", "This credential cannot use this route");
   return request.role;
 }
 

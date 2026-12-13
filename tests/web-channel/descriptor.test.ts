@@ -463,6 +463,19 @@ describe("the chat file routes through the socket (AC-C-29, 31, 34)", () => {
     expect(part.headers["content-range"]).toBe("bytes 3-6/10");
   });
 
+  it("Given a file above the limit, When a large body is sent, Then the refusal comes as an envelope even though the sender was still sending", async () => {
+    a.config.maxDocumentMb = 1;
+
+    const answer = await raw("PUT", putPath("big.pdf"), { body: pdfBytes(5 * 1024 * 1024) });
+
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    const json = JSON.parse(answer.body.toString("utf8")) as Answer["body"];
+    expect(json.error?.details).toMatchObject({ reason: "file_too_large" });
+    // The route is still healthy after the early refusal.
+    const next = await raw("PUT", putPath("small.pdf"), { body: pdfBytes(300) });
+    expect(next.status).toBe(200);
+  });
+
   it("Given anyone but the command line, When the blob routes are called, Then they are refused before the body is read", async () => {
     const put = await raw("PUT", putPath("a.pdf"), { body: pdfBytes(300), headers: { "x-wa-actor": "mcp" } });
     const get = await raw("GET", "/stream/chat-files/any", { headers: { "x-wa-actor": "mcp" } });

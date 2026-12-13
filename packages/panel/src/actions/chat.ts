@@ -10,24 +10,32 @@
 import {
   CHAT_REASON_TO_ERROR,
   CHAT_REASONS,
+  CHAT_ROUTES,
   type ChatApprovalDecideOutput,
   type ChatApprovalDecision,
   type ChatCancelOutput,
   type ChatCommandsOutput,
+  type ChatFileCleanupInput,
+  type ChatFileCleanupOutput,
+  type ChatFileLinkResponse,
+  type ChatFileListOutput,
+  type ChatFilesQuery,
   type ChatGateSubmitOutput,
   type ChatHistoryOutput,
   type ChatMessage,
   type ChatMessagesQuery,
   type ChatNewConversationOutput,
+  type ChatPinOutput,
   type ChatReason,
   type ChatSearchOutput,
   type ChatSearchQuery,
   type ChatSendInput,
   type ChatStateOutput,
+  type FileRef,
   PanelErrorCode,
 } from "@wa-agent/contracts";
 import type { ChangeBus } from "../contracts/bus.js";
-import type { ChatDaemonPort } from "../contracts/chat.js";
+import type { ChatDaemonPort, ChatFileDownload, ChatFileDownloadRequest } from "../contracts/chat.js";
 import { DaemonRpcError, DaemonUnavailableError } from "../contracts/daemon-errors.js";
 import type { Repositories } from "../contracts/ports.js";
 import { resolveRefs } from "./assistant.js";
@@ -71,6 +79,16 @@ export interface ChatActions {
   /** The code goes to the assistant's gate and is not kept anywhere. */
   submitGateCode(gateId: string, code: string): Promise<ChatGateSubmitOutput>;
   newConversation(): Promise<ChatNewConversationOutput>;
+  pin(messageId: string): Promise<ChatPinOutput>;
+  unpin(messageId: string): Promise<ChatPinOutput>;
+  /** Streams one uploaded file to the assistant; no byte stays in the panel. */
+  uploadFile(name: string, body: AsyncIterable<Uint8Array>): Promise<FileRef>;
+  listFiles(query: ChatFilesQuery): Promise<ChatFileListOutput>;
+  /** The download path with a token the assistant signed (five minutes, one file). */
+  fileLink(fileId: string): Promise<ChatFileLinkResponse>;
+  cleanupFiles(body: ChatFileCleanupInput): Promise<ChatFileCleanupOutput>;
+  /** Opens a file for the browser: the cookie or the token decided who may ask; the assistant checks the token. */
+  downloadFile(request: ChatFileDownloadRequest): Promise<ChatFileDownload>;
 }
 
 function wholeNumber(value: unknown): number {
@@ -184,5 +202,23 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     decideApproval: (approvalId, decision) => call(() => chat.decideApproval({ approvalId, decision })),
     submitGateCode: (gateId, code) => call(() => chat.submitGateCode({ gateId, code })),
     newConversation: () => call(() => chat.newConversation()),
+    pin: (messageId) => call(() => chat.pin(messageId)),
+    unpin: (messageId) => call(() => chat.unpin(messageId)),
+    uploadFile: async (name, body) => (await call(() => chat.putFile(name, body))).file,
+    listFiles: (query) =>
+      call(() =>
+        chat.fileList({
+          direction: query.direction,
+          ...(query.before === undefined ? {} : { before: query.before }),
+          ...(query.limit === undefined ? {} : { limit: query.limit }),
+        }),
+      ),
+    fileLink: async (fileId) => {
+      const { token, expiresAt } = await call(() => chat.fileLink(fileId));
+      const path = CHAT_ROUTES.fileGet.path.replace(":id", encodeURIComponent(fileId));
+      return { url: `${path}?token=${encodeURIComponent(token)}`, expiresAt };
+    },
+    cleanupFiles: (body) => call(() => chat.fileCleanup(body)),
+    downloadFile: (request) => call(() => chat.getFile(request)),
   };
 }

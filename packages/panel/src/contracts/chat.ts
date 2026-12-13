@@ -10,11 +10,18 @@ import type {
   ChatCommandsOutput,
   ChatConnectionEvent,
   ChatEvent,
+  ChatFileCleanupInput,
+  ChatFileCleanupOutput,
+  ChatFileLinkOutput,
+  ChatFileListInput,
+  ChatFileListOutput,
+  ChatFilePutOutput,
   ChatGateSubmitInput,
   ChatGateSubmitOutput,
   ChatHistoryInput,
   ChatHistoryOutput,
   ChatNewConversationOutput,
+  ChatPinOutput,
   ChatSearchInput,
   ChatSearchOutput,
   ChatSendInput,
@@ -34,6 +41,16 @@ export interface ChatDaemonPort {
   /** The code is only in the request body of this one call: nothing here keeps, logs or returns it. */
   submitGateCode(input: ChatGateSubmitInput): Promise<ChatGateSubmitOutput>;
   newConversation(): Promise<ChatNewConversationOutput>;
+  pin(messageId: string): Promise<ChatPinOutput>;
+  unpin(messageId: string): Promise<ChatPinOutput>;
+  fileList(input: ChatFileListInput): Promise<ChatFileListOutput>;
+  /** A link token for one file (the assistant signs it: one file, one conversation, five minutes). */
+  fileLink(fileId: string): Promise<ChatFileLinkOutput>;
+  fileCleanup(input: ChatFileCleanupInput): Promise<ChatFileCleanupOutput>;
+  /** Streams `body` to the assistant as the file `name`; the panel keeps no byte of it. */
+  putFile(name: string, body: AsyncIterable<Uint8Array>): Promise<ChatFilePutOutput>;
+  /** Opens the bytes of a file, all of it or a range; a refusal of the assistant is thrown before any byte flows. */
+  getFile(input: ChatFileDownloadRequest): Promise<ChatFileDownload>;
   /** How many browser streams are open, so the assistant knows whether an approval can wait for the screen. */
   presence(openTabs: number): Promise<void>;
   /**
@@ -41,6 +58,25 @@ export interface ChatDaemonPort {
    * the stream opens, delivers lines and ends. `after` null asks for everything the journal holds.
    */
   openEventStream(after: number | null, listener: ChatStreamListener): ChatStreamHandle;
+}
+
+/** What a download asks of the assistant. */
+export interface ChatFileDownloadRequest {
+  id: string;
+  /** The raw `Range` header of the browser. */
+  range?: string;
+  /** The link token, when the browser has no cookie. */
+  token?: string;
+  /** Serve audio inline for the player. */
+  inline?: boolean;
+}
+
+/** The answer of a download: the assistant's status and headers (the ones that matter) and the bytes as a stream. */
+export interface ChatFileDownload {
+  status: number;
+  headers: Readonly<Record<string, string>>;
+  /** The bytes; `destroy` stops the read when the browser goes away. */
+  body: AsyncIterable<Uint8Array> & { destroy(): unknown };
 }
 
 export interface ChatStreamListener {

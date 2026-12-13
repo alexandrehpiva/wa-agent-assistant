@@ -1,6 +1,7 @@
 import fastifyCookie from "@fastify/cookie";
 import { CHAT_STREAM } from "@wa-agent/contracts";
 import Fastify, { type FastifyInstance } from "fastify";
+import { APP_CSP } from "./csp.js";
 import { registerErrorHandling } from "./errors.js";
 import { registerGuards } from "./guards.js";
 import { agentRoutes } from "./routes/agent.js";
@@ -54,12 +55,16 @@ export async function buildServer(deps: HttpDeps): Promise<FastifyInstance> {
     forceCloseConnections: true,
   });
   await app.register(fastifyCookie);
+  // A file upload is read from the raw request by the route, as a stream: the framework must not buffer or parse it.
+  app.addContentTypeParser("multipart/form-data", (_request, _payload, done) => done(null));
   registerErrorHandling(app);
   registerGuards(app, deps);
 
   app.addHook("onSend", async (request, reply, payload) => {
     if (request.url.startsWith("/api/") && !reply.hasHeader("cache-control"))
       reply.header("cache-control", "no-store");
+    // A response that brings its own policy (the view frame's, a file's sealed one) keeps it.
+    if (!reply.hasHeader("content-security-policy")) reply.header("content-security-policy", APP_CSP);
     if (!reply.hasHeader("x-content-type-options")) reply.header("x-content-type-options", "nosniff");
     if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "no-referrer");
     if (!reply.hasHeader("x-frame-options")) reply.header("x-frame-options", "DENY");

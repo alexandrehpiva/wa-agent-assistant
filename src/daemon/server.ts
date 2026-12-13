@@ -174,6 +174,85 @@ function sendError(res: ServerResponse, error: WaError, status = HTTP_STATUS_BY_
   send(res, status, envelope);
 }
 
+/**
+ * The body of a streamed request, read with `data` events and backpressure (pause while nobody asks for more). Unlike
+ * iterating the request itself, giving up on it does not destroy the connection: `discard()` then reads the rest and
+ * throws it away, so a client that is still sending can finish and read the answer (a socket closed on unread data can
+ * reset the connection and lose the answer). A body that keeps coming past `MAX_DISCARD_BYTES` is cut.
+ */
+const MAX_DISCARD_BYTES = 80 * 1024 * 1024;
+function streamedBody(req: IncomingMessage): { iterable: AsyncIterable<Uint8Array>; discard(): void } {
+  const queue: Buffer[] = [];
+  let ended = false;
+  let failure: Error | null = null;
+  let discarding = false;
+  let discarded = 0;
+  let wake: (() => void) | null = null;
+  let attached = false;
+  const notify = (): void => {
+    const w = wake;
+    wake = null;
+    w?.();
+  };
+  const attach = (): void => {
+    if (attached) return;
+    attached = true;
+    req.on("data", (chunk: Buffer) => {
+      if (discarding) {
+        discarded += chunk.length;
+        if (discarded > MAX_DISCARD_BYTES) req.destroy();
+        return;
+      }
+      queue.push(chunk);
+      req.pause();
+      notify();
+    });
+    req.on("end", () => {
+      ended = true;
+      notify();
+    });
+    req.on("error", (error) => {
+      failure = error;
+      notify();
+    });
+    req.on("close", () => {
+      ended = true;
+      notify();
+    });
+  };
+  return {
+    iterable: {
+      [Symbol.asyncIterator]: () => {
+        attach();
+        return {
+          async next(): Promise<IteratorResult<Uint8Array>> {
+            for (;;) {
+              const chunk = queue.shift();
+              if (chunk !== undefined) return { value: chunk, done: false };
+              if (failure !== null) throw failure;
+              if (ended) return { value: undefined, done: true };
+              req.resume();
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          },
+          // Giving up on the body leaves the request alone: `discard()` decides what happens to the rest.
+          async return(): Promise<IteratorResult<Uint8Array>> {
+            return { value: undefined, done: true };
+          },
+        };
+      },
+    },
+    discard(): void {
+      attach();
+      discarding = true;
+      queue.length = 0;
+      req.resume();
+    },
+  };
+}
+
 /** Reads the body respecting the limit; exceeded = `null` (the remaining body is discarded). */
 function readBody(req: IncomingMessage): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
@@ -440,8 +519,8 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
 
   /**
    * `PUT /stream/<name>` (body streamed to the route, answer in the usual envelope) and `GET /stream/<name>/<id>` (bytes
-   * streamed back). The connection closes after a refusal that came before the body was read, so a client still sending
-   * is cut instead of being drained.
+   * streamed back). After a refusal that came before the body was read, the rest of the body is
+   * discarded (up to a cap) so the client can finish sending and read the answer.
    */
   async function handleBlob(
     route: ModuleBlobRoute,
@@ -460,11 +539,12 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
     res.on("close", () => {
       if (!res.writableEnded) controller.abort();
     });
+    const body = streamedBody(req);
     const request = {
       query: url.searchParams,
       id,
       range: headerValue(req, "range") ?? null,
-      body: req as AsyncIterable<Uint8Array>,
+      body: body.iterable,
       actor,
       runId,
       signal: controller.signal,
@@ -476,7 +556,7 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
       try {
         data = await runWithActor(actor, () => (route.put as NonNullable<typeof route.put>)(request), runId);
       } catch (error) {
-        if (!req.complete) res.setHeader("connection", "close");
+        if (!req.complete) body.discard();
         throw error;
       }
       send(res, 200, { ok: true, data: data ?? null });
