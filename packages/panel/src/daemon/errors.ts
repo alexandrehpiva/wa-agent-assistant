@@ -30,5 +30,4 @@ export class DaemonRpcError extends Error {
   }
 }
 
-/** Code used when the answer is not an envelope or does not have the expected shape. */
-export const BAD_RESPONSE_CODE = "BAD_RESPONSE";
+export { BAD_RESPONSE_CODE } from "@wa-agent/contracts";

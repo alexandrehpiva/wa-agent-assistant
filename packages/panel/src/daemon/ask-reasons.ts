@@ -1,9 +1,12 @@
 /**
  * Plain-language reasons for a request the assistant did not take. The daemon answers with a fixed set of
  * machine codes (an enumeration, not free text); this maps each to a sentence the owner can read.
+ * The code list is the contract's `AskRefusalCode`; each table must have a sentence for every code, so a new code
+ * stops compiling here until it is described.
  */
+import { ASK_REFUSAL_CODES, type AskRefusalCode } from "@wa-agent/contracts";
 
-const PT_BR: Record<string, string> = {
+const PT_BR: Record<AskRefusalCode, string> = {
   paused: "O assistente está pausado.",
   disabled: "O assistente está desligado.",
   rate_limited: "Muitos pedidos em pouco tempo. Tente de novo em instantes.",
@@ -23,7 +26,7 @@ const PT_BR: Record<string, string> = {
   not_self_chat: "O pedido não veio da conversa do dono consigo mesmo.",
 };
 
-const EN: Record<string, string> = {
+const EN: Record<AskRefusalCode, string> = {
   paused: "The assistant is paused.",
   disabled: "The assistant is turned off.",
   rate_limited: "Too many requests in a short time. Try again shortly.",
@@ -48,11 +51,15 @@ const FALLBACK: Record<"pt" | "en", string> = {
   en: "The assistant did not accept the request.",
 };
 
+function isRefusalCode(code: string): code is AskRefusalCode {
+  return (ASK_REFUSAL_CODES as readonly string[]).includes(code);
+}
+
 /** `language` is a language tag; only its primary subtag picks the catalog (`pt` or anything else = English). */
 export function describeRefusal(language: string, code: string | undefined): string {
   const portuguese = language.toLowerCase().startsWith("pt");
   const table = portuguese ? PT_BR : EN;
   const fallback = portuguese ? FALLBACK.pt : FALLBACK.en;
   if (code === undefined) return fallback;
-  return table[code] ?? fallback;
+  return isRefusalCode(code) ? table[code] : fallback;
 }

@@ -12,7 +12,7 @@
     "wa-panel": "./dist/cli/main.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && vite build",
+    "build": "pnpm --filter @wa-agent/contracts run build && tsc -p tsconfig.build.json && vite build",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "dev:web": "vite",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
