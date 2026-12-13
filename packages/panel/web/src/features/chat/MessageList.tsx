@@ -1,14 +1,24 @@
-import { ChatCardKind, ChatRole } from "@wa-agent/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { ChatCardKind, type ChatMessage, ChatRole, type FileRef } from "@wa-agent/contracts";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { formatClock } from "../../i18n/time.js";
 import { ApprovalRecord, GateRecord } from "./ChatCards.js";
+import type { JumpRequest } from "./chat-internals.js";
 import type { OutboxItem, QuietLine, TimelineItem, TurnView } from "./chat-state.js";
+import { FileCardView } from "./FileViews.js";
 import { MessageBody } from "./MessageBody.js";
+import { actionsFor, filesOf, type MessageAction } from "./message-actions.js";
+import { OptionsMenu, OptionsSheet } from "./OptionsMenu.js";
+import { authorOf } from "./QuoteBar.js";
 import { ToolSteps } from "./ToolSteps.js";
+import { useSwipeToReply } from "./use-swipe-reply.js";
+import { ViewCard } from "./ViewCard.js";
 
 /** How close to the end (px) the list counts as "at the end": it then follows what arrives. */
 const STICK_DISTANCE_PX = 48;
+
+/** How long the message a quote led to stays highlighted. */
+const HIGHLIGHT_MS = 1500;
 
 function quietText(line: QuietLine): string {
   return t.chat.notices[line.code] ?? line.text;
@@ -38,40 +48,228 @@ function PendingRefChips({ refs }: { refs: ReadonlyArray<{ title: string }> }) {
   );
 }
 
-function MessageView({ item }: { item: Extract<TimelineItem, { kind: "message" }> }) {
+/** What the rows need from the sheet: the actions and the facts about the conversation they draw on. */
+export interface RowContext {
+  /** A finger is the main pointer: the gesture and the long press are on, the arrow button is off. */
+  coarse: boolean;
+  transcripts: Readonly<Record<string, string>>;
+  /** The loaded messages by id, to name the author of a quoted message. */
+  byId: ReadonlyMap<string, ChatMessage>;
+  missingOriginals: ReadonlySet<string>;
+  onAction(action: MessageAction, message: ChatMessage, plainText: string): void;
+  onGoTo(messageId: string): void;
+}
+
+/** The quoted excerpt at the top of a bubble: a button to the original, or a plain mark when it is gone. */
+function QuotedExcerpt({
+  replyTo,
+  context,
+}: {
+  replyTo: { id: string; excerpt: string };
+  context: RowContext;
+}) {
+  const original = context.byId.get(replyTo.id);
+  const gone = context.missingOriginals.has(replyTo.id);
+  const author =
+    original === undefined ? null : authorOf(original.role === ChatRole.Owner ? "owner" : "assistant");
+  const body = (
+    <>
+      {author === null ? null : <span className="chat-quoted-author">{author}</span>}
+      <span className="chat-quoted-text">{replyTo.excerpt}</span>
+    </>
+  );
+  if (gone) {
+    return (
+      <div className="chat-quoted" data-unavailable="true">
+        {body}
+        <span className="chat-quoted-gone">{t.chat.quote.unavailable}</span>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="chat-quoted"
+      aria-label={t.chat.quote.goTo}
+      onClick={() => context.onGoTo(replyTo.id)}
+    >
+      {body}
+    </button>
+  );
+}
+
+function FileList({ files, transcript }: { files: readonly FileRef[]; transcript: string | null }) {
+  if (files.length === 0) return null;
+  return (
+    <div className="chat-files">
+      {files.map((file) => (
+        <FileCardView key={file.id} file={file} transcript={file.kind === "audio" ? transcript : null} />
+      ))}
+    </div>
+  );
+}
+
+function CardsOf({ message }: { message: ChatMessage }) {
+  return message.cards.map((card) => {
+    if (card.kind === ChatCardKind.Approval)
+      return <ApprovalRecord key={`approval-${card.approvalId}`} card={card} />;
+    if (card.kind === ChatCardKind.Gate) return <GateRecord key={`gate-${card.gateId}`} card={card} />;
+    if (card.kind === ChatCardKind.View) return <ViewCard key={`view-${card.viewId}`} card={card} />;
+    if (card.kind === ChatCardKind.Notice) {
+      return (
+        <p key={`notice-${card.code}`} className="chat-quiet-inline">
+          {card.text}
+        </p>
+      );
+    }
+    // A file card is drawn with the message's files, below.
+    return null;
+  });
+}
+
+type MenuMode = "popover" | "sheet";
+
+function MessageView({
+  item,
+  context,
+  highlighted,
+}: {
+  item: Extract<TimelineItem, { kind: "message" }>;
+  context: RowContext;
+  highlighted: boolean;
+}) {
   const { message, steps } = item;
+  const row = useRef<HTMLLIElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const bubble = useRef<HTMLElement>(null);
+  const [menu, setMenu] = useState<MenuMode | null>(null);
+  const mine = message.role === ChatRole.Owner;
+  const actions = actionsFor(message);
+  const canReply = actions.includes("reply");
+
+  const plainText = () => {
+    const body = bubble.current?.querySelector<HTMLElement>(".chat-body");
+    // `innerText` keeps the line breaks between paragraphs and list items, which `textContent` drops.
+    // biome-ignore lint/performance/useDomNodeTextContent: the copied text must keep those line breaks
+    return body?.innerText || body?.textContent || message.text;
+  };
+  const openMenu = (mode: MenuMode) => {
+    if (actions.length > 0) setMenu(mode);
+  };
+  const swipe = useSwipeToReply(row, {
+    enabled: context.coarse && actions.length > 0,
+    onReply: () => {
+      if (canReply) context.onAction("reply", message, plainText());
+    },
+    onLongPress: () => openMenu("sheet"),
+  });
+
   if (message.role === ChatRole.System) {
     return message.text === "" ? null : <li className="chat-quiet">{message.text}</li>;
   }
-  const mine = message.role === ChatRole.Owner;
-  const cards = message.cards.flatMap((card) => {
-    if (card.kind === ChatCardKind.Approval)
-      return [<ApprovalRecord key={`approval-${card.approvalId}`} card={card} />];
-    if (card.kind === ChatCardKind.Gate) return [<GateRecord key={`gate-${card.gateId}`} card={card} />];
-    if (card.kind === ChatCardKind.Notice)
-      return [
-        <p key={`notice-${card.code}`} className="chat-quiet-inline">
-          {card.text}
-        </p>,
+  const files = filesOf(message);
+  const hasCards = message.cards.some((card) => card.kind !== ChatCardKind.File);
+  if (message.text === "" && !hasCards && files.length === 0 && steps.length === 0) return null;
+
+  function close(returnFocus: boolean) {
+    setMenu(null);
+    if (returnFocus) bubble.current?.focus();
+  }
+
+  function choose(action: MessageAction) {
+    close(true);
+    context.onAction(action, message, plainText());
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    // Only the message itself reacts: its buttons and links keep their own keys.
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const all = [
+        ...(row.current?.closest("ul")?.querySelectorAll<HTMLElement>("[data-message-bubble]") ?? []),
       ];
-    // View and file cards arrive in the next phase.
-    return [];
-  });
-  if (message.text === "" && cards.length === 0 && steps.length === 0) return null;
+      const next = all[all.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1)];
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    } else if (
+      event.key === "Enter" ||
+      event.key === "ContextMenu" ||
+      (event.key === "F10" && event.shiftKey)
+    ) {
+      event.preventDefault();
+      openMenu(context.coarse ? "sheet" : "popover");
+    }
+  }
+
+  const transcript = context.transcripts[message.id] ?? null;
+  const textShown = message.text;
   return (
-    <li className="chat-row" data-role={mine ? "owner" : "assistant"}>
+    <li
+      ref={row}
+      className="chat-row"
+      data-role={mine ? "owner" : "assistant"}
+      data-message-id={message.id}
+      data-highlight={highlighted ? "true" : undefined}
+      {...swipe}
+    >
+      {canReply ? (
+        <span className="chat-reply-icon" aria-hidden="true">
+          ↩
+        </span>
+      ) : null}
       {steps.length > 0 ? <ToolSteps steps={steps} /> : null}
-      {message.text === "" && cards.length === 0 ? null : (
-        <article className="chat-bubble" data-role={mine ? "owner" : "assistant"}>
-          <span className="sr-only">{mine ? t.chat.whoOwner : t.chat.whoAssistant}: </span>
-          {message.text === "" ? null : <MessageBody text={message.text} markdown={!mine} />}
-          {cards}
-          {mine ? <PendingRefChips refs={message.pendingRefs} /> : null}
-          <time className="chat-time" dateTime={new Date(message.at).toISOString()}>
-            {formatClock(message.at)}
-          </time>
-        </article>
+      {textShown === "" && !hasCards && files.length === 0 ? null : (
+        <div ref={anchor} className="chat-bubble-wrap" data-menu={menu === null ? undefined : "open"}>
+          <article
+            ref={bubble}
+            className="chat-bubble"
+            data-role={mine ? "owner" : "assistant"}
+            data-message-bubble=""
+            data-pinned={message.pinnedAt === null ? undefined : "true"}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: every message takes the focus so the keyboard can reach its options
+            tabIndex={0}
+            onKeyDown={onKeyDown}
+          >
+            <span className="sr-only">{mine ? t.chat.whoOwner : t.chat.whoAssistant}: </span>
+            {message.replyTo === null ? null : <QuotedExcerpt replyTo={message.replyTo} context={context} />}
+            {textShown === "" ? null : <MessageBody text={textShown} markdown={!mine} />}
+            <FileList
+              files={files}
+              transcript={transcript !== null && transcript !== textShown ? transcript : null}
+            />
+            <CardsOf message={message} />
+            {mine ? <PendingRefChips refs={message.pendingRefs} /> : null}
+            <span className="chat-meta">
+              {message.pinnedAt === null ? null : (
+                <span className="chat-pinned-badge">{t.chat.pins.badge}</span>
+              )}
+              <time className="chat-time" dateTime={new Date(message.at).toISOString()}>
+                {formatClock(message.at)}
+              </time>
+            </span>
+          </article>
+          {context.coarse || actions.length === 0 ? null : (
+            <button
+              type="button"
+              className="btn btn-quiet chat-options-button"
+              aria-label={t.chat.options.label}
+              aria-haspopup="menu"
+              aria-expanded={menu === "popover"}
+              onClick={() => (menu === "popover" ? close(false) : setMenu("popover"))}
+            >
+              <span aria-hidden="true">▾</span>
+            </button>
+          )}
+          {menu === "popover" ? (
+            <OptionsMenu actions={actions} anchor={anchor} onSelect={choose} onClose={close} />
+          ) : null}
+        </div>
       )}
+      {menu === "sheet" ? (
+        <OptionsSheet actions={actions} onSelect={choose} onClose={() => close(true)} />
+      ) : null}
     </li>
   );
 }
@@ -113,7 +311,13 @@ function OutboxView({
     <li className="chat-row" data-role="owner">
       <article className="chat-bubble" data-role="owner" data-state={item.status}>
         <span className="sr-only">{t.chat.whoOwner}: </span>
-        <MessageBody text={item.text} markdown={false} />
+        {item.replyTo === null ? null : (
+          <div className="chat-quoted" data-unavailable="false">
+            <span className="chat-quoted-text">{item.replyTo.excerpt}</span>
+          </div>
+        )}
+        {item.text === "" ? null : <MessageBody text={item.text} markdown={false} />}
+        <FileList files={item.attachments} transcript={null} />
         <PendingRefChips refs={item.pendingRefs} />
         {failed ? (
           <div className="chat-failed" role="alert">
@@ -143,27 +347,39 @@ function OutboxView({
 
 function TimelineRow({
   item,
+  context,
+  highlightId,
   onResend,
   onDiscard,
 }: {
   item: TimelineItem;
+  context: RowContext;
+  highlightId: string | null;
   onResend: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
 }) {
-  if (item.kind === "message") return <MessageView item={item} />;
+  if (item.kind === "message") {
+    return <MessageView item={item} context={context} highlighted={highlightId === item.message.id} />;
+  }
   if (item.kind === "quiet") return <QuietView line={item.line} />;
   if (item.kind === "live") return <LiveView turn={item.turn} />;
   return <OutboxView item={item.item} onResend={onResend} onDiscard={onDiscard} />;
 }
 
-/** What counts as one new thing in the conversation for the "N novas" counter: a turn counts once, whatever it writes. */
-function newnessKey(item: TimelineItem): string | null {
+/**
+ * What counts as one new thing in the conversation for the "N novas" counter: a turn counts once, whatever it writes.
+ * A message older than what the owner has already seen (a page fetched to follow a quote) is not new.
+ */
+function newnessOf(item: TimelineItem): { key: string; seq: number } | null {
   switch (item.kind) {
     case "message":
       if (item.message.role === ChatRole.Owner) return null;
-      return item.message.turnId === null ? `m:${item.message.id}` : `t:${item.message.turnId}`;
+      return {
+        key: item.message.turnId === null ? `m:${item.message.id}` : `t:${item.message.turnId}`,
+        seq: item.message.seq,
+      };
     case "live":
-      return `t:${item.turn.id}`;
+      return { key: `t:${item.turn.id}`, seq: Number.POSITIVE_INFINITY };
     default:
       return null;
   }
@@ -172,20 +388,26 @@ function newnessKey(item: TimelineItem): string | null {
 interface Props {
   items: readonly TimelineItem[];
   empty: boolean;
+  context: RowContext;
+  jump: JumpRequest | null;
   onResend: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
 }
 
 /**
  * The conversation. It follows the end while the owner is there; once the owner scrolls up it leaves them where they
- * are and counts what arrives in a "↓ N novas" button that goes back to the end.
+ * are and counts what arrives in a "↓ N novas" button that goes back to the end. A request to jump to a message scrolls
+ * to it and highlights it for a moment.
  */
-export function MessageList({ items, empty, onResend, onDiscard }: Props) {
+export function MessageList({ items, empty, context, jump, onResend, onDiscard }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const seen = useRef(new Set<string>());
+  /** The newest message the owner has been at the end for: anything at or below it is not new. */
+  const newestSeenSeq = useRef(0);
   const [unseen, setUnseen] = useState(0);
   const [stuck, setStuck] = useState(true);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
 
   const outboxCount = items.filter((item) => item.kind === "outbox").length;
   const liveLength = items.reduce(
@@ -193,6 +415,18 @@ export function MessageList({ items, empty, onResend, onDiscard }: Props) {
     0,
   );
   const previousOutbox = useRef(0);
+
+  const seenAtEnd = () => {
+    const entries = items.flatMap((item) => {
+      const entry = newnessOf(item);
+      return entry === null ? [] : [entry];
+    });
+    seen.current = new Set(entries.map((entry) => entry.key));
+    newestSeenSeq.current = entries.reduce(
+      (max, entry) => (Number.isFinite(entry.seq) ? Math.max(max, entry.seq) : max),
+      newestSeenSeq.current,
+    );
+  };
 
   // After every change of what is on screen: follow the end, or count what is new. What the owner sends is always
   // followed to the end, wherever they were reading.
@@ -205,18 +439,38 @@ export function MessageList({ items, empty, onResend, onDiscard }: Props) {
       setStuck(true);
     }
     previousOutbox.current = outboxCount;
-    const keys = items.flatMap((item) => {
-      const key = newnessKey(item);
-      return key === null ? [] : [key];
-    });
     if (atEnd.current) {
       element.scrollTop = element.scrollHeight;
-      seen.current = new Set(keys);
+      seenAtEnd();
       setUnseen(0);
     } else {
-      setUnseen(new Set(keys.filter((key) => !seen.current.has(key))).size);
+      const fresh = new Set(
+        items.flatMap((item) => {
+          const entry = newnessOf(item);
+          return entry !== null && !seen.current.has(entry.key) && entry.seq > newestSeenSeq.current
+            ? [entry.key]
+            : [];
+        }),
+      );
+      setUnseen(fresh.size);
     }
   }, [items.length, liveLength, outboxCount]);
+
+  // A quote or a pin asked to show a message: scroll to it, move the keyboard there and highlight it for a moment.
+  useEffect(() => {
+    if (jump === null) return;
+    const list = scroller.current;
+    const row = [...(list?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])].find(
+      (candidate) => candidate.dataset.messageId === jump.id,
+    );
+    if (!row) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    row.scrollIntoView?.({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    row.querySelector<HTMLElement>("[data-message-bubble]")?.focus({ preventScroll: true });
+    setHighlightId(jump.id);
+    const timer = setTimeout(() => setHighlightId(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [jump]);
 
   function onScroll() {
     const element = scroller.current;
@@ -226,12 +480,7 @@ export function MessageList({ items, empty, onResend, onDiscard }: Props) {
     atEnd.current = nowAtEnd;
     setStuck(nowAtEnd);
     if (nowAtEnd) {
-      seen.current = new Set(
-        items.flatMap((item) => {
-          const key = newnessKey(item);
-          return key === null ? [] : [key];
-        }),
-      );
+      seenAtEnd();
       setUnseen(0);
     }
   }
@@ -249,7 +498,14 @@ export function MessageList({ items, empty, onResend, onDiscard }: Props) {
         {empty ? <p className="chat-empty">{t.chat.empty}</p> : null}
         <ul className="chat-items" aria-label={t.chat.listLabel}>
           {items.map((item) => (
-            <TimelineRow key={item.key} item={item} onResend={onResend} onDiscard={onDiscard} />
+            <TimelineRow
+              key={item.key}
+              item={item}
+              context={context}
+              highlightId={highlightId}
+              onResend={onResend}
+              onDiscard={onDiscard}
+            />
           ))}
         </ul>
       </div>

@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 interface Props {
   title: string;
   onClose: () => void;
-  /** `sheet` fills a phone and sits as a drawer on a wide screen; the default is a centered window. */
-  variant?: "window" | "sheet";
+  /** `sheet` fills a phone and sits as a drawer on a wide screen; `bottom` is a short sheet at the foot of the screen. */
+  variant?: "window" | "sheet" | "bottom";
   children: ReactNode;
 }
 

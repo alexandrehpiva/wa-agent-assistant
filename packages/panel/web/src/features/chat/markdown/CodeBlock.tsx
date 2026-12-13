@@ -39,7 +39,7 @@ export function CodeBlock({ code, language }: { code: string; language: string |
 
   const tokens = tokenize(code, language);
   return (
-    <figure className="chat-code" aria-label={t.chat.md.codeBlock(language)}>
+    <figure className="chat-codeblock" aria-label={t.chat.md.codeBlock(language)}>
       <figcaption className="chat-code-head">
         <span className="chat-code-lang">{language ?? ""}</span>
         <button

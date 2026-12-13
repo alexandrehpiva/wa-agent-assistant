@@ -11,14 +11,22 @@ import {
 import { useApi } from "../../data/context.js";
 import { queryKeys } from "../../data/keys.js";
 import { useQuery } from "../../data/use-query.js";
+import { t } from "../../i18n/pt-BR.js";
 import { useRoute } from "../../routes.js";
 import type { PendingChoice } from "../composer/pending-choices.js";
 import { usePendingRefs } from "../composer/use-pending-refs.js";
 import { ChatButton } from "./ChatButton.js";
 import { ChatSheet } from "./ChatSheet.js";
-import { type ChatInternals, InternalsContext } from "./chat-internals.js";
+import {
+  type ChatInternals,
+  InternalsContext,
+  type JumpRequest,
+  type VoiceSendResult,
+} from "./chat-internals.js";
 import { isTurnRunning } from "./chat-state.js";
 import { readDraft, writeDraft } from "./draft-storage.js";
+import type { Quote } from "./message-actions.js";
+import { uploadErrorKey, useAttachments } from "./use-attachments.js";
 import { useChatController } from "./use-chat-controller.js";
 import { usePhone } from "./use-media.js";
 
@@ -45,6 +53,14 @@ export interface ChatSheetApi {
   close(): void;
   /** Puts a text in the message box, asking first when a different text is already there. */
   replaceDraft(text: string): void;
+  /**
+   * Sends a recorded voice note as a message of the chat, tied to a subject when one is given. It goes through the
+   * chat (not the "ask the assistant" path, which takes no files), so the answer appears in the chat.
+   */
+  sendVoiceNote(
+    file: File,
+    options: { subject: { id: string; title: string } | null; onProgress: (fraction: number) => void },
+  ): Promise<VoiceSendResult>;
 }
 
 const CLOSED: ChatSheetApi = {
@@ -55,6 +71,7 @@ const CLOSED: ChatSheetApi = {
   open: () => undefined,
   close: () => undefined,
   replaceDraft: () => undefined,
+  sendVoiceNote: () => Promise.resolve({ ok: false, code: "failed" }),
 };
 
 const SheetContext = createContext<ChatSheetApi>(CLOSED);
@@ -66,6 +83,9 @@ export const useChatSheet = (): ChatSheetApi => useContext(SheetContext);
 const HISTORY_MARK = "waChatSheet";
 
 const HISTORY_ID = "waChatSheetId";
+
+/** How long a short line above the message box stays. */
+const TOAST_MS = 3000;
 let sheetOpenings = 0;
 
 /** True only for the entry pushed by the sheet that is open now (an entry left by an earlier opening is stale). */
@@ -93,6 +113,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [draftConflict, setDraftConflict] = useState<string | null>(null);
   const [explicitSubject, setExplicitSubject] = useState<{ id: string; title: string } | null>(null);
   const [dismissedSubject, setDismissedSubject] = useState<string | null>(null);
+  const attachments = useAttachments();
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [jump, setJump] = useState<JumpRequest | null>(null);
+  const [missingOriginals, setMissingOriginals] = useState<ReadonlySet<string>>(() => new Set());
+  const controllerRef = useRef(controller);
+  controllerRef.current = controller;
 
   const available = controller.state.phase === "ready" || controller.state.phase === "error";
   const availableRef = useRef(available);
@@ -124,6 +152,62 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (contextId !== null) refsRef.current.keepOnly(contextId);
   }, [contextId]);
+
+  const notify = useCallback((text: string) => {
+    setToast(text);
+    if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
+  const focusInput = useCallback(() => {
+    document.querySelector<HTMLElement>("[data-chat-input]")?.focus();
+  }, []);
+
+  const goTo = useCallback(
+    async (messageId: string): Promise<boolean> => {
+      const found = await controllerRef.current.jumpTo(messageId);
+      if (found) setJump((previous) => ({ id: messageId, nonce: (previous?.nonce ?? 0) + 1 }));
+      else {
+        setMissingOriginals((previous) => new Set(previous).add(messageId));
+        notify(t.chat.quote.missing);
+      }
+      return found;
+    },
+    [notify],
+  );
+
+  const sendVoice = useCallback(
+    async (
+      file: File,
+      options: {
+        subject: { id: string; title: string } | null;
+        onProgress: (fraction: number) => void;
+        replyTo: Quote | null;
+      },
+    ): Promise<VoiceSendResult> => {
+      try {
+        const uploaded = await api.chatUploadFile(file, file.name, { onProgress: options.onProgress });
+        controllerRef.current.send({
+          text: "",
+          subject: options.subject,
+          pendingRefs: [],
+          replyTo:
+            options.replyTo === null ? null : { id: options.replyTo.id, excerpt: options.replyTo.excerpt },
+          attachments: [uploaded],
+        });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, code: uploadErrorKey(error) };
+      }
+    },
+    [api],
+  );
 
   const setDraft = useCallback((text: string) => {
     setDraftState(text);
@@ -203,6 +287,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setExplicitSubject(null);
   }, [explicitSubject, routeSubjectId]);
 
+  const sendVoiceNote = useCallback<ChatSheetApi["sendVoiceNote"]>(
+    (file, options) => sendVoice(file, { ...options, replyTo: null }),
+    [sendVoice],
+  );
+
   const sheetApi = useMemo<ChatSheetApi>(
     () => ({
       available,
@@ -212,8 +301,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       open,
       close,
       replaceDraft,
+      sendVoiceNote,
     }),
-    [available, isOpen, phone, open, close, replaceDraft],
+    [available, isOpen, phone, open, close, replaceDraft, sendVoiceNote],
   );
 
   const internals: ChatInternals = {
@@ -227,6 +317,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     removeContext,
     refs,
     close,
+    attachments,
+    quote,
+    setQuote,
+    focusInput,
+    toast,
+    notify,
+    jump,
+    goTo,
+    missingOriginals,
+    sendVoice: (file, options) =>
+      sendVoice(file, { subject: contextSubject, onProgress: options.onProgress, replyTo: options.replyTo }),
   };
 
   // If the chat goes away while it is open (the channel was turned off), the sheet goes with it.
