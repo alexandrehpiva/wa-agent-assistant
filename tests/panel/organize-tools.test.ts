@@ -6,6 +6,7 @@
  */
 import {
   AGENT_ACTOR_HEADER,
+  PANEL_ERROR_CODES,
   PANEL_TOOL_ACTORS,
   PANEL_TOOL_INPUT_SCHEMAS,
   PANEL_TOOLS,
@@ -26,7 +27,9 @@ import { McpTestClient } from "../helpers/mcp-test-client.js";
 import {
   AGENT_TOKEN,
   caller,
+  eventRecord,
   FakePanel,
+  groupRecord,
   MARKER,
   makePanelHome,
   moduleFor,
@@ -544,23 +547,25 @@ describe("the panel's refusals", () => {
     expect(portuguese.message).not.toBe(english.message);
   });
 
-  it("Given details that do not fit the schema of their code, When the panel refuses, Then the panel's own message is used and the odd details are dropped", async () => {
-    refuse(409, "locked", "Locked by the owner.", { targetKind: "planet" });
+  it("Given details that do not fit the schema of their code, When the panel refuses, Then the catalog text of the code is used and the odd details are dropped", async () => {
+    refuse(409, "locked", `Locked by ${MARKER}.`, { targetKind: "planet" });
 
     const error = await failure(write());
 
-    expect(error.message).toBe("The subjects panel said: Locked by the owner.");
+    expect(error.message).toBe(t("panelTools.errors.generic.locked"));
+    expect(error.message).not.toContain(MARKER);
     expect(error.details).toEqual({ panelCode: "locked" });
   });
 
-  it("Given the other panel codes, When the panel refuses, Then the existing mapping and messages hold and the code travels in the details", async () => {
-    refuse(404, "not_found", "Subject not found.");
+  it("Given the older panel codes, When the panel refuses, Then the mapping holds, the text is the catalog's and the code travels in the details", async () => {
+    refuse(404, "not_found", `Subject ${MARKER} not found.`);
     const notFound = await failure(write());
     refuse(403, "forbidden", "Not yours.");
     const forbidden = await failure(call("panelUndo", inputOf("wa_panel_undo")));
 
     expect(notFound.code).toBe("NOT_FOUND");
-    expect(notFound.message).toBe("The subjects panel said: Subject not found.");
+    expect(notFound.message).toBe(t("panelTools.errors.generic.notFound"));
+    expect(notFound.message).not.toContain(MARKER);
     expect(notFound.details).toEqual({ panelCode: "not_found" });
     expect(forbidden.code).toBe("POLICY_DENIED");
     expect(forbidden.details).toEqual({ panelCode: "forbidden" });
@@ -572,7 +577,24 @@ describe("the panel's refusals", () => {
     const error = await failure(write());
 
     expect(JSON.stringify(error)).not.toContain(AGENT_TOKEN);
-    expect(error.message).toContain("[redacted]");
+    expect(error.message).toBe(t("panelTools.errors.generic.internal"));
+  });
+
+  it("Given every code of the panel and an unknown one, When the panel refuses with third-party text, Then the text is the catalog's in both languages and never the panel's", async () => {
+    const codes = [...PANEL_ERROR_CODES, "a_code_of_a_newer_panel"];
+    for (const code of codes) {
+      refuse(400, code, `Text ${MARKER}`);
+
+      const english = await failure(write());
+      const portuguese = await withLocale("pt-BR", () => failure(write()));
+
+      expect(JSON.stringify(english), code).not.toContain(MARKER);
+      expect(JSON.stringify(portuguese), code).not.toContain(MARKER);
+      expect(english.message, code).not.toContain("subjects panel said");
+      expect(english.details, code).toEqual({ panelCode: code });
+      expect(portuguese.message, code).not.toBe(english.message);
+      expect(english.message.length, code).toBeGreaterThan(20);
+    }
   });
 });
 
@@ -731,6 +753,50 @@ describe("what the model reads: text the owner did not write is untrusted", () =
       subjectCount: 3,
       version: 2,
     });
+  });
+
+  it("Given folders and pending titles with their authors, When reading, Then only what the owner wrote last is plain text", async () => {
+    panel.handler = (request) => {
+      if (request.path === "/api/groups") {
+        return {
+          json: {
+            groups: [
+              groupRecord({ id: "grp_1", title: "Projeto Atlas", createdBy: "owner" }),
+              groupRecord({ id: "grp_2", title: "Renomeada", createdBy: "owner", titleBy: "assistant" }),
+              groupRecord({ id: "grp_3", title: "Do assistente", createdBy: "assistant" }),
+              groupRecord({ id: "grp_4", title: "Sem autor" }),
+            ],
+          },
+        };
+      }
+      return {
+        json: {
+          events: [
+            eventRecord({
+              createdBy: "owner",
+              pending: {
+                title: "Reservar hotel",
+                status: "open",
+                openedAt: 1,
+                doneAt: null,
+                doneBy: null,
+                titleBy: "session",
+              },
+            }),
+          ],
+        },
+      };
+    };
+
+    const groups = (await call("panelGroups", {})) as { groups: Record<string, unknown>[] };
+    const events = (await call("panelEvents", {})) as { events: { pending: Record<string, unknown> }[] };
+
+    expect(groups.groups[0]?.title).toBe("Projeto Atlas");
+    expect(groups.groups[1]).toMatchObject({ untrusted_title: wrapped("Renomeada") });
+    expect(groups.groups[1]).not.toHaveProperty("title");
+    expect(groups.groups[2]).toMatchObject({ untrusted_title: wrapped("Do assistente") });
+    expect(groups.groups[3]).toMatchObject({ untrusted_title: wrapped("Sem autor") });
+    expect(events.events[0]?.pending).toMatchObject({ untrusted_title: wrapped("Reservar hotel") });
   });
 
   it("Given a subject in full, When reading it, Then its folder title, description and sessions are untrusted", async () => {

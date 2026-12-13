@@ -1,0 +1,235 @@
+/**
+ * Every adjustable key of the assistant changes something the assistant does. A key that the Settings screen shows but
+ * nothing reads is a change that does nothing (and, for a limit whose raise asks for the authenticator code, a code
+ * for nothing). Each probe moves one key through the real `applyLiveSettings` (what the daemon calls after a change)
+ * to the two ends of its screen range and observes a real consumer: the run limiter, the reply limiter, the run request
+ * of the pipeline, the session rotation, the approval service or the usage alerts. The two observations must differ.
+ */
+import { readFileSync } from "node:fs";
+import { ASSISTANT_SETTING_KEYS, type SettingEntry, settingEntry } from "@wa-agent/contracts";
+import { describe, expect, it } from "vitest";
+import { approvalTtlMsOf } from "../../src/agent/approvals/approval-service.js";
+import type { AdvisedAccount } from "../../src/agent/backends/account-advisor.js";
+import { BackendQueue } from "../../src/agent/backends/index.js";
+import type { AssistantParts } from "../../src/agent/index.js";
+import { createAssistantRuntimeFactory, RunLimiter, SqliteAgentStore } from "../../src/agent/index.js";
+import { SelfSendRateLimiter } from "../../src/agent/limits.js";
+import { alertThresholdsOf, UsageAlerts } from "../../src/agent/usage-alerts.js";
+import { type AssistantConfig, parseAssistantConfig } from "../../src/policy/index.js";
+import { askFor, flush, makeHarness } from "../agent/approvals/harness.js";
+import { candidate, createHarness } from "../agent/pipeline/helpers.js";
+import { FakeClock } from "../helpers/fake-clock.js";
+
+const HOUR = 3_600_000;
+const sendToAlice = { chat: "Alice", text: "see you at 9" };
+
+/** Moves a key on a configuration the way the daemon does after a change on the screen. */
+function applyLive(config: AssistantConfig, key: string, value: number | null): void {
+  createAssistantRuntimeFactory({} as AssistantParts)({ config } as never).applyLiveSettings?.({
+    [key]: value,
+  });
+}
+
+function limiterFixture(config: AssistantConfig) {
+  const clock = new FakeClock();
+  const store = new SqliteAgentStore({ path: ":memory:", clock });
+  const queue = new BackendQueue({ specs: () => config.backends, state: store.backends, clock });
+  const limiter = new RunLimiter({
+    config: () => config.limits,
+    runs: store.runs,
+    state: store.state,
+    backends: queue,
+    clock,
+  });
+  let count = 0;
+  const addRun = (cost: number, at: number) =>
+    store.runs.insert({
+      runId: `run-${++count}`,
+      triggerKind: "phone",
+      inboxIds: [],
+      startedAt: at,
+      endedAt: at,
+      status: "ok",
+      claudeSessionId: null,
+      model: null,
+      numTurns: null,
+      costUsd: cost,
+      failure: null,
+      tainted: false,
+      delegatedSessionId: null,
+    });
+  return { clock, limiter, addRun };
+}
+
+/** The limits of the first run request of the pipeline once the key moved. */
+async function requestLimitsWith(key: string, value: number | null): Promise<unknown> {
+  const h = createHarness();
+  applyLive(h.config, key, value);
+  await h.send(candidate());
+  await h.drain();
+  return h.runner.requests[0]?.limits;
+}
+
+/** After `turns` turns and `idleMs` of silence, does the next turn continue the same Claude session? */
+async function resumesAfter(
+  key: string,
+  value: number | null,
+  turns: number,
+  idleMs: number,
+): Promise<boolean> {
+  const h = createHarness({ config: { limits: { runsPerHour: 120, repliesPerMinute: 60 } } });
+  applyLive(h.config, key, value);
+  for (let i = 0; i < turns; i += 1) {
+    await h.send(candidate());
+    await h.drain();
+  }
+  h.clock.advance(idleMs);
+  await h.send(candidate({}, h.clock.now()));
+  await h.drain();
+  return h.runner.requests.at(-1)?.resume === true;
+}
+
+function refused(limiter: SelfSendRateLimiter): boolean {
+  try {
+    limiter.check();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function account(over: Partial<AdvisedAccount>): AdvisedAccount {
+  return {
+    id: "main",
+    configDir: null,
+    measured: true,
+    measuredAt: 1,
+    blocked: false,
+    blockedUntil: null,
+    headroomPercent: null,
+    fiveHourPercent: 60,
+    fiveHourResetsAt: 1_000,
+    weeklyPercent: 10,
+    weeklyResetsAt: 9_000,
+    ...over,
+  };
+}
+
+/** Number of notices the usage alerts say after a run, with the thresholds read from the live configuration. */
+async function alertsSaid(key: string, value: number | null, runsToday: number): Promise<number> {
+  const config = parseAssistantConfig({});
+  applyLive(config, key, value);
+  const clock = new FakeClock(Date.UTC(2026, 11, 13, 15, 0, 0));
+  const said: string[] = [];
+  let memory = { plan: {}, turnsDay: null } as { plan: Record<string, string>; turnsDay: string | null };
+  const alerts = new UsageAlerts({
+    thresholds: () => alertThresholdsOf(config),
+    advisor: {
+      read: () => ({ fetchedAt: clock.now(), activeAccountId: null, accounts: [account({})] }),
+      refresh: async () => undefined,
+    },
+    runsSince: () => runsToday,
+    clock,
+    timeZone: () => "America/Sao_Paulo",
+    memory: {
+      load: () => structuredClone(memory),
+      save: (next) => {
+        memory = structuredClone(next);
+      },
+    },
+    announce: async (text) => void said.push(text),
+  });
+  alerts.afterRun();
+  await alerts.idle();
+  return said.length;
+}
+
+/** One observation of what the assistant does with the key at `value`. */
+type Probe = (value: number | null, entry: SettingEntry) => Promise<unknown>;
+
+const PROBES: Readonly<Record<string, Probe>> = {
+  "assistant.limits.runsPerHour": async (value) => {
+    const config = parseAssistantConfig({});
+    const f = limiterFixture(config);
+    for (let i = 0; i < 3; i += 1) f.addRun(0, f.clock.now() - 1000 - i);
+    applyLive(config, "assistant.limits.runsPerHour", value);
+    return f.limiter.check().ok;
+  },
+  "assistant.limits.dailyBudgetUsd": async (value) => {
+    const config = parseAssistantConfig({});
+    const f = limiterFixture(config);
+    f.addRun(6, f.clock.now() - 2 * HOUR);
+    applyLive(config, "assistant.limits.dailyBudgetUsd", value);
+    return f.limiter.check().ok;
+  },
+  "assistant.limits.circuitBreakerFailures": async (value) => {
+    const config = parseAssistantConfig({});
+    const f = limiterFixture(config);
+    applyLive(config, "assistant.limits.circuitBreakerFailures", value);
+    return f.limiter.recordFailure().tripped;
+  },
+  "assistant.limits.repliesPerMinute": async (value) => {
+    const config = parseAssistantConfig({});
+    const limiter = new SelfSendRateLimiter(() => config.limits.repliesPerMinute, new FakeClock());
+    applyLive(config, "assistant.limits.repliesPerMinute", value);
+    limiter.check();
+    return refused(limiter);
+  },
+  "assistant.runner.maxBudgetUsdPerRun": (value) =>
+    requestLimitsWith("assistant.runner.maxBudgetUsdPerRun", value),
+  "assistant.runner.maxTurns": (value) => requestLimitsWith("assistant.runner.maxTurns", value),
+  "assistant.runner.wallClockSec": (value) => requestLimitsWith("assistant.runner.wallClockSec", value),
+  "assistant.runner.idleSec": (value) => requestLimitsWith("assistant.runner.idleSec", value),
+  "assistant.approvals.ttlSec": async (value) => {
+    const config = parseAssistantConfig({});
+    applyLive(config, "assistant.approvals.ttlSec", value);
+    const h = makeHarness({ ttlMs: () => approvalTtlMsOf(config.approvals) });
+    void askFor(h, "mcp__wa__wa_send_text", sendToAlice);
+    await flush();
+    const record = h.service.listPending()[0];
+    return record === undefined ? null : record.expiresAt - record.createdAt;
+  },
+  "assistant.session.rotateAfterTurns": (value) =>
+    resumesAfter("assistant.session.rotateAfterTurns", value, 5, 0),
+  "assistant.session.rotateAfterIdleHours": async (value, entry) =>
+    resumesAfter("assistant.session.rotateAfterIdleHours", value, 1, (entry.min + 0.5) * HOUR),
+  "assistant.alerts.planUsagePercent": (value) => alertsSaid("assistant.alerts.planUsagePercent", value, 0),
+  "assistant.alerts.dailyTurns": (value) => alertsSaid("assistant.alerts.dailyTurns", value, 30),
+};
+
+function entriesOfTheAssistant(): SettingEntry[] {
+  return ASSISTANT_SETTING_KEYS.flatMap((key) => {
+    const entry = settingEntry(key);
+    return entry === undefined ? [] : [entry];
+  });
+}
+
+describe("the approval deadline reaches the daemon's two readers", () => {
+  const parts = readFileSync(new URL("../../src/daemon/assistant-parts.ts", import.meta.url), "utf8");
+
+  it("Given the daemon's wiring, When the approval service and the permission tool take their deadline, Then both read the live ttlSec", () => {
+    expect(parts).toContain("approvalTtlMsOf(ctx.config.approvals)");
+    expect(parts).toContain("ttlMs: () => permTtlMs(ctx)");
+    expect(parts).not.toContain("approvals.ttlMinutes");
+  });
+});
+
+describe("every adjustable key of the assistant changes what it does", () => {
+  it("Given the registry, When listing the assistant keys, Then each has a probe and no probe is left without a key", () => {
+    const keys = entriesOfTheAssistant().map((entry) => entry.key);
+
+    expect(Object.keys(PROBES).sort()).toEqual([...keys].sort());
+  });
+
+  it.each(entriesOfTheAssistant().map((entry) => [entry.key, entry] as const))(
+    "Given %s, When its value moves from one end of the range to the other, Then the assistant behaves differently",
+    async (key, entry) => {
+      const probe = PROBES[key] as Probe;
+
+      const atMin = await probe(entry.min, entry);
+      const atMax = await probe(entry.max, entry);
+
+      expect(JSON.stringify(atMin), key).not.toEqual(JSON.stringify(atMax));
+    },
+  );
+});

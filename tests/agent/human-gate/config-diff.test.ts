@@ -273,7 +273,7 @@ const LOOSENING_TABLE: {
     path: "assistant.approvals.ttlMinutes",
     apply: (a, v) => (a.approvals.ttlMinutes = v as number),
     looser: 24 * 60 + 1,
-    tighter: 30,
+    tighter: 5,
   },
   {
     path: "assistant.approvals.reviveWindowHours",

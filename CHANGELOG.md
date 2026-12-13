@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The approval validity (`assistant.approvals.ttlSec`, shown on the Settings screen) is now the deadline the approval service and the permission tool use, read for every request. Its default is 600 s (10 minutes), as the screen and the docs said; before, the service used `approvals.ttlMinutes` (60) and the key did nothing. A file that has only `ttlMinutes` keeps its deadline. Set `ttlSec: 3600` to keep the old hour.
+- A title is trusted as the owner's text only when the owner wrote it last (`titleBy`, else `createdBy`): a subject the owner created and the assistant renamed, and a folder name written by the assistant or a session, are now marked as unverified in the panel tools and in the block of every turn.
+- The panel tools never copy the panel's error message to the model: every refusal gets the catalog text of its code (en-US and pt-BR), with the structured code and details beside it.
+- The read-only items of the Settings read carry product states and counts in a closed vocabulary (see `docs/CONFIGURATION.md`), not internal names or raw values.
+- `wa install` accepts the yes word of the chosen language (`s` or `sim` in pt-BR) and writes the daily dollar limit as off only when the whole account queue is paid by subscription.
 - A run that calls a panel write or control tool is no longer marked as tainted, because their answers hold only ids, numbers and states; the next message resumes the same Claude session. The panel read tools still taint the run.
 
 ## [0.4.0] - 2026-12-11

@@ -128,7 +128,7 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
   it("Given no config, when parsing, then every batch 1 key has its documented default (features off)", () => {
     const config = parseAssistantConfig({});
     expect(config.approvals).toMatchObject({
-      ttlMinutes: 60,
+      ttlMinutes: 10,
       reviveWindowHours: 24,
       reviveConfirmMinutes: 10,
       preauthMinutes: 10,
@@ -189,6 +189,47 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
     expect(config.approvals.reviveMaxTier).toBe("T1");
     expect(config.sessions.whenLive).toBe("refuse");
     expect(config.humanVoice.enabled).toBe(true);
+  });
+});
+
+describe("assistant.approvals deadline: ttlSec is the key, ttlMinutes still works", () => {
+  it("Given no deadline in the file, When parsing, Then the effective deadline is 600 s (10 min) in both keys", () => {
+    const approvals = parseAssistantConfig({}).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 600, ttlMinutes: 10 });
+  });
+
+  it("Given an older file that has only ttlMinutes, When parsing, Then its deadline keeps applying", () => {
+    const approvals = parseAssistantConfig({ approvals: { ttlMinutes: 120 } }).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 7200, ttlMinutes: 120 });
+  });
+
+  it("Given only ttlSec, When parsing, Then the minutes are the same deadline rounded up", () => {
+    const approvals = parseAssistantConfig({ approvals: { ttlSec: 900 } }).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 900, ttlMinutes: 15 });
+    expect(parseAssistantConfig({ approvals: { ttlSec: 61 } }).approvals.ttlMinutes).toBe(2);
+  });
+
+  it("Given both keys, When parsing, Then ttlSec wins (it is the key of the Settings screen)", () => {
+    const approvals = parseAssistantConfig({ approvals: { ttlSec: 300, ttlMinutes: 120 } }).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 300, ttlMinutes: 5 });
+  });
+
+  it("Given the Settings screen reading the key, When the file has no deadline or an older one, Then the value shown is the effective one", async () => {
+    const { stateOf } = await import("../../src/settings/values.js");
+
+    expect(stateOf(parseAssistantConfig({}))["assistant.approvals.ttlSec"]).toMatchObject({
+      value: 600,
+      default: 600,
+    });
+    expect(
+      stateOf(parseAssistantConfig({ approvals: { ttlMinutes: 20 } }))["assistant.approvals.ttlSec"],
+    ).toMatchObject({
+      value: 1200,
+    });
   });
 });
 

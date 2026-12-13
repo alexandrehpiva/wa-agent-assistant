@@ -23,6 +23,7 @@ import {
   APPROVAL_AUDIT_OUTCOME,
   type ApprovalAuditEvent,
   type ApprovalAuditKind,
+  approvalTtlMsOf,
   type ChatResolver,
   DefaultApprovalService,
 } from "../agent/approvals/approval-service.js";
@@ -441,10 +442,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   // Known name of a session by id (set when the catalog comes up); used by the quoted delivery under a limit.
   let sessionNameById: (id: string) => string | null = () => null;
 
-  // Same deadline as the `ApprovalService` (`approvals.ttlMinutes`): the `wa-perm` client never gives up before the
-  // owner can answer. A config change takes effect on the next cycle (the MCP server is launched per run).
-  const permTtlMs = (ctx: { config: { approvals: { ttlMinutes: number } } }): number =>
-    ctx.config.approvals.ttlMinutes * 60_000;
+  // Same deadline as the `ApprovalService` (`approvals.ttlSec`, read live): the `wa-perm` client never gives up before
+  // the owner can answer. A config change takes effect on the next cycle (the MCP server is launched per run).
+  const permTtlMs = (ctx: { config: { approvals: { ttlSec: number } } }): number =>
+    approvalTtlMsOf(ctx.config.approvals);
   const permissionServer: McpServerSpec = {
     command: mcpLaunch.command,
     args: [...mcpLaunch.args, "--perm"],
@@ -3594,7 +3595,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         ledger: ctx.store.ledger,
         audit: (event) => auditApproval(store, logger, event, ctx.store.db),
         pause: (reason) => ctx.pipeline()?.pause(reason),
-        ttlMs: permTtlMs(ctx),
+        // Read for each request, so a change made on the Settings screen applies to the next card.
+        ttlMs: () => permTtlMs(ctx),
         codeLength: ctx.config.approvals.codeLength,
         lateReplyGraceMs: ctx.config.approvals.reviveWindowHours * 3_600_000,
         lateReply: createLateReplyNotifier({

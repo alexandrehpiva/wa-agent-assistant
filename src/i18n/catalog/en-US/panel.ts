@@ -55,6 +55,5 @@ export default {
       "The subjects panel did not respond, so nothing was read or written. Check that it is running and try again.",
     unexpected:
       "The subjects panel answered in a way this assistant does not understand, so the result was discarded. The panel may be a different version; update both.",
-    said: "The subjects panel said: {message}",
   },
 } as const;

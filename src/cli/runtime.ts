@@ -61,6 +61,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Does the typed answer mean yes? The two words come from the catalog of the owner's language, never from a list here. */
+export function isAffirmative(answer: string): boolean {
+  const typed = answer.trim().toLowerCase();
+  return (
+    typed === t("cliCore.runtime.confirmYesShort").toLowerCase() ||
+    typed === t("cliCore.runtime.confirmYesLong").toLowerCase()
+  );
+}
+
 export function createTerminalIo(): CliIo {
   return {
     out: (text) => void process.stdout.write(text),
@@ -74,8 +83,8 @@ export function createTerminalIo(): CliIo {
     confirm: async (question) => {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
-        const answer = await rl.question(`${question} [y/N] `);
-        return /^y(es)?$/i.test(answer.trim());
+        const answer = await rl.question(`${question} ${t("cliCore.runtime.confirmHint")} `);
+        return isAffirmative(answer);
       } finally {
         rl.close();
       }

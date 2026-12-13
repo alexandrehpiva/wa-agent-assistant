@@ -6,6 +6,7 @@
 import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import type { Locale } from "../i18n/locales.js";
+import { type BackendSpec, parseAssistantConfig } from "../policy/index.js";
 import { bootstrapConfig } from "./bootstrap.js";
 import { checkClaudeVersion, DEFAULT_MIN_CLAUDE_VERSION, nodeMajor } from "./doctor-checks.js";
 import { desiredMcpRegistration, registerMcp, sameRegistration, unregisterMcp } from "./mcp-register.js";
@@ -41,8 +42,46 @@ export async function detectLoginKind(env: InstallEnv): Promise<LoginKind> {
   return auth?.loggedIn && auth.authMethod === SUBSCRIPTION_AUTH_METHOD ? "subscription" : "unknown";
 }
 
+/** The account queue a NEW configuration starts with (the schema default: the one account in `~/.claude`). */
+export function defaultQueue(): readonly BackendSpec[] {
+  return parseAssistantConfig({}).backends;
+}
+
+/**
+ * The billing of a whole account queue, which is what the daily dollar limit covers. It is `subscription` only when
+ * EVERY entry is a Claude account logged in with a subscription; one entry that is paid per use (a gateway or an HTTP
+ * API) makes it `api-key`, and an entry whose billing cannot be told (another agent, a Claude account in another
+ * folder) leaves it `unknown`. In doubt the limit stays on.
+ */
+export async function queueLoginKind(env: InstallEnv, queue: readonly BackendSpec[]): Promise<LoginKind> {
+  if (queue.some((entry) => entry.kind === "ninerouter" || entry.kind === "openai-http")) return "api-key";
+  let home: LoginKind | null = null;
+  for (const entry of queue) {
+    if (entry.kind !== "claude-cli" || entry.configDir !== null) return "unknown";
+    home ??= await detectLoginKind(env);
+  }
+  return home ?? "unknown";
+}
+
+/**
+ * The daily dollar limit to write into a NEW configuration whose account queue is `queue`: `null` (off) only when the
+ * whole queue is paid by subscription, 5 when any entry is paid per use, nothing when it cannot be told. `decided` is
+ * what the owner answered when the queue's billing was `unknown`; it never overrides a queue that is paid per use.
+ */
+export async function dailyBudgetForQueue(
+  env: InstallEnv,
+  queue: readonly BackendSpec[],
+  decided?: LoginKind,
+): Promise<number | null | undefined> {
+  const queueKind = await queueLoginKind(env, queue);
+  return dailyBudgetFor(queueKind === "api-key" ? queueKind : (decided ?? queueKind));
+}
+
 export interface InstallOptions {
-  /** Decided login kind (the CLI asks when it could not be detected); absent = detected here, `unknown` keeps 5. */
+  /**
+   * Decided login kind (the CLI asks when the queue's billing could not be told); absent = detected here, `unknown`
+   * keeps 5. A queue with an entry paid per use is `api-key` whatever this says.
+   */
   loginKind?: LoginKind;
   withAssistant: boolean;
   /** `false` = `--no-mcp`. */
@@ -158,10 +197,10 @@ export async function runInstall(env: InstallEnv, options: InstallOptions): Prom
   }
 
   // 2. state and configuration
-  const loginKind = options.loginKind ?? (await detectLoginKind(env));
+  const dailyBudgetUsd = await dailyBudgetForQueue(env, defaultQueue(), options.loginKind);
   const boot = await bootstrapConfig(env, {
     withAssistant: options.withAssistant,
-    ...(dailyBudgetFor(loginKind) === undefined ? {} : { dailyBudgetUsd: dailyBudgetFor(loginKind) }),
+    ...(dailyBudgetUsd === undefined ? {} : { dailyBudgetUsd }),
     ...(options.language ? { language: options.language } : {}),
   });
   actions.push(...boot.actions);

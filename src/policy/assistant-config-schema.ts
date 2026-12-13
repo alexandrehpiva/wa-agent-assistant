@@ -437,10 +437,17 @@ const reply = z.strictObject({
  */
 export const REPLY_TIER_LIMITS = ["T0", "T1", "T2"] as const;
 
-const approvals = z.strictObject({
-  ttlSec: positiveInt.default(600),
-  /** Approval request deadline in minutes. It does not replace `ttlSec` yet. */
-  ttlMinutes: positiveInt.default(60),
+/** Validity of an approval request when the file says nothing (10 minutes; the Settings screen shows this value). */
+export const DEFAULT_APPROVAL_TTL_SEC = 600;
+
+const approvalsShape = z.strictObject({
+  /** Validity of an approval request, in seconds. The key of the Settings screen: it is what the service uses. */
+  ttlSec: positiveInt.optional(),
+  /**
+   * Older key, in minutes. A file that has it and no `ttlSec` keeps its deadline (read as `ttlMinutes * 60`); when
+   * both are present `ttlSec` wins.
+   */
+  ttlMinutes: positiveInt.optional(),
   /** Window in which an expired or orphaned request can still be revived by a late reply. */
   reviveWindowHours: positiveInt.default(24),
   /** Validity of the revival's "are you sure?" question. */
@@ -459,6 +466,21 @@ const approvals = z.strictObject({
     .boolean()
     .default(false)
     .refine((value) => !value, { message: notImplemented("assistant.approvals.allowRunScope") }),
+});
+
+/**
+ * The parsed section always carries both deadline keys with the effective value, so every reader (the service, the
+ * screen, the diff of the gate) sees one number: `ttlSec` when the file has it, else the older `ttlMinutes` times 60,
+ * else the default. `ttlMinutes` is then the same deadline in minutes (rounded up) and is only read from the file when
+ * `ttlSec` is absent.
+ */
+const approvals = approvalsShape.transform(({ ttlSec, ttlMinutes, ...rest }) => {
+  const effectiveSec = ttlSec ?? (ttlMinutes !== undefined ? ttlMinutes * 60 : DEFAULT_APPROVAL_TTL_SEC);
+  return {
+    ...rest,
+    ttlSec: effectiveSec,
+    ttlMinutes: ttlSec === undefined && ttlMinutes !== undefined ? ttlMinutes : Math.ceil(effectiveSec / 60),
+  };
 });
 
 const tiers = z.strictObject({

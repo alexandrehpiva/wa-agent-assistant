@@ -1,9 +1,11 @@
 /**
  * What the model sees of the panel's records. The panel keeps summaries that the classifier wrote about third-party
  * messages, and other sessions can publish there too, so the only text trusted as such is text written by the owner
- * (`createdBy: "owner"`). Everything else goes out in `untrusted_*` fields inside the data envelope, like the
- * unverified working-memory subjects. Ids that WhatsApp chooses are replaced by safe ids. Structural fields (ids,
- * times, counts, states, kinds) pass through. The decision uses only `createdBy`, never the words of the text.
+ * (the owner wrote it last: `titleBy`, else `createdBy`, is `owner`). Everything else goes out in `untrusted_*`
+ * fields inside the data envelope, like the unverified working-memory subjects. A title the owner created and the
+ * assistant or a session later renamed is therefore not trusted. Ids that WhatsApp chooses are replaced by safe ids.
+ * Structural fields (ids, times, counts, states, kinds) pass through. The decision uses only the author fields, never
+ * the words of the text.
  */
 
 import {
@@ -15,17 +17,21 @@ import {
   PanelActor,
   type PanelChangeView,
   type PanelEvent,
-  type PanelGroup,
-  type PanelSubject,
   type PanelView,
   type SimilarResponse,
-  type SubjectDetail,
   type SubjectRedirectResponse,
   type UndoResponse,
 } from "@wa-agent/contracts";
 import { toSafeMessageId, wrapUntrustedMemory } from "../core/untrusted.js";
+import {
+  type EventRead,
+  type GroupRead,
+  ownerWroteTitle,
+  type SubjectDetailRead,
+  type SubjectRead,
+} from "./read-schemas.js";
 
-type SessionRef = PanelSubject["sessions"][number];
+type SessionRef = SubjectRead["sessions"][number];
 
 /** `{ name: value }` when the writer is verified, otherwise `{ untrusted_name: <wrapped value> }`. */
 function textField(name: string, value: string, trusted: boolean): Record<string, string> {
@@ -45,7 +51,7 @@ function untrustedText(value: string | null): string | null {
   return value === null || value === "" ? null : wrapUntrustedMemory(value);
 }
 
-export function shapeSubject(subject: PanelSubject): unknown {
+export function shapeSubject(subject: SubjectRead): unknown {
   return {
     id: subject.id,
     state: subject.state,
@@ -58,7 +64,7 @@ export function shapeSubject(subject: PanelSubject): unknown {
     createdAt: subject.createdAt,
     updatedAt: subject.updatedAt,
     createdBy: subject.createdBy,
-    ...textField("title", subject.title, subject.createdBy === PanelActor.Owner),
+    ...textField("title", subject.title, ownerWroteTitle(subject.createdBy, subject.titleBy)),
     // The owner cannot write the status through the panel API: it always comes from the classifier or a session.
     untrusted_status: untrustedText(subject.status),
     untrusted_description: untrustedText(subject.description),
@@ -66,11 +72,12 @@ export function shapeSubject(subject: PanelSubject): unknown {
   };
 }
 
-export function shapeGroup(group: PanelGroup): unknown {
+export function shapeGroup(group: GroupRead): unknown {
   return {
     id: group.id,
-    // Folders are named by the owner, the assistant or a session, and the answer does not say who: always untrusted.
-    untrusted_title: wrapUntrustedMemory(group.title),
+    // Folders are named by the owner, the assistant or a session: the title is the owner's only when the owner wrote
+    // it last. A panel that does not say who wrote it (older) is read as not verified.
+    ...textField("title", group.title, ownerWroteTitle(group.createdBy, group.titleBy)),
     untrusted_description: untrustedText(group.description),
     color: group.color,
     order: group.order,
@@ -81,7 +88,7 @@ export function shapeGroup(group: PanelGroup): unknown {
   };
 }
 
-export function shapeSubjectDetail(detail: SubjectDetail): unknown {
+export function shapeSubjectDetail(detail: SubjectDetailRead): unknown {
   return {
     subject: shapeSubject(detail.subject),
     group:
@@ -219,13 +226,13 @@ export function shapeChange(change: PanelChangeView): unknown {
   };
 }
 
-function shapeSource(source: PanelEvent["source"]): unknown {
+function shapeSource(source: EventRead["source"]): unknown {
   return source.type === "whatsapp"
     ? { type: source.type, messageId: toSafeMessageId(source.messageId), seq: source.seq }
     : source;
 }
 
-export function shapeEvent(event: PanelEvent): unknown {
+export function shapeEvent(event: EventRead): unknown {
   const trusted = event.createdBy === PanelActor.Owner;
   return {
     id: event.id,
@@ -245,7 +252,7 @@ export function shapeEvent(event: PanelEvent): unknown {
           openedAt: event.pending.openedAt,
           doneAt: event.pending.doneAt,
           doneBy: event.pending.doneBy,
-          ...textField("title", event.pending.title, trusted),
+          ...textField("title", event.pending.title, ownerWroteTitle(event.createdBy, event.pending.titleBy)),
         }
       : null,
   };

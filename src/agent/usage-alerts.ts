@@ -25,6 +25,13 @@ export interface AlertThresholds {
   dailyTurns: number | null;
 }
 
+/** The thresholds the assistant runs with, read from its live configuration on every check. */
+export function alertThresholdsOf(config: {
+  readonly alerts: { readonly planUsagePercent: number | null; readonly dailyTurns: number | null };
+}): AlertThresholds {
+  return { planUsagePercent: config.alerts.planUsagePercent, dailyTurns: config.alerts.dailyTurns };
+}
+
 /** What was already sent: plan alerts by account and window, and the day of the last replies alert. */
 export interface AlertMemory {
   plan: Record<string, string>;

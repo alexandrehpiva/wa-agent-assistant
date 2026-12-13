@@ -58,7 +58,6 @@ const ptBR: Shape<typeof en> = {
       "O painel de assuntos não respondeu, então nada foi lido nem gravado. Confira se ele está rodando e tente de novo.",
     unexpected:
       "O painel de assuntos respondeu de um jeito que este assistente não entende, então o resultado foi descartado. O painel pode ser de outra versão; atualize os dois.",
-    said: "O painel de assuntos respondeu: {message}",
   },
 };
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WaError } from "../../src/core/types.js";
 import { UNTRUSTED_MEMORY_CLOSE, UNTRUSTED_MEMORY_OPEN } from "../../src/core/untrusted.js";
+import { t } from "../../src/i18n/index.js";
 import { createMcpServer } from "../../src/mcp/server.js";
 import { panelModule } from "../../src/panel/descriptor.js";
 import { FakeWaApi } from "../helpers/fake-api.js";
@@ -130,6 +131,33 @@ describe("wa_panel_subjects", () => {
     expect(owned?.untrusted_status).toBeNull();
   });
 
+  it("Given a subject the owner created and the assistant or a session renamed, When listing, Then its title is untrusted unless the owner wrote it last", async () => {
+    panel.handler = () => ({
+      json: {
+        subjects: [
+          subjectRecord({ id: "sub_1", title: "Viagem da Ana", createdBy: "owner" }),
+          subjectRecord({
+            id: "sub_2",
+            title: "Texto de terceiro",
+            createdBy: "owner",
+            titleBy: "assistant",
+          }),
+          subjectRecord({ id: "sub_3", title: "Texto de sessão", createdBy: "owner", titleBy: "session" }),
+          subjectRecord({ id: "sub_4", title: "Do dono", createdBy: "classifier", titleBy: "owner" }),
+        ],
+      },
+    });
+
+    const result = (await call("panelSubjects", {})) as { subjects: Record<string, unknown>[] };
+
+    const [mine, byAssistant, bySession, backToOwner] = result.subjects;
+    expect(mine?.title).toBe("Viagem da Ana");
+    expect(byAssistant?.title).toBeUndefined();
+    expect(byAssistant?.untrusted_title).toBe(wrapped("Texto de terceiro"));
+    expect(bySession?.untrusted_title).toBe(wrapped("Texto de sessão"));
+    expect(backToOwner?.title).toBe("Do dono");
+  });
+
   it("Given no arguments, When listing, Then the default limit is sent and no state filter", async () => {
     panel.handler = () => ({ json: { subjects: [] } });
 
@@ -242,7 +270,7 @@ describe("wa_panel_events", () => {
     const error = await failure(call("panelEvents", { subjectId: "nope" }));
 
     expect(error.code).toBe("NOT_FOUND");
-    expect(error.message).toBe("The subjects panel said: Subject not found.");
+    expect(error.message).toBe(t("panelTools.errors.generic.notFound"));
   });
 });
 
@@ -324,7 +352,8 @@ describe("wa_panel_post", () => {
     const error = await failure(call("panelPost", { subjectId: "sub_404", summary: "x" }));
 
     expect(error.code).toBe("INVALID_INPUT");
-    expect(error.message).toContain("Unknown subject.");
+    expect(error.message).toBe(t("panelTools.errors.generic.invalidInput"));
+    expect(error.message).not.toContain("Unknown subject.");
   });
 });
 
@@ -496,7 +525,7 @@ describe("failing closed", () => {
     const error = await failure(call("panelSubjects", {}));
 
     expect(error.code).toBe("POLICY_DENIED");
-    expect(error.message).toBe("The subjects panel said: Bad token [redacted] for this panel.");
+    expect(error.message).toBe(t("panelTools.errors.generic.unauthorized"));
     expect(JSON.stringify(error)).not.toContain(AGENT_TOKEN);
   });
 
