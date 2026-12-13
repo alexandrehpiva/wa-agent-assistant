@@ -1,0 +1,169 @@
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { t } from "../../i18n/pt-BR.js";
+import { ActionMenu } from "../../ui/ActionMenu.js";
+import { Dialog } from "../../ui/Dialog.js";
+import { ApprovalCard, GateCard } from "./ChatCards.js";
+import { ChatInput } from "./ChatInput.js";
+import { useChatInternals } from "./ChatProvider.js";
+import { statusLineOf, timelineOf } from "./chat-state.js";
+import { MessageList } from "./MessageList.js";
+import { StatusLine } from "./StatusLine.js";
+import { useDragToClose } from "./use-drag-to-close.js";
+import { useCoarsePointer } from "./use-media.js";
+
+/** The sheet of the chat: a full sheet on a phone, a 420 px side panel on a wide screen. */
+export function ChatSheet() {
+  const { controller, phone, close, draftConflict, answerConflict } = useChatInternals();
+  const { state } = controller;
+  const sheet = useRef<HTMLElement>(null);
+  const coarse = useCoarsePointer();
+  const drag = useDragToClose(sheet, close);
+  const [confirmingNew, setConfirmingNew] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  // The focus goes into the chat when it opens: the message box with a keyboard, the sheet itself on a phone (so the
+  // on-screen keyboard does not jump up). It goes back to where it came from when the chat closes (the provider does that).
+  useEffect(() => {
+    const target = coarse ? sheet.current : sheet.current?.querySelector<HTMLElement>("[data-chat-input]");
+    (target ?? sheet.current)?.focus({ preventScroll: true });
+  }, [coarse]);
+
+  function onKeyDown(event: KeyboardEvent) {
+    // A window over the sheet (it is part of this tree) closes on its own Escape first.
+    if (event.key === "Escape" && !event.defaultPrevented && !confirmingNew && draftConflict === null) {
+      event.preventDefault();
+      close();
+    }
+  }
+
+  // The handle and the title pull the sheet down; the buttons in the header keep their taps.
+  const dragProps = phone
+    ? {
+        onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+          if ((event.target as Element).closest("button, a, input, [role=menu]")) return;
+          drag.onPointerDown(event);
+        },
+        onPointerMove: drag.onPointerMove,
+        onPointerUp: drag.onPointerUp,
+        onPointerCancel: drag.onPointerCancel,
+      }
+    : {};
+
+  async function startOver() {
+    setConfirmingNew(false);
+    const ok = await controller.newConversation();
+    setFlash(ok ? null : t.chat.newFailed);
+  }
+
+  const semantics = phone ? { role: "dialog", "aria-modal": true } : { role: "complementary" };
+  const items = timelineOf(state);
+  const status = statusLineOf(state, controller.streamLive);
+  return (
+    <section
+      ref={sheet}
+      className="chat-sheet"
+      data-mode={phone ? "sheet" : "side"}
+      {...semantics}
+      aria-label={t.chat.sheetLabel}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
+      <header className="chat-header" {...dragProps}>
+        {phone ? <span className="chat-grab" aria-hidden="true" /> : null}
+        <h2 className="chat-title">{t.chat.title}</h2>
+        <div className="chat-header-actions">
+          <ActionMenu
+            label={t.chat.menu}
+            items={[{ id: "new", label: t.chat.newConversation, onSelect: () => setConfirmingNew(true) }]}
+          />
+          <button type="button" className="btn chat-close" aria-label={t.chat.close} onClick={close}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+      </header>
+      {flash === null ? null : (
+        <p className="chat-flash" role="alert">
+          {flash}
+        </p>
+      )}
+      {state.approvals.length > 0 || state.gate !== null ? (
+        <section className="chat-tray" aria-label={t.chat.pendingTray}>
+          {state.approvals.map((approval) => (
+            <ApprovalCard
+              key={approval.approvalId}
+              approval={approval}
+              onDecide={controller.decideApproval}
+            />
+          ))}
+          {state.gate === null ? null : (
+            <GateCard key={state.gate.gateId} gate={state.gate} onSubmit={controller.submitGateCode} />
+          )}
+        </section>
+      ) : null}
+      {state.phase === "ready" ? (
+        <MessageList
+          items={items}
+          empty={items.length === 0}
+          onResend={controller.resend}
+          onDiscard={controller.discard}
+        />
+      ) : (
+        <div className="chat-list-wrap chat-list-state">
+          {state.phase === "error" ? (
+            <div className="notice notice-error" role="alert">
+              <span>{t.chat.loadError}</span>
+              <button type="button" className="btn btn-quiet" onClick={controller.reload}>
+                {t.chat.retry}
+              </button>
+            </div>
+          ) : (
+            <p className="loading" role="status">
+              {t.chat.loading}
+            </p>
+          )}
+        </div>
+      )}
+      <StatusLine status={status} />
+      <ChatInput />
+      <p className="sr-only" role="status" aria-live="polite">
+        {controller.announcement}
+      </p>
+      {confirmingNew ? (
+        <Dialog title={t.chat.newConfirmTitle} onClose={() => setConfirmingNew(false)}>
+          <p className="dialog-lead">{t.chat.newConfirmBody}</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn" onClick={() => setConfirmingNew(false)}>
+              {t.chat.newCancel}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-autofocus=""
+              onClick={() => void startOver()}
+            >
+              {t.chat.newConfirm}
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
+      {draftConflict === null ? null : (
+        <Dialog title={t.chat.draftReplaceTitle} onClose={() => answerConflict(false)}>
+          <p className="dialog-lead">{t.chat.draftReplaceBody}</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn" onClick={() => answerConflict(false)}>
+              {t.chat.draftKeep}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-autofocus=""
+              onClick={() => answerConflict(true)}
+            >
+              {t.chat.draftReplace}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,329 @@
+import { ChatApprovalState, ChatEventType, ChatGateState, chatSseDataSchema } from "@wa-agent/contracts";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ApiRequestError, NETWORK_ERROR } from "../../api/errors.js";
+import { useApi, useChatBus, useLiveStatus } from "../../data/context.js";
+import { t } from "../../i18n/pt-BR.js";
+import { formatClock } from "../../i18n/time.js";
+import {
+  type ChatState,
+  chatReducer,
+  initialChatState,
+  isTurnRunning,
+  type OutboxItem,
+} from "./chat-state.js";
+
+/** The notice codes after which the status line must be read again from the assistant. */
+const REFRESH_ON_NOTICE = new Set(["paused", "usage_wait", "disabled"]);
+const ANNOUNCE_EXCERPT_CHARS = 140;
+
+export type ApprovalOutcome = "done" | "already_resolved" | "failed";
+export type GateOutcome =
+  | { kind: "accepted" }
+  | { kind: "rejected"; attemptsLeft: number }
+  | { kind: "locked"; retryAt: number | null }
+  | { kind: "failed" };
+
+export interface SendInput {
+  text: string;
+  subject: { id: string; title: string } | null;
+  pendingRefs: ReadonlyArray<{ eventId: string; title: string }>;
+}
+
+export interface ChatController {
+  state: ChatState;
+  /** Whether the panel's own stream is open (the chat shows "sem conexão" otherwise). */
+  streamLive: boolean;
+  /** Text for the screen reader's polite region: set when an answer ends. */
+  announcement: string;
+  /** The Stop button was pressed and the assistant has not confirmed yet. */
+  stopping: boolean;
+  send(input: SendInput): void;
+  resend(clientId: string): void;
+  discard(clientId: string): void;
+  stop(): Promise<boolean>;
+  decideApproval(approvalId: string, decision: "approve" | "reject"): Promise<ApprovalOutcome>;
+  submitGateCode(gateId: string, code: string): Promise<GateOutcome>;
+  newConversation(): Promise<boolean>;
+  reload(): void;
+}
+
+function newClientId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const isDisabled = (error: unknown): boolean =>
+  error instanceof ApiRequestError && error.code === "channel_disabled";
+
+const isUnreachable = (error: unknown): boolean =>
+  error instanceof ApiRequestError && (error.code === NETWORK_ERROR || error.code === "daemon_unavailable");
+
+function parseFrame(raw: string) {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const parsed = chatSseDataSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+function excerptOf(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= ANNOUNCE_EXCERPT_CHARS ? flat : `${flat.slice(0, ANNOUNCE_EXCERPT_CHARS)}…`;
+}
+
+/**
+ * Loads the chat from the assistant, keeps it current from the `chat` events of the shared live stream and carries out
+ * what the owner does (send, stop, decide, give a code, start over). The text of a message is never written anywhere
+ * but the state; the authenticator code only passes through `submitGateCode` to the request and is not kept.
+ */
+export function useChatController(): ChatController {
+  const api = useApi();
+  const bus = useChatBus();
+  const live = useLiveStatus();
+  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  const [announcement, setAnnouncement] = useState("");
+  const [stopping, setStopping] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const loadingRef = useRef(false);
+  const lastAnswerRef = useRef("");
+
+  const load = useCallback(
+    async (first: boolean) => {
+      if (loadingRef.current) return;
+      loadingRef.current = true;
+      if (first) dispatch({ type: "loading" });
+      try {
+        // The stream was open before this reading, so what happens between the two is on the stream (and buffered).
+        const chatState = await api.chatState();
+        const page = await api.chatMessages();
+        dispatch({ type: "loaded", state: chatState, page });
+      } catch (error) {
+        if (isDisabled(error)) dispatch({ type: "disabled" });
+        else if (isUnreachable(error)) dispatch({ type: "unavailable" });
+        else dispatch({ type: "loadFailed" });
+      } finally {
+        loadingRef.current = false;
+      }
+    },
+    [api],
+  );
+
+  const refreshState = useCallback(async () => {
+    try {
+      dispatch({ type: "stateRefreshed", state: await api.chatState() });
+    } catch (error) {
+      if (isDisabled(error)) dispatch({ type: "disabled" });
+    }
+  }, [api]);
+
+  // The first reading waits for the live stream to be open, so nothing falls between the reading and the stream.
+  // A new connection after a break asks again: the channel may have been turned on, or approvals may have arrived.
+  const phase = state.phase;
+  // Only the stream coming up asks again, not every change of the phase.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useEffect(() => {
+    if (live !== "live") return;
+    if (phase === "idle" || phase === "unavailable" || phase === "disabled" || phase === "error") {
+      void load(phase === "idle");
+    } else if (phase === "ready") {
+      void refreshState();
+    }
+  }, [live, load, refreshState]);
+
+  useEffect(() => {
+    return bus.subscribe((raw) => {
+      const data = parseFrame(raw);
+      if (data === null) return;
+      dispatch({ type: "frame", data });
+      if (data.type === ChatEventType.Notice && REFRESH_ON_NOTICE.has(data.code)) void refreshState();
+      if (
+        data.type === ChatEventType.AssistantMessage &&
+        data.message.role === "assistant" &&
+        data.message.text !== ""
+      ) {
+        lastAnswerRef.current = data.message.text;
+      }
+      if (data.type === ChatEventType.TurnFinished) {
+        setAnnouncement(t.chat.answerReady(excerptOf(lastAnswerRef.current)));
+        lastAnswerRef.current = "";
+        setStopping(false);
+      }
+      if (data.type === ChatEventType.TurnFailed) setStopping(false);
+      if (data.type === "chat.connection") {
+        const phase = stateRef.current.phase;
+        if (!data.connected && data.reason === "channel_disabled") dispatch({ type: "disabled" });
+        // The assistant is back (or the channel was turned on): a chat that was out of reach asks again.
+        else if (data.connected && (phase === "unavailable" || phase === "disabled" || phase === "error")) {
+          void load(true);
+        }
+      }
+    });
+  }, [bus, refreshState, load]);
+
+  // The link to the assistant came back after a break: what was missed is read again from the page of messages.
+  const wasConnected = useRef(true);
+  useEffect(() => {
+    if (state.phase === "ready" && state.connected && !wasConnected.current) void load(false);
+    wasConnected.current = state.connected;
+  }, [state.connected, state.phase, load]);
+
+  const post = useCallback(
+    async (item: OutboxItem) => {
+      try {
+        const message = await api.chatSend({
+          clientId: item.clientId,
+          text: item.text,
+          ...(item.subjectId === null ? {} : { subjectId: item.subjectId }),
+          ...(item.pendingRefs.length === 0 ? {} : { pendingRefs: item.pendingRefs }),
+        });
+        dispatch({ type: "sendAccepted", message });
+      } catch (error) {
+        if (isDisabled(error)) {
+          dispatch({ type: "disabled" });
+          return;
+        }
+        dispatch({
+          type: "outboxFailed",
+          clientId: item.clientId,
+          failure: isUnreachable(error) ? "unreachable" : "refused",
+        });
+      }
+    },
+    [api],
+  );
+
+  const send = useCallback(
+    (input: SendInput) => {
+      const item: OutboxItem = {
+        clientId: newClientId(),
+        text: input.text,
+        subjectId: input.subject?.id ?? null,
+        pendingRefs: input.pendingRefs,
+        at: Date.now(),
+        status: "sending",
+        failure: null,
+      };
+      dispatch({ type: "outboxAdd", item });
+      void post(item);
+    },
+    [post],
+  );
+
+  const resend = useCallback(
+    (clientId: string) => {
+      const item = stateRef.current.outbox.find((entry) => entry.clientId === clientId);
+      if (!item) return;
+      dispatch({ type: "outboxRetry", clientId });
+      void post({ ...item, status: "sending", failure: null });
+    },
+    [post],
+  );
+
+  const discard = useCallback((clientId: string) => dispatch({ type: "outboxDiscard", clientId }), []);
+
+  const stop = useCallback(async () => {
+    setStopping(true);
+    try {
+      const { cancelled } = await api.chatCancel();
+      if (!cancelled) {
+        setStopping(false);
+        void refreshState();
+      }
+      return true;
+    } catch {
+      setStopping(false);
+      return false;
+    }
+  }, [api, refreshState]);
+
+  const decideApproval = useCallback(
+    async (approvalId: string, decision: "approve" | "reject"): Promise<ApprovalOutcome> => {
+      try {
+        const { state: decided } = await api.chatDecideApproval(approvalId, decision);
+        const known = Object.values(ChatApprovalState).find((value) => value === decided);
+        dispatch({
+          type: "approvalDecided",
+          approvalId,
+          state: known ?? (decision === "approve" ? ChatApprovalState.Approved : ChatApprovalState.Rejected),
+        });
+        return "done";
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.code === "already_resolved") {
+          // Decided elsewhere (the other channel or another tab): read the conversation again for who and what.
+          void load(false);
+          return "already_resolved";
+        }
+        return "failed";
+      }
+    },
+    [api, load],
+  );
+
+  const submitGateCode = useCallback(
+    async (gateId: string, code: string): Promise<GateOutcome> => {
+      try {
+        const answer = await api.chatSubmitGateCode(gateId, code);
+        if (answer.result === "accepted") {
+          dispatch({ type: "gateClosed", gateId, state: ChatGateState.Accepted });
+          return { kind: "accepted" };
+        }
+        dispatch({ type: "gateAnswered", gateId, attemptsLeft: answer.attemptsLeft });
+        return { kind: "rejected", attemptsLeft: answer.attemptsLeft };
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.code === "gate_denied") {
+          const left = Number(error.details.attemptsLeft);
+          const attemptsLeft = Number.isFinite(left) ? left : 0;
+          dispatch({ type: "gateAnswered", gateId, attemptsLeft });
+          return { kind: "rejected", attemptsLeft };
+        }
+        if (error instanceof ApiRequestError && error.code === "rate_limited") {
+          const wait = Number(error.details.retryAfterSec);
+          return {
+            kind: "locked",
+            retryAt: Number.isFinite(wait) && wait > 0 ? Date.now() + wait * 1000 : null,
+          };
+        }
+        if (error instanceof ApiRequestError && error.code === "already_resolved") {
+          void load(false);
+        }
+        return { kind: "failed" };
+      }
+    },
+    [api, load],
+  );
+
+  const newConversation = useCallback(async () => {
+    try {
+      await api.chatNewConversation();
+      return true;
+    } catch {
+      return false;
+    }
+  }, [api]);
+
+  const reload = useCallback(() => void load(stateRef.current.phase !== "ready"), [load]);
+
+  return {
+    state,
+    streamLive: live === "live",
+    announcement,
+    stopping: stopping && isTurnRunning(state),
+    send,
+    resend,
+    discard,
+    stop,
+    decideApproval,
+    submitGateCode,
+    newConversation,
+    reload,
+  };
+}
+
+/** Where the usage limit lifts, as "volta às HH:MM", or `null` when the assistant did not say. */
+export function usageClock(resetAt: number | null): string | null {
+  return resetAt === null ? null : formatClock(resetAt);
+}

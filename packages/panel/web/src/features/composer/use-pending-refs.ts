@@ -20,6 +20,22 @@ export function usePendingRefs() {
     return true;
   }
 
+  /** Adds several at once (a message box opened with items already chosen); the limit and repeats are respected. */
+  function addAll(choices: readonly PendingChoice[]): number {
+    const next = [...refs];
+    for (const choice of choices) {
+      if (next.length >= MAX_PENDING_REFS) break;
+      if (!next.some((ref) => ref.eventId === choice.eventId)) next.push(choice);
+    }
+    const added = next.length - refs.length;
+    if (added > 0) {
+      setRefs(next);
+      const last = next.at(-1);
+      if (last) setAnnouncement(t.composer.pendingAdded(last.title));
+    }
+    return added;
+  }
+
   function remove(eventId: string) {
     const gone = refs.find((ref) => ref.eventId === eventId);
     if (!gone) return;
@@ -42,5 +58,5 @@ export function usePendingRefs() {
     setRefs([]);
   }
 
-  return { refs, announcement, add, remove, keepOnly, clear, full: refs.length >= MAX_PENDING_REFS };
+  return { refs, announcement, add, addAll, remove, keepOnly, clear, full: refs.length >= MAX_PENDING_REFS };
 }

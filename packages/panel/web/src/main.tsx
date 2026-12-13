@@ -7,6 +7,7 @@ import "./styles/layout.css";
 import "./styles/components.css";
 import "./styles/organization.css";
 import "./styles/merge-proposals.css";
+import "./styles/chat.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
