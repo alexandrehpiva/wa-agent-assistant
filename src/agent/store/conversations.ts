@@ -183,19 +183,28 @@ function messageFromRow(r: Row): ChatMessage {
   };
 }
 
-/** `%`, `_` and the escape character of a LIKE pattern are text here, not wildcards. */
-function likeLiteral(query: string): string {
-  return query.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 const EXCERPT_CONTEXT = 60;
 
-function excerptAround(text: string, query: string, max: number): string {
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
+/**
+ * Letters without accents and in lowercase, code point by code point, so a position in the folded text is the same
+ * position in the original whenever the two have the same length. SQLite folds the case of ASCII letters only, which
+ * would make "ação" miss "AÇÃO"; the search folds in code, and the owner's query stays data: it is compared as text,
+ * never read as a pattern.
+ */
+function fold(text: string): string {
+  let out = "";
+  for (const char of text) out += char.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return out;
+}
+
+function excerptAround(text: string, at: number, max: number): string {
   const start = Math.max(0, at - EXCERPT_CONTEXT);
   const slice = text.slice(start, start + max);
   return start > 0 ? `…${slice}`.slice(0, max) : slice;
 }
+
+/** Rows read per step while searching; the scan stops as soon as the limit is reached. */
+const SEARCH_STEP = 500;
 
 export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
   const byId = (conversationId: ConversationId, id: string): ChatMessage | null => {
@@ -305,20 +314,35 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
         .all(conversationId)
         .map(messageFromRow),
     search: (conversationId, { query, limit }): ChatSearchResult[] => {
-      if (query.trim() === "") return [];
-      return db
-        .prepare(
-          `SELECT * FROM channel_messages WHERE conversation_id = ? AND text LIKE ? ESCAPE '\\'
-           ORDER BY seq DESC LIMIT ?`,
-        )
-        .all(conversationId, `%${likeLiteral(query)}%`, limit)
-        .map((row) => ({
-          messageId: String(row.id),
-          seq: Number(row.seq),
-          at: Number(row.at),
-          role: String(row.role) as ChatRole,
-          excerpt: excerptAround(String(row.text), query, 300),
-        }));
+      const needle = fold(query).trim();
+      if (needle === "") return [];
+      const results: ChatSearchResult[] = [];
+      let before = Number.MAX_SAFE_INTEGER;
+      // Newest first, in steps, over the whole conversation: a rotation does not hide anything from the search.
+      while (results.length < limit) {
+        const rows = db
+          .prepare(
+            "SELECT id, seq, role, text, at FROM channel_messages WHERE conversation_id = ? AND seq < ? AND text != '' ORDER BY seq DESC LIMIT ?",
+          )
+          .all(conversationId, before, SEARCH_STEP);
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          const text = String(row.text);
+          const folded = fold(text);
+          const at = folded.indexOf(needle);
+          if (at < 0) continue;
+          results.push({
+            messageId: String(row.id),
+            seq: Number(row.seq),
+            at: Number(row.at),
+            role: String(row.role) as ChatRole,
+            excerpt: excerptAround(text, folded.length === text.length ? at : 0, 300),
+          });
+          if (results.length >= limit) break;
+        }
+        before = Number(rows.at(-1)?.seq);
+      }
+      return results;
     },
   };
 }
