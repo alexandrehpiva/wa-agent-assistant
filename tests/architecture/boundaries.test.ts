@@ -294,7 +294,7 @@ describe("layer boundaries", () => {
  * not a module of the assistant) and nothing else.
  */
 describe("channel ports", () => {
-  const PORT_FILES = ["core/channel-ports.ts", "core/file-store.ts"];
+  const PORT_FILES = ["core/channel-ports.ts", "core/file-store.ts", "core/channel-store.ts"];
   const IMPORT = /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s*"([^"]+)"/g;
 
   it("Given the port files, When their imports are read, Then they import only the contracts package, type-only", () => {

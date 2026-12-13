@@ -4,7 +4,7 @@
  * It lives in the core so memory and the agent share the same list.
  */
 const OWN_TAGS =
-  "owner_request|owner_message|owner_messages|owner_recent_messages|voice_transcript|forwarded_context|forwarded_message|owner_memory|owner_names|owner_vocabulary|recent_chat|recent_history|daemon_state|conversation_state|conversation_topics|quoted_message|quoted_chain|pending_question|open_session_questions|watch_context|watch_job|group_task|group_schedules|untrusted_[a-z_]+";
+  "owner_request|owner_message|owner_messages|owner_recent_messages|voice_transcript|forwarded_context|forwarded_message|owner_memory|owner_names|owner_vocabulary|recent_chat|recent_history|other_channel_requests|daemon_state|conversation_state|conversation_topics|quoted_message|quoted_chain|pending_question|open_session_questions|watch_context|watch_job|group_task|group_schedules|untrusted_[a-z_]+";
 const TAG_PATTERN = new RegExp(`<(/?)(${OWN_TAGS})`, "gi");
 
 /** Removes control characters (except newline and tab) and breaks block tags with a zero-width space. */

@@ -1,5 +1,5 @@
 /**
- * FIFO queue of the assistant conversation: one run at a time, a coalescing window to merge consecutive
+ * FIFO queue of the assistant: one run at a time across every channel, a coalescing window to merge consecutive
  * messages, a cap on pending items and cancellation. Generic in the item; the pipeline decides what a turn is.
  * Timers come from the injectable `Clock` (tests never sleep).
  */
@@ -11,6 +11,12 @@ export interface RunQueueOptions<T> {
   coalesceWindowMs: number;
   /** Pending items beyond this cap are refused (the owner gets "busy"). */
   maxQueue: number;
+  /**
+   * Which group an item belongs to (the conversation, for the pipeline). A turn only merges consecutive items of one
+   * group, so a batch never mixes conversations; items of other groups wait their turn, in arrival order. Absent: every
+   * item is of the same group.
+   */
+  groupOf?(item: T): string;
   /** Runs ONE turn with all the merged items. The signal is aborted by `cancelAll`/`dispose`. */
   execute(batch: T[], signal: AbortSignal): Promise<void>;
   /** Unexpected error from `execute` (it never takes the queue down). */
@@ -56,6 +62,28 @@ export class RunQueue<T> {
     return "queued";
   }
 
+  /**
+   * Turns ahead of a pending item, counting the one running: 0 starts as soon as the window closes, 1 means one turn
+   * is ahead. `null` when the item is not waiting. Consecutive pending items of one group are one turn.
+   */
+  positionOf(item: T): number | null {
+    const index = this.pending.indexOf(item);
+    if (index < 0) return null;
+    const before = this.pending[index - 1];
+    const joins = before !== undefined && this.groupKey(before) === this.groupKey(item);
+    const ahead = this.batchesBefore(index);
+    return (this.current === null ? 0 : 1) + (joins ? ahead - 1 : ahead);
+  }
+
+  /** Turns ahead of an item of `group` that would be enqueued now (it may join the last waiting turn of its group). */
+  positionIfEnqueued(group: string): number {
+    const running = this.current === null ? 0 : 1;
+    const last = this.pending[this.pending.length - 1];
+    const joins = last !== undefined && this.groupKey(last) === group;
+    const waiting = this.batchesBefore(this.pending.length);
+    return running + (joins ? waiting - 1 : waiting);
+  }
+
   /** Aborts the running turn (if any). Pending items stay. */
   cancelCurrent(): boolean {
     if (this.current === null) return false;
@@ -91,6 +119,22 @@ export class RunQueue<T> {
     this.cancelCurrent();
   }
 
+  private groupKey(item: T): string {
+    return this.options.groupOf?.(item) ?? "";
+  }
+
+  /** How many turns the pending items before `index` make (consecutive items of one group are one turn). */
+  private batchesBefore(index: number): number {
+    let batches = 0;
+    let previous: string | null = null;
+    for (const item of this.pending.slice(0, index)) {
+      const key = this.groupKey(item);
+      if (key !== previous) batches += 1;
+      previous = key;
+    }
+    return batches;
+  }
+
   private isIdle(): boolean {
     return this.current === null && this.cancelTimer === null && this.pending.length === 0;
   }
@@ -115,11 +159,26 @@ export class RunQueue<T> {
     void this.drain();
   }
 
+  /** The leading items of one group; the rest stay pending, in order. */
+  private takeBatch(): T[] {
+    const first = this.pending[0];
+    if (first === undefined || this.options.groupOf === undefined) {
+      const all = this.pending;
+      this.pending = [];
+      return all;
+    }
+    const group = this.groupKey(first);
+    let end = 1;
+    while (end < this.pending.length && this.groupKey(this.pending[end] as T) === group) end += 1;
+    const batch = this.pending.slice(0, end);
+    this.pending = this.pending.slice(end);
+    return batch;
+  }
+
   /** Runs turns in sequence while items are pending: when one ends, the accumulated items become the next. */
   private async drain(): Promise<void> {
     while (this.pending.length > 0 && this.current === null && !this.disposed) {
-      const batch = this.pending;
-      this.pending = [];
+      const batch = this.takeBatch();
       const controller = new AbortController();
       this.current = controller;
       try {

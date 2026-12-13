@@ -154,3 +154,76 @@ describe("RunQueue", () => {
     expect(idle).toBe(true);
   });
 });
+
+describe("RunQueue with groups (one turn at a time across conversations)", () => {
+  function grouped() {
+    const clock = new FakeClock();
+    const batches: string[][] = [];
+    const gates: { release: () => void }[] = [];
+    const queue = new RunQueue<string>({
+      clock,
+      coalesceWindowMs: 0,
+      maxQueue: 10,
+      groupOf: (item) => item.split(":")[0] ?? "",
+      execute: (batch) => {
+        batches.push(batch);
+        return new Promise<void>((resolve) => gates.push({ release: resolve }));
+      },
+    });
+    return { clock, queue, batches, gates };
+  }
+
+  it("given items of two groups pending together, when the turn starts, then a batch never mixes them and each waits its turn in arrival order", async () => {
+    const { clock, queue, batches, gates } = grouped();
+    queue.enqueue("wa:1");
+    clock.advance(1);
+    await flush();
+    queue.enqueue("web:1");
+    queue.enqueue("wa:2");
+    queue.enqueue("wa:3");
+
+    gates[0]?.release();
+    await flush();
+    gates[1]?.release();
+    await flush();
+    gates[2]?.release();
+    await flush();
+
+    expect(batches).toEqual([["wa:1"], ["web:1"], ["wa:2", "wa:3"]]);
+  });
+
+  it("given a turn running, when an item of another group is enqueued, then positionOf counts the running turn and the turns ahead", async () => {
+    const { clock, queue } = grouped();
+    queue.enqueue("wa:1");
+    clock.advance(1);
+    await flush();
+
+    queue.enqueue("web:1");
+    queue.enqueue("wa:2");
+    queue.enqueue("wa:3");
+
+    expect(queue.positionOf("web:1")).toBe(1);
+    expect(queue.positionOf("wa:2")).toBe(2);
+    // Same group as the one before: the same turn.
+    expect(queue.positionOf("wa:3")).toBe(2);
+    expect(queue.positionOf("never-enqueued")).toBeNull();
+  });
+
+  it("given nothing running and one item waiting, when its position is read, then it is 0", () => {
+    const { queue } = grouped();
+    queue.enqueue("web:1");
+
+    expect(queue.positionOf("web:1")).toBe(0);
+  });
+
+  it("given pending turns, when the position of a new item is asked before enqueueing, then it joins the last turn of its group or goes behind", async () => {
+    const { clock, queue } = grouped();
+    queue.enqueue("wa:1");
+    clock.advance(1);
+    await flush();
+    queue.enqueue("web:1");
+
+    expect(queue.positionIfEnqueued("web")).toBe(1);
+    expect(queue.positionIfEnqueued("wa")).toBe(2);
+  });
+});
