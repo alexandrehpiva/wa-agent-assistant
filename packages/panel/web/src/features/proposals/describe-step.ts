@@ -67,7 +67,7 @@ export function stepSentences(steps: readonly BatchStep[], lookup: EntityLookup)
           ? words.eventsMoveOut(step.input.eventIds.length)
           : words.eventsMoveTo(step.input.eventIds.length, subjectName(step.input.toSubjectId));
       case StepName.PendingRename:
-        return words.pendingRename(step.input.title);
+        return step.input.title === undefined ? words.pendingDetail : words.pendingRename(step.input.title);
       case StepName.SessionLink:
         return words.sessionLink(subjectName(step.input.subjectId));
       case StepName.SessionUnlink:
