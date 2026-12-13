@@ -1,0 +1,2044 @@
+{
+  "actorSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": ["classifier", "owner", "agent"]
+  },
+  "agentEventBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "subjectId": {
+        "type": "string"
+      },
+      "newSubjectTitle": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "kind": {
+        "default": "note",
+        "type": "string",
+        "enum": [
+          "owner_message",
+          "assistant_reply",
+          "session_report",
+          "session_question",
+          "watch_alert",
+          "approval_request",
+          "panel_message",
+          "note",
+          "view_published",
+          "other"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      },
+      "pendingTitle": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "sessions": {
+        "default": [],
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["code", "name"],
+          "additionalProperties": false
+        }
+      },
+      "subjectStatus": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      }
+    },
+    "required": ["summary"],
+    "additionalProperties": false
+  },
+  "apiErrorSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "unauthorized",
+              "forbidden",
+              "not_found",
+              "invalid_input",
+              "daemon_unavailable",
+              "internal"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
+      }
+    },
+    "required": ["error"]
+  },
+  "askBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "subjectId": {
+        "type": ["string", "null"]
+      }
+    },
+    "required": ["text"],
+    "additionalProperties": false
+  },
+  "eventFilterSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": ["all", "pending_open", "pending_done"]
+  },
+  "eventResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "at": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "summary": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["code", "name"]
+            }
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["open", "done"]
+                  },
+                  "openedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "doneAt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "doneBy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["classifier", "owner", "agent"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "whatsapp"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["type", "messageId", "seq"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "panel"
+                  },
+                  "outgoingId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "outgoingId"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "agent"
+                  }
+                },
+                "required": ["type"]
+              }
+            ]
+          },
+          "viewId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "enum": ["classifier", "owner", "agent"]
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "subjectId",
+          "kind",
+          "at",
+          "summary",
+          "sessions",
+          "pending",
+          "source",
+          "viewId",
+          "createdBy",
+          "createdAt"
+        ]
+      }
+    },
+    "required": ["event"]
+  },
+  "eventSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "subjectId": {
+        "type": ["string", "null"]
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "owner_message",
+          "assistant_reply",
+          "session_report",
+          "session_question",
+          "watch_alert",
+          "approval_request",
+          "panel_message",
+          "note",
+          "view_published",
+          "other"
+        ]
+      },
+      "at": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      },
+      "sessions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["code", "name"],
+          "additionalProperties": false
+        }
+      },
+      "pending": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string",
+                "enum": ["open", "done"]
+              },
+              "openedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "doneAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "doneBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["classifier", "owner", "agent"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["title", "status", "openedAt", "doneAt", "doneBy"],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "source": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "whatsapp"
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["type", "messageId", "seq"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "panel"
+              },
+              "outgoingId": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "outgoingId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent"
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "viewId": {
+        "type": ["string", "null"]
+      },
+      "createdBy": {
+        "type": "string",
+        "enum": ["classifier", "owner", "agent"]
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "id",
+      "subjectId",
+      "kind",
+      "at",
+      "summary",
+      "sessions",
+      "pending",
+      "source",
+      "viewId",
+      "createdBy",
+      "createdAt"
+    ],
+    "additionalProperties": false
+  },
+  "eventSourceSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "whatsapp"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["type", "messageId", "seq"],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "panel"
+          },
+          "outgoingId": {
+            "type": "string"
+          }
+        },
+        "required": ["type", "outgoingId"],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "agent"
+          }
+        },
+        "required": ["type"],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "eventsResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "events": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "subjectId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string"
+            },
+            "at": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "summary": {
+              "type": "string"
+            },
+            "sessions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["code", "name"]
+              }
+            },
+            "pending": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["open", "done"]
+                    },
+                    "openedAt": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "doneAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "doneBy": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["classifier", "owner", "agent"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "whatsapp"
+                    },
+                    "messageId": {
+                      "type": "string"
+                    },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["type", "messageId", "seq"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "panel"
+                    },
+                    "outgoingId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "outgoingId"]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "agent"
+                    }
+                  },
+                  "required": ["type"]
+                }
+              ]
+            },
+            "viewId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "createdBy": {
+              "type": "string",
+              "enum": ["classifier", "owner", "agent"]
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "id",
+            "subjectId",
+            "kind",
+            "at",
+            "summary",
+            "sessions",
+            "pending",
+            "source",
+            "viewId",
+            "createdBy",
+            "createdAt"
+          ]
+        }
+      }
+    },
+    "required": ["events"]
+  },
+  "healthResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      },
+      "version": {
+        "type": "string"
+      },
+      "daemon": {
+        "type": "object",
+        "properties": {
+          "reachable": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["reachable", "state"]
+      },
+      "ingest": {
+        "type": "object",
+        "properties": {
+          "lastSeq": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastBatchAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastError": {
+            "type": ["string", "null"]
+          },
+          "backfilled": {
+            "type": "boolean"
+          }
+        },
+        "required": ["lastSeq", "lastBatchAt", "lastError", "backfilled"]
+      }
+    },
+    "required": ["ok", "version", "daemon", "ingest"]
+  },
+  "outgoingSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "subjectId": {
+        "type": ["string", "null"]
+      },
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "status": {
+        "type": "string",
+        "enum": ["accepted", "refused", "failed"]
+      },
+      "reason": {
+        "type": ["string", "null"]
+      },
+      "runId": {
+        "type": ["string", "null"]
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["id", "subjectId", "text", "status", "reason", "runId", "createdAt"],
+    "additionalProperties": false
+  },
+  "panelErrorSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
+      }
+    },
+    "required": ["error"]
+  },
+  "panelEventSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "subjectId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "kind": {
+        "type": "string"
+      },
+      "at": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "summary": {
+        "type": "string"
+      },
+      "sessions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "name": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["code", "name"]
+        }
+      },
+      "pending": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": ["open", "done"]
+              },
+              "openedAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "doneAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "doneBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["classifier", "owner", "agent"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "source": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "whatsapp"
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["type", "messageId", "seq"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "panel"
+              },
+              "outgoingId": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "outgoingId"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent"
+              }
+            },
+            "required": ["type"]
+          }
+        ]
+      },
+      "viewId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdBy": {
+        "type": "string",
+        "enum": ["classifier", "owner", "agent"]
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "id",
+      "subjectId",
+      "kind",
+      "at",
+      "summary",
+      "sessions",
+      "pending",
+      "source",
+      "viewId",
+      "createdBy",
+      "createdAt"
+    ]
+  },
+  "panelHealthSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": ["ok"]
+  },
+  "panelSubjectSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "title": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": ["open", "closed"]
+      },
+      "sessions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "name": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["code", "name"]
+        }
+      },
+      "openPendingCount": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "lastActivityAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "updatedAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "createdBy": {
+        "type": "string",
+        "enum": ["classifier", "owner", "agent"]
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "status",
+      "state",
+      "sessions",
+      "openPendingCount",
+      "lastActivityAt",
+      "createdAt",
+      "updatedAt",
+      "createdBy"
+    ]
+  },
+  "panelViewSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "subjectId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": {
+        "type": "string"
+      },
+      "format": {
+        "type": "string",
+        "enum": ["markdown", "html"]
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "updatedAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["id", "subjectId", "title", "format", "createdAt", "updatedAt"]
+  },
+  "pendingSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "status": {
+        "type": "string",
+        "enum": ["open", "done"]
+      },
+      "openedAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "doneAt": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "doneBy": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": ["classifier", "owner", "agent"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["title", "status", "openedAt", "doneAt", "doneBy"],
+    "additionalProperties": false
+  },
+  "sessionRefSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "name": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 200
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["code", "name"],
+    "additionalProperties": false
+  },
+  "subjectPatchSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "state": {
+        "type": "string",
+        "enum": ["open", "closed"]
+      }
+    },
+    "additionalProperties": false
+  },
+  "subjectResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "subject": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["open", "closed"]
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["code", "name"]
+            }
+          },
+          "openPendingCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "lastActivityAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "createdBy": {
+            "type": "string",
+            "enum": ["classifier", "owner", "agent"]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "state",
+          "sessions",
+          "openPendingCount",
+          "lastActivityAt",
+          "createdAt",
+          "updatedAt",
+          "createdBy"
+        ]
+      }
+    },
+    "required": ["subject"]
+  },
+  "subjectSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "status": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "state": {
+        "type": "string",
+        "enum": ["open", "closed"]
+      },
+      "sessions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["code", "name"],
+          "additionalProperties": false
+        }
+      },
+      "openPendingCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "lastActivityAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "updatedAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "createdBy": {
+        "type": "string",
+        "enum": ["classifier", "owner", "agent"]
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "status",
+      "state",
+      "sessions",
+      "openPendingCount",
+      "lastActivityAt",
+      "createdAt",
+      "updatedAt",
+      "createdBy"
+    ],
+    "additionalProperties": false
+  },
+  "subjectsResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "subjects": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "title": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["open", "closed"]
+            },
+            "sessions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["code", "name"]
+              }
+            },
+            "openPendingCount": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "lastActivityAt": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "updatedAt": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "createdBy": {
+              "type": "string",
+              "enum": ["classifier", "owner", "agent"]
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "status",
+            "state",
+            "sessions",
+            "openPendingCount",
+            "lastActivityAt",
+            "createdAt",
+            "updatedAt",
+            "createdBy"
+          ]
+        }
+      }
+    },
+    "required": ["subjects"]
+  },
+  "viewBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "subjectId": {
+        "default": null,
+        "type": ["string", "null"]
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "format": {
+        "type": "string",
+        "enum": ["markdown", "html"]
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500000
+      }
+    },
+    "required": ["title", "format", "body"],
+    "additionalProperties": false
+  },
+  "viewPublishResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "view": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["markdown", "html"]
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["id", "subjectId", "title", "format", "createdAt", "updatedAt"]
+      },
+      "event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "at": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "summary": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["code", "name"]
+            }
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["open", "done"]
+                  },
+                  "openedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "doneAt": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "doneBy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["classifier", "owner", "agent"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["title", "status", "openedAt", "doneAt", "doneBy"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "whatsapp"
+                  },
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["type", "messageId", "seq"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "panel"
+                  },
+                  "outgoingId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "outgoingId"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "agent"
+                  }
+                },
+                "required": ["type"]
+              }
+            ]
+          },
+          "viewId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "enum": ["classifier", "owner", "agent"]
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "subjectId",
+          "kind",
+          "at",
+          "summary",
+          "sessions",
+          "pending",
+          "source",
+          "viewId",
+          "createdBy",
+          "createdAt"
+        ]
+      }
+    },
+    "required": ["view", "event"]
+  },
+  "viewResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "view": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["markdown", "html"]
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["id", "subjectId", "title", "format", "createdAt", "updatedAt"]
+      }
+    },
+    "required": ["view"]
+  },
+  "viewSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "subjectId": {
+        "type": ["string", "null"]
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "format": {
+        "type": "string",
+        "enum": ["markdown", "html"]
+      },
+      "body": {
+        "type": "string",
+        "maxLength": 500000
+      },
+      "createdBy": {
+        "type": "string",
+        "enum": ["owner", "agent"]
+      },
+      "createdAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "updatedAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["id", "subjectId", "title", "format", "body", "createdBy", "createdAt", "updatedAt"],
+    "additionalProperties": false
+  },
+  "viewUpdateSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "body": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500000
+      }
+    },
+    "additionalProperties": false
+  },
+  "wireContextSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "timestamp": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "text": {
+          "type": ["string", "null"]
+        },
+        "quotedMessageId": {
+          "type": ["string", "null"]
+        },
+        "forwarded": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "seq", "timestamp", "kind", "text", "quotedMessageId", "forwarded"]
+    }
+  },
+  "wireMessageSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "timestamp": {
+        "type": "number"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "text": {
+        "type": ["string", "null"]
+      },
+      "quotedMessageId": {
+        "type": ["string", "null"]
+      },
+      "forwarded": {
+        "type": "boolean"
+      }
+    },
+    "required": ["id", "seq", "timestamp", "kind", "text", "quotedMessageId", "forwarded"]
+  },
+  "wireNewMessagesSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "timestamp": {
+              "type": "number"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "text": {
+              "type": ["string", "null"]
+            },
+            "quotedMessageId": {
+              "type": ["string", "null"]
+            },
+            "forwarded": {
+              "type": "boolean"
+            }
+          },
+          "required": ["id", "seq", "timestamp", "kind", "text", "quotedMessageId", "forwarded"]
+        }
+      },
+      "cursor": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "notice": {
+        "type": "string"
+      }
+    },
+    "required": ["items", "cursor"]
+  },
+  "wirePageSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "timestamp": {
+              "type": "number"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "text": {
+              "type": ["string", "null"]
+            },
+            "quotedMessageId": {
+              "type": ["string", "null"]
+            },
+            "forwarded": {
+              "type": "boolean"
+            }
+          },
+          "required": ["id", "seq", "timestamp", "kind", "text", "quotedMessageId", "forwarded"]
+        }
+      },
+      "nextCursor": {
+        "type": ["string", "null"]
+      }
+    },
+    "required": ["items", "nextCursor"]
+  },
+  "wireSimulateSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "decision": {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": ["trigger"]
+      },
+      "runId": {
+        "type": ["string", "null"]
+      }
+    },
+    "required": ["decision", "runId"]
+  },
+  "wireStatusSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string"
+      },
+      "accountPhone": {
+        "type": ["string", "null"]
+      },
+      "latestSeq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["state", "accountPhone", "latestSeq"]
+  },
+  "wireTopicSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      }
+    },
+    "required": ["id", "title", "status"]
+  },
+  "wireTopicsSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "array",
+    "items": {}
+  }
+}

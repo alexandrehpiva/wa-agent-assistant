@@ -1,0 +1,38 @@
+{
+  "name": "@wa-agent/contracts",
+  "version": "0.4.0",
+  "description": "Schemas and types that the WhatsApp assistant and its subjects panel exchange. Internal to the repository, not published.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsc --noEmit",
+    "cycles": "madge --circular --extensions ts src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "madge": "8.0.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
+  }
+}
