@@ -1,11 +1,13 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import type { ChatMessage, ChatSseData, ChatStateOutput } from "@wa-agent/contracts";
+import type { ChatFileEntry, ChatMessage, ChatPin, ChatSseData, ChatStateOutput } from "@wa-agent/contracts";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 import {
   createFakeFetch,
   FakeEventSource,
   type FakeFetch,
+  FakeXhr,
+  fakeXhrFactory,
   json,
   type RouteHandler,
 } from "../../test/fakes.js";
@@ -40,6 +42,14 @@ export interface FakeChat {
   /** `GET /api/chat/state` answers this error instead of the state (the channel is off, the assistant is down). */
   stateError: { status: number; code: string } | null;
   commands: Array<{ name: string; description: string }>;
+  /** What `GET /api/chat/messages?around=` answers, by message id (the page around a quote's original). */
+  around: Record<string, ChatMessage[]>;
+  /** Pins kept by the fake: `POST` and `DELETE /api/chat/messages/:id/pin` change them. */
+  pins: ChatPin[];
+  pinsMax: number;
+  /** `GET /api/chat/files` answers these by direction. */
+  files: { received: ChatFileEntry[]; sent: ChatFileEntry[] };
+  fileQueries: Array<Record<string, string>>;
 }
 
 export function createFakeChat(
@@ -62,17 +72,36 @@ export function createFakeChat(
       { name: "new", description: "Começar uma conversa nova" },
       { name: "cancel", description: "Parar o que está rodando" },
     ],
+    around: {},
+    pins: [],
+    pinsMax: 3,
+    files: { received: [], sent: [] },
+    fileQueries: [],
   };
   const fail = (status: number, code: string, details: Record<string, unknown> = {}) =>
     json({ error: { code, message: code, details } }, status);
   chat.routes["GET /api/chat/state"] = () =>
     chat.stateError ? fail(chat.stateError.status, chat.stateError.code) : json(chat.state);
-  chat.routes["GET /api/chat/messages"] = () => json(page(chat.messages));
+  chat.routes["GET /api/chat/messages"] = ({ url }) => {
+    const around = url.searchParams.get("around");
+    if (around !== null) {
+      const found = chat.around[around];
+      return found ? json(page(found)) : fail(404, "message_not_found");
+    }
+    return json(page(chat.messages));
+  };
   chat.routes["GET /api/chat/commands"] = () => json({ commands: chat.commands });
   chat.routes["POST /api/chat/messages"] = ({ body }) => {
     chat.sent.push(body as Record<string, unknown>);
     if (chat.failSend) return fail(503, "daemon_unavailable");
-    const input = body as { clientId: string; text: string; subjectId?: string };
+    const input = body as {
+      clientId: string;
+      text: string;
+      subjectId?: string;
+      replyToId?: string;
+      attachmentIds?: string[];
+    };
+    const original = chat.messages.find((known) => known.id === input.replyToId);
     const stored = message({
       id: `m${chat.messages.length + 1}`,
       seq: chat.messages.length + 1,
@@ -80,9 +109,34 @@ export function createFakeChat(
       text: input.text,
       clientId: input.clientId,
       subjectId: input.subjectId ?? null,
+      replyTo: original ? { id: original.id, excerpt: original.text.slice(0, 300) } : null,
     });
     chat.messages.push(stored);
     return json({ message: stored }, 202);
+  };
+  chat.routes["POST /api/chat/messages/:id/pin"] = ({ params }) => {
+    if (chat.pins.length >= chat.pinsMax) return fail(409, "too_many_pins");
+    const target = chat.messages.find((known) => known.id === params.id);
+    chat.pins.push({
+      messageId: params.id ?? "",
+      seq: target?.seq ?? 1,
+      role: target?.role ?? "assistant",
+      excerpt: target?.text ?? "",
+      pinnedAt: chat.pins.length + 1,
+    });
+    return json({ pins: chat.pins });
+  };
+  chat.routes["DELETE /api/chat/messages/:id/pin"] = ({ params }) => {
+    chat.pins = chat.pins.filter((pin) => pin.messageId !== params.id);
+    return json({ pins: chat.pins });
+  };
+  chat.routes["GET /api/chat/files"] = ({ url }) => {
+    chat.fileQueries.push(Object.fromEntries(url.searchParams));
+    const direction = url.searchParams.get("direction") === "sent" ? "sent" : "received";
+    const before = url.searchParams.get("before");
+    const all = chat.files[direction];
+    const older = before === null ? all : all.filter((file) => file.createdAt < Number(before));
+    return json({ files: older.slice(0, Number(url.searchParams.get("limit") ?? 50)) });
   };
   chat.routes["POST /api/chat/cancel"] = () => {
     chat.cancels += 1;
@@ -126,7 +180,8 @@ export interface Page {
 /** Renders the panel against a fake chat. The stream is not open until `openStream` (the chat waits for it). */
 export function renderChat(chat: FakeChat, hash = "", beside?: ReactNode): Page {
   const fake = createFakeFetch(chat.routes);
-  const { user } = renderApp(fake, hash, beside);
+  FakeXhr.reset();
+  const { user } = renderApp(fake, hash, beside, fakeXhrFactory());
   return {
     fake,
     chat,
@@ -168,4 +223,4 @@ export function pretendPhone(): () => void {
   };
 }
 
-export { act, event, message, screen, vi, waitFor };
+export { act, event, FakeXhr, message, screen, vi, waitFor };

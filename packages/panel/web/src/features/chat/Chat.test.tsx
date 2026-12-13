@@ -705,13 +705,16 @@ describe("the options menu", () => {
     expect(dialog).not.toBeInTheDocument();
   });
 
-  it("Given the menu, Then it offers nothing that is not built yet (no search, summary or files)", async () => {
+  it("Given the menu, Then it offers the files and starting over, and nothing that is not built yet (no search or summary)", async () => {
     const page = renderChat(createFakeChat());
     await screen.findByText("Reforma da cozinha");
     await page.openStream();
     await openSheet(page);
     await page.user.click(screen.getByRole("button", { name: "Opções do chat" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Começar do zero"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Arquivos",
+      "Começar do zero",
+    ]);
   });
 });
 
