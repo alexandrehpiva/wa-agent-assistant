@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from "react";
 import type { BatchStep, PanelEvent, Subject } from "../../api/types.js";
 import { useApi, useCache, useChangeFeed, useToastStore } from "../../data/context.js";
 import { isOrganizationQuery } from "../../data/keys.js";
-import { undoToastSeconds } from "../../data/organize-settings.js";
+import { useUndoToastSeconds } from "../../data/organize-settings.js";
 import { t } from "../../i18n/pt-BR.js";
 import { InfoNotice } from "../../ui/InfoNotice.js";
 import { ErrorNotice, LoadingLine } from "../../ui/Notice.js";
@@ -72,6 +72,7 @@ export function MergePreview({ source, destination, onApplied, onBack, onCancel 
   const cache = useCache();
   const feed = useChangeFeed();
   const toasts = useToastStore();
+  const toastSeconds = useUndoToastSeconds();
   const { state: eventsState, reload } = useMergeEvents(source.id);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [status, setStatus] = useState(destination.status);
@@ -115,7 +116,7 @@ export function MergePreview({ source, destination, onApplied, onBack, onCancel 
       // The same path as a change made elsewhere: the notice with Desfazer comes from the stream, and publishing it
       // here only makes it immediate (a notice that arrives twice shows once).
       if (result.batchId) feed.publish({ type: "organize", batchId: result.batchId });
-      const seconds = undoToastSeconds();
+      const seconds = toastSeconds();
       if (!plan.redirects) {
         toasts.push({ text: text.partialDone(source.title, destination.title), seconds });
       }

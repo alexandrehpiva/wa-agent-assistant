@@ -26,6 +26,7 @@ import {
 } from "@wa-agent/contracts";
 import { DaemonRpcError, DaemonUnavailableError } from "../contracts/daemon-errors.js";
 import type { AssistantConfigSnapshot, SettingRecordInput } from "../contracts/ports.js";
+import type { PanelSettingsView } from "../contracts/settings.js";
 import type { ActionContext } from "./context.js";
 import { ActionError } from "./errors.js";
 
@@ -195,6 +196,14 @@ export async function getSettings(context: ActionContext): Promise<SettingsRespo
     readOnly: config.readOnly,
     ...(usage === undefined ? {} : { usage: { accounts: usage } }),
   };
+}
+
+/**
+ * The panel's own values the screen needs at once, read from the panel's database alone: it does not depend on the
+ * assistant being up, so the notice of an undo lasts what the owner set even when Settings cannot open.
+ */
+export async function getPanelSettings(context: ActionContext): Promise<PanelSettingsView> {
+  return { undoToastSeconds: await context.repos.settings.undoToastSeconds() };
 }
 
 /** Refuses a key that is not registered for the owner and a value outside what the registry allows. */

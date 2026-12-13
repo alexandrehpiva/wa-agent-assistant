@@ -14,6 +14,7 @@ import type {
   MessageView,
   PanelEvent,
   PanelGroupColor,
+  PanelSettingsView,
   Proposal,
   ProposalState,
   SettingChangeRecord,
@@ -115,6 +116,8 @@ export interface ApiClient {
   listViews(subjectId: string): Promise<View[]>;
   getView(id: string): Promise<View>;
   getSettings(): Promise<SettingsResponse>;
+  /** The panel's own values (how long the notice with Desfazer stays), without the assistant. */
+  getPanelSettings(): Promise<PanelSettingsView>;
   /** Tightening applies at once; what loosens comes back as `pending`, held for the authenticator code. */
   saveAssistantSettings(body: AssistantConfigProposeInput): Promise<AssistantConfigProposeOutput>;
   /** The code is sent once, in this call, and is not kept by the client. */
@@ -242,6 +245,7 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
     getView: async (id) =>
       (await request<{ view: View }>("GET", `/api/views/${encodeURIComponent(id)}`)).view,
     getSettings: () => request<SettingsResponse>("GET", "/api/settings"),
+    getPanelSettings: () => request<PanelSettingsView>("GET", "/api/settings/panel"),
     saveAssistantSettings: (body) => request("PATCH", "/api/settings/assistant", body),
     confirmAssistantSettings: (body) => request("POST", "/api/settings/assistant/confirm", body),
     cancelAssistantSettings: (confirmationId) =>

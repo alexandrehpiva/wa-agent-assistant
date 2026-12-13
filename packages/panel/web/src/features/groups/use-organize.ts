@@ -4,7 +4,7 @@ import type { GroupCreateBody, SubjectPatchBody, UndoTarget } from "../../api/cl
 import type { BatchBody, GroupPatchBody, GroupView, Subject } from "../../api/types.js";
 import { useApi, useCache, useToastStore } from "../../data/context.js";
 import { isOrganizationQuery } from "../../data/keys.js";
-import { undoToastSeconds } from "../../data/organize-settings.js";
+import { useUndoToastSeconds } from "../../data/organize-settings.js";
 import { t } from "../../i18n/pt-BR.js";
 import { type Direction, reorderPatches } from "./group-order.js";
 import { leavesScreenStale, organizeErrorMessage } from "./organize-errors.js";
@@ -43,6 +43,7 @@ export function useOrganize() {
   const api = useApi();
   const cache = useCache();
   const toasts = useToastStore();
+  const toastSeconds = useUndoToastSeconds();
   const [pending, setPending] = useState(0);
 
   const refresh = useCallback(() => cache.invalidate(isOrganizationQuery), [cache]);
@@ -53,7 +54,7 @@ export function useOrganize() {
       try {
         await work();
         refresh();
-        if (locked) toasts.push({ text: t.organization.lockedNotice.touched, seconds: undoToastSeconds() });
+        if (locked) toasts.push({ text: t.organization.lockedNotice.touched, seconds: toastSeconds() });
         return { ok: true };
       } catch (cause) {
         if (leavesScreenStale(cause)) refresh();
@@ -62,7 +63,7 @@ export function useOrganize() {
         setPending((count) => count - 1);
       }
     },
-    [refresh, toasts],
+    [refresh, toasts, toastSeconds],
   );
 
   const actions = useMemo(() => {
@@ -185,9 +186,9 @@ export function useOrganize() {
   /** Shows the message of a failed write as a notice, for actions that have no form of their own. */
   const report = useCallback(
     (result: OrganizeResult) => {
-      if (!result.ok) toasts.push({ text: result.message, tone: "error", seconds: undoToastSeconds() });
+      if (!result.ok) toasts.push({ text: result.message, tone: "error", seconds: toastSeconds() });
     },
-    [toasts],
+    [toasts, toastSeconds],
   );
 
   return { busy: pending > 0, ...actions, report };

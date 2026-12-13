@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useApi, useChangeFeed, useToastStore } from "../../data/context.js";
-import { undoToastSeconds } from "../../data/organize-settings.js";
+import { useUndoToastSeconds } from "../../data/organize-settings.js";
 import { t } from "../../i18n/pt-BR.js";
 import { PROPOSALS_HREF } from "../../routes.js";
 
@@ -13,6 +13,7 @@ export function ProposalNotices() {
   const api = useApi();
   const feed = useChangeFeed();
   const toasts = useToastStore();
+  const toastSeconds = useUndoToastSeconds();
 
   useEffect(() => {
     const seen = new Set<string>();
@@ -26,7 +27,7 @@ export function ProposalNotices() {
           seen.add(proposalId);
           toasts.push({
             text: t.proposals.noticeNew(found.title),
-            seconds: undoToastSeconds(),
+            seconds: toastSeconds(),
             action: {
               label: t.proposals.noticeAction,
               run: () => {
@@ -38,7 +39,7 @@ export function ProposalNotices() {
         () => undefined,
       );
     });
-  }, [api, feed, toasts]);
+  }, [api, feed, toasts, toastSeconds]);
 
   return null;
 }

@@ -36,6 +36,7 @@ import type {
   View,
 } from "../contracts/domain.js";
 import type { EventQuery } from "../contracts/ports.js";
+import type { PanelSettingsView } from "../contracts/settings.js";
 import type { WriteResponse } from "../organize/response.js";
 import type { SimilarQuery } from "../organize/similar.js";
 import { type AgentEventBody, type AgentPostResult, agentPostEvent } from "./agent.js";
@@ -56,6 +57,7 @@ import { applyProposalAction, proposalsOf, propose, rejectProposalAction } from 
 import {
   cancelAssistantSettings,
   confirmAssistantSettings,
+  getPanelSettings,
   getSettings,
   patchAssistantSettings,
   patchPanelSettings,
@@ -126,6 +128,8 @@ export interface Actions {
   ): Promise<{ view: View; event: PanelEvent }>;
   updateView(id: string, patch: ViewUpdate): Promise<View>;
   getSettings(): Promise<SettingsResponse>;
+  /** The panel's own values, without the assistant: the screen reads them even when the assistant is down. */
+  getPanelSettings(): Promise<PanelSettingsView>;
   patchAssistantSettings(body: AssistantConfigProposeInput): Promise<AssistantConfigProposeOutput>;
   /** The code goes to the assistant's gate and is not kept anywhere. */
   confirmAssistantSettings(body: {
@@ -181,6 +185,7 @@ export function createActions(deps: ActionDeps): Actions {
     createView: (body, by) => createView(context, body, by),
     updateView: (id, patch) => updateView(context, id, patch),
     getSettings: () => getSettings(context),
+    getPanelSettings: () => getPanelSettings(context),
     patchAssistantSettings: (body) => patchAssistantSettings(context, body),
     confirmAssistantSettings: (body) => confirmAssistantSettings(context, body),
     cancelAssistantSettings: (body) => cancelAssistantSettings(context, body),

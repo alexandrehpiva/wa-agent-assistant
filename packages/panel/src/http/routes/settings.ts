@@ -27,6 +27,9 @@ export function settingsRoutes(app: FastifyInstance, actions: Actions): void {
     actions.cancelAssistantSettings(settingsCancelBodySchema.parse(request.body)),
   );
 
+  // Same path as the panel patch, read side: no call to the assistant, so it answers while the assistant is down.
+  app.get(SETTINGS_ROUTES.panelPatch.path, OWNER_ONLY, async () => actions.getPanelSettings());
+
   app.patch(SETTINGS_ROUTES.panelPatch.path, OWNER_ONLY, async (request) =>
     actions.patchPanelSettings(settingsPanelPatchBodySchema.parse(request.body)),
   );

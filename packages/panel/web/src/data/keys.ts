@@ -19,6 +19,8 @@ export const queryKeys = {
   view: (id: string) => `view:${id}`,
   message: (eventId: string) => `message:${eventId}`,
   settings: "settings",
+  /** The panel's own values the screen applies at once (read without the assistant). */
+  panelSettings: "settings:panel",
   settingsHistory: "settings:history",
 } as const;
 

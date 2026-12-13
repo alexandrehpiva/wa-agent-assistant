@@ -506,6 +506,44 @@ describe("the history", () => {
   });
 });
 
+describe("the panel's own values for the screen (GET /api/settings/panel)", () => {
+  const PANEL_ROUTE = "/api/settings/panel";
+
+  it("Given nothing saved, When the owner reads it, Then the registry default comes back", async () => {
+    const response = await server.asOwner({ method: "GET", url: PANEL_ROUTE });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ undoToastSeconds: 10 });
+  });
+
+  it("Given a saved value, When the owner reads it, Then the saved value comes back at once", async () => {
+    await server.asOwner({
+      method: "PATCH",
+      url: PANEL_ROUTE,
+      payload: { expectedVersion: 0, changes: { [TOAST]: 25 } },
+    });
+
+    const response = await server.asOwner({ method: "GET", url: PANEL_ROUTE });
+
+    expect(response.json()).toEqual({ undoToastSeconds: 25 });
+  });
+
+  it("Given the assistant cannot be reached, When the owner reads it, Then it still answers (the full settings do not)", async () => {
+    server.daemon.reachable = false;
+
+    const light = await server.asOwner({ method: "GET", url: PANEL_ROUTE });
+    const full = await server.asOwner({ method: "GET", url: "/api/settings" });
+
+    expect(light.statusCode).toBe(200);
+    expect(full.statusCode).toBe(503);
+  });
+
+  it("Given the assistant's token, When it reads it, Then 403; without a credential, 401", async () => {
+    expect((await server.asAgent({ method: "GET", url: PANEL_ROUTE })).statusCode).toBe(403);
+    expect((await server.anonymous({ method: "GET", url: PANEL_ROUTE })).statusCode).toBe(401);
+  });
+});
+
 describe("who may use the routes", () => {
   const routes = [
     { method: "GET", url: "/api/settings" },
@@ -521,6 +559,7 @@ describe("who may use the routes", () => {
     },
     { method: "POST", url: "/api/settings/assistant/cancel", payload: { confirmationId: "c" } },
     { method: "PATCH", url: "/api/settings/panel", payload: { expectedVersion: 0, changes: { [STEPS]: 5 } } },
+    { method: "GET", url: "/api/settings/panel" },
     { method: "GET", url: "/api/settings/history" },
   ] as const;
 

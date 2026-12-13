@@ -100,6 +100,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => {
     cache.refetch(queryKeys.settings);
+    // What the screen applies at once (the notice time) follows the save, not the next visit.
+    cache.refetch(queryKeys.panelSettings);
     cache.invalidate((id) => id === queryKeys.settingsHistory);
   }, [cache]);
 

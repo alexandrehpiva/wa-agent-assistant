@@ -40,6 +40,7 @@ export type {
   AssistantConfigProposeInput,
   AssistantConfigProposeOutput,
   Loosening,
+  PanelSettingsView,
   PendingConfirmation,
   ReadOnlySetting,
   SettingChangeRecord,

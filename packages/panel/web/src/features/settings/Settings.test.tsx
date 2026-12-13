@@ -7,6 +7,7 @@ import { settingsFetch, settingsResponse, settingsRoutes, withValue } from "../.
 const RUNS = "assistant.limits.runsPerHour";
 const DAILY = "assistant.limits.dailyBudgetUsd";
 const STEPS = "panel.organizeStepsPerHour";
+const TOAST = "panel.undoToastSeconds";
 const CODE = "482913";
 
 describe("opening Settings", () => {
@@ -195,6 +196,27 @@ describe("the panel's own settings", () => {
     expect(call?.url.pathname).toBe("/api/settings/panel");
     expect(call?.body).toEqual({ expectedVersion: 0, changes: { [STEPS]: 0 } });
     expect(fake.calls.some((entry) => entry.url.pathname.includes("/assistant"))).toBe(false);
+  });
+
+  it("Given the notice time saved in Settings, When the owner saves a new one, Then the screen reads the panel's value again so it applies at once (D1)", async () => {
+    let saved = 10;
+    const routes = settingsRoutes();
+    routes["GET /api/settings/panel"] = () => json({ undoToastSeconds: saved });
+    routes["PATCH /api/settings/panel"] = () => {
+      saved = 25;
+      return json({ applied: [TOAST], version: 1 });
+    };
+    const fake = settingsFetch(routes);
+    const { user } = renderApp(fake, "#/configuracoes/organization");
+    const field = await screen.findByRole("textbox", { name: "Tempo do aviso para desfazer: novo valor" });
+    const readsBefore = fake.count("GET /api/settings/panel");
+
+    await user.clear(field);
+    await user.type(field, "25");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText("Ajustes salvos.")).toBeInTheDocument();
+    await waitFor(() => expect(fake.count("GET /api/settings/panel")).toBeGreaterThan(readsBefore));
   });
 
   it("Given changes to both owners, When the owner saves, Then each goes to its own route", async () => {
