@@ -221,7 +221,9 @@ describe("sending and the live answer", () => {
         }),
       }),
     );
-    expect(await screen.findByText("A bancada fica em **cerca de dois mil**.")).toBeInTheDocument();
+    // The final text is Markdown: the bold run is a real element and the marks are gone.
+    expect((await screen.findByText("cerca de dois mil")).tagName).toBe("STRONG");
+    expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument();
     expect(screen.queryByText("A bancada fica em cerca de dois mil.")).not.toBeInTheDocument();
     page.push(event(5, { type: "turn.finished", turnId: "t1", durationMs: 9 }));
     expect(await screen.findByText("Pronto")).toBeInTheDocument();
