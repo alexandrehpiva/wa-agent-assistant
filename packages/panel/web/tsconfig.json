@@ -12,6 +12,7 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "paths": { "@wa-agent/contracts": ["../../contracts/src/index.ts"] },
     "types": ["vite/client", "@testing-library/jest-dom"]
   },
   "include": ["src", "../src/contracts"]

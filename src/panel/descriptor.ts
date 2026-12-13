@@ -9,16 +9,7 @@
  * are not in the pipeline's list of tools that leave a run clean, so a run that calls one is tainted by name, the same
  * safe default as for any tool that can bring in third-party text.
  */
-import { z } from "zod";
-import type {
-  AssistantModuleDescriptor,
-  ModuleMcpTool,
-  ModuleRpcContext,
-  ModuleRpcRoute,
-} from "../core/agent-ports.js";
-import type { ActorKind } from "../core/types.js";
-import { PANEL_TIMEOUT_MS, PanelClient } from "./client.js";
-import { loadPanelEndpoint } from "./config.js";
+
 import {
   NO_SUBJECT,
   NOTE_EVENT_KIND,
@@ -29,7 +20,17 @@ import {
   PanelEventFilter,
   PanelSubjectState,
   PanelViewFormat,
-} from "./contract.js";
+} from "@wa-agent/contracts";
+import { z } from "zod";
+import type {
+  AssistantModuleDescriptor,
+  ModuleMcpTool,
+  ModuleRpcContext,
+  ModuleRpcRoute,
+} from "../core/agent-ports.js";
+import type { ActorKind } from "../core/types.js";
+import { PANEL_TIMEOUT_MS, PanelClient } from "./client.js";
+import { loadPanelEndpoint } from "./config.js";
 import { receiptOfEvent, receiptOfView, shapeEvent, shapeSubject } from "./shape.js";
 
 export interface PanelModuleOptions {

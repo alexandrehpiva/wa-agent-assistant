@@ -12,8 +12,9 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "outDir": "dist",
-    "rootDir": ".",
-    "types": ["node"]
+    "rootDir": "..",
+    "types": ["node"],
+    "paths": { "@wa-agent/contracts": ["../contracts/src/index.ts"] }
   },
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]
 }

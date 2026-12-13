@@ -16,17 +16,17 @@
  * guard directives (real owner message ids, tainting by tool) are untouched.
  */
 
-import { neutralize } from "../core/prompt-tags.js";
-import { t, tn } from "../i18n/index.js";
-import { PanelClient } from "./client.js";
-import { loadPanelEndpoint, type PanelEndpoint } from "./config.js";
 import {
   PanelActor,
   type PanelEvent,
   PanelEventFilter,
   type PanelSubject,
   PanelSubjectState,
-} from "./contract.js";
+} from "@wa-agent/contracts";
+import { neutralize } from "../core/prompt-tags.js";
+import { t, tn } from "../i18n/index.js";
+import { PanelClient } from "./client.js";
+import { loadPanelEndpoint, type PanelEndpoint } from "./config.js";
 
 export const PANEL_BLOCK_TOTAL_CHARS = 1500;
 export const PANEL_BLOCK_TIMEOUT_MS = 1500;

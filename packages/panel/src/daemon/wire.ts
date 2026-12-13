@@ -1,51 +1,28 @@
-/** Shapes of the daemon's answers (only the fields the panel uses) and the mapping to the panel's own types. */
-import { z } from "zod";
+/** Shapes of the daemon's answers (defined in `@wa-agent/contracts`) and the mapping to the panel's own types. */
+import {
+  BAD_RESPONSE_CODE,
+  type WireMessage,
+  wireContextSchema,
+  wireNewMessagesSchema,
+  wirePageSchema,
+  wireSimulateSchema,
+  wireStatusSchema,
+  wireTopicSchema,
+  wireTopicsSchema,
+} from "@wa-agent/contracts";
+import type { z } from "zod";
 import type { SelfChatMessage } from "../contracts/domain.js";
 import type { AssistantTopicHint } from "../contracts/ports.js";
-import { BAD_RESPONSE_CODE, DaemonRpcError } from "./errors.js";
+import { DaemonRpcError } from "./errors.js";
 
-const messageSchema = z.object({
-  id: z.string(),
-  seq: z.number().int(),
-  timestamp: z.number(),
-  kind: z.string(),
-  text: z.string().nullable(),
-  quotedMessageId: z.string().nullable(),
-  forwarded: z.boolean(),
-});
-
-export const statusSchema = z.object({
-  state: z.string(),
-  accountPhone: z.string().nullable(),
-  latestSeq: z.number().int(),
-});
-
-export const pageSchema = z.object({
-  items: z.array(messageSchema),
-  nextCursor: z.string().nullable(),
-});
-
-export const newMessagesSchema = z.object({
-  items: z.array(messageSchema),
-  cursor: z.number().int(),
-  /** Present when the daemon leaves the self chat out of the long poll. */
-  notice: z.string().optional(),
-});
-
-export const contextSchema = z.array(messageSchema);
-
-const topicSchema = z.object({ id: z.string(), title: z.string(), status: z.string() });
-export const topicsSchema = z.array(z.unknown());
-
-export const simulateSchema = z.object({
-  decision: z.object({
-    trigger: z.boolean(),
-    reason: z.string().optional(),
-  }),
-  runId: z.string().nullable(),
-});
-
-type WireMessage = z.infer<typeof messageSchema>;
+export {
+  wireContextSchema as contextSchema,
+  wireNewMessagesSchema as newMessagesSchema,
+  wirePageSchema as pageSchema,
+  wireSimulateSchema as simulateSchema,
+  wireStatusSchema as statusSchema,
+  wireTopicsSchema as topicsSchema,
+};
 
 export function toSelfChatMessage(wire: WireMessage): SelfChatMessage {
   return {
@@ -63,7 +40,7 @@ export function toSelfChatMessage(wire: WireMessage): SelfChatMessage {
 export function toTopicHints(raw: unknown[]): AssistantTopicHint[] {
   const hints: AssistantTopicHint[] = [];
   for (const entry of raw) {
-    const topic = topicSchema.safeParse(entry);
+    const topic = wireTopicSchema.safeParse(entry);
     if (topic.success) hints.push({ id: topic.data.id, title: topic.data.title, status: topic.data.status });
   }
   return hints;

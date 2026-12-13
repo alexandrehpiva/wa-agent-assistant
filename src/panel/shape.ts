@@ -5,8 +5,9 @@
  * unverified working-memory subjects. Ids that WhatsApp chooses are replaced by safe ids. Structural fields (ids,
  * times, counts, states, kinds) pass through. The decision uses only `createdBy`, never the words of the text.
  */
+
+import { PanelActor, type PanelEvent, type PanelSubject, type PanelView } from "@wa-agent/contracts";
 import { toSafeMessageId, wrapUntrustedMemory } from "../core/untrusted.js";
-import { PanelActor, type PanelEvent, type PanelSubject, type PanelView } from "./contract.js";
 
 type SessionRef = PanelSubject["sessions"][number];
 

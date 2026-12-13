@@ -4,10 +4,22 @@
 // runs from `dist/` under launchd never sees a half-written tree: it sees either the whole old one or the whole
 // new one. A compile error leaves `dist/` untouched.
 //
-// Usage: `node scripts/build.mjs [--out-dir <folder>]` (default `dist`, relative to the repository). `--out-dir`
+// The contracts package is built before the assistant (see `buildContracts`).
+//
+// Usage: `node scripts/build.mjs [--out-dir <folder>] [--contracts-only]` (default `dist`, relative to the repository). `--out-dir`
 // points to a temporary folder when you want to validate the build without touching the daemon's `dist/`.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -56,6 +68,29 @@ export function swapBuild({ outDir, compile, pid = process.pid }) {
   return { outDir: target };
 }
 
+/**
+ * The contracts package is compiled first, into `packages/contracts/dist`, with the same atomic swap: the assistant
+ * (and the panel) resolve `@wa-agent/contracts` through the workspace link in `node_modules`, whose `exports` point at
+ * that `dist/`, so the type check of the assistant build and the daemon at run time both read the compiled package.
+ */
+export function buildContracts({
+  outDir = join(repoRoot, "packages", "contracts", "dist"),
+  swap = swapBuild,
+} = {}) {
+  return swap({
+    outDir,
+    compile: (dir) =>
+      execFileSync(
+        "tsc",
+        ["-p", join(repoRoot, "packages", "contracts", "tsconfig.build.json"), "--outDir", dir],
+        {
+          stdio: "inherit",
+          cwd: repoRoot,
+        },
+      ),
+  });
+}
+
 function tscInto(dir) {
   execFileSync("tsc", ["-p", join(repoRoot, "tsconfig.build.json"), "--outDir", dir], {
     stdio: "inherit",
@@ -81,9 +116,34 @@ export function copyTtsWorker(dir, srcRoot = repoRoot) {
   return files.sort();
 }
 
+/**
+ * Carries the compiled contracts inside the assistant `dist/`, as `<dir>/node_modules/@wa-agent/contracts`, in the
+ * same work folder (so it goes in with the same atomic swap and always matches the code that imports it). Node finds it
+ * there before the workspace link, and `npm pack` ships it because `files` lists `dist` (a plain `bundledDependencies`
+ * does not work with a pnpm workspace link: it packs the link target with its own `node_modules`). `zod` is not
+ * copied: the contract resolves it from the assistant's own dependencies, so there is a single copy. Only the fields
+ * Node needs go in the manifest, so the `workspace:` specifier never leaves the repository. Throws if the contracts
+ * have not been built (a `dist/` without them would fail on the first import).
+ */
+export function copyContracts(dir, srcRoot = repoRoot) {
+  const from = join(srcRoot, "packages", "contracts");
+  const to = join(dir, "node_modules", "@wa-agent", "contracts");
+  if (!existsSync(join(from, "dist", "index.js")))
+    throw new Error(`the contracts are not built in ${from}/dist`);
+  const manifest = JSON.parse(readFileSync(join(from, "package.json"), "utf8"));
+  cpSync(join(from, "dist"), join(to, "dist"), { recursive: true });
+  const { name, version, type, license, exports, main, types } = manifest;
+  writeFileSync(
+    join(to, "package.json"),
+    `${JSON.stringify({ name, version, type, license, main, types, exports }, null, 2)}\n`,
+  );
+  return to;
+}
+
 function buildInto(dir) {
   tscInto(dir);
   copyTtsWorker(dir);
+  copyContracts(dir);
 }
 
 function parseOutDir(argv) {
@@ -97,7 +157,13 @@ function parseOutDir(argv) {
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
   try {
-    const { outDir } = swapBuild({ outDir: parseOutDir(process.argv.slice(2)), compile: buildInto });
+    const args = process.argv.slice(2);
+    const contracts = buildContracts();
+    if (args.includes("--contracts-only")) {
+      console.log(`build ok: ${contracts.outDir}`);
+      process.exit(0);
+    }
+    const { outDir } = swapBuild({ outDir: parseOutDir(args), compile: buildInto });
     console.log(`build ok: ${outDir}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

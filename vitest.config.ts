@@ -1,6 +1,13 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // `@wa-agent/contracts` resolves to its source, so tests do not need the package built (same mapping as `paths` in tsconfig.json).
+  resolve: {
+    alias: {
+      "@wa-agent/contracts": fileURLToPath(new URL("./packages/contracts/src/index.ts", import.meta.url)),
+    },
+  },
   // maxWorkers is capped: several tests spawn child processes and rely on real clocks, which are sensitive to a saturated machine.
   test: {
     include: ["tests/**/*.test.ts"],

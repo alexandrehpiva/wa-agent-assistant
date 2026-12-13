@@ -13,7 +13,8 @@
     "resolveJsonModule": true,
     "outDir": "dist",
     "rootDir": ".",
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@wa-agent/contracts": ["./packages/contracts/src/index.ts"] }
   },
   "include": ["src", "tests"]
 }
