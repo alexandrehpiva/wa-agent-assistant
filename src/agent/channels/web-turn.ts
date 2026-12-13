@@ -65,7 +65,7 @@ export interface WebTurnPipeline {
   webTurnOfRun(runId: string): { conversationId: ConversationId; turnId: string } | null;
   usageWaitUntil(): number | null;
   isPaused(): boolean;
-  cancelNow(): { cancelledRun: boolean; dropped: number };
+  cancelConversation(conversationId: ConversationId): { cancelledRun: boolean; dropped: number };
   newSession(conversationId: ConversationId): void;
   registerChannel(adapter: ChannelAdapter): () => void;
 }
@@ -213,7 +213,7 @@ export class WebTurn implements ChatTurnPort {
   }
 
   cancel(): { cancelled: boolean } {
-    const outcome = this.deps.pipeline.cancelNow();
+    const outcome = this.deps.pipeline.cancelConversation(WEB);
     return { cancelled: outcome.cancelledRun || outcome.dropped > 0 };
   }
 

@@ -226,4 +226,61 @@ describe("RunQueue with groups (one turn at a time across conversations)", () =>
     expect(queue.positionIfEnqueued("web")).toBe(1);
     expect(queue.positionIfEnqueued("wa")).toBe(2);
   });
+  it("given a running turn of one group and pending items of two, when that group is cancelled, then only its own items go and the other turn keeps running", async () => {
+    const { clock, queue, batches, gates } = grouped();
+    queue.enqueue("wa:1");
+    clock.advance(1);
+    await flush();
+    queue.enqueue("web:1");
+    queue.enqueue("wa:2");
+
+    const result = queue.cancelGroup("web");
+
+    expect(result).toEqual({ cancelledRun: false, dropped: ["web:1"] });
+    expect(queue.running).toBe(true);
+    expect(queue.depth).toBe(1);
+    gates[0]?.release();
+    await flush();
+    expect(batches).toEqual([["wa:1"], ["wa:2"]]);
+  });
+
+  it("given a running turn of the group, when that group is cancelled, then the turn is aborted and the others wait on", async () => {
+    const clock = new FakeClock();
+    const signals: AbortSignal[] = [];
+    const batches: string[][] = [];
+    const queue = new RunQueue<string>({
+      clock,
+      coalesceWindowMs: 0,
+      maxQueue: 10,
+      groupOf: (item) => item.split(":")[0] ?? "",
+      execute: (batch, signal) => {
+        batches.push(batch);
+        signals.push(signal);
+        return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      },
+    });
+    queue.enqueue("web:1");
+    clock.advance(1);
+    await flush();
+    queue.enqueue("wa:1");
+
+    const result = queue.cancelGroup("web");
+    await flush();
+
+    expect(result).toEqual({ cancelledRun: true, dropped: [] });
+    expect(signals[0]?.aborted).toBe(true);
+    // The turn of the other group starts once the cancelled one has ended.
+    expect(batches).toEqual([["web:1"], ["wa:1"]]);
+  });
+
+  it("given nothing of the group anywhere, when it is cancelled, then nothing changes", async () => {
+    const { clock, queue, gates } = grouped();
+    queue.enqueue("wa:1");
+    clock.advance(1);
+    await flush();
+
+    expect(queue.cancelGroup("web")).toEqual({ cancelledRun: false, dropped: [] });
+    expect(queue.running).toBe(true);
+    expect(gates).toHaveLength(1);
+  });
 });

@@ -9,6 +9,7 @@ import {
   createAgentModule,
   createAssistantRuntimeFactory,
 } from "../../../src/agent/index.js";
+import { SqliteAgentStore } from "../../../src/agent/store/agent-store.js";
 import type {
   AssistantRuntime,
   AssistantRuntimeDeps,
@@ -20,6 +21,11 @@ import type {
 import { type ActorKind, WaError } from "../../../src/core/types.js";
 import { memoryModule } from "../../../src/memory/index.js";
 import { type AssistantConfig, parseAssistantConfig } from "../../../src/policy/assistant-config-schema.js";
+import {
+  createWebChannel,
+  webChannelInstructions,
+  webChannelModule,
+} from "../../../src/web-channel/index.js";
 import { FakeClock } from "../../helpers/fake-clock.js";
 import { flush, logger, TestRunner } from "../pipeline/helpers.js";
 import { FakeHost } from "./fake-host.js";
@@ -252,6 +258,74 @@ describe("the panel chat host", () => {
 
     await runtime.stop();
     expect(liveWebChannelHost()).toBeNull();
+  });
+});
+
+describe("the panel chat composed into the runtime", () => {
+  /** The composition the daemon supplies, on the runtime of this fixture. */
+  const chatParts = (): Partial<AssistantParts> => ({
+    createWebChannel: (ctx) => createWebChannel(ctx),
+    conversationInstructions: (id) => (id === "web" ? webChannelInstructions() : null),
+  });
+  const chat = async (method: string, input: unknown = {}) => {
+    const route = webChannelModule.rpcRoutes[method];
+    if (!route) throw new Error(`no chat route ${method}`);
+    return route.call(route.schema.parse(input), { actor: "cli", runId: null });
+  };
+
+  it("given the chat is off, when the runtime starts, then every chat route says so and no web row is written", async () => {
+    const fx = fixture({ parts: chatParts() });
+    await fx.start();
+
+    await expect(chat("chatState")).rejects.toMatchObject({ details: { reason: "channel_disabled" } });
+    await expect(chat("chatSend", { clientId: "c1", text: "hello" })).rejects.toMatchObject({
+      details: { reason: "channel_disabled" },
+    });
+    expect(fx.runner.requests).toHaveLength(0);
+    const probe = new SqliteAgentStore({ path: join(fx.dir, "agent.sqlite"), clock: fx.clock });
+    expect(probe.conversations.get("web")).toBeNull();
+    probe.close();
+  });
+
+  it("given the chat is on, when a request is sent, then the model runs with the pack after the persona and the answer is in the chat", async () => {
+    const fx = fixture({
+      config: { webChannel: { enabled: true } },
+      parts: chatParts(),
+    });
+    fx.runner.enqueue({ text: "hello from the model" });
+    await fx.start();
+    expect(liveWebChannelHost()).not.toBeNull();
+
+    const sent = (await chat("chatSend", { clientId: "c1", text: "hello" })) as {
+      message: { text: string };
+      duplicate: boolean;
+    };
+    expect(sent.duplicate).toBe(false);
+    await settleRun(fx);
+    await flush();
+
+    expect(fx.runner.requests).toHaveLength(1);
+    const history = (await chat("chatHistory", {})) as { messages: { role: string; text: string }[] };
+    expect(history.messages.map((m) => [m.role, m.text])).toEqual([
+      ["owner", "hello"],
+      ["assistant", "hello from the model"],
+    ]);
+    // The pack follows the persona in the system prompt of the run, and nothing went to WhatsApp.
+    const argv = fx.runner.requests[0]?.profile.argv ?? [];
+    const system = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+    expect(system.endsWith(webChannelInstructions().text)).toBe(true);
+    expect(system.length).toBeGreaterThan(webChannelInstructions().text.length);
+    expect(fx.host.sent).toHaveLength(0);
+  });
+
+  it("given the runtime stops, when a chat route is called, then it fails closed", async () => {
+    const fx = fixture({ config: { webChannel: { enabled: true } }, parts: chatParts() });
+    const runtime = await fx.start();
+    await chat("chatState");
+
+    await runtime.stop();
+
+    await expect(chat("chatState")).rejects.toMatchObject({ code: "UNSUPPORTED" });
   });
 });
 

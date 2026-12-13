@@ -19,6 +19,7 @@ import {
 import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ChannelId } from "@wa-agent/contracts";
 import {
   APPROVAL_AUDIT_OUTCOME,
   type ApprovalAuditEvent,
@@ -255,6 +256,7 @@ import { SqliteUnlockStore } from "../unlock/store.js";
 import { bindUnlockChat } from "../unlock/unlock-tools.js";
 import { watchMigration, watchTeamsMigration, watchV2Migration } from "../watch/index.js";
 import { watchTeamsReplyMigration } from "../watch/teams/reply-store.js";
+import { createWebChannel, webChannelInstructions } from "../web-channel/index.js";
 import { createDaemonStateSource } from "./daemon-state-source.js";
 import { GATE_REQUEST_PREFIX, type GateCodeBridge } from "./gate-code.js";
 import {
@@ -3563,6 +3565,20 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     },
 
     webGate: () => webGateSource,
+
+    // The panel chat: composed here because only the daemon sees both the agent and the `web-channel` module.
+    createWebChannel: (ctx) =>
+      createWebChannel({
+        stores: ctx.stores,
+        turns: ctx.turns,
+        registry: ctx.registry,
+        config: ctx.config,
+        clock: ctx.clock,
+        logger: ctx.logger,
+        isTurnTainted: ctx.isTurnTainted,
+      }),
+    conversationInstructions: (conversationId) =>
+      conversationId === ChannelId.Web ? webChannelInstructions() : null,
 
     createApprovals: (ctx) => {
       const live = registry as RunRegistry;

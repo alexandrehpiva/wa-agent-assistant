@@ -37,6 +37,11 @@ export interface ConversationSessionsDeps {
   config: () => { rotateAfterTurns: number; rotateAfterIdleHours: number };
   /** The persona version a session must have been started with (it changes with the language and the fixed text). */
   personaVersion: () => number;
+  /**
+   * The hash of the channel's own instructions a conversation must have been started with (the web channel has a pack,
+   * WhatsApp has none). A session started under another hash is not resumed: like a persona change, it starts again.
+   */
+  instructionsHash?: (conversationId: ConversationId) => string | null;
   /** Did the session read third-party text? A tainted session is not resumed. */
   isTainted: (sessionId: string) => boolean;
   /** Told when a tainted conversation is rotated (the pipeline logs it). */
@@ -58,10 +63,12 @@ export class ConversationSessions {
       conversation.sessionTurns > 0 &&
       this.deps.isTainted(conversation.claudeSessionId);
     if (tainted) this.deps.onTaintedRotation?.(conversationId);
+    const instructionsHash = this.deps.instructionsHash?.(conversationId) ?? null;
     const rotate =
       conversation.claudeSessionId === null ||
       tainted ||
       conversation.personaVersion !== this.deps.personaVersion() ||
+      conversation.instructionsHash !== instructionsHash ||
       conversation.sessionTurns >= config.rotateAfterTurns ||
       now - lastActivity > config.rotateAfterIdleHours * 3_600_000;
     const rotated = rotate && conversation.claudeSessionId !== null && conversation.sessionTurns > 0;
@@ -73,6 +80,7 @@ export class ConversationSessions {
         sessionLastTotalCost: 0,
         memoryHashSent: null,
         personaVersion: this.deps.personaVersion(),
+        instructionsHash,
       });
     }
     return {

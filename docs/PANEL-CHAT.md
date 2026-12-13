@@ -1,0 +1,57 @@
+# Panel chat: turning it on and operating it
+
+The panel chat is a second conversation with the assistant, in the panel's browser screen, next to WhatsApp. It is the same assistant: same persona, same tools, same approvals, same limits. It is **off by default**.
+
+Related documents: [ASSISTANT.md](ASSISTANT.md), [CONFIGURATION.md](CONFIGURATION.md), [SECURITY-MODEL.md](SECURITY-MODEL.md), [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+## Turning it on
+
+Enabling the chat loosens what can reach the assistant, so it needs the authenticator app code. Run it from a terminal:
+
+```sh
+wa agent web-channel enable
+```
+
+The command asks for the 6-digit code at a hidden prompt. When the code is right it writes the setting, restarts the assistant (a few seconds; a turn in progress is cut) and answers `enabled`. Without a terminal (a script, a Claude Code session) it refuses and tells you to run it in one.
+
+Check the state at any time:
+
+```sh
+wa agent web-channel status
+```
+
+## Turning it off
+
+```sh
+wa agent web-channel disable
+```
+
+Turning it off is the stricter direction: it asks for no code. The assistant restarts as well. While it is off, every chat route answers `channel_disabled` (HTTP 409), the panel shows the chat as unavailable, and the assistant writes **no** row for the web conversation. WhatsApp is not affected in either state.
+
+Editing `assistant.webChannel.enabled` in `config.json` by hand takes effect the next time the assistant starts; use the command above so the code check and the restart happen together.
+
+## What the chat does differently from WhatsApp
+
+- **Live text.** The answer appears as it is written. A connection that drops resumes where it stopped (no text lost or repeated).
+- **Approvals.** A tool call that needs your approval shows up as a card with buttons. The same card also goes to WhatsApp when no chat tab is open, and after `assistant.webChannel.approvalFallbackSec` seconds without an answer when one is (default 60; `null` = never). Answering on either side settles it for both, once.
+- **Authenticator code.** A request for the code that opens while a chat turn runs shows a code field in the chat. The code is checked at once and forgotten: it is never stored, logged or shown to the model.
+- **Stop.** Stop in the chat cancels the chat's own turn only. A turn running for WhatsApp keeps going. `/cancel` on WhatsApp still cancels everything.
+- **Queue.** One turn runs at a time across both channels. A chat message sent while a WhatsApp turn runs waits behind it and the chat shows its place in the line.
+- **Screen context.** The subject open on the screen and the pending items you point at while typing go to the turn as context. The assistant gets the panel's own titles for the pending items, not the text the browser sent.
+
+## Settings
+
+The related keys, with defaults and limits, are in [CONFIGURATION.md](CONFIGURATION.md): `webChannel.enabled`, `webChannel.approvalFallbackSec`, `webChannel.maxImageMb`, `webChannel.maxDocumentMb`, `webChannel.fileQuotaGb`, `webChannel.fileWarnPercent`. The Settings screen of the panel shows the switch but does not change it.
+
+## When something is wrong
+
+| What you see                                                     | Likely cause                           | What to do                                                              |
+| ---------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------- |
+| The chat screen says it is unavailable                           | The chat is off                        | `wa agent web-channel enable`                                           |
+| The chat says it has no connection to the assistant              | The assistant is stopped or restarting | `wa status`, then wait for the restart; the screen reconnects by itself |
+| `enable` refuses and mentions a terminal                         | The command ran without a terminal     | Run it in a terminal window                                             |
+| A card was answered on WhatsApp and the chat still shows it open | The tab is offline                     | The card updates when the tab reconnects                                |
+
+## Testing it
+
+The end-to-end harness in `tests/e2e/chat/` boots the real assistant and the real panel with a fake `claude`. It runs with `pnpm test` (it needs the test database of the panel). See its README.
