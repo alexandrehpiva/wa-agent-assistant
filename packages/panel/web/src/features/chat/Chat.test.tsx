@@ -221,7 +221,9 @@ describe("sending and the live answer", () => {
         }),
       }),
     );
-    expect(await screen.findByText("A bancada fica em **cerca de dois mil**.")).toBeInTheDocument();
+    // The final text is Markdown: the bold run is a real element and the marks are gone.
+    expect((await screen.findByText("cerca de dois mil")).tagName).toBe("STRONG");
+    expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument();
     expect(screen.queryByText("A bancada fica em cerca de dois mil.")).not.toBeInTheDocument();
     page.push(event(5, { type: "turn.finished", turnId: "t1", durationMs: 9 }));
     expect(await screen.findByText("Pronto")).toBeInTheDocument();
@@ -703,13 +705,16 @@ describe("the options menu", () => {
     expect(dialog).not.toBeInTheDocument();
   });
 
-  it("Given the menu, Then it offers nothing that is not built yet (no search, summary or files)", async () => {
+  it("Given the menu, Then it offers the files and starting over, and nothing that is not built yet (no search or summary)", async () => {
     const page = renderChat(createFakeChat());
     await screen.findByText("Reforma da cozinha");
     await page.openStream();
     await openSheet(page);
     await page.user.click(screen.getByRole("button", { name: "Opções do chat" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Começar do zero"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Arquivos",
+      "Começar do zero",
+    ]);
   });
 });
 

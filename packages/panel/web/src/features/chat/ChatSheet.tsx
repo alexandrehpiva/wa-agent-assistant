@@ -6,20 +6,38 @@ import { ApprovalCard, GateCard } from "./ChatCards.js";
 import { ChatInput } from "./ChatInput.js";
 import { useChatInternals } from "./chat-internals.js";
 import { statusLineOf, timelineOf } from "./chat-state.js";
-import { MessageList } from "./MessageList.js";
+import { FilesDialog } from "./FilesDialog.js";
+import { MessageList, type RowContext } from "./MessageList.js";
+import { PinnedStrip } from "./PinnedStrip.js";
+import { authorOf } from "./QuoteBar.js";
 import { StatusLine } from "./StatusLine.js";
 import { useDragToClose } from "./use-drag-to-close.js";
 import { useCoarsePointer } from "./use-media.js";
+import { useMessageActions } from "./use-message-actions.js";
 
 /** The sheet of the chat: a full sheet on a phone, a 420 px side panel on a wide screen. */
 export function ChatSheet() {
-  const { controller, phone, close, draftConflict, answerConflict } = useChatInternals();
+  const internals = useChatInternals();
+  const {
+    controller,
+    phone,
+    close,
+    draftConflict,
+    answerConflict,
+    quote,
+    toast,
+    jump,
+    goTo,
+    missingOriginals,
+  } = internals;
+  const runAction = useMessageActions(internals);
   const { state } = controller;
   const sheet = useRef<HTMLElement>(null);
   const coarse = useCoarsePointer();
   const drag = useDragToClose(sheet, close);
   const [confirmingNew, setConfirmingNew] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  const [filesOpen, setFilesOpen] = useState(false);
 
   // The focus goes into the chat when it opens: the message box with a keyboard, the sheet itself on a phone (so the
   // on-screen keyboard does not jump up). It goes back to where it came from when the chat closes (the provider does that).
@@ -55,6 +73,14 @@ export function ChatSheet() {
     setFlash(ok ? null : t.chat.newFailed);
   }
 
+  const rowContext: RowContext = {
+    coarse,
+    transcripts: state.transcripts,
+    byId: new Map(state.messages.map((message) => [message.id, message])),
+    missingOriginals,
+    onAction: (action, message, plainText) => void runAction(action, message, plainText),
+    onGoTo: (messageId) => void goTo(messageId),
+  };
   const semantics = phone ? { role: "dialog", "aria-modal": true } : { role: "complementary" };
   const items = timelineOf(state);
   const status = statusLineOf(state, controller.streamLive);
@@ -74,13 +100,17 @@ export function ChatSheet() {
         <div className="chat-header-actions">
           <ActionMenu
             label={t.chat.menu}
-            items={[{ id: "new", label: t.chat.newConversation, onSelect: () => setConfirmingNew(true) }]}
+            items={[
+              { id: "files", label: t.chat.filesList.menu, onSelect: () => setFilesOpen(true) },
+              { id: "new", label: t.chat.newConversation, onSelect: () => setConfirmingNew(true) },
+            ]}
           />
           <button type="button" className="btn chat-close" aria-label={t.chat.close} onClick={close}>
             <span aria-hidden="true">×</span>
           </button>
         </div>
       </header>
+      <PinnedStrip pins={state.pins} onGoTo={(messageId) => void goTo(messageId)} />
       {flash === null ? null : (
         <p className="chat-flash" role="alert">
           {flash}
@@ -104,6 +134,8 @@ export function ChatSheet() {
         <MessageList
           items={items}
           empty={items.length === 0}
+          context={rowContext}
+          jump={jump}
           onResend={controller.resend}
           onDiscard={controller.discard}
         />
@@ -124,10 +156,21 @@ export function ChatSheet() {
         </div>
       )}
       <StatusLine status={status} />
+      {toast === null ? null : (
+        <p className="chat-toast" role="status">
+          {toast}
+        </p>
+      )}
       <ChatInput />
       <p className="sr-only" role="status" aria-live="polite">
         {controller.announcement}
       </p>
+      <p className="sr-only" role="status" aria-live="polite">
+        {quote === null ? "" : t.chat.quote.replying(authorOf(quote.role))}
+      </p>
+      {filesOpen ? (
+        <FilesDialog onClose={() => setFilesOpen(false)} onGoTo={(messageId) => void goTo(messageId)} />
+      ) : null}
       {confirmingNew ? (
         <Dialog title={t.chat.newConfirmTitle} onClose={() => setConfirmingNew(false)}>
           <p className="dialog-lead">{t.chat.newConfirmBody}</p>

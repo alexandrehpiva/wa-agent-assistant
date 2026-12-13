@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `sheet` (default: all).                                                                            |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `chat-rich`, `sheet` (default: all).                                                               |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -76,7 +76,28 @@ and keeps the isolated panel up until Ctrl+C.
    folded behind "Ver mensagens vizinhas", then show labeled and dimmed with softer colors (not opacity) so the text
    keeps its contrast. The states are swept like every other.
 
-7. `install` (Pixel 7, a fresh context): the app is installable. Over `http://127.0.0.1`, which Chrome treats as a
+7. `chat-rich` (Pixel 7 by touch, plus a desktop context and one with reduced motion; its own panel and fake assistant
+   with a history of 29 messages and a page of 20, so older messages have to be fetched): the assistant's Markdown
+   is drawn safe (bold, heading, link in a new tab with `noopener noreferrer` and its domain, a `javascript:` link
+   that is not a link, an external image replaced by a marker, an own image that loads, raw HTML and a script that
+   never run, a wide table that scrolls under the finger without starting the quote gesture, a code block with
+   highlighting and a copy button that reaches the clipboard); files (choose two, chips with state, send, cards with a
+   thumbnail and a download that is an attachment, refusals by code, a 3600 x 2400 photo reduced in the browser to at
+   most 2048 px and smaller than the original, the Arquivos menu with both tabs); voice (the Chromium fake
+   microphone records, the bar shows the timer and the level, the note goes up through the same file route, the
+   message carries it with no text, the transcript shows under the player that uses the inline link; the same from
+   the subject's own message box, sent through the chat with the subject id); the drag-right gesture by real touch
+   (follows from 40 px, caps at 72 px, icon full and one vibration past 56 px, release quotes and focuses the box,
+   a short drag, a drag from the left edge and a vertical drag do nothing, `touch-action: pan-y`, no animation under
+   reduced motion); the long press opens the options in a bottom sheet; the quoted excerpt goes to the original
+   (fetched with `around`) and highlights it for a moment, and an original that is gone says so and stops being a
+   button; three pins, the strip, a fourth refused with words, unpin; a report card opens the sandboxed frame; on the
+   desktop the arrow, the menu, the arrows between messages, Enter, Esc (first the quote, then the chat), the copy
+   actions and "Ver no assunto". The file and pin routes are the panel's real ones, talking to the fake assistant
+   over its socket. The microphone flags (`--use-fake-device-for-media-stream`,
+   `--use-fake-ui-for-media-stream`) are in `launch.ts`.
+
+8. `install` (Pixel 7, a fresh context): the app is installable. Over `http://127.0.0.1`, which Chrome treats as a
    secure context like the HTTPS of the tailnet, the check reads `Page.getInstallabilityErrors` through the DevTools
    protocol and requires an empty list, reads the parsed manifest (`Page.getAppManifest`, no warning, standalone, three
    icons), and requires the service worker to be active at the root scope, to control the page after a reload, to keep

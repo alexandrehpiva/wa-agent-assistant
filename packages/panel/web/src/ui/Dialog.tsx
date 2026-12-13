@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 interface Props {
   title: string;
   onClose: () => void;
-  /** `sheet` fills a phone and sits as a drawer on a wide screen; the default is a centered window. */
-  variant?: "window" | "sheet";
+  /** `sheet` fills a phone and sits as a drawer on a wide screen; `bottom` is a short sheet at the foot of the screen. */
+  variant?: "window" | "sheet" | "bottom";
   children: ReactNode;
 }
 
@@ -20,6 +20,7 @@ export function Dialog({ title, onClose, variant = "window", children }: Props) 
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
+  const pressedHere = useRef(false);
   closeRef.current = onClose;
 
   useEffect(() => {
@@ -62,7 +63,15 @@ export function Dialog({ title, onClose, variant = "window", children }: Props) 
         className="dialog-scrim"
         tabIndex={-1}
         aria-hidden="true"
-        onClick={() => closeRef.current()}
+        onPointerDown={() => {
+          pressedHere.current = true;
+        }}
+        onClick={(event) => {
+          // A press that began elsewhere (a long press that opened this window, the finger then lifted over the
+          // scrim) is not a tap on the scrim. A click with no pointer behind it (detail 0) is not that press either.
+          if (event.detail === 0 || pressedHere.current) closeRef.current();
+          pressedHere.current = false;
+        }}
       />
       <div
         ref={box}

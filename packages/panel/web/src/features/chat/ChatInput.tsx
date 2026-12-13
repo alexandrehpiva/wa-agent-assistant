@@ -24,11 +24,32 @@ import {
 } from "../composer/pending-choices.js";
 import { useActiveOption } from "../composer/use-active-option.js";
 import { MAX_PENDING_REFS } from "../composer/use-pending-refs.js";
+import { AttachmentChips } from "./AttachmentChips.js";
 import { CommandList, commandOptionId } from "./CommandList.js";
 import { useChatInternals } from "./chat-internals.js";
 import { isTurnRunning } from "./chat-state.js";
+import { QuoteBar } from "./QuoteBar.js";
 import { applyCommand, filterCommands, findSlashTrigger } from "./slash-trigger.js";
 import { useCoarsePointer } from "./use-media.js";
+import { VoiceRecorder } from "./VoiceRecorder.js";
+
+/** What the attach button offers to pick: pictures and the document types the assistant reads. */
+const ATTACH_ACCEPT = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".txt",
+  ".csv",
+  ".zip",
+].join(",");
 
 type CommandsState = { status: "idle" | "loading" | "error" } | { status: "ready"; items: ChatCommand[] };
 
@@ -39,7 +60,18 @@ type CommandsState = { status: "idle" | "loading" | "error" } | { status: "ready
  */
 export function ChatInput() {
   const api = useApi();
-  const { controller, draft, setDraft, contextSubject, removeContext, refs } = useChatInternals();
+  const {
+    controller,
+    draft,
+    setDraft,
+    contextSubject,
+    removeContext,
+    refs,
+    attachments,
+    quote,
+    setQuote,
+    sendVoice,
+  } = useChatInternals();
   const coarse = useCoarsePointer();
   const fieldId = useId();
   const hashListId = useId();
@@ -52,6 +84,9 @@ export function ChatInput() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [commands, setCommands] = useState<CommandsState>({ status: "idle" });
   const commandsFailed = useRef(false);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const files = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
 
   const running = isTurnRunning(controller.state);
   const subjectId = contextSubject?.id ?? null;
@@ -121,19 +156,37 @@ export function ChatInput() {
     caretAfter.current = null;
   });
 
+  const failedAttachments = attachments.items.some((item) => item.status === "failed");
+  const attachmentsBlock = attachments.busy
+    ? t.chat.attach.waiting
+    : failedAttachments
+      ? t.chat.attach.failedBlock
+      : null;
+  const canSend = (draft.trim() !== "" || attachments.ready.length > 0) && attachmentsBlock === null;
+
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (running) return;
+    if (running || !canSend) return;
     const text = draft.trim();
-    if (text === "") return;
     controller.send({
       text,
       subject: contextSubject,
       pendingRefs: refs.refs.map(({ eventId, title }) => ({ eventId, title })),
+      replyTo: quote === null ? null : { id: quote.id, excerpt: quote.excerpt },
+      attachments: attachments.ready,
     });
     setDraft("");
     setCaret(0);
     refs.clear();
+    attachments.clear();
+    setQuote(null);
+  }
+
+  function onPickFiles(event: ChangeEvent<HTMLInputElement>) {
+    const chosen = [...(event.target.files ?? [])];
+    // The same file can be chosen again right after it was removed.
+    event.target.value = "";
+    if (chosen.length > 0) attachments.add(chosen);
   }
 
   function choosePending(choice: PendingChoice) {
@@ -169,6 +222,12 @@ export function ChatInput() {
       event.preventDefault();
       if (hashOpen && trigger) setDismissedHash(trigger.start);
       else setSlashDismissed(true);
+      return;
+    }
+    // With a quote in the bar, Escape drops the quote first; the chat itself closes on the next one.
+    if (event.key === "Escape" && quote !== null) {
+      event.preventDefault();
+      setQuote(null);
       return;
     }
     if (lists === "hash") {
@@ -228,7 +287,9 @@ export function ChatInput() {
           </button>
         </div>
       ) : null}
+      {quote === null ? null : <QuoteBar quote={quote} onClose={() => setQuote(null)} />}
       <PendingChips refs={refs.refs} onRemove={refs.remove} />
+      <AttachmentChips attachments={attachments} />
       <div className="composer-field">
         {hashOpen ? (
           <div className="pending-pop pending-pop-hash chat-pop">
@@ -259,7 +320,7 @@ export function ChatInput() {
             />
           </div>
         ) : null}
-        <div className="chat-input-row">
+        <div className="chat-input-row" data-voice={voiceActive ? "true" : undefined}>
           <label className="sr-only" htmlFor={fieldId}>
             {t.chat.inputLabel}
           </label>
@@ -278,8 +339,18 @@ export function ChatInput() {
             aria-autocomplete={hashVisible || commandsVisible ? "list" : undefined}
             aria-controls={hashVisible ? hashListId : commandsVisible ? commandListId : undefined}
             aria-activedescendant={activeDescendant}
+            hidden={voiceActive}
           />
-          {running ? (
+          <VoiceRecorder
+            onActiveChange={setVoiceActive}
+            disabled={running}
+            onSend={async (file, onProgress) => {
+              const result = await sendVoice(file, { onProgress, replyTo: quote });
+              if (result.ok) setQuote(null);
+              return result;
+            }}
+          />
+          {voiceActive ? null : running ? (
             <button
               type="button"
               className="btn chat-stop"
@@ -289,7 +360,7 @@ export function ChatInput() {
               {controller.stopping ? t.chat.stopping : t.chat.stop}
             </button>
           ) : (
-            <button type="submit" className="btn btn-primary chat-send" disabled={draft.trim() === ""}>
+            <button type="submit" className="btn btn-primary chat-send" disabled={!canSend}>
               {t.chat.send}
             </button>
           )}
@@ -304,8 +375,50 @@ export function ChatInput() {
           onPick={choosePending}
           onOpenChange={setPickerOpen}
         />
+        <input
+          ref={files}
+          type="file"
+          className="chat-file-input"
+          accept={ATTACH_ACCEPT}
+          multiple
+          tabIndex={-1}
+          aria-hidden="true"
+          data-chat-file-input=""
+          onChange={onPickFiles}
+        />
+        <button
+          type="button"
+          className="btn btn-quiet chat-tool-button"
+          disabled={attachments.full}
+          onClick={() => files.current?.click()}
+        >
+          {t.chat.attach.button}
+        </button>
+        {coarse ? (
+          <>
+            <input
+              ref={camera}
+              type="file"
+              className="chat-file-input"
+              accept="image/*"
+              capture="environment"
+              tabIndex={-1}
+              aria-hidden="true"
+              data-chat-camera-input=""
+              onChange={onPickFiles}
+            />
+            <button
+              type="button"
+              className="btn btn-quiet chat-tool-button"
+              disabled={attachments.full}
+              onClick={() => camera.current?.click()}
+            >
+              {t.chat.attach.camera}
+            </button>
+          </>
+        ) : null}
         <span className="muted chat-hint">
-          {refs.full ? t.composer.pendingLimit(MAX_PENDING_REFS) : t.chat.hint}
+          {attachmentsBlock ?? (refs.full ? t.composer.pendingLimit(MAX_PENDING_REFS) : t.chat.hint)}
         </span>
       </div>
       <p className="sr-only" role="status">

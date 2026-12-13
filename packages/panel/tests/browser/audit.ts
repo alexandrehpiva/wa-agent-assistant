@@ -85,11 +85,19 @@ export function smallTargets(page: Page): Promise<{ small: SmallTarget[]; measur
       return box.width * box.height > own.width * own.height ? box : own;
     }
 
+    // WCAG 2.5.8 leaves out a link that sits inside a sentence: its size is the size of the words around it.
+    function inSentence(element: Element): boolean {
+      if (element.tagName !== "A" || element.parentElement === null) return false;
+      const around = (element.parentElement.textContent ?? "").trim().length;
+      return around > (element.textContent ?? "").trim().length;
+    }
+
     const found: { selector: string; width: number; height: number }[] = [];
     let measured = 0;
     for (const element of Array.from(document.querySelectorAll(INTERACTIVE))) {
       if (hidden(element)) continue;
       if ((element as HTMLButtonElement).disabled === true) continue;
+      if (inSentence(element)) continue;
       const box = area(element);
       if (box.width === 0 || box.height === 0) continue;
       measured += 1;

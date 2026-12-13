@@ -11,6 +11,8 @@ import { ApiRequestError } from "../../api/errors.js";
 import { useApi, useCache } from "../../data/context.js";
 import { isEventQuery, isSubjectDetail, isSubjectList } from "../../data/keys.js";
 import { t } from "../../i18n/pt-BR.js";
+import { useChatSheet } from "../chat/ChatProvider.js";
+import { VoiceRecorder } from "../chat/VoiceRecorder.js";
 import { findHashTrigger, type HashTrigger, removeHashTrigger } from "./hash-trigger.js";
 import { PendingChips } from "./PendingChips.js";
 import { PendingList, pendingOptionId } from "./PendingList.js";
@@ -61,6 +63,7 @@ function outcomeText(outcome: Outcome): string | null {
 export function Composer({ subject }: Props) {
   const api = useApi();
   const cache = useCache();
+  const chat = useChatSheet();
   const fieldId = useId();
   const hashListId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -230,6 +233,24 @@ export function Composer({ subject }: Props) {
           </button>
         </div>
       </div>
+      {chat.available ? (
+        <div className="composer-voice">
+          <VoiceRecorder
+            disabled={sending}
+            onSend={(file, onProgress) =>
+              chat.sendVoiceNote(file, { subject: subjectId === null ? null : subject, onProgress })
+            }
+            afterSend={
+              <>
+                <span>{t.chat.voice.sentToChat}</span>{" "}
+                <button type="button" className="btn btn-quiet" onClick={() => chat.open()}>
+                  {t.chat.voice.openChat}
+                </button>
+              </>
+            }
+          />
+        </div>
+      ) : null}
       <div className="composer-foot">
         <div className="composer-tools">
           <PendingPicker

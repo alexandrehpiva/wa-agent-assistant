@@ -37,7 +37,11 @@ function executablePath(): string | undefined {
 
 export async function launchBrowser(): Promise<Browser> {
   const path = executablePath();
-  return chromium.launch(path === undefined ? {} : { executablePath: path });
+  return chromium.launch({
+    ...(path === undefined ? {} : { executablePath: path }),
+    // A microphone that plays a beep and a permission prompt that answers yes: the recording can run without a person.
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+  });
 }
 
 export interface ContextOptions {

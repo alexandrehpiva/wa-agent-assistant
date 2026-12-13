@@ -1,4 +1,11 @@
-import { ChatApprovalState, ChatEventType, ChatGateState, chatSseDataSchema } from "@wa-agent/contracts";
+import {
+  ChatApprovalState,
+  ChatEventType,
+  ChatGateState,
+  type ChatReplyTo,
+  chatSseDataSchema,
+  type FileRef,
+} from "@wa-agent/contracts";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ApiRequestError, NETWORK_ERROR } from "../../api/errors.js";
 import { useApi, useChatBus, useLiveStatus } from "../../data/context.js";
@@ -27,7 +34,13 @@ export interface SendInput {
   text: string;
   subject: { id: string; title: string } | null;
   pendingRefs: ReadonlyArray<{ eventId: string; title: string }>;
+  /** The message being answered, with the excerpt the bubble shows until the assistant confirms. */
+  replyTo?: ChatReplyTo | null;
+  /** Files already uploaded; the text may be empty when there are some. */
+  attachments?: readonly FileRef[];
 }
+
+export type PinOutcome = "done" | "too_many_pins" | "failed";
 
 export interface ChatController {
   state: ChatState;
@@ -45,6 +58,10 @@ export interface ChatController {
   submitGateCode(gateId: string, code: string): Promise<GateOutcome>;
   newConversation(): Promise<boolean>;
   reload(): void;
+  /** Makes sure a message is in the loaded conversation, fetching the page around it when it is not. */
+  jumpTo(messageId: string): Promise<boolean>;
+  pin(messageId: string): Promise<PinOutcome>;
+  unpin(messageId: string): Promise<PinOutcome>;
 }
 
 function newClientId(): string {
@@ -153,6 +170,10 @@ export function useChatController(): ChatController {
         setStopping(false);
       }
       if (data.type === ChatEventType.TurnFailed) setStopping(false);
+      // A pin made in another tab: the strip comes from the assistant, which also knows messages not loaded here.
+      if (data.type === ChatEventType.MessagePinned || data.type === ChatEventType.MessageUnpinned) {
+        void refreshState();
+      }
       if (data.type === "chat.connection") {
         const phase = stateRef.current.phase;
         if (!data.connected && data.reason === "channel_disabled") dispatch({ type: "disabled" });
@@ -179,6 +200,10 @@ export function useChatController(): ChatController {
           text: item.text,
           ...(item.subjectId === null ? {} : { subjectId: item.subjectId }),
           ...(item.pendingRefs.length === 0 ? {} : { pendingRefs: item.pendingRefs }),
+          ...(item.replyTo === null ? {} : { replyToId: item.replyTo.id }),
+          ...(item.attachments.length === 0
+            ? {}
+            : { attachmentIds: item.attachments.map((file) => file.id) }),
         });
         dispatch({ type: "sendAccepted", message });
       } catch (error) {
@@ -203,6 +228,8 @@ export function useChatController(): ChatController {
         text: input.text,
         subjectId: input.subject?.id ?? null,
         pendingRefs: input.pendingRefs,
+        replyTo: input.replyTo ?? null,
+        attachments: input.attachments ?? [],
         at: Date.now(),
         status: "sending",
         failure: null,
@@ -307,6 +334,37 @@ export function useChatController(): ChatController {
 
   const reload = useCallback(() => void load(stateRef.current.phase !== "ready"), [load]);
 
+  const jumpTo = useCallback(
+    async (messageId: string): Promise<boolean> => {
+      if (stateRef.current.messages.some((message) => message.id === messageId)) return true;
+      try {
+        const page = await api.chatMessages({ around: messageId });
+        if (!page.messages.some((message) => message.id === messageId)) return false;
+        dispatch({ type: "pageMerged", page });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [api],
+  );
+
+  const changePin = useCallback(
+    async (messageId: string, pinning: boolean): Promise<PinOutcome> => {
+      try {
+        const pins = await (pinning ? api.chatPin(messageId) : api.chatUnpin(messageId));
+        dispatch({ type: "pinsSet", pins });
+        return "done";
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.code === "too_many_pins") return "too_many_pins";
+        return "failed";
+      }
+    },
+    [api],
+  );
+  const pin = useCallback((messageId: string) => changePin(messageId, true), [changePin]);
+  const unpin = useCallback((messageId: string) => changePin(messageId, false), [changePin]);
+
   return {
     state,
     streamLive: live === "live",
@@ -320,6 +378,9 @@ export function useChatController(): ChatController {
     submitGateCode,
     newConversation,
     reload,
+    jumpTo,
+    pin,
+    unpin,
   };
 }
 

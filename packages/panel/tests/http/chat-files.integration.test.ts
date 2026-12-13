@@ -186,6 +186,9 @@ describe("the upload (AC-C-29, 31)", () => {
         );
         // The connection may be cut by the server while the body is still going: the answer is what counts.
         req.on("error", () => undefined);
+        // Once the answer is read, node drops its own listener from the socket; a write that fails after that (the
+        // server closed the connection under the rest of the 4 MB body) would be an unhandled socket error.
+        req.on("socket", (socket) => socket.on("error", () => undefined));
         req.on("timeout", () => reject(new Error("the request hung")));
         req.end(body);
       },

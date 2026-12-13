@@ -19,6 +19,8 @@ import { type Route, useRoute } from "./routes.js";
 export interface AppProps {
   fetchFn?: typeof fetch;
   createEventSource?: EventSourceFactory;
+  /** Opens the request of an upload; a test hands in a fake so no byte leaves the page. */
+  createXhr?: () => XMLHttpRequest;
   /** Mounted beside the shell, inside every provider: lets a test reach the hooks a screen would use. */
   beside?: ReactNode;
 }
@@ -73,10 +75,18 @@ function Shell() {
   );
 }
 
-export function App({ fetchFn = browserFetch, createEventSource = browserEventSource, beside }: AppProps) {
+export function App({
+  fetchFn = browserFetch,
+  createEventSource = browserEventSource,
+  createXhr,
+  beside,
+}: AppProps) {
   const [expired, setExpired] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const api = useMemo(() => createApiClient(fetchFn, () => setExpired(true)), [fetchFn]);
+  const api = useMemo(
+    () => createApiClient(fetchFn, () => setExpired(true), createXhr),
+    [fetchFn, createXhr],
+  );
   const cache = useMemo(() => createQueryCache(), []);
   const feed = useMemo(() => createChangeFeed(), []);
   const toasts = useMemo(() => createToastStore(), []);
