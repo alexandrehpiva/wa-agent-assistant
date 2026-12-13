@@ -32,6 +32,8 @@ export interface HistoryBlock {
   text: string;
   /** Some line is an answer from a tainted run: the run that receives the block becomes tainted. */
   carriesTaintedText: boolean;
+  /** The entries that made it into the block (after the caps), oldest first. */
+  entries: readonly TrustedEntry[];
 }
 
 /**
@@ -111,6 +113,14 @@ export function buildHistoryBlock(
     ? tail.filter((e) => e.kind === "assistant")
     : fresh.filter((e) => e.kind === "assistant" && e.at >= first.at);
   const chosen = [...owners, ...daemon, ...assistant].sort((a, b) => a.at - b.at);
+  return renderHistory("recent_history", t("agentRuntime.trustedHistory.intro"), chosen);
+}
+
+/**
+ * Renders chosen entries (oldest first) as a tagged block: the size caps per line and in total, the labels and the
+ * tainted-answer note. Shared by the restart block and the earlier-messages block.
+ */
+function renderHistory(tag: string, intro: string, chosen: readonly TrustedEntry[]): HistoryBlock {
   const label = (e: TrustedEntry): string =>
     e.kind !== "assistant" ? e.kind : e.tainted ? taintedAssistantLabel() : assistantLabel();
   const limit = (e: TrustedEntry): number =>
@@ -129,11 +139,38 @@ export function buildHistoryBlock(
     kept = kept.slice(1);
   }
   const text = [
-    "<recent_history>",
-    t("agentRuntime.trustedHistory.intro"),
+    `<${tag}>`,
+    intro,
     t("agentRuntime.trustedHistory.tainted"),
     ...kept.map((k) => k.line),
-    "</recent_history>",
+    `</${tag}>`,
   ].join("\n");
-  return { text, carriesTaintedText: kept.some((k) => k.entry.tainted === true) };
+  return {
+    text,
+    carriesTaintedText: kept.some((k) => k.entry.tainted === true),
+    entries: kept.map((k) => k.entry),
+  };
+}
+
+const sameEntry = (a: TrustedEntry, b: TrustedEntry): boolean =>
+  a.kind === b.kind && a.at === b.at && a.text === b.text;
+
+/**
+ * The `<earlier_history>` block of a conversation that has a continuity summary but keeps its 24-hour window untouched
+ * (WhatsApp): the last `lastMessages` literal messages of both sides with no age limit, minus the ones `window` already
+ * carries, so nothing appears twice and nothing of the window is replaced. `null` when the window holds them all.
+ */
+export function buildEarlierHistoryBlock(
+  entries: readonly TrustedEntry[],
+  lastMessages: number,
+  window: HistoryBlock | null,
+): HistoryBlock | null {
+  const covered = window?.entries ?? [];
+  const missing = entries
+    .filter((e) => e.text.trim() !== "" && (e.kind === "owner" || e.kind === "assistant"))
+    .sort((a, b) => a.at - b.at)
+    .slice(-lastMessages)
+    .filter((e) => !covered.some((c) => sameEntry(c, e)));
+  if (missing.length === 0) return null;
+  return renderHistory("earlier_history", t("agentRuntime.trustedHistory.earlierIntro"), missing);
 }

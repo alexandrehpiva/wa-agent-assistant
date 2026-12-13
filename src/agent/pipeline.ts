@@ -154,7 +154,12 @@ import { CCA_TOOL_PREFIX } from "./runner/launch-profile.js";
 import { ConversationSessions } from "./session/conversation-sessions.js";
 import type { AgentStoreEx } from "./store/agent-store.js";
 import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
-import { buildHistoryBlock, HISTORY_MAX_AGE_MS, type HistoryBlock } from "./trusted-history.js";
+import {
+  buildEarlierHistoryBlock,
+  buildHistoryBlock,
+  HISTORY_MAX_AGE_MS,
+  type HistoryBlock,
+} from "./trusted-history.js";
 import type { UsageWaitPort } from "./usage-wait.js";
 import { OwnerVoiceTranscripts, TURN_FILL_DEADLINE_MS } from "./voice-transcripts.js";
 
@@ -495,6 +500,9 @@ export interface IngestOptions {
  * Where an output of the pipeline goes: the channel of a conversation, or the array of a captured `simulate`.
  * `noticeCode` names a notice the channel may word on its own (the default is the generic daemon notice).
  */
+/** The history of a restarted conversation: the `<recent_history>` text and, next to a summary, the earlier messages. */
+type RestartHistory = HistoryBlock & { earlierText: string | null };
+
 type OutputTarget = Pick<IngestOptions, "capture" | "conversationId"> & { noticeCode?: string };
 
 /** Internal options for preparing a late message (the item goes back to the caller instead of entering the queue). */
@@ -1608,7 +1616,8 @@ export class AgentPipeline {
         ...(topics ? { conversationTopicsBlock: topics.text } : {}),
         ...(panel ? { subjectsPanelBlock: panel.text } : {}),
         ...(ownerMessages ? { ownerMessagesBlock: ownerMessages } : {}),
-        ...(history ? { historyBlock: history.text } : {}),
+        ...(history && history.text !== "" ? { historyBlock: history.text } : {}),
+        ...(history?.earlierText ? { earlierHistoryBlock: history.earlierText } : {}),
         ...(summaryBlock && !session.resume ? { summaryBlock } : {}),
         ...(otherChannel ? { otherChannelRequestsBlock: otherChannel } : {}),
         ...(quotedBlock ? { quotedBlock } : {}),
@@ -1633,7 +1642,8 @@ export class AgentPipeline {
         restart = {
           prompt: buildTurnPrompt({
             ...promptInput,
-            ...(retryHistory ? { historyBlock: retryHistory.text } : {}),
+            ...(retryHistory && retryHistory.text !== "" ? { historyBlock: retryHistory.text } : {}),
+            ...(retryHistory?.earlierText ? { earlierHistoryBlock: retryHistory.earlierText } : {}),
             ...(summaryBlock ? { summaryBlock } : {}),
             ...(fullMemory ? { memoryBlock: fullMemory.block } : {}),
           }),
@@ -2189,28 +2199,44 @@ export class AgentPipeline {
   }
 
   /**
-   * The history a restarted conversation receives. With a continuity summary it holds the configured number of last
-   * literal messages with no age limit (the summary covers what the 24-hour window drops); without one it is the block
-   * a restart always had.
+   * The history a restarted conversation receives. Without a continuity summary it is the block a restart always had.
+   * With one, the web conversation holds the configured number of last literal messages with no age limit (the summary
+   * covers what the 24-hour window drops). WhatsApp keeps its block exactly as it was (24 hours, the owner's last
+   * messages and the answers since the oldest) and the summary is an addition: the last literal messages the window
+   * does not already carry come in `earlierText`, so nothing the window had is removed or duplicated.
    */
   private historyBlock(
     now: number,
     conversationId: ConversationId,
     withSummary = false,
-  ): HistoryBlock | null {
+  ): RestartHistory | null {
     try {
-      if (withSummary) {
-        const { recentMessages } = this.deps.config().continuity;
-        return buildHistoryBlock(
+      const { recentMessages } = this.deps.config().continuity;
+      if (withSummary && conversationId !== ChannelId.WhatsApp) {
+        const block = buildHistoryBlock(
           this.deps.store.trustedLog.recent(0, Math.max(80, recentMessages * 4), conversationId),
           now,
           { lastMessages: recentMessages, maxAgeMs: Number.POSITIVE_INFINITY },
         );
+        return block ? { ...block, earlierText: null } : null;
       }
-      return buildHistoryBlock(
+      const window = buildHistoryBlock(
         this.deps.store.trustedLog.recent(now - HISTORY_MAX_AGE_MS, 80, conversationId),
         now,
       );
+      if (!withSummary) return window ? { ...window, earlierText: null } : null;
+      const earlier = buildEarlierHistoryBlock(
+        this.deps.store.trustedLog.recent(0, Math.max(80, recentMessages * 4), conversationId),
+        recentMessages,
+        window,
+      );
+      if (window === null && earlier === null) return null;
+      return {
+        text: window?.text ?? "",
+        entries: [...(window?.entries ?? []), ...(earlier?.entries ?? [])],
+        carriesTaintedText: window?.carriesTaintedText === true || earlier?.carriesTaintedText === true,
+        earlierText: earlier?.text ?? null,
+      };
     } catch (error) {
       this.deps.logger.warn({ err: errorMessage(error) }, "trusted history read failed");
       return null;
