@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiRequestError, NETWORK_ERROR } from "../../api/errors.js";
-import { leavesScreenStale, organizeErrorMessage } from "./organize-errors.js";
+import { leavesScreenStale, messageForCode, organizeErrorMessage } from "./organize-errors.js";
 
 const error = (code: ConstructorParameters<typeof ApiRequestError>[0], details = {}) =>
   new ApiRequestError(code, "server text that must not show", 409, details);
@@ -45,6 +45,18 @@ describe("messages for failed writes", () => {
     expect(organizeErrorMessage(error("rule_violation", { rule: "something_new" }))).toBe(
       "Esta alteração não é permitida agora.",
     );
+  });
+
+  it("Given a suggestion that went stale, When translated, Then the owner reads that the situation changed and the screen reads again", () => {
+    expect(organizeErrorMessage(error("proposal_stale" as never, { preview: {} }))).toBe(
+      "A situação mudou desde que o assistente fez a sugestão. Confira os passos de novo.",
+    );
+    expect(leavesScreenStale(error("proposal_stale" as never))).toBe(true);
+  });
+
+  it("Given a refused step of a preview, When its code is translated without an error object, Then the same sentences come out", () => {
+    expect(messageForCode("rule_violation", { rule: "destination_invalid" })).toContain("destino");
+    expect(messageForCode("locked", {})).toContain("travado");
   });
 
   it("Given the codes that mean the screen is out of date, When checked, Then the screen is told to read again", () => {

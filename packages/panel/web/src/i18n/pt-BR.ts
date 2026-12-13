@@ -473,6 +473,7 @@ export const t = {
     },
 
     subjectMenu: {
+      merge: "Mesclar com outro assunto",
       move: `Mover para a ${folder.one}`,
       edit: "Editar assunto",
       lock: "Travar",
@@ -570,19 +571,21 @@ export const t = {
       emptyValue: "vazio",
       yes: "sim",
       no: "não",
-      batch: "Parte de um lote: desfazer desfaz o lote inteiro.",
+      batch: (n: number) => `Parte de um conjunto de ${n} alterações: desfazer volta todas de uma vez.`,
       consequence: "Consequência de outra alteração; volta junto com ela.",
       undone: "Desfeita",
       undoneBadge: "Desfeita",
       undoRow: "Desfazimento",
       undo: "Desfazer",
-      undoBatch: "Desfazer o lote",
+      undoBatch: "Desfazer tudo",
+      batchTitle: (title: string) => `Alterações da sugestão ${quote(title)}`,
       undoing: "Desfazendo",
       checking: "Conferindo se dá para desfazer",
       blockedTitle: "Ainda não dá para desfazer.",
       blockedLead: "Antes, desfaça esta alteração posterior:",
       blockedLeadMany: "Antes, desfaça estas alterações posteriores:",
       blockedUnknown: "uma alteração mais recente",
+      blockedLoading: "Conferindo a alteração que impede",
       goTo: "Ir para essa alteração",
       loadMore: "Mostrar mais antigas",
       fields: {
@@ -682,6 +685,62 @@ export const t = {
       rule: "Esta alteração não é permitida agora.",
       undoBlocked: "Ainda não dá para desfazer: há uma alteração posterior que precisa voltar antes.",
       undoOfUndo: "Um desfazimento não pode ser desfeito. Para refazer, repita a alteração.",
+      proposalStale: "A situação mudou desde que o assistente fez a sugestão. Confira os passos de novo.",
     },
+  },
+  // ---------------------------------------------------------------------------------------------------------------
+  // Mesclar dois assuntos: escolher o destino, ver o que vai mudar (com a prévia do servidor) e aplicar.
+  // ---------------------------------------------------------------------------------------------------------------
+  merge: {
+    chooseTitle: (title: string) => `Mesclar ${quote(title)} com outro assunto`,
+    chooseLead: (title: string) =>
+      `Escolha o assunto que vai continuar. Tudo o que está em ${quote(title)} passa para ele.`,
+    searchLabel: "Buscar assunto",
+    candidates: "Assuntos para continuar",
+    noCandidates: "Não há outro assunto aberto ou encerrado para receber esta mesclagem.",
+    noMatch: "Nenhum assunto com esse nome.",
+    candidatesLoadError: "Não foi possível carregar os assuntos.",
+    closedBadge: "Encerrado",
+    previewTitle: (from: string, to: string) => `Mesclar ${quote(from)} em ${quote(to)}`,
+    back: "Escolher outro assunto",
+    cancel: "Cancelar",
+    apply: "Aplicar",
+    applying: "Aplicando",
+    loadingEvents: "Carregando as mensagens",
+    eventsLoadError: "Não foi possível carregar as mensagens deste assunto.",
+    checking: "Conferindo o que vai mudar",
+    previewError: "Não foi possível conferir o que vai mudar.",
+    willChange: "O que vai mudar",
+    eventsMoving: (n: number, to: string) =>
+      n === 0
+        ? `Nenhuma mensagem passa para ${quote(to)}.`
+        : `${countOf(n, "mensagem passa", "mensagens passam")} para ${quote(to)}.`,
+    pendingMoving: (n: number) =>
+      n === 0
+        ? "Nenhuma pendência em aberto vai junto."
+        : `${countOf(n, "pendência em aberto vai", "pendências em aberto vão")} junto.`,
+    sessionsMoving: (n: number, to: string) =>
+      `${countOf(n, "sessão de trabalho passa", "sessões de trabalho passam")} a ficar ${n === 1 ? "ligada" : "ligadas"} a ${quote(to)}.`,
+    sessionsNone: "Nenhuma sessão de trabalho precisa mudar de assunto.",
+    sessionsStay: (from: string) => `As sessões de trabalho continuam ligadas a ${quote(from)}.`,
+    becomesShortcut: (from: string, to: string) =>
+      `${quote(from)} deixa de ser um assunto e vira um atalho: quem abrir o link dele vai para ${quote(to)}.`,
+    partialNotice: (from: string, kept: number) =>
+      `${countOf(kept, "mensagem fica", "mensagens ficam")} em ${quote(from)}. Por isso ${quote(from)} continua existindo e não vira um atalho.`,
+    afterTotals: (to: string, events: number, pending: number) =>
+      `Depois, ${quote(to)} fica com ${countOf(events, "mensagem", "mensagens")} e ${countOf(pending, "pendência em aberto", "pendências em aberto")}.`,
+    statusLabel: (to: string) => `Situação de ${quote(to)} depois de mesclar`,
+    statusHint: "Deixe como está ou escreva a situação que vale para o assunto agora.",
+    eventsHeading: "Mensagens que passam",
+    eventsHint: "Desmarque as que devem ficar onde estão.",
+    selectAll: "Marcar todas",
+    clearAll: "Desmarcar todas",
+    lockedNotice: "Um dos assuntos está travado para o assistente. Você pode mesclar mesmo assim.",
+    tooMany: "Há mensagens demais para mesclar de uma vez. Mova parte delas antes e tente de novo.",
+    nothingToApply: "Nenhuma mensagem marcada: não há o que aplicar.",
+    refusedTitle: "Ainda não dá para mesclar:",
+    refreshed: "O assunto mudou enquanto você conferia. A lista foi atualizada; confira de novo.",
+    partialDone: (from: string, to: string) =>
+      `As mensagens foram para ${quote(to)}. ${quote(from)} continua existindo porque ficaram mensagens nele.`,
   },
 };

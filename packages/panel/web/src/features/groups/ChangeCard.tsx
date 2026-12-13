@@ -7,7 +7,7 @@ import { TimeStamp } from "../../ui/TimeStamp.js";
 import { changeDiffs, describeChange } from "./describe-change.js";
 import { type ChangeGroup, isUndone, undoTargetOf } from "./history-model.js";
 import type { TitleLookup } from "./titles.js";
-import { useUndoPreview } from "./use-history.js";
+import { useChangesById, useTitles, useUndoPreview } from "./use-history.js";
 import type { Organize } from "./use-organize.js";
 
 const text = t.organization.history;
@@ -31,23 +31,41 @@ function Blockers({
   titles,
   onJump,
 }: { blockedBy: readonly { changeId: string }[] } & Pick<Props, "all" | "titles" | "onJump">) {
+  // A blocker can sit in another subject's history: it is read by id so the owner still learns what to undo first.
+  const missing = blockedBy
+    .map((entry) => entry.changeId)
+    .filter((id) => !all.some((change) => change.id === id));
+  const extra = useChangesById(missing);
+  const extraTitles = useTitles(extra.changes);
+  const named: TitleLookup = {
+    subject: (id) => titles.subject(id) ?? extraTitles.subject(id),
+    group: (id) => titles.group(id) ?? extraTitles.group(id),
+  };
   return (
     <div className="undo-blocked" role="note">
       <p className="undo-blocked-title">{text.blockedTitle}</p>
       <p>{blockedBy.length === 1 ? text.blockedLead : text.blockedLeadMany}</p>
       <ul className="undo-blockers">
         {blockedBy.map((entry) => {
-          const change = all.find((candidate) => candidate.id === entry.changeId);
+          const onList = all.find((candidate) => candidate.id === entry.changeId);
+          const change = onList ?? extra.changes.find((candidate) => candidate.id === entry.changeId);
           return (
             <li key={entry.changeId}>
               {change ? (
                 <>
-                  <span>{`${actorOf(change)} ${describeChange(change, titles)}`}</span>{" "}
-                  <TimeStamp at={change.at} />{" "}
-                  <button type="button" className="btn btn-quiet" onClick={() => onJump(entry.changeId)}>
-                    {text.goTo}
-                  </button>
+                  <span>{`${actorOf(change)} ${describeChange(change, named)}`}</span>{" "}
+                  <TimeStamp at={change.at} />
+                  {onList ? (
+                    <>
+                      {" "}
+                      <button type="button" className="btn btn-quiet" onClick={() => onJump(entry.changeId)}>
+                        {text.goTo}
+                      </button>
+                    </>
+                  ) : null}
                 </>
+              ) : extra.loading ? (
+                text.blockedLoading
               ) : (
                 text.blockedUnknown
               )}
@@ -104,7 +122,7 @@ export function ChangeCard({ group, all, titles, organize, onJump, id }: Props) 
         ))}
       </ul>
       {first.reason ? <p className="change-reason">{text.reason(first.reason)}</p> : null}
-      {group.batchId && target ? <p className="muted">{text.batch}</p> : null}
+      {group.batchId && target ? <p className="muted">{text.batch(group.changes.length)}</p> : null}
       {!target && first.causedBy ? <p className="muted">{text.consequence}</p> : null}
       {blocked ? <Blockers blockedBy={blocked} all={all} titles={titles} onJump={onJump} /> : null}
       {target && !blocked ? (

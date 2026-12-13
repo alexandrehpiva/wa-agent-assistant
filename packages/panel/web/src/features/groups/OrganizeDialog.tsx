@@ -1,3 +1,4 @@
+import { MergeDialog } from "../merge/MergeDialog.js";
 import { ArchiveFolderDialog } from "./ArchiveFolderDialog.js";
 import { EditSubjectDialog } from "./EditSubjectDialog.js";
 import { FolderFormDialog } from "./FolderFormDialog.js";
@@ -17,6 +18,8 @@ export function OrganizeDialog({
   switch (request.kind) {
     case "move":
       return <MoveDialog subjects={request.subjects} onMoved={request.onMoved} onClose={onClose} />;
+    case "merge":
+      return <MergeDialog source={request.subject} onClose={onClose} />;
     case "edit-subject":
       return <EditSubjectDialog subject={request.subject} onClose={onClose} />;
     case "subject-history":
@@ -38,6 +41,10 @@ export function OrganizeDialog({
           name={request.group.title}
           onClose={onClose}
         />
+      );
+    case "batch-history":
+      return (
+        <HistoryDialog scope={{ kind: "batch", id: request.batchId }} name={request.name} onClose={onClose} />
       );
   }
 }
