@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { setTimeout } from "node:timers/promises";
+import { CONTRACT_VERSION, healthResponseSchema } from "@wa-agent/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PanelEvent, Subject } from "../../src/contracts/domain.js";
 import { seedSubject } from "../helpers/seed-subjects.js";
@@ -636,6 +637,13 @@ describe("daemon down (AC-13)", () => {
 });
 
 describe("health and web assets", () => {
+  it("Given the real health route, When it is read, Then it carries the contract version and parses as the contract (AC-O-73)", async () => {
+    const response = await server.anonymous({ method: "GET", url: "/api/health" });
+
+    expect(response.statusCode).toBe(200);
+    expect(healthResponseSchema.parse(response.json()).contractVersion).toBe(CONTRACT_VERSION);
+  });
+
   it("Given no credential, When health is read, Then it answers with no secret in it", async () => {
     const response = await server.anonymous({ method: "GET", url: "/api/health" });
 

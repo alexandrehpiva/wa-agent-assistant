@@ -441,6 +441,41 @@ describe("counts (S-10) and history (S-01, S-11)", () => {
     expect(groups[0]?.subjectCount).toBe(2);
   });
 
+  it("Given a batch that moves events, redirects and moves a subject, When it finishes, Then the totals and the folder counts equal a recount of the stored events (AC-O-19)", async () => {
+    const group = await world.group("Atlas");
+    const a = await world.subject("Chamados", group);
+    const b = await world.subject("Janela");
+    const c = await world.subject("Viagem");
+    const e1 = await world.pendingEvent(a.id, 100);
+    const e2 = await world.pendingEvent(a.id, 110);
+    await world.event(a.id, 115);
+    await world.pendingEvent(b.id, 120);
+    await world.event(c.id, 130);
+
+    const response = await stack.actions.organizeBatch(
+      {
+        steps: [
+          { tool: "events_move", input: { eventIds: [e1.id, e2.id], toSubjectId: b.id } },
+          { tool: "subject_move", input: { subjectId: c.id, groupId: group } },
+        ],
+        reason: "organizando",
+      },
+      "assistant",
+    );
+
+    expect(response.totals.groups).toEqual([{ id: group, subjectCount: 2 }]);
+    for (const total of response.totals.subjects) {
+      const stored = (await stack.actions.listEvents({ subjectId: total.id, filter: "all", limit: 200 }))
+        .events;
+      const open = stored.filter((event) => event.pending?.status === "open");
+      expect(total.eventCount, total.id).toBe(stored.length);
+      expect(total.openPendingCount, total.id).toBe(open.length);
+    }
+    const byId = new Map(response.totals.subjects.map((total) => [total.id, total]));
+    expect(byId.get(a.id)).toMatchObject({ eventCount: 1, openPendingCount: 0 });
+    expect(byId.get(b.id)).toMatchObject({ eventCount: 3, openPendingCount: 3 });
+  });
+
   it("Given a sequence of steps, When history is read, Then nothing was deleted and every row has actor, target and time", async () => {
     const group = await world.group("Atlas");
     const subject = await world.subject("Chamados", group);

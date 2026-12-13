@@ -159,7 +159,7 @@ describe("layer boundaries (rules)", () => {
 });
 
 describe("layer boundaries (source tree)", () => {
-  it("Given the source tree, When imports are scanned, Then every import respects the architecture table", () => {
+  it("Given the source tree, When imports are scanned, Then every import respects the architecture table (AC-O-72)", () => {
     const violations = collectEdges()
       .map((edge) => checkImport(edge))
       .filter((reason): reason is string => reason !== null);

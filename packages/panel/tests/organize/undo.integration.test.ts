@@ -177,7 +177,7 @@ describe("undo of a subject creation (AC-O-30)", () => {
   });
 });
 
-describe("dependency rule (AC-O-25, AC-O-29)", () => {
+describe("dependency rule (AC-O-25, AC-O-27)", () => {
   it("Given a rename followed by another rename, When the first is undone, Then undo_blocked names the later change; after undoing the later one it works", async () => {
     const subject = await world.subject("Reforma");
     const first = await world.step("subject_rename", { subjectId: subject.id, title: "Cozinha" });
@@ -242,7 +242,7 @@ describe("dependency rule (AC-O-25, AC-O-29)", () => {
   });
 });
 
-describe("authority (AC-O-27)", () => {
+describe("authority (AC-O-28)", () => {
   it("Given an assistant step, When another label and then the same label undo it, Then only the same label may", async () => {
     const subject = await world.subject("Reforma");
     const written = await assistantRename(subject.id, "Cozinha");
@@ -308,7 +308,7 @@ describe("authority (AC-O-27)", () => {
   });
 });
 
-describe("undo of an undo and repeats (AC-O-28)", () => {
+describe("undo of an undo and repeats (AC-O-31)", () => {
   it("Given an undone change, When the undo row is undone, Then rule_violation undo_of_undo; the original again is no_change", async () => {
     const subject = await world.subject("Reforma");
     const written = await world.step("subject_rename", { subjectId: subject.id, title: "Cozinha" });
@@ -324,7 +324,7 @@ describe("undo of an undo and repeats (AC-O-28)", () => {
   });
 });
 
-describe("undo of a batch (AC-O-30)", () => {
+describe("undo of a batch (AC-O-29)", () => {
   async function applyBatch() {
     const subject = await world.subject("Reforma");
     const response = await server.actions.organizeBatch(
@@ -394,7 +394,7 @@ describe("undo of a batch (AC-O-30)", () => {
   });
 });
 
-describe("undo of what a step forced (AC-O-31)", () => {
+describe("undo of what a step forced (AC-O-08)", () => {
   it("Given a redirect chain, When the later redirect is undone, Then the earlier tombstone returns to its own target", async () => {
     const a = await world.subject("A");
     const b = await world.subject("B");
@@ -541,6 +541,75 @@ describe("history filters (undone flag, changeId)", () => {
     expect(byActor.every((row) => row.actor === "assistant")).toBe(true);
     expect(byBatch).toHaveLength(1);
     expect(byGroup.map((row) => row.op)).toEqual(["group_create"]);
+  });
+});
+
+describe("undoing a move keeps what was decided meanwhile (AC-O-26)", () => {
+  it("Given moved events of which one pending was resolved afterwards, When the move is undone, Then the events return and the resolved status stays", async () => {
+    const source = await world.subject("Origem");
+    const target = await world.subject("Destino");
+    const first = await world.pendingEvent(source.id, 100, "Enviar planta");
+    const second = await world.pendingEvent(source.id, 110, "Pagar sinal");
+    const moved = await world.step("events_move", {
+      eventIds: [first.id, second.id],
+      toSubjectId: target.id,
+    });
+    await server.actions.resolvePending(first.id, "owner");
+
+    await undo(moved.changeId);
+
+    const back = (await server.actions.listEvents({ subjectId: source.id, filter: "all", limit: 50 })).events;
+    expect(back.map((event) => event.id).sort()).toEqual([first.id, second.id].sort());
+    const resolved = back.find((event) => event.id === first.id);
+    const untouched = back.find((event) => event.id === second.id);
+    expect(resolved?.pending).toMatchObject({ status: "done", doneBy: "owner" });
+    expect(untouched?.pending?.status).toBe("open");
+    expect(await server.actions.getSubject(source.id)).toMatchObject({ openPendingCount: 1 });
+    expect(await server.actions.getSubject(target.id)).toMatchObject({ openPendingCount: 0 });
+  });
+});
+
+describe("merging two subjects in one batch and undoing it (AC-O-05)", () => {
+  it("Given a batch that moves the events and redirects, When it is read and then undone, Then every count, the tombstone and the events go back", async () => {
+    const a = await world.subject("Reforma A");
+    const b = await world.subject("Reforma B");
+    const aEvents = [
+      await world.pendingEvent(a.id, 100, "Um"),
+      await world.pendingEvent(a.id, 110, "Dois"),
+      await world.pendingEvent(a.id, 120, "Tres"),
+    ];
+    const bEvent = await world.pendingEvent(b.id, 130, "Quatro");
+
+    const applied = await server.actions.organizeBatch(
+      {
+        steps: [
+          { tool: "events_move", input: { eventIds: aEvents.map((event) => event.id), toSubjectId: b.id } },
+          { tool: "subject_redirect", input: { fromSubjectId: a.id, toSubjectId: b.id } },
+        ],
+        reason: REASON,
+      },
+      "assistant",
+    );
+
+    expect(await server.actions.getSubject(b.id)).toMatchObject({ openPendingCount: 4 });
+    expect(await server.actions.getSubject(a.id)).toMatchObject({ state: "merged", mergedInto: b.id });
+    const followed = await server.actions.listEvents({ subjectId: a.id, filter: "all", limit: 50 });
+    expect(followed.events).toHaveLength(4);
+    expect(followed.redirectedFrom).toBe(a.id);
+    expect(followed.subject?.id).toBe(b.id);
+
+    await undoBatch(applied.batchId as string);
+
+    const backA = (await server.actions.listEvents({ subjectId: a.id, filter: "all", limit: 50 })).events;
+    const backB = (await server.actions.listEvents({ subjectId: b.id, filter: "all", limit: 50 })).events;
+    expect(backA.map((event) => event.id).sort()).toEqual(aEvents.map((event) => event.id).sort());
+    expect(backB.map((event) => event.id)).toEqual([bEvent.id]);
+    expect(await server.actions.getSubject(a.id)).toMatchObject({
+      state: "open",
+      mergedInto: null,
+      openPendingCount: 3,
+    });
+    expect(await server.actions.getSubject(b.id)).toMatchObject({ openPendingCount: 1 });
   });
 });
 
