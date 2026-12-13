@@ -407,6 +407,10 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 denied by policy, 4 not connected / daemon
     participants: "Participants ({count}):",
   },
   runtime: {
+    /** Yes/no question: the hint shown after it, and the two words that mean yes (short and long, any case). */
+    confirmHint: "[y/N]",
+    confirmYesShort: "y",
+    confirmYesLong: "yes",
     promptCodeWords: "To {words}, type the 6-digit code from your authenticator app: ",
     codeNotWorked: "That code did not work. Type the next 6-digit code: ",
     daemonExitNotice: "wa daemon: {message} Exiting with code 0; the other daemon keeps running.",

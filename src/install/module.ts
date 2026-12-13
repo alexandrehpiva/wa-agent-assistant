@@ -10,10 +10,11 @@ import { t } from "../i18n/index.js";
 import { resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import {
   defaultInstallOptions,
-  detectLoginKind,
+  defaultQueue,
   installStatus,
   type LoginKind,
   planInstall,
+  queueLoginKind,
   runInstall,
   runUninstall,
 } from "./installer.js";
@@ -72,7 +73,7 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
       // terminal the installer keeps 5.
       let loginKind: LoginKind | undefined;
       if ((await env.fs.readText(env.configPath)) === null) {
-        loginKind = await detectLoginKind(env);
+        loginKind = await queueLoginKind(env, defaultQueue());
         if (loginKind === "unknown" && ctx.deps.io.interactive) {
           loginKind = (await ctx.deps.io.confirm(t("settings.install.loginQuestion")))
             ? "subscription"

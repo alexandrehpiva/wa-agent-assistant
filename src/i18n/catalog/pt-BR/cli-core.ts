@@ -414,6 +414,9 @@ Códigos de saída: 0 ok, 1 erro, 2 uso, 3 negado pela política, 4 não conecta
     participants: "Participantes ({count}):",
   },
   runtime: {
+    confirmHint: "[s/N]",
+    confirmYesShort: "s",
+    confirmYesLong: "sim",
     promptCodeWords: "Para {words}, digite o código de 6 dígitos do app autenticador: ",
     codeNotWorked: "Esse código não passou. Digite o próximo código de 6 dígitos: ",
     daemonExitNotice: "wa daemon: {message} Saindo com código 0, o outro daemon continua.",
