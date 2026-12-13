@@ -150,22 +150,38 @@ The adjustable limits (the registered keys, such as `limits.runsPerHour`, `limit
 
 `limits.runsPerHour` cannot be turned off. The assistant itself, a delegated session and an MCP client never change configuration.
 
+#### Read-only items
+
+`assistantConfigGet` also returns `readOnly`: the settings the screen shows but never edits. Each item is `{ id, value, details? }` in a closed vocabulary of product states and counts. It never carries an internal name (`dryRun`, `groupsAllowed`), a raw value of the configuration (`readonly`, `dialog`, `auto`) or free text, so a client can translate every word.
+
+| `id`              | `value`                                  | `details` (name: values)                                                                                                                |
+| ----------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `send_policy`     | `read_only`, `with_confirmation`, `free` | `simulation`: `on`, `off`. `recipients`: count. `groups`: `blocked`, `with_confirmation`, `free`. `groups_without_confirmation`: count. |
+| `gate`            | `on`, `off`                              | `mac_confirmation`: `on`, `off`.                                                                                                        |
+| `shell_access`    | `on`, `off`                              | none                                                                                                                                    |
+| `accounts_queue`  | count of accounts in the queue           | none                                                                                                                                    |
+| `permission_mode` | `automatic`, `manual`                    | none                                                                                                                                    |
+| `tool_tiers`      | count of tools with a changed tier       | none                                                                                                                                    |
+| `web_channel`     | `on`, `off`                              | none                                                                                                                                    |
+
+A count is a non-negative whole number. The vocabulary is fixed in code (`READ_ONLY_VOCABULARY`) and pinned by a test that walks every input combination.
+
 ### Approvals, memory
 
-| Key                                                 | Default         | Notes                                                                         |
-| --------------------------------------------------- | --------------- | ----------------------------------------------------------------------------- |
-| `approvals.ttlSec`                                  | `600`           | Validity of an approval request.                                              |
-| `approvals.ttlMinutes`                              | `60`            | Reserved companion of `ttlSec`.                                               |
-| `approvals.reviveWindowHours`                       | `24`            | A late answer can revive an expired request within this window.               |
-| `approvals.reviveConfirmMinutes` / `preauthMinutes` | `10` / `10`     | Validity of the "are you sure?" question and of the one-use preauthorization. |
-| `approvals.reviveMaxTier` / `plainReplyMaxTier`     | `"T2"` / `"T2"` | Highest tier a revival / a plain short answer may decide (`T0`, `T1`, `T2`).  |
-| `approvals.reviveT3WithTotp`                        | `false`         | Allow reviving T3 with a second code.                                         |
-| `approvals.reactionApprove`                         | `false`         | A thumbs up / down on the request message decides it.                         |
-| `approvals.codeLength`                              | `4`             | 4 to 8.                                                                       |
-| `approvals.allowRunScope`, `tiers.overrides`        | `false`, `{}`   | Not implemented: any other value is rejected.                                 |
-| `memory.maxEntries`                                 | `500`           |                                                                               |
-| `memory.maxEntryChars`                              | `2000`          |                                                                               |
-| `memory.injectBudgetChars`                          | `8000`          |                                                                               |
+| Key                                                 | Default         | Notes                                                                           |
+| --------------------------------------------------- | --------------- | ------------------------------------------------------------------------------- |
+| `approvals.ttlSec`                                  | `600`           | Validity of an approval request, read for every request. The Settings key.      |
+| `approvals.ttlMinutes`                              | `10`            | Older key. Read only when `ttlSec` is absent from the file (`ttlMinutes * 60`). |
+| `approvals.reviveWindowHours`                       | `24`            | A late answer can revive an expired request within this window.                 |
+| `approvals.reviveConfirmMinutes` / `preauthMinutes` | `10` / `10`     | Validity of the "are you sure?" question and of the one-use preauthorization.   |
+| `approvals.reviveMaxTier` / `plainReplyMaxTier`     | `"T2"` / `"T2"` | Highest tier a revival / a plain short answer may decide (`T0`, `T1`, `T2`).    |
+| `approvals.reviveT3WithTotp`                        | `false`         | Allow reviving T3 with a second code.                                           |
+| `approvals.reactionApprove`                         | `false`         | A thumbs up / down on the request message decides it.                           |
+| `approvals.codeLength`                              | `4`             | 4 to 8.                                                                         |
+| `approvals.allowRunScope`, `tiers.overrides`        | `false`, `{}`   | Not implemented: any other value is rejected.                                   |
+| `memory.maxEntries`                                 | `500`           |                                                                                 |
+| `memory.maxEntryChars`                              | `2000`          |                                                                                 |
+| `memory.injectBudgetChars`                          | `8000`          |                                                                                 |
 
 ### Voice: `audio` and `tts`
 
