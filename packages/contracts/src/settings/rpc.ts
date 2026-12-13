@@ -166,6 +166,10 @@ export const settingsResponseSchema = z.object({
 });
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>;
 
+/** `GET /api/settings/panel`: the panel's own values the screen applies at once; owner only, never reads the assistant. */
+export const settingsPanelGetResponseSchema = z.object({ undoToastSeconds: z.number().int().min(1) });
+export type SettingsPanelGetResponse = z.infer<typeof settingsPanelGetResponseSchema>;
+
 /** `PATCH /api/settings/assistant`: the body of `assistantConfigPropose`; the answer is its output. */
 export const settingsAssistantPatchBodySchema = assistantConfigProposeInputSchema;
 export const settingsAssistantPatchResponseSchema = assistantConfigProposeOutputSchema;
@@ -202,6 +206,7 @@ export const SETTINGS_ROUTES = {
   assistantPatch: { method: "PATCH", path: "/api/settings/assistant" },
   assistantConfirm: { method: "POST", path: "/api/settings/assistant/confirm" },
   assistantCancel: { method: "POST", path: "/api/settings/assistant/cancel" },
+  panelGet: { method: "GET", path: "/api/settings/panel" },
   panelPatch: { method: "PATCH", path: "/api/settings/panel" },
   history: { method: "GET", path: "/api/settings/history" },
   duty: { method: "GET", path: "/api/health/duty" },

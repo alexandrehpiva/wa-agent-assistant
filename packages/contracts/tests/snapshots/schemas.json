@@ -19030,6 +19030,18 @@
     },
     "required": ["changes"]
   },
+  "settingsPanelGetResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "undoToastSeconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["undoToastSeconds"]
+  },
   "settingsPanelPatchBodySchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

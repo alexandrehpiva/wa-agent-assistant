@@ -370,7 +370,7 @@ describe("settings routes: round trip", () => {
     expect(dutyQuerySchema.safeParse({ weeks: "0" }).success).toBe(false);
   });
 
-  it("Given the routes of the Settings area, When listed, Then they are the ones of spec section 10", () => {
+  it("Given the routes of the Settings area, When listed, Then they are the ones of spec section 10 and the light read of the panel's own values", () => {
     expect(
       Object.values(SETTINGS_ROUTES)
         .map((r) => `${r.method} ${r.path}`)
@@ -381,6 +381,7 @@ describe("settings routes: round trip", () => {
         "PATCH /api/settings/assistant",
         "POST /api/settings/assistant/confirm",
         "POST /api/settings/assistant/cancel",
+        "GET /api/settings/panel",
         "PATCH /api/settings/panel",
         "GET /api/settings/history",
         "GET /api/health/duty",
