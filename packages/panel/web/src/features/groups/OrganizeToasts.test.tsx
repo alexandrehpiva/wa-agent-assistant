@@ -119,6 +119,39 @@ describe("the notice with Desfazer", () => {
     );
   });
 
+  it("Given a single change buried under many newer ones, When its notice arrives, Then it is asked for by id and the notice shows", async () => {
+    const server = organizationServer({ subjects: allSubjects, groups: [atlas] });
+    const newer = Array.from({ length: 30 }, (_, index) =>
+      makeChange({ id: `n${index}`, op: "subject_rename", target: { kind: "subject", id: "s-trip" } }),
+    );
+    server.state.changes = [
+      ...newer,
+      makeChange({
+        id: "old1",
+        op: "subject_move",
+        actor: "owner",
+        target: { kind: "subject", id: "s-kitchen" },
+        fields: ["groupId"],
+        before: { groupId: null },
+        after: { groupId: "g-atlas" },
+      }),
+    ];
+    const fake = createFakeFetch(server.routes);
+    renderApp(fake);
+    await screen.findByText("Reforma da cozinha");
+
+    act(() => FakeEventSource.last().emitChange({ type: "organize", changeId: "old1" }));
+
+    const region = screen.getByRole("status", { name: "Avisos" });
+    expect(
+      await within(region).findByText("Você colocou “Reforma da cozinha” na pasta “Projeto Atlas”"),
+    ).toBeInTheDocument();
+    const asked = fake.calls.filter(
+      (c) => c.url.pathname === "/api/changes" && c.url.searchParams.has("changeId"),
+    );
+    expect(asked.map((c) => c.url.searchParams.get("changeId"))).toEqual(["old1"]);
+  });
+
   it("Given changes made by the automatic organizer or pending items resolved, When their notices arrive, Then no notice shows", async () => {
     const server = organizationServer({ subjects: allSubjects, groups: [] });
     server.state.changes = [

@@ -1,3 +1,4 @@
+import { NO_SUBJECT_TARGET } from "@wa-agent/contracts";
 import type { ApiClient } from "../../api/client.js";
 import type { ChangeView, GroupView, Subject } from "../../api/types.js";
 import { queryKeys } from "../../data/keys.js";
@@ -20,7 +21,10 @@ export function referencedIds(changes: readonly ChangeView[]): { subjectIds: str
   for (const change of changes) {
     for (const id of change.subjectIds) subjectIds.add(id);
     for (const id of change.groupIds) groupIds.add(id);
-    if (change.target.kind === "subject") subjectIds.add(change.target.id);
+    // Events taken out of every subject have no subject to look up.
+    if (change.target.kind === "subject" && change.target.id !== NO_SUBJECT_TARGET) {
+      subjectIds.add(change.target.id);
+    }
     if (change.target.kind === "group") groupIds.add(change.target.id);
     for (const values of [change.before, change.after]) {
       const mergedInto = text(values.mergedInto);

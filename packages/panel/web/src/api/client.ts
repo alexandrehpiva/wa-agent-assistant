@@ -69,6 +69,8 @@ export interface ChangesParams {
   subjectId?: string;
   groupId?: string;
   batchId?: string;
+  /** One change by id (the undo notice of a single change). */
+  changeId?: string;
   limit?: number;
   before?: number;
   includeUndone?: boolean;

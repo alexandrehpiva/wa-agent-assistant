@@ -225,6 +225,11 @@
   box-shadow: var(--shadow);
 }
 
+.menu[data-placement="up"] {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+
 .menu-item {
   min-height: 36px;
   padding: 6px 12px;

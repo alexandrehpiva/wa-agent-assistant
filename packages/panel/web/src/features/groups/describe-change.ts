@@ -1,6 +1,7 @@
 import { ChangeOp, ChangeTargetKind, NO_SUBJECT_TARGET, PanelSubjectState } from "@wa-agent/contracts";
 import type { ChangeView } from "../../api/types.js";
 import { t } from "../../i18n/pt-BR.js";
+import { colorName, isGroupColor } from "./group-colors.js";
 import type { TitleLookup } from "./titles.js";
 
 const words = t.organization.changes;
@@ -132,20 +133,28 @@ export interface DiffLine {
 }
 
 const FIELD_LABELS: Readonly<Record<string, string>> = t.organization.history.fields;
-const STATE_VALUES: Readonly<Record<string, string>> = t.organization.history.stateValues;
+const STATE_VALUES: Readonly<Record<string, Readonly<Record<string, string>>>> =
+  t.organization.history.stateValues;
 
-function formatValue(field: string, value: unknown, titles: TitleLookup): string {
+function formatValue(change: ChangeView, field: string, value: unknown, titles: TitleLookup): string {
   const history = t.organization.history;
   if (value === null || value === undefined || value === "") return history.emptyValue;
   if (typeof value === "boolean") return value ? history.yes : history.no;
   if (field === "groupId" && typeof value === "string") return titles.group(value) ?? words.unnamedFolder;
   if (field === "mergedInto" && typeof value === "string")
     return titles.subject(value) ?? words.unnamedSubject;
-  if (field === "state" && typeof value === "string") return STATE_VALUES[value] ?? value;
-  return String(value);
+  if (field === "state" && typeof value === "string") {
+    return STATE_VALUES[change.target.kind]?.[value] ?? history.emptyValue;
+  }
+  if (field === "color")
+    return typeof value === "string" && isGroupColor(value) ? colorName(value) : history.emptyValue;
+  return typeof value === "string" ? value : history.emptyValue;
 }
 
-/** Before and after of each field the change touched, for the fields the screen has a name for. */
+/**
+ * Before and after of each field the change touched, for the fields the screen has a name for. The position of a
+ * folder has none: a number means nothing to the owner, and the sentence already says it changed.
+ */
 export function changeDiffs(change: ChangeView, titles: TitleLookup): DiffLine[] {
   if (change.target.kind === ChangeTargetKind.Event) return [];
   return change.fields
@@ -153,7 +162,8 @@ export function changeDiffs(change: ChangeView, titles: TitleLookup): DiffLine[]
     .map((field) => ({
       field,
       label: FIELD_LABELS[field] ?? field,
-      before: formatValue(field, change.before[field], titles),
-      after: formatValue(field, change.after[field], titles),
-    }));
+      before: formatValue(change, field, change.before[field], titles),
+      after: formatValue(change, field, change.after[field], titles),
+    }))
+    .filter((line) => line.before !== line.after);
 }

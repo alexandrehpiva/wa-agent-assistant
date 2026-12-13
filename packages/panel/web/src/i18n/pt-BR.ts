@@ -326,16 +326,46 @@ export const t = {
       applied: "Código aceito. Os ajustes foram aplicados.",
     },
     readOnly: {
+      // Closed vocabulary of the section: a key or a value that is not here is never printed.
       labels: {
-        send_policy: "Política de envio",
-        gate: "Portão do autenticador",
+        send_policy: "Quem pode enviar mensagens por você",
+        gate: "Confirmação por código do autenticador",
         shell_access: "Acesso ao terminal",
-        accounts_queue: "Contas e fila de execução",
+        accounts_queue: "Contas usadas",
         permission_mode: "Modo de permissão",
-        tool_tiers: "Níveis de ferramentas",
-        web_channel: "Canal web",
+        tool_tiers: "Ajustes de confirmação por ferramenta",
+        web_channel: "Canal pelo painel",
       },
-      on: "Ligado",
+      values: {
+        send_policy: {
+          readonly: "Ninguém: nada é enviado",
+          interact: "Só ações simples, como ler e reagir",
+          draft: "Só depois da sua confirmação",
+          send: "O assistente envia direto, dentro dos limites",
+        },
+        gate: { dialog: "Ligada", off: "Desligada" },
+        permission_mode: { auto: "Automático", default: "Pergunta antes de cada ação" },
+      },
+      counts: {
+        accounts_queue: (n: number) => countOf(n, "conta", "contas"),
+        tool_tiers: (n: number) => (n === 0 ? "Nenhum ajuste" : countOf(n, "ajuste", "ajustes")),
+      },
+      detailLabels: {
+        dryRun: "Modo de teste (nada é enviado de verdade)",
+        recipients: "Contatos liberados",
+        groupsAllowed: "Grupos permitidos",
+        groupsWithoutConfirmation: "Grupos sem confirmação",
+        groupSendConfirmation: "Confirmação antes de enviar a grupos",
+        macDialog: "Janela de confirmação no Mac",
+      },
+      detailValues: {
+        groupSendConfirmation: { always: "Sempre pede", off: "Não pede" },
+      },
+      detailCounts: {
+        recipients: (n: number) => countOf(n, "contato", "contatos"),
+        groupsWithoutConfirmation: (n: number) => countOf(n, "grupo", "grupos"),
+      },
+      on: "Ativo",
       off: "Desligado",
       empty: "O assistente não informou nada para esta seção.",
       terminalOnly: "Só pelo terminal",
@@ -561,12 +591,14 @@ export const t = {
         description: "Descrição",
         groupId: folder.One,
         color: "Cor",
-        order: "Posição",
         locked: "Travado",
         state: "Estado",
         mergedInto: "Mesclado em",
       },
-      stateValues: { open: "aberto", closed: "encerrado", merged: "mesclado", archived: "arquivado" },
+      stateValues: {
+        subject: { open: "aberto", closed: "encerrado", merged: "mesclado" },
+        group: { active: "ativa", archived: "arquivada" },
+      },
     },
 
     actors: {

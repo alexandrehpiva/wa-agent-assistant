@@ -91,4 +91,64 @@ describe("action menu", () => {
     expect(item).toHaveAttribute("aria-disabled", "true");
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  describe("placement at the end of a scrolling list", () => {
+    function withRects(rects: {
+      trigger: Partial<DOMRect>;
+      menu: Partial<DOMRect>;
+      sidebar: Partial<DOMRect>;
+    }) {
+      const full = (part: Partial<DOMRect>) => ({ top: 0, bottom: 0, height: 0, ...part }) as DOMRect;
+      return vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element,
+      ) {
+        if (this.getAttribute("role") === "menu") return full(rects.menu);
+        if (this.getAttribute("aria-haspopup") === "menu") return full(rects.trigger);
+        if (this.classList.contains("scrolling")) return full(rects.sidebar);
+        return full({});
+      });
+    }
+
+    function renderInScroller() {
+      const user = userEvent.setup();
+      render(
+        <div className="scrolling" style={{ overflowY: "auto" }}>
+          <ActionMenu
+            label="Ações de teste"
+            items={[{ id: "a", label: "Primeira", onSelect: () => undefined }]}
+          />
+        </div>,
+      );
+      return { user, button: screen.getByRole("button", { name: "Ações de teste" }) };
+    }
+
+    it("Given a button near the bottom of its scrolling list, When the menu opens, Then it opens upward", async () => {
+      const spy = withRects({
+        trigger: { top: 560, bottom: 600 },
+        menu: { height: 120 },
+        sidebar: { top: 0, bottom: 640 },
+      });
+      vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
+      const { user, button } = renderInScroller();
+
+      await user.click(button);
+
+      expect(screen.getByRole("menu")).toHaveAttribute("data-placement", "up");
+      spy.mockRestore();
+    });
+
+    it("Given a button with room below, When the menu opens, Then it opens downward", async () => {
+      const spy = withRects({
+        trigger: { top: 100, bottom: 140 },
+        menu: { height: 120 },
+        sidebar: { top: 0, bottom: 640 },
+      });
+      const { user, button } = renderInScroller();
+
+      await user.click(button);
+
+      expect(screen.getByRole("menu")).toHaveAttribute("data-placement", "down");
+      spy.mockRestore();
+    });
+  });
 });

@@ -5,3 +5,6 @@ import { t } from "../../i18n/pt-BR.js";
 export const GROUP_COLORS: readonly PanelGroupColor[] = PANEL_GROUP_COLORS;
 
 export const colorName = (color: PanelGroupColor): string => t.organization.colors[color];
+
+export const isGroupColor = (value: string): value is PanelGroupColor =>
+  GROUP_COLORS.includes(value as PanelGroupColor);
