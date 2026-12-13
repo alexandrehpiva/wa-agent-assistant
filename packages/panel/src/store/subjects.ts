@@ -1,7 +1,7 @@
-import type { Actor, SessionRef, Subject, SubjectState } from "../contracts/domain.js";
+import { type Actor, type SessionRef, SUBJECT_DEFAULTS, type SubjectState } from "../contracts/domain.js";
 import type { NewSubject, SubjectRepository } from "../contracts/ports.js";
 import type { Collections } from "./collections.js";
-import { fromDocument, NotFoundError, newId, type SubjectDocument } from "./documents.js";
+import { NotFoundError, newId, type SubjectDocument, subjectFromDocument } from "./documents.js";
 import { countOpenPendings } from "./pending-count.js";
 
 /** Merges sessions by code. A non-null name replaces a null one; an existing name is kept. */
@@ -32,12 +32,12 @@ export function createSubjectRepository(collections: Collections, now: () => num
         .sort({ lastActivityAt: -1, _id: -1 })
         .limit(limit)
         .toArray();
-      return documents.map((document) => fromDocument<Subject>(document));
+      return documents.map((document) => subjectFromDocument(document));
     },
 
     async get(id) {
       const document = await subjects.findOne({ _id: id });
-      return document === null ? null : fromDocument<Subject>(document);
+      return document === null ? null : subjectFromDocument(document);
     },
 
     async create(input: NewSubject) {
@@ -53,9 +53,10 @@ export function createSubjectRepository(collections: Collections, now: () => num
         createdAt: stamp,
         updatedAt: stamp,
         createdBy: input.createdBy as Actor,
+        ...SUBJECT_DEFAULTS,
       };
       await subjects.insertOne(document);
-      return fromDocument<Subject>(document);
+      return subjectFromDocument(document);
     },
 
     async update(id, patch) {
@@ -71,7 +72,7 @@ export function createSubjectRepository(collections: Collections, now: () => num
         { returnDocument: "after" },
       );
       if (updated === null) throw new NotFoundError("subject", id);
-      return fromDocument<Subject>(updated);
+      return subjectFromDocument(updated);
     },
 
     async touch(id, at) {
@@ -91,7 +92,7 @@ export function createSubjectRepository(collections: Collections, now: () => num
         { returnDocument: "after" },
       );
       if (updated === null) throw new NotFoundError("subject", id);
-      return fromDocument<Subject>(updated);
+      return subjectFromDocument(updated);
     },
   };
 }

@@ -1,8 +1,8 @@
 import type { Filter } from "mongodb";
-import type { PanelEvent } from "../contracts/domain.js";
+import { EVENT_DEFAULTS } from "../contracts/domain.js";
 import type { EventRepository } from "../contracts/ports.js";
 import type { Collections } from "./collections.js";
-import { type EventDocument, fromDocument, isDuplicateKey, NotFoundError, newId } from "./documents.js";
+import { type EventDocument, eventFromDocument, isDuplicateKey, NotFoundError, newId } from "./documents.js";
 import { countOpenPendings, recountSubject } from "./pending-count.js";
 
 function filterOf(query: Parameters<EventRepository["list"]>[0]): Filter<EventDocument> {
@@ -35,16 +35,16 @@ export function createEventRepository(collections: Collections, now: () => numbe
         .sort({ at: -1, _id: -1 })
         .limit(query.limit)
         .toArray();
-      return documents.map((document) => fromDocument<PanelEvent>(document));
+      return documents.map((document) => eventFromDocument(document));
     },
 
     async get(id) {
       const document = await events.findOne({ _id: id });
-      return document === null ? null : fromDocument<PanelEvent>(document);
+      return document === null ? null : eventFromDocument(document);
     },
 
     async insert(event) {
-      const document: EventDocument = { ...event, _id: newId(), createdAt: now() };
+      const document: EventDocument = { ...event, ...EVENT_DEFAULTS, _id: newId(), createdAt: now() };
       try {
         await events.insertOne(document);
       } catch (error) {
@@ -54,10 +54,10 @@ export function createEventRepository(collections: Collections, now: () => numbe
           "source.messageId": event.source.messageId,
         });
         if (existing === null) throw error;
-        return fromDocument<PanelEvent>(existing);
+        return eventFromDocument(existing);
       }
       if (event.pending?.status === "open") await recountSubject(collections, event.subjectId, now());
-      return fromDocument<PanelEvent>(document);
+      return eventFromDocument(document);
     },
 
     async setPending(id, status, by, at) {
@@ -74,7 +74,7 @@ export function createEventRepository(collections: Collections, now: () => numbe
       );
       if (updated === null) throw new NotFoundError("event", id);
       await recountSubject(collections, updated.subjectId, now());
-      return fromDocument<PanelEvent>(updated);
+      return eventFromDocument(updated);
     },
 
     async retitlePending(id, title) {
@@ -87,7 +87,7 @@ export function createEventRepository(collections: Collections, now: () => numbe
         await require(id);
         throw new Error(`event ${id} has no pending item`);
       }
-      return fromDocument<PanelEvent>(updated);
+      return eventFromDocument(updated);
     },
 
     async move(id, subjectId) {
@@ -100,7 +100,7 @@ export function createEventRepository(collections: Collections, now: () => numbe
       if (updated === null) throw new NotFoundError("event", id);
       await recountSubject(collections, current.subjectId, now());
       if (subjectId !== current.subjectId) await recountSubject(collections, subjectId, now());
-      return fromDocument<PanelEvent>(updated);
+      return eventFromDocument(updated);
     },
 
     async openPendings(limit) {
@@ -109,7 +109,7 @@ export function createEventRepository(collections: Collections, now: () => numbe
         .sort({ at: -1, _id: -1 })
         .limit(limit)
         .toArray();
-      return documents.map((document) => fromDocument<PanelEvent>(document));
+      return documents.map((document) => eventFromDocument(document));
     },
 
     async recentlyDone(since, limit) {
@@ -118,7 +118,7 @@ export function createEventRepository(collections: Collections, now: () => numbe
         .sort({ "pending.doneAt": -1, _id: -1 })
         .limit(limit)
         .toArray();
-      return documents.map((document) => fromDocument<PanelEvent>(document));
+      return documents.map((document) => eventFromDocument(document));
     },
 
     countOpenPendings: (subjectId) => countOpenPendings(collections, subjectId),

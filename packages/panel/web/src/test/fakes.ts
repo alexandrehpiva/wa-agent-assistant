@@ -108,6 +108,11 @@ export function makeSubject(overrides: Partial<Subject> & Pick<Subject, "id" | "
     createdAt: minutesAgo(600),
     updatedAt: minutesAgo(5),
     createdBy: "classifier",
+    groupId: null,
+    locked: false,
+    description: null,
+    mergedInto: null,
+    version: 1,
     ...overrides,
   };
 }
@@ -121,6 +126,7 @@ export function makeEvent(overrides: Partial<PanelEvent> & Pick<PanelEvent, "id"
     pending: null,
     source: { type: "whatsapp", messageId: `m-${overrides.id}`, seq: 1 },
     viewId: null,
+    movedFrom: null,
     createdBy: "classifier",
     createdAt: minutesAgo(10),
     ...overrides,
@@ -142,6 +148,7 @@ export function makeView(overrides: Partial<View> & Pick<View, "id" | "title">):
 export const healthyHealth: HealthResponse = {
   ok: true,
   version: "0.1.0",
+  contractVersion: "0.4.0",
   daemon: { reachable: true, state: "connected" },
   ingest: { lastSeq: 10, lastBatchAt: minutesAgo(2), lastError: null, backfilled: true },
 };

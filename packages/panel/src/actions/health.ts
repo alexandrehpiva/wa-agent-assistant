@@ -1,3 +1,4 @@
+import { CONTRACT_VERSION } from "@wa-agent/contracts";
 import type { HealthResponse } from "../contracts/api.js";
 import type { DaemonStatus } from "../contracts/ports.js";
 import type { ActionContext } from "./context.js";
@@ -11,6 +12,7 @@ export async function health(context: ActionContext): Promise<HealthResponse> {
   return {
     ok: true,
     version: context.version,
+    contractVersion: CONTRACT_VERSION,
     daemon: { reachable: daemon.reachable, state: daemon.state },
     ingest: {
       lastSeq: ingest.lastSeq,

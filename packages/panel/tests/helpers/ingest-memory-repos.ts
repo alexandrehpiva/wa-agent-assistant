@@ -3,9 +3,11 @@
  * idempotent insert by WhatsApp message id, `touch` recomputing the open pending count, sessions merged by code.
  */
 import {
+  EVENT_DEFAULTS,
   type PanelEvent,
   PendingStatus,
   type SessionRef,
+  SUBJECT_DEFAULTS,
   type Subject,
   SubjectState,
 } from "../../src/contracts/domain.js";
@@ -94,6 +96,7 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
         createdAt: now,
         updatedAt: now,
         createdBy: input.createdBy,
+        ...SUBJECT_DEFAULTS,
       };
       subjects.set(subject.id, subject);
       return subject;
@@ -149,6 +152,7 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
       eventCounter += 1;
       const event: PanelEvent = {
         ...input,
+        ...EVENT_DEFAULTS,
         id: `event-${String(eventCounter).padStart(4, "0")}`,
         createdAt: clock(),
       };

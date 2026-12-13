@@ -56,6 +56,7 @@ const cases: ReadonlyArray<readonly [string, z.ZodType, unknown]> = [
     {
       ok: true,
       version: "0.4.0",
+      contractVersion: "0.4.0",
       daemon: { reachable: true, state: "ready" },
       ingest: { lastSeq: 41, lastBatchAt: 1_700_000_000_000, lastError: null, backfilled: true },
     },

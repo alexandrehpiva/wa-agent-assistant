@@ -14,6 +14,7 @@ export type {
   View,
 } from "@wa-agent/contracts";
 export {
+  EVENT_DEFAULTS,
   eventSchema,
   eventSourceSchema,
   outgoingSchema,
@@ -26,6 +27,7 @@ export {
   PanelSubjectState as SubjectState,
   PanelViewFormat as ViewFormat,
   pendingSchema,
+  SUBJECT_DEFAULTS,
   sessionRefSchema,
   subjectSchema,
   viewSchema,

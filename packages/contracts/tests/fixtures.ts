@@ -12,6 +12,11 @@ export const subject: Subject = {
   createdAt: 1_700_000_000_000,
   updatedAt: 1_700_000_100_000,
   createdBy: "classifier",
+  groupId: null,
+  locked: false,
+  description: null,
+  mergedInto: null,
+  version: 1,
 };
 
 export const event: EventRecord = {
@@ -24,6 +29,7 @@ export const event: EventRecord = {
   pending: { title: "Answer Ana", status: "open", openedAt: 1_700_000_050_000, doneAt: null, doneBy: null },
   source: { type: "whatsapp", messageId: "msg-1", seq: 41 },
   viewId: null,
+  movedFrom: null,
   createdBy: "classifier",
   createdAt: 1_700_000_060_000,
 };

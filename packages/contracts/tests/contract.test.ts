@@ -3,7 +3,17 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import * as contract from "../src/index.js";
-import { ASK_REFUSAL_CODES, CONTRACT_VERSION, PANEL_ERROR_CODES, PANEL_EVENT_KINDS } from "../src/index.js";
+import {
+  ASK_REFUSAL_CODES,
+  CHANGE_OPS,
+  CONTRACT_VERSION,
+  PANEL_ERROR_CODES,
+  PANEL_EVENT_KINDS,
+  PANEL_GROUP_COLORS,
+  RULE_CODES,
+  STEP_NAMES,
+  SUBJECT_STATES,
+} from "../src/index.js";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -24,7 +34,16 @@ describe("contract version", () => {
 
 describe("contract enumerations", () => {
   it("Given the code lists, When read, Then they have no duplicates", () => {
-    for (const list of [PANEL_EVENT_KINDS, PANEL_ERROR_CODES, ASK_REFUSAL_CODES]) {
+    for (const list of [
+      PANEL_EVENT_KINDS,
+      PANEL_ERROR_CODES,
+      ASK_REFUSAL_CODES,
+      CHANGE_OPS,
+      STEP_NAMES,
+      RULE_CODES,
+      SUBJECT_STATES,
+      PANEL_GROUP_COLORS,
+    ]) {
       expect(new Set(list).size).toBe(list.length);
     }
   });

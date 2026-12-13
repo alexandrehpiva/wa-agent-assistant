@@ -191,7 +191,8 @@ export interface SubjectRepository {
   touch(id: string, at: number): Promise<Subject>;
 }
 
-export type NewEvent = Omit<PanelEvent, "id" | "createdAt">;
+/** An event to insert. `movedFrom` is null until an organization step moves it, so the caller never sets it. */
+export type NewEvent = Omit<PanelEvent, "id" | "createdAt" | "movedFrom">;
 
 export interface EventQuery {
   /** `null` = events without a subject; left out = events of every subject (e.g. all open pending items). */

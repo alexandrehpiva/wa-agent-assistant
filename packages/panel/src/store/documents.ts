@@ -3,12 +3,25 @@
  * types carry them as `id`.
  */
 import { ObjectId } from "mongodb";
-import type { Outgoing, PanelEvent, Subject, View } from "../contracts/domain.js";
+import {
+  EVENT_DEFAULTS,
+  type Outgoing,
+  type PanelEvent,
+  SUBJECT_DEFAULTS,
+  type Subject,
+  type View,
+} from "../contracts/domain.js";
 
 export type DocumentOf<T extends { id: string }> = Omit<T, "id"> & { _id: string };
 
-export type SubjectDocument = DocumentOf<Subject>;
-export type EventDocument = DocumentOf<PanelEvent>;
+/**
+ * A stored document may predate a field of the contract (the organization fields of panel v2), so those fields are
+ * optional here and `subjectFromDocument` / `eventFromDocument` give them their defaults on read. No migration runs.
+ */
+type WithOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+export type SubjectDocument = WithOptional<DocumentOf<Subject>, keyof typeof SUBJECT_DEFAULTS>;
+export type EventDocument = WithOptional<DocumentOf<PanelEvent>, keyof typeof EVENT_DEFAULTS>;
 export type ViewDocument = DocumentOf<View>;
 export type OutgoingDocument = DocumentOf<Outgoing>;
 
@@ -27,6 +40,18 @@ export function newId(): string {
 export function fromDocument<T extends { id: string }>(document: DocumentOf<T>): T {
   const { _id, ...rest } = document;
   return { id: _id, ...rest } as unknown as T;
+}
+
+/** A subject as the contract defines it, with the defaults of a subject stored before the organization fields. */
+export function subjectFromDocument(document: SubjectDocument): Subject {
+  const { _id, ...rest } = document;
+  return { id: _id, ...SUBJECT_DEFAULTS, ...rest };
+}
+
+/** An event as the contract defines it, with the defaults of an event stored before `movedFrom`. */
+export function eventFromDocument(document: EventDocument): PanelEvent {
+  const { _id, ...rest } = document;
+  return { id: _id, ...EVENT_DEFAULTS, ...rest };
 }
 
 export function toDocument<T extends { id: string }>(value: T): DocumentOf<T> {
