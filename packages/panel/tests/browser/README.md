@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions` (default: all).                                                                                                                   |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending` (default: all).                                                                                                        |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -46,6 +46,12 @@ and keeps the isolated panel up until Ctrl+C.
    changed, reject, decided tab); Settings (usage, change a panel setting, a loosening change that opens the
    authenticator card, give up without typing any code, history, back). Each effect is read from the server, not only
    from the screen.
+
+4. `pending` (Pixel 7, by touch): in the message box, the Pendência button lists the open items of the subject open
+   (and of every subject, grouped, when none is open); a tap makes a chip; typing `#` opens the same list on the field
+   and a tap chooses; sending hands the assistant a labelled block with the item, stores the reference and the item
+   shows "Ligada a 1 mensagem sua". The open list and the chips are swept like every other state (44 px, contrast,
+   fit).
 
 The last lines print how many targets and text blocks the sweeps looked at, so a sweep that sees nothing cannot pass
 unnoticed.

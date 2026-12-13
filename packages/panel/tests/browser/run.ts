@@ -622,6 +622,104 @@ async function actions(view: View, world: BrowserWorld): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Referencing pending items in the message box (phone, by touch)
+// ---------------------------------------------------------------------------------------------------------------
+
+async function pendingReferences(view: View, world: BrowserWorld): Promise<void> {
+  const { page } = view;
+  const composer = t.composer;
+  const subjectUrl = (id: string) => `${world.origin}/#/assunto/${id}`;
+  const field = page.getByRole("textbox", { name: composer.labelSubject("Reforma da cozinha") });
+  const lastAsked = () => world.server.daemon.asked.at(-1) ?? "";
+
+  await scenario(
+    "pending reference: the button lists the subject's open items and a tap makes a chip",
+    view,
+    async () => {
+      await page.goto(subjectUrl(world.ids.cozinha));
+      await field.waitFor();
+      await press(view, page.getByRole("button", { name: composer.pendingButton, exact: true }));
+      const list = page.getByRole("listbox", { name: composer.pendingListLabel });
+      await list.waitFor();
+      must(
+        (await list.getByRole("option").count()) === 1,
+        "the list should offer only this subject's open item",
+      );
+      await audit(view, "pending-picker-open");
+      await press(view, list.getByRole("option", { name: "Escolher o piso da cozinha" }));
+      await page.getByRole("list", { name: composer.pendingChipsLabel }).waitFor();
+      await audit(view, "pending-chip");
+    },
+  );
+
+  await scenario(
+    "pending reference: the message goes with the item and the item shows the link",
+    view,
+    async () => {
+      await page.goto(subjectUrl(world.ids.cozinha));
+      await field.waitFor();
+      await press(view, page.getByRole("button", { name: composer.pendingButton, exact: true }));
+      await press(view, page.getByRole("option", { name: "Escolher o piso da cozinha" }));
+      await field.fill("Decida isto hoje");
+      const before = world.server.daemon.asked.length;
+      await press(view, page.getByRole("button", { name: composer.send, exact: true }));
+      await page.getByText(composer.accepted).waitFor();
+      must(world.server.daemon.asked.length === before + 1, "the assistant was not asked exactly once");
+      must(
+        lastAsked().includes('"Escolher o piso da cozinha"'),
+        "the block with the item is not in the text sent",
+      );
+      const stored = (await world.server.repos.outgoing.list(1))[0];
+      must(stored?.pendingRefs.length === 1, "the stored message has no reference");
+      await page.getByText(t.pending.linked(1)).first().waitFor();
+      await audit(view, "pending-linked");
+    },
+  );
+
+  await scenario(
+    "pending reference: typing # opens the list on the field and a tap chooses",
+    view,
+    async () => {
+      await page.goto(subjectUrl(world.ids.cozinha));
+      await field.waitFor();
+      await field.tap();
+      await page.keyboard.type("Veja #pis");
+      const list = page.getByRole("listbox", { name: composer.pendingListLabel });
+      await list.waitFor();
+      must(
+        (await field.getAttribute("aria-controls")) === (await list.getAttribute("id")),
+        "the field does not point at the list",
+      );
+      await audit(view, "pending-hash-open");
+      await press(view, list.getByRole("option", { name: "Escolher o piso da cozinha" }));
+      await page.getByRole("list", { name: composer.pendingChipsLabel }).waitFor();
+      must(
+        (await field.inputValue()) === "Veja ",
+        `the #word was not taken out: "${await field.inputValue()}"`,
+      );
+    },
+  );
+
+  await scenario(
+    "pending reference: with no subject the list groups every subject's items",
+    view,
+    async () => {
+      await page.goto(`${world.origin}/#/sem-assunto`);
+      await page.getByRole("textbox", { name: composer.labelGeneral, exact: true }).waitFor();
+      await press(view, page.getByRole("button", { name: composer.pendingButton, exact: true }));
+      const list = page.getByRole("listbox", { name: composer.pendingListLabel });
+      await list.waitFor();
+      must(
+        (await list.getByRole("option").count()) >= 3,
+        "the list should offer the items of several subjects",
+      );
+      must((await page.getByText(composer.pendingNoSubject).count()) > 0, "the unplaced item has no heading");
+      await audit(view, "pending-picker-all-subjects");
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Reduced motion
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -774,6 +872,10 @@ async function main(): Promise<void> {
     if (phase("actions")) {
       await goHome(phone);
       await actions(phone, world);
+    }
+    if (phase("pending")) {
+      await goHome(phone);
+      await pendingReferences(phone, world);
     }
   } finally {
     for (const context of contexts) await context.close().catch(() => undefined);

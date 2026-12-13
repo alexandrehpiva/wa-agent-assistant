@@ -43,6 +43,7 @@ export function smallTargets(page: Page): Promise<{ small: SmallTarget[]; measur
       "summary",
       "[role=button]",
       "[role=menuitem]",
+      "[role=option]",
       "[role=tab]",
       "[role=checkbox]",
       "[role=switch]",
@@ -146,7 +147,9 @@ export function windowsFit(page: Page): Promise<FitProblem[]> {
     const problems: { what: string; detail: string }[] = [];
     const width = window.visualViewport?.width ?? window.innerWidth;
     const height = window.visualViewport?.height ?? window.innerHeight;
-    for (const element of Array.from(document.querySelectorAll(".dialog, .menu, .auth-card, .toast"))) {
+    for (const element of Array.from(
+      document.querySelectorAll(".dialog, .menu, .auth-card, .toast, .pending-pop"),
+    )) {
       const style = getComputedStyle(element);
       if (style.display === "none" || style.visibility === "hidden") continue;
       const box = element.getBoundingClientRect();
