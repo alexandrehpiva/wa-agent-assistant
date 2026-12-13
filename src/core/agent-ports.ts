@@ -993,6 +993,11 @@ export interface RunRecord {
   failure: ClaudeRunResult["failure"] | null;
   tainted: boolean;
   delegatedSessionId: string | null;
+  /**
+   * Panel write or control tools the turn called (duty measurement, ADR 0007). Written when the run ends; absent on a
+   * record that was not read from the store, and 0 on a run that has not ended or called none.
+   */
+  panelWriteCalls?: number;
 }
 
 /** A tool called in an own-chat run (only name, outcome and duration; never an argument or text). */
@@ -1089,6 +1094,13 @@ export interface AssistantApi {
     replyMode?: "self_chat" | "capture";
   }): Promise<SimulateResult>;
   agentRuns(input?: { limit?: number }): Promise<RunRecord[]>;
+  /**
+   * The turns that ended in `[since, until)` with no text: id, moment, channel and the number of panel write or
+   * control tools called (duty measurement, ADR 0007). `cli` actor only.
+   */
+  agentTurnStats(input: { since: number; until: number }): Promise<{
+    turns: { turnId: string; at: number; channel: string; panelWriteCalls: number }[];
+  }>;
   /** Trace of the runs (newest first); with `runId` (or `last`) returns only that one. */
   agentTraces(input?: { sinceMs?: number; limit?: number; runId?: string }): Promise<RunTrace[]>;
   agentApprovals(input?: { limit?: number }): Promise<ApprovalRecord[]>;

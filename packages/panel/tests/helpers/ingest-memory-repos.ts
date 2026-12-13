@@ -2,6 +2,7 @@
  * In-memory implementations of the repository ports, faithful to their documented behaviour: ordering,
  * idempotent insert by WhatsApp message id, `touch` recomputing the open pending count, sessions merged by code.
  */
+import type { ClassifierCorrection } from "@wa-agent/contracts";
 import {
   EVENT_DEFAULTS,
   type PanelEvent,
@@ -16,6 +17,7 @@ import type {
   EventRepository,
   IngestState,
   IngestStateRepository,
+  NewClassifierCorrection,
   NewEvent,
   NewSubject,
   Repositories,
@@ -27,6 +29,8 @@ export interface MemoryRepos extends Repositories {
   allSubjects(): Subject[];
   /** Every event, in insertion order. */
   allEvents(): PanelEvent[];
+  /** Every correction the classifier recorded, in order. */
+  allCorrections(): ClassifierCorrection[];
   /** Number of calls to `events.insert`, including idempotent repeats. */
   insertCalls(): number;
 }
@@ -210,6 +214,8 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
     },
   };
 
+  const corrections: { correction: NewClassifierCorrection; at: number }[] = [];
+
   return {
     subjects: subjectRepo,
     events: eventRepo,
@@ -256,6 +262,17 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
         throw new Error("settings are not used by the ingestion tests");
       },
     },
+    corrections: {
+      async record(items, at) {
+        for (const correction of items) corrections.push({ correction, at });
+      },
+      async list({ since, until }) {
+        return corrections
+          .filter(({ correction }) => correction.turnWindow.to >= since && correction.turnWindow.from < until)
+          .map(({ correction, at }) => ({ ...correction, at }));
+      },
+    },
+    allCorrections: () => corrections.map(({ correction, at }) => ({ ...correction, at })),
     allSubjects: () => [...subjects.values()],
     allEvents: () => [...events.values()],
     insertCalls: () => insertCalls,

@@ -479,6 +479,7 @@ describe("agentModule routes", () => {
       "agentSimulate",
       "agentStatus",
       "agentTraces",
+      "agentTurnStats",
     ]);
     for (const name of names) expect(agentModule.rpcRoutes[name]?.actors.length).toBeGreaterThan(0);
     for (const name of [
@@ -489,6 +490,7 @@ describe("agentModule routes", () => {
       "agentRuns",
       "agentTraces",
       "agentApprovals",
+      "agentTurnStats",
     ]) {
       expect(agentModule.rpcRoutes[name]?.actors, name).toEqual(["cli"]);
     }

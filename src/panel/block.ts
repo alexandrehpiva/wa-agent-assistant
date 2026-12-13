@@ -4,9 +4,15 @@
  * message. It lists the open subjects (most recent activity first) and the open pending items, with the ids the
  * model needs for `wa_panel_resolve` and `wa_panel_post`, and tells the model it may update the panel.
  *
- * The panel is an optional add-on: when it is absent, invalid, down or slower than the short deadline the block is
- * simply left out (nothing is shown to the owner, the turn is not held up beyond the deadline) and only metadata is
- * logged. The answer is cached for a few seconds so coalesced turns do not hit the panel every time.
+ * The panel is an optional add-on. When it is not set up (no valid connection file) the block is left out. When it is
+ * set up but down, slower than the short deadline or answering something unexpected, the block becomes ONE line
+ * (`panel.duty.unavailable`) instead of disappearing, so the duty to record what changes survives an outage (ADR 0007);
+ * the turn is never held up beyond the deadline and only metadata is logged. The answer is cached for a few seconds so
+ * coalesced turns do not hit the panel every time.
+ *
+ * Besides the subjects (each with its folder) and the pending items, the block lists up to five of the latest
+ * organization changes the OWNER made in the last 24 hours: operation and ids, never text. The folders and the changes
+ * are optional reads: a panel that does not have them yet (no `/api/groups`, no `/api/changes`) just leaves them out.
  *
  * Trust: text the owner wrote is plain; anything else (classifier summaries of other people's messages, text from
  * other sessions) is neutralized, stripped of angle brackets, cut short and marked as unverified. Which text is
@@ -18,8 +24,10 @@
 
 import {
   PanelActor,
+  type PanelChangeView,
   type PanelEvent,
   PanelEventFilter,
+  type PanelGroup,
   type PanelSubject,
   PanelSubjectState,
 } from "@wa-agent/contracts";
@@ -36,6 +44,15 @@ const MAX_PENDINGS = 12;
 const FETCH_SUBJECTS = 50;
 const FETCH_PENDINGS = 100;
 const TITLE_CHARS = 80;
+const FOLDER_CHARS = 40;
+const ID_CHARS = 60;
+/** Organization changes of the owner shown in the block, and how many are read to count what was left out. */
+const MAX_OWNER_CHANGES = 5;
+const FETCH_CHANGES = 50;
+const RELATED_IDS_SHOWN = 4;
+const OWNER_CHANGES_WINDOW_MS = 24 * 60 * 60_000;
+/** `actor` of the changes the owner made on the screen (the organization actors of the contract). */
+const OWNER_ACTOR = "owner";
 
 const OPEN_TAG = "<subjects_panel>";
 const CLOSE_TAG = "</subjects_panel>";
@@ -92,14 +109,16 @@ function ago(at: number, now: number): string {
 
 const mark = (unverified: boolean): string => (unverified ? t("panel.block.unverifiedMark") : "");
 
-function subjectEntry(subject: PanelSubject, now: number): Entry {
+function subjectEntry(subject: PanelSubject, now: number, folders: ReadonlyMap<string, string>): Entry {
   const unverified = subject.createdBy !== PanelActor.Owner;
+  const folderName = subject.groupId === null ? undefined : folders.get(subject.groupId);
   return {
     unverified,
     text: t("panel.block.subjectLine", {
       id: subject.id,
       title: oneLine(subject.title, TITLE_CHARS),
       mark: mark(unverified),
+      folder: folderName === undefined ? "" : t("panel.block.folderPart", { name: folderName }),
       pending: tn("panel.block.pendingCount", subject.openPendingCount),
       when: ago(subject.lastActivityAt, now),
     }),
@@ -124,16 +143,53 @@ function pendingEntry(event: PanelEvent, subjects: ReadonlyMap<string, PanelSubj
   };
 }
 
+/** One organization change of the owner: the operation, the target and the related ids. No text of any kind. */
+function ownerChangeEntry(change: PanelChangeView, now: number): string {
+  const related = [...change.subjectIds, ...change.groupIds].filter((id) => id !== change.target.id);
+  return t("panel.block.ownerChangeLine", {
+    op: oneLine(change.op, ID_CHARS),
+    target: oneLine(`${change.target.kind} ${change.target.id}`, ID_CHARS),
+    related:
+      related.length === 0
+        ? ""
+        : t("panel.block.ownerChangeRelated", {
+            ids: related
+              .slice(0, RELATED_IDS_SHOWN)
+              .map((id) => oneLine(id, ID_CHARS))
+              .join(", "),
+          }),
+    when: ago(change.at, now),
+  });
+}
+
+/** What the block adds to the subjects and pending items. Both are optional reads (see the header). */
+export interface PanelBlockExtras {
+  groups?: readonly PanelGroup[];
+  /** Organization changes of any actor; the block keeps the owner's of the last 24 hours. */
+  changes?: readonly PanelChangeView[];
+}
+
+/** The one line that replaces the block while the panel does not answer. */
+export function buildUnavailableBlock(): PanelBlockResult {
+  return { text: [OPEN_TAG, t("panel.duty.unavailable"), CLOSE_TAG].join("\n") };
+}
+
 /** Pure rendering: the lists are already ordered; whatever does not fit is counted in an "and N more" line. */
 export function buildPanelBlock(
   subjects: readonly PanelSubject[],
   pendingEvents: readonly PanelEvent[],
   now: number,
+  extras: PanelBlockExtras = {},
 ): PanelBlockResult {
   const byId = new Map(subjects.map((s) => [s.id, s]));
+  const folders = new Map((extras.groups ?? []).map((g) => [g.id, oneLine(g.title, FOLDER_CHARS)]));
+  const ownerChanges = (extras.changes ?? [])
+    .filter((c) => c.actor === OWNER_ACTOR && c.at >= now - OWNER_CHANGES_WINDOW_MS && c.at <= now)
+    .sort((a, b) => b.at - a.at)
+    .map((c) => ownerChangeEntry(c, now));
   const subjectEntries = [...subjects]
     .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
-    .map((s) => subjectEntry(s, now));
+    .map((s) => subjectEntry(s, now, folders));
   const pendingEntries = [...pendingEvents]
     .sort((a, b) => b.at - a.at)
     .map((e) => pendingEntry(e, byId))
@@ -141,10 +197,12 @@ export function buildPanelBlock(
 
   const shownSubjects = subjectEntries.slice(0, MAX_SUBJECTS);
   const shownPendings = pendingEntries.slice(0, MAX_PENDINGS);
+  const shownChanges = ownerChanges.slice(0, MAX_OWNER_CHANGES);
   const render = (): string => {
     const lines = [OPEN_TAG, t("panel.block.header"), t("panel.block.updateHint")];
     const cutSubjects = subjectEntries.length - shownSubjects.length;
     const cutPendings = pendingEntries.length - shownPendings.length;
+    const cutChanges = ownerChanges.length - shownChanges.length;
     if (shownSubjects.length === 0 && shownPendings.length === 0 && cutSubjects + cutPendings === 0) {
       lines.push(t("panel.block.noneLine"));
     }
@@ -156,16 +214,22 @@ export function buildPanelBlock(
       lines.push(t("panel.block.pendingsHeading"), ...shownPendings.map((e) => e.text));
       if (cutPendings > 0) lines.push(t("panel.block.morePendings", { count: cutPendings }));
     }
+    if (shownChanges.length > 0 || cutChanges > 0) {
+      lines.push(t("panel.block.ownerChangesHeading"), ...shownChanges);
+      if (cutChanges > 0) lines.push(t("panel.block.moreOwnerChanges", { count: cutChanges }));
+    }
     lines.push(CLOSE_TAG);
     return lines.join("\n");
   };
 
-  // Budget: drop from the tail of the longer list until it fits; the dropped ones are counted, never silent.
+  // Budget: drop from the tail of the longest list until it fits (ties: subjects, then pending items, then the
+  // owner's changes); the dropped ones are counted, never silent.
   let text = render();
   while (text.length > PANEL_BLOCK_TOTAL_CHARS) {
-    if (shownSubjects.length === 0 && shownPendings.length === 0) break;
-    if (shownSubjects.length >= shownPendings.length) shownSubjects.pop();
-    else shownPendings.pop();
+    const lists = [shownSubjects, shownPendings, shownChanges];
+    const longest = lists.reduce((best, list) => (list.length > best.length ? list : best));
+    if (longest.length === 0) break;
+    longest.pop();
     text = render();
   }
   return { text };
@@ -174,6 +238,8 @@ export function buildPanelBlock(
 interface PanelSnapshot {
   subjects: PanelSubject[];
   events: PanelEvent[];
+  groups: PanelGroup[];
+  changes: PanelChangeView[];
 }
 
 interface CacheSlot {
@@ -184,9 +250,10 @@ interface CacheSlot {
 }
 
 /**
- * The daemon-side source of the block. Returns `null` (no block) whenever the panel cannot answer in time. Calls made
- * while a fetch is running share it; the panel's answer, or its silence, is reused for `cacheMs`. The text is rendered
- * on every call from the cached records, so ages and language are always current.
+ * The daemon-side source of the block. Returns `null` (no block) when the panel is not set up, and the one-line
+ * unavailable block when it is set up but cannot answer in time. Calls made while a fetch is running share it; the
+ * panel's answer, or its silence, is reused for `cacheMs`. The text is rendered on every call from the cached records,
+ * so ages and language are always current.
  */
 export function createPanelBlockSource(
   options: PanelBlockOptions = {},
@@ -205,11 +272,21 @@ export function createPanelBlockSource(
     const startedAt = Date.now();
     const client = new PanelClient(endpoint, timeoutMs, AbortSignal.timeout(timeoutMs));
     try {
-      const [subjects, events] = await Promise.all([
+      // The folders and the owner's changes are optional: an older panel has neither route, and a failure here must
+      // not take the subjects and pending items down with it.
+      const [subjects, events, groups, changes] = await Promise.all([
         client.listSubjects({ state: PanelSubjectState.Open, limit: FETCH_SUBJECTS }),
         client.listEvents({ filter: PanelEventFilter.PendingOpen, limit: FETCH_PENDINGS }),
+        client.listGroups().catch((): PanelGroup[] => []),
+        client
+          .listChanges({
+            actor: OWNER_ACTOR,
+            since: Date.now() - OWNER_CHANGES_WINDOW_MS,
+            limit: FETCH_CHANGES,
+          })
+          .catch((): PanelChangeView[] => []),
       ]);
-      return { subjects, events };
+      return { subjects, events, groups, changes };
     } catch {
       return omit(OmitReason.Unreachable, startedAt);
     }
@@ -238,6 +315,11 @@ export function createPanelBlockSource(
       }
       snapshot = await inFlight.promise;
     }
-    return snapshot ? buildPanelBlock(snapshot.subjects, snapshot.events, now) : null;
+    return snapshot
+      ? buildPanelBlock(snapshot.subjects, snapshot.events, now, {
+          groups: snapshot.groups,
+          changes: snapshot.changes,
+        })
+      : buildUnavailableBlock();
   };
 }

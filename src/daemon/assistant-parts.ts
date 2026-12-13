@@ -80,6 +80,7 @@ import {
 import { scrubEnv } from "../agent/runner/launch-profile.js";
 import type { AssistantParts, PartsContext } from "../agent/runtime.js";
 import type { AgentStoreEx } from "../agent/store/agent-store.js";
+import { panelWriteCallsMigration } from "../agent/store/migrations.js";
 import { bindAudioPipeline, createTranscriber, FfmpegConverter } from "../audio/index.js";
 import { AudioPipeline } from "../audio/pipeline.js";
 import {
@@ -748,6 +749,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       groupAssistantMigration,
       watchTeamsMigration,
       watchTeamsReplyMigration,
+      // The duty measurement column of `agent_runs` (ADR 0007).
+      panelWriteCallsMigration,
     ],
     createDiary: (ctx) => diaryFor(ctx.store.db),
     afterStart: async () => {

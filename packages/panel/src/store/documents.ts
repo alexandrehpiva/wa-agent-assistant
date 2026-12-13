@@ -39,6 +39,7 @@ export const COLLECTIONS = {
   ingestState: "ingest_state",
   settings: "settings",
   settingsChanges: "settings_changes",
+  classifierCorrections: "classifier_corrections",
 } as const;
 
 export function newId(): string {

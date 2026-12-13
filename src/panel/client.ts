@@ -7,13 +7,17 @@
 import {
   eventResponseSchema,
   eventsResponseSchema,
+  type PanelChangeView,
   PanelErrorCode,
   type PanelEvent,
   type PanelEventFilter,
+  type PanelGroup,
   type PanelSubject,
   type PanelSubjectState,
   type PanelView,
+  panelChangesResponseSchema,
   panelErrorSchema,
+  panelGroupsResponseSchema,
   panelHealthSchema,
   subjectResponseSchema,
   subjectsResponseSchema,
@@ -83,6 +87,16 @@ export class PanelClient {
     before?: number;
   }): Promise<PanelEvent[]> {
     return (await this.call("GET", "/api/events", eventsResponseSchema, { query })).events;
+  }
+
+  /** The folders, for the panel block. Reads `GET /api/groups`. */
+  async listGroups(): Promise<PanelGroup[]> {
+    return (await this.call("GET", "/api/groups", panelGroupsResponseSchema)).groups;
+  }
+
+  /** Organization changes by one actor since a moment, newest first. Reads `GET /api/changes`. */
+  async listChanges(query: { actor: string; since: number; limit: number }): Promise<PanelChangeView[]> {
+    return (await this.call("GET", "/api/changes", panelChangesResponseSchema, { query })).changes;
   }
 
   async postEvent(body: NewEventBody): Promise<PanelEvent> {

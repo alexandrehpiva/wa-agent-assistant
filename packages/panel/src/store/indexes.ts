@@ -23,5 +23,6 @@ export async function ensureIndexes(collections: Collections): Promise<void> {
     collections.changes.createIndex({ actor: 1, at: -1 }),
     collections.settingsChanges.createIndex({ at: -1 }),
     collections.settingsChanges.createIndex({ scope: 1, at: -1 }),
+    collections.classifierCorrections.createIndex({ "turnWindow.to": 1 }),
   ]);
 }

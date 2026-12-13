@@ -1,11 +1,13 @@
 /** `DaemonPort` over the assistant daemon's unix socket (HTTP RPC, actor `cli`). Reads no file of the assistant. */
 
 import type { AssistantConfigProposeInput } from "@wa-agent/contracts";
+import { agentTurnStatsOutputSchema } from "@wa-agent/contracts";
 import type { SelfChatMessage } from "../contracts/domain.js";
 import type {
   AskResult,
   AssistantConfigSnapshot,
   AssistantTopicHint,
+  AssistantTurnStat,
   DaemonPort,
   DaemonStatus,
 } from "../contracts/ports.js";
@@ -232,5 +234,11 @@ export class SocketDaemonClient implements DaemonPort {
 
   async accountUsage() {
     return parseWire(accountUsageSchema, await this.call("accountUsage", {}), "accountUsage");
+  }
+
+  async agentTurnStats(input: { since: number; until: number }): Promise<AssistantTurnStat[]> {
+    // No text comes back: ids, moments and counts. A missing route (older assistant) rejects and the caller degrades.
+    return parseWire(agentTurnStatsOutputSchema, await this.call("agentTurnStats", input), "agentTurnStats")
+      .turns;
   }
 }

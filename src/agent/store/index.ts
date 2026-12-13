@@ -26,5 +26,7 @@ export {
   BATCH1_COLUMNS,
   buildAgentMigrations,
   ensureBackendStateTables,
+  ensurePanelWriteCallsColumn,
   type ModuleMigration,
+  panelWriteCallsMigration,
 } from "./migrations.js";

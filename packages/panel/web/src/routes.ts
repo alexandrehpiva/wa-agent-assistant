@@ -7,16 +7,19 @@ export type Route =
   | { kind: "home" }
   | { kind: "none" }
   | { kind: "subject"; id: string; from?: string }
+  | { kind: "health" }
   | SettingsRoute;
 
 const SUBJECT_PREFIX = "#/assunto/";
 const FROM_PARAM = "de";
 const UNPLACED_HASH = "#/sem-assunto";
+const HEALTH_HASH = "#/saude";
 
 export const subjectHref = (id: string, from?: string) =>
   `${SUBJECT_PREFIX}${encodeURIComponent(id)}${from ? `?${FROM_PARAM}=${encodeURIComponent(from)}` : ""}`;
 export const UNPLACED_HREF = UNPLACED_HASH;
 export const HOME_HREF = "#/";
+export const HEALTH_HREF = HEALTH_HASH;
 
 const SETTINGS_PREFIX = "#/configuracoes";
 export const SETTINGS_HREF = SETTINGS_PREFIX;
@@ -28,6 +31,7 @@ export function parseRoute(hash: string): Route {
     return { kind: "settings", section: decodeURIComponent(hash.slice(SETTINGS_PREFIX.length + 1)) };
   }
   if (hash === UNPLACED_HASH) return { kind: "none" };
+  if (hash === HEALTH_HASH) return { kind: "health" };
   if (hash.startsWith(SUBJECT_PREFIX) && hash.length > SUBJECT_PREFIX.length) {
     const rest = hash.slice(SUBJECT_PREFIX.length);
     const queryAt = rest.indexOf("?");

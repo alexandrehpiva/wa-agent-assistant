@@ -10,6 +10,7 @@
  * | Method | Path                                | Auth          | Body / query                                   | Response                         |
  * |--------|-------------------------------------|---------------|------------------------------------------------|----------------------------------|
  * | GET    | /api/health                         | none          |                                                | HealthResponse                   |
+ * | GET    | /api/health/duty                    | owner         | ?weeks= (1..26, default 4)                     | DutyResponse                     |
  * | GET    | /auth?token=                        | none          | owner token                                    | sets cookie, 303 to /            |
  * | GET    | /api/subjects                       | owner, agent  | ?state=open|closed&limit=                      | { subjects: Subject[] }          |
  * | GET    | /api/subjects/:id                   | owner, agent  |                                                | { subject: Subject }             |
@@ -32,6 +33,8 @@
 export type {
   ApiError,
   AskResponse,
+  DutyResponse,
+  DutyWeek,
   HealthResponse,
   MessageView,
   PanelErrorCode as ApiErrorCode,

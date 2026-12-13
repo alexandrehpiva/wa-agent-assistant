@@ -5,6 +5,7 @@ export const NO_SUBJECT_SCOPE = "none";
 
 export const queryKeys = {
   health: "health",
+  duty: (weeks: number) => `duty:${weeks}`,
   subjects: (state: "open" | "closed") => `subjects:${state}`,
   subject: (id: string) => `subject:${id}`,
   events: (scope: string, variant: EventFilter | "count") => `events:${scope}:${variant}`,

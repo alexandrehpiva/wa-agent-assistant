@@ -702,6 +702,7 @@ class AgentRuntime implements AssistantRuntime {
         return { ran: report.ran, skipped: report.skipped.length };
       },
       agentRuns: async (input): Promise<RunRecord[]> => store.runs.list(input?.limit ?? DEFAULT_LIST_LIMIT),
+      agentTurnStats: async (input) => ({ turns: store.runs.turnStatsBetween(input.since, input.until) }),
       // Trace per run (tools, duration, reply sent), with no message content.
       agentTraces: async (input): Promise<RunTrace[]> => {
         const limit = input?.limit ?? DEFAULT_LIST_LIMIT;

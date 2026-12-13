@@ -254,6 +254,24 @@ function backendStateTablesComplete(db: SqlDatabase): boolean {
   return row.n === BACKEND_STATE_OBJECTS.length;
 }
 
+/**
+ * Adds `agent_runs.panel_write_calls` (the number of panel write or control tools the turn called, for the duty
+ * measurement of ADR 0007). Idempotent: it runs as a migration at the end of `laterMigrations` (the numbered step an
+ * existing database goes through, inside the transaction of `runMigrations`, so a failure leaves nothing half done) and
+ * on every open, so a database opened without that list (tests) has the column too. Existing rows read 0.
+ */
+export function ensurePanelWriteCallsColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "agent_runs")) return;
+  if (columnNames(db, "agent_runs").has("panel_write_calls")) return;
+  db.exec("ALTER TABLE agent_runs ADD COLUMN panel_write_calls INTEGER NOT NULL DEFAULT 0");
+}
+
+/** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
+export const panelWriteCallsMigration: ModuleMigration = {
+  name: "panel-write-calls",
+  up: ensurePanelWriteCallsColumn,
+};
+
 /** A step contributed by a module (memory, sessions): same shape as `MemoryMigration`. */
 export interface ModuleMigration {
   name: string;

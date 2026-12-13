@@ -40,6 +40,32 @@ export const t = {
     regionLabel: "Estado do painel",
   },
 
+  // Saúde do painel: como o assistente cuida dele (medição do dever de manter o painel em dia).
+  duty: {
+    linkLabel: "Saúde",
+    heading: "Como o assistente cuida do painel",
+    intro:
+      "Por semana: quantos turnos o assistente teve, em quantos ele mesmo registrou algo no painel e quantas correções o organizador automático precisou fazer depois, em coisas que o assistente poderia ter feito na hora.",
+    weekOf: (day: string) => `Semana de ${day}`,
+    turns: "Turnos do assistente",
+    withPanelWrite: "Turnos com registro no painel",
+    withChange: "Turnos que mudaram algo",
+    corrections: "Correções do organizador",
+    rate: "Taxa de correção",
+    rateNone: "Sem mudanças para medir",
+    rateValue: (percent: number) => `${percent}%`,
+    onTarget: "Dentro da meta",
+    aboveTarget: "Acima da meta",
+    noTurns: "Sem turnos do assistente nesta semana.",
+    target:
+      "Meta indicativa: correções em menos de 10% dos turnos que mudaram algo. Serve só para acompanhar e não bloqueia nada.",
+    showMore: (weeks: number) => `Ver ${weeks} semanas`,
+    showLess: (weeks: number) => `Ver só ${weeks} semanas`,
+    loading: "Carregando a medição",
+    loadError: "Não foi possível carregar a medição.",
+    regionLabel: "Medição por semana",
+  },
+
   sessionExpired: {
     title: "Sessão expirada",
     body: "Abra o painel de novo pelo terminal para entrar outra vez:",

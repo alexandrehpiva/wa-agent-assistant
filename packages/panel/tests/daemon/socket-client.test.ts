@@ -378,3 +378,32 @@ describe("SocketDaemonClient: asking the assistant", () => {
     expect(result.reason).toBe("The assistant did not accept the request.");
   });
 });
+
+describe("SocketDaemonClient: turn statistics of the assistant", () => {
+  it("sends the interval, and returns the turns with no text", async () => {
+    // Given a daemon that answers the duty measurement route
+    const turns = [{ turnId: "r1", at: 2000, channel: "phone", panelWriteCalls: 2 }];
+    const server = await daemonWith({ agentTurnStats: () => ok({ turns }) });
+    // When the client asks for an interval
+    const answer = await new SocketDaemonClient({ socketPath: server.socketPath }).agentTurnStats({
+      since: 1000,
+      until: 3000,
+    });
+    // Then the interval went out as the input and the turns came back as they are
+    expect(server.requests[0]?.body).toEqual({ input: { since: 1000, until: 3000 } });
+    expect(answer).toEqual(turns);
+  });
+
+  it("rejects when the assistant has no such route, or answers a different shape, so the caller can degrade", async () => {
+    // Given a daemon without the route and one that answers a wrong shape
+    const missing = await daemonWith({});
+    const wrong = await daemonWith({ agentTurnStats: () => ok({ turns: [{ turnId: 5 }] }) });
+    // When the client asks, then both reject
+    await expect(
+      new SocketDaemonClient({ socketPath: missing.socketPath }).agentTurnStats({ since: 0, until: 1 }),
+    ).rejects.toBeInstanceOf(Error);
+    await expect(
+      new SocketDaemonClient({ socketPath: wrong.socketPath }).agentTurnStats({ since: 0, until: 1 }),
+    ).rejects.toBeInstanceOf(DaemonRpcError);
+  });
+});

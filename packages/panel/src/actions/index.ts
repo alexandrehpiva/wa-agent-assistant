@@ -4,6 +4,7 @@ import type {
   AssistantConfigProposeOutput,
   ChangesToolInput,
   CompareResponse,
+  DutyResponse,
   GroupPatchBody,
   GroupWriteResponse,
   OrganizeStepBody,
@@ -33,6 +34,7 @@ import { type AgentEventBody, type AgentPostResult, agentPostEvent } from "./age
 import { askAssistant } from "./assistant.js";
 import { catalogFor } from "./catalog.js";
 import type { ActionContext, ActionDeps } from "./context.js";
+import { dutyReport } from "./duty.js";
 import { type EventsView, listEvents, moveEvent } from "./events.js";
 import { createGroup, type GroupCreateBody, groupsOf, patchGroup } from "./groups.js";
 import { health } from "./health.js";
@@ -67,6 +69,8 @@ export type { ViewBody, ViewUpdate } from "./views.js";
 /** The use cases the HTTP layer calls. Each write publishes its change on the bus. */
 export interface Actions {
   health(): Promise<HealthResponse>;
+  /** Weekly measurement of the assistant's panel duty (owner only; indicative, blocks nothing). */
+  duty(weeks?: number): Promise<DutyResponse>;
   listSubjects(query: SubjectsListQuery): Promise<Subject[]>;
   getSubject(id: string): Promise<Subject>;
   getSubjectDetail(id: string): Promise<SubjectDetail>;
@@ -126,6 +130,7 @@ export function createActions(deps: ActionDeps): Actions {
   };
   return {
     health: () => health(context),
+    duty: (weeks) => dutyReport(context, weeks),
     listSubjects: (query) => listSubjects(context, query),
     getSubject: (id) => getSubject(context, id),
     getSubjectDetail: (id) => getSubjectDetail(context, id),

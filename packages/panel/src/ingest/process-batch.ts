@@ -68,7 +68,13 @@ export async function classifyAndApply(
 ): Promise<BatchOutcome> {
   const input = await build(ctx, messages, signal);
   const attempt = await classifyWithRetries(ctx, input, signal);
-  const deps = { repos: ctx.repos, bus: ctx.bus, language: ctx.config.language, clock: ctx.clock };
+  const deps = {
+    repos: ctx.repos,
+    bus: ctx.bus,
+    language: ctx.config.language,
+    clock: ctx.clock,
+    warn: (message: string, fields?: Record<string, unknown>) => ctx.logger.warn(message, fields),
+  };
   if ("output" in attempt) {
     const result = await applyClassification(deps, input, attempt.output);
     ctx.logger.info("ingest batch applied", { ...result, messages: messages.length });

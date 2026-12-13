@@ -6,6 +6,7 @@ import { HOME_HREF, type Route, subjectHref } from "../routes.js";
 import { ErrorNotice, LoadingLine } from "../ui/Notice.js";
 import { Composer } from "./composer/Composer.js";
 import { TombstoneNotice, useTombstoneRedirect } from "./groups/TombstoneNotice.js";
+import { DutyHealth } from "./health/DutyHealth.js";
 import { SubjectPanel } from "./subject/SubjectPanel.js";
 import { useSubject } from "./subjects/use-subjects.js";
 
@@ -45,6 +46,14 @@ function SubjectWorkspace({ id, from }: { id: string; from: string | undefined }
 
 export function Workspace({ route }: { route: Route }) {
   if (route.kind === "settings") return null;
+  if (route.kind === "health") {
+    return (
+      <div className="workspace-scroll">
+        <BackLink />
+        <DutyHealth />
+      </div>
+    );
+  }
   if (route.kind === "subject") return <SubjectWorkspace key={route.id} id={route.id} from={route.from} />;
   return (
     <>
