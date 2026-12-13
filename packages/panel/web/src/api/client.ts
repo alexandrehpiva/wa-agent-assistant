@@ -1,5 +1,18 @@
 import { ApiRequestError, NETWORK_ERROR, UnauthorizedError } from "./errors.js";
-import type { AskResponse, HealthResponse, MessageView, PanelEvent, Subject, View } from "./types.js";
+import type {
+  AskResponse,
+  AssistantConfigConfirmOutput,
+  AssistantConfigProposeInput,
+  AssistantConfigProposeOutput,
+  HealthResponse,
+  MessageView,
+  PanelEvent,
+  SettingChangeRecord,
+  SettingsPanelPatchBody,
+  SettingsResponse,
+  Subject,
+  View,
+} from "./types.js";
 
 export type EventFilter = "all" | "pending_open" | "pending_done";
 
@@ -36,13 +49,24 @@ export interface ApiClient {
   ask(input: AskInput): Promise<AskResponse>;
   listViews(subjectId: string): Promise<View[]>;
   getView(id: string): Promise<View>;
+  getSettings(): Promise<SettingsResponse>;
+  /** Tightening applies at once; what loosens comes back as `pending`, held for the authenticator code. */
+  saveAssistantSettings(body: AssistantConfigProposeInput): Promise<AssistantConfigProposeOutput>;
+  /** The code is sent once, in this call, and is not kept by the client. */
+  confirmAssistantSettings(body: {
+    confirmationId: string;
+    code: string;
+  }): Promise<AssistantConfigConfirmOutput>;
+  cancelAssistantSettings(confirmationId: string): Promise<{ cancelled: boolean }>;
+  savePanelSettings(body: SettingsPanelPatchBody): Promise<{ applied: string[]; version: number }>;
+  settingsHistory(params: { before?: number; limit?: number }): Promise<SettingChangeRecord[]>;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const UNAUTHORIZED = 401;
 
 interface ErrorBody {
-  error?: { code?: string; message?: string };
+  error?: { code?: string; message?: string; details?: Record<string, unknown> };
 }
 
 async function readError(response: Response): Promise<ApiRequestError> {
@@ -55,7 +79,7 @@ async function readError(response: Response): Promise<ApiRequestError> {
   const message = body.error?.message ?? response.statusText;
   if (response.status === UNAUTHORIZED) return new UnauthorizedError(message);
   const code = (body.error?.code ?? "internal") as ApiRequestError["code"];
-  return new ApiRequestError(code, message, response.status);
+  return new ApiRequestError(code, message, response.status, body.error?.details);
 }
 
 /** Same-origin JSON client for the panel API (contract: src/contracts/api.ts). */
@@ -123,5 +147,18 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
       (await request<{ views: View[] }>("GET", `/api/views${query({ subjectId })}`)).views,
     getView: async (id) =>
       (await request<{ view: View }>("GET", `/api/views/${encodeURIComponent(id)}`)).view,
+    getSettings: () => request<SettingsResponse>("GET", "/api/settings"),
+    saveAssistantSettings: (body) => request("PATCH", "/api/settings/assistant", body),
+    confirmAssistantSettings: (body) => request("POST", "/api/settings/assistant/confirm", body),
+    cancelAssistantSettings: (confirmationId) =>
+      request("POST", "/api/settings/assistant/cancel", { confirmationId }),
+    savePanelSettings: (body) => request("PATCH", "/api/settings/panel", body),
+    settingsHistory: async ({ before, limit }) =>
+      (
+        await request<{ changes: SettingChangeRecord[] }>(
+          "GET",
+          `/api/settings/history${query({ before, limit })}`,
+        )
+      ).changes,
   };
 }

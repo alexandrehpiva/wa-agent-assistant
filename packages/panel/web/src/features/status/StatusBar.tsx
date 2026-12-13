@@ -5,6 +5,7 @@ import { queryKeys } from "../../data/keys.js";
 import { useQuery } from "../../data/use-query.js";
 import { t } from "../../i18n/pt-BR.js";
 import { formatRelative } from "../../i18n/time.js";
+import { SETTINGS_HREF, useRoute } from "../../routes.js";
 
 const HEALTH_POLL_MS = 30_000;
 
@@ -66,6 +67,7 @@ export function StatusBar() {
     return () => clearInterval(timer);
   }, [cache]);
 
+  const route = useRoute();
   const summary = summarize(data, error !== undefined, now);
   return (
     <header className="topbar">
@@ -80,6 +82,25 @@ export function StatusBar() {
           <span className="status-dot" aria-hidden="true" />
           {LIVE_TEXT[live]}
         </span>
+        <a
+          className="gear-link"
+          href={SETTINGS_HREF}
+          aria-label={t.settings.open}
+          title={t.settings.open}
+          aria-current={route.kind === "settings" ? "page" : undefined}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.4-2.2a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.4h-4L10.7 6a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.3 2.6h4l.3-2.6c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.6Z"
+            />
+          </svg>
+          <span className="sr-only">{t.settings.open}</span>
+        </a>
       </section>
     </header>
   );

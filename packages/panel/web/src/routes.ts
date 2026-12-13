@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-export type Route = { kind: "home" } | { kind: "none" } | { kind: "subject"; id: string };
+/** `section` is the id the screen knows (`limits`, `history`, ...); an unknown one shows nothing. */
+export type SettingsRoute = { kind: "settings"; section: string | null };
+export type Route = { kind: "home" } | { kind: "none" } | { kind: "subject"; id: string } | SettingsRoute;
 
 const SUBJECT_PREFIX = "#/assunto/";
 const UNPLACED_HASH = "#/sem-assunto";
@@ -9,7 +11,15 @@ export const subjectHref = (id: string) => `${SUBJECT_PREFIX}${encodeURIComponen
 export const UNPLACED_HREF = UNPLACED_HASH;
 export const HOME_HREF = "#/";
 
+const SETTINGS_PREFIX = "#/configuracoes";
+export const SETTINGS_HREF = SETTINGS_PREFIX;
+export const settingsSectionHref = (section: string) => `${SETTINGS_PREFIX}/${encodeURIComponent(section)}`;
+
 export function parseRoute(hash: string): Route {
+  if (hash === SETTINGS_PREFIX) return { kind: "settings", section: null };
+  if (hash.startsWith(`${SETTINGS_PREFIX}/`)) {
+    return { kind: "settings", section: decodeURIComponent(hash.slice(SETTINGS_PREFIX.length + 1)) };
+  }
   if (hash === UNPLACED_HASH) return { kind: "none" };
   if (hash.startsWith(SUBJECT_PREFIX) && hash.length > SUBJECT_PREFIX.length) {
     return { kind: "subject", id: decodeURIComponent(hash.slice(SUBJECT_PREFIX.length)) };

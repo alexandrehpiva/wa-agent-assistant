@@ -11,6 +11,8 @@ export const queryKeys = {
   views: (scope: string) => `views:${scope}`,
   view: (id: string) => `view:${id}`,
   message: (eventId: string) => `message:${eventId}`,
+  settings: "settings",
+  settingsHistory: "settings:history",
 } as const;
 
 const SUBJECT_LISTS = "subjects:";
