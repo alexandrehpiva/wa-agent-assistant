@@ -106,11 +106,18 @@ function panelLeaks(tree: Set<string>, panelOnly: readonly string[]): string[] {
 }
 
 function panelOnlyDependencies(): string[] {
-  const read = (path: string): { dependencies?: Record<string, string> } =>
+  const read = (
+    path: string,
+  ): { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } =>
     JSON.parse(readFileSync(join(REPO_ROOT, path), "utf8"));
-  const root = Object.keys(read("package.json").dependencies ?? {});
+  const rootManifest = read("package.json");
+  // Shared on purpose: what the assistant itself declares (the contract is a development link at the root).
+  const shared = new Set([
+    ...Object.keys(rootManifest.dependencies ?? {}),
+    ...Object.keys(rootManifest.devDependencies ?? {}),
+  ]);
   const panel = Object.keys(read("packages/panel/package.json").dependencies ?? {});
-  return panel.filter((name) => !root.includes(name));
+  return panel.filter((name) => !shared.has(name));
 }
 
 describe("default installation closure", () => {
