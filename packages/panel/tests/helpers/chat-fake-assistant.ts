@@ -149,6 +149,8 @@ export class FakeChatAssistant {
   quotaFull = false;
   /** The pinned messages, newest pin first (as the assistant lists them). */
   pins: ChatPin[] = [];
+  /** The continuity summary the fake keeps (null: none), as the daemon would. */
+  summary: { text: string; at: number; edited: boolean } | null = null;
   /** The newest page of history holds this many messages (a test makes it small to have older messages to fetch). */
   pageSize = 100;
   /** The text a voice note gets as its transcript (`message.updated`), after a short wait; `null` sends none. */
@@ -371,7 +373,7 @@ export class FakeChatAssistant {
       })),
       pendingGate: this.pendingGate,
       contextPercent: null,
-      summary: null,
+      summary: this.summary,
       resetAt: null,
     };
   }
@@ -564,6 +566,17 @@ export class FakeChatAssistant {
         return { data: this.state() };
       case CHAT_RPC.history:
         return this.runHistory(input as { before?: number; around?: string; limit?: number });
+      case CHAT_RPC.summaryGet:
+        return { data: { summary: this.summary } };
+      case CHAT_RPC.summarySet: {
+        this.summary = { text: (input as { text: string }).text, at: NOW, edited: true };
+        this.publish({ type: "summary.updated" });
+        return { data: { summary: this.summary } };
+      }
+      case CHAT_RPC.summaryClear:
+        this.summary = null;
+        this.publish({ type: "summary.updated" });
+        return { data: { summary: null } };
       case CHAT_RPC.pin:
         return this.runPin((input as { messageId: string }).messageId, true);
       case CHAT_RPC.unpin:

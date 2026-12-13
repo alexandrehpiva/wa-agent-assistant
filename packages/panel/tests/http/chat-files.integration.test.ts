@@ -331,6 +331,38 @@ describe("pins (AC-C-46 to 48)", () => {
   });
 });
 
+describe("the continuity summary (AC-C-55, 56)", () => {
+  it("Given no summary, When read, written, read and deleted, Then each answer follows the assistant", async () => {
+    const none = await server.asOwner({ method: "GET", url: "/api/chat/summary" });
+    const put = await server.asOwner({
+      method: "PUT",
+      url: "/api/chat/summary",
+      payload: { text: "Quote sent." },
+    });
+    const read = await server.asOwner({ method: "GET", url: "/api/chat/summary" });
+    const del = await server.asOwner({ method: "DELETE", url: "/api/chat/summary" });
+
+    expect(none.json()).toEqual({ summary: null });
+    expect(put.statusCode).toBe(200);
+    expect(read.json().summary).toMatchObject({ text: "Quote sent.", edited: true });
+    expect(del.json()).toEqual({ summary: null });
+    expect(fake.journal.filter((event) => event.type === "summary.updated")).toHaveLength(2);
+  });
+
+  it("Given an empty or over-long text, When saved, Then the panel refuses it before the assistant", async () => {
+    const empty = await server.asOwner({ method: "PUT", url: "/api/chat/summary", payload: { text: "" } });
+    const huge = await server.asOwner({
+      method: "PUT",
+      url: "/api/chat/summary",
+      payload: { text: "x".repeat(200_000) },
+    });
+
+    expect(empty.statusCode).toBe(400);
+    expect(huge.statusCode).toBe(400);
+    expect(fake.summary).toBeNull();
+  });
+});
+
 describe("the policy of the main app (AC-C-35)", () => {
   it("Given an API answer and a page of the app, When read, Then both carry the policy of the spec", async () => {
     const api = await server.asOwner({ method: "GET", url: "/api/chat/state" });

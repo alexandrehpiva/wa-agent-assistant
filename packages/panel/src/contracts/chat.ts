@@ -27,6 +27,8 @@ import type {
   ChatSendInput,
   ChatSendOutput,
   ChatStateOutput,
+  ChatSummaryOutput,
+  ChatSummarySetInput,
 } from "@wa-agent/contracts";
 
 /** What the panel calls on the assistant's web channel (RPC `chat*`, actor `cli`) and the stream of its events. */
@@ -43,6 +45,10 @@ export interface ChatDaemonPort {
   newConversation(): Promise<ChatNewConversationOutput>;
   pin(messageId: string): Promise<ChatPinOutput>;
   unpin(messageId: string): Promise<ChatPinOutput>;
+  /** The continuity summary of the conversation: read it, save the owner's correction, delete it. */
+  summaryGet(): Promise<ChatSummaryOutput>;
+  summarySet(input: ChatSummarySetInput): Promise<ChatSummaryOutput>;
+  summaryClear(): Promise<ChatSummaryOutput>;
   fileList(input: ChatFileListInput): Promise<ChatFileListOutput>;
   /** A link token for one file (the assistant signs it: one file, one conversation, five minutes). */
   fileLink(fileId: string): Promise<ChatFileLinkOutput>;

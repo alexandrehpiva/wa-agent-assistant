@@ -9,6 +9,7 @@ import {
   type ChatRpcMethod,
   type ChatSearchInput,
   type ChatSendInput,
+  type ChatSummarySetInput,
   chatApprovalDecideOutputSchema,
   chatCancelOutputSchema,
   chatCommandsOutputSchema,
@@ -23,6 +24,7 @@ import {
   chatSearchOutputSchema,
   chatSendOutputSchema,
   chatStateOutputSchema,
+  chatSummaryOutputSchema,
 } from "@wa-agent/contracts";
 import type { z } from "zod";
 import type {
@@ -117,6 +119,18 @@ export class SocketChatClient implements ChatDaemonPort {
 
   unpin(messageId: string) {
     return this.call(CHAT_RPC.unpin, chatPinOutputSchema, { messageId });
+  }
+
+  summaryGet() {
+    return this.call(CHAT_RPC.summaryGet, chatSummaryOutputSchema, {});
+  }
+
+  summarySet(input: ChatSummarySetInput) {
+    return this.call(CHAT_RPC.summarySet, chatSummaryOutputSchema, input);
+  }
+
+  summaryClear() {
+    return this.call(CHAT_RPC.summaryClear, chatSummaryOutputSchema, {});
   }
 
   fileList(input: ChatFileListInput) {
