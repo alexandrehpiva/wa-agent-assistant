@@ -17,6 +17,7 @@ import { MAX_ATTACHMENT_PATH_CHARS, MAX_NOTIFY_ATTACHMENTS } from "./attachments
 import { NOTIFY_CLI_EXIT, runNotifyCli } from "./cli.js";
 import { isValidNotifySource, NOTIFY_SOURCE_KIND } from "./external-source.js";
 import { NOTIFY_RPC_METHOD } from "./mcp-server.js";
+import { SECRET_LINK_KIND, type SecretLinkReply } from "./secret-link.js";
 import { type NotifyReply, type NotifyServiceHandle, notifyCallInput } from "./service.js";
 
 let bound: NotifyServiceHandle | null = null;
@@ -37,6 +38,22 @@ let boundLocal: LocalNotifyBinding | null = null;
 export function bindLocalNotify(binding: LocalNotifyBinding | null): void {
   boundLocal = binding;
 }
+
+/** Temporary secret link from an ordinary owner session: same channel as `agentNotifyLocal` (CLI actor, `--session`). */
+export interface SecretLinkBinding {
+  send(input: { session: string; text: string; ttlSec?: number | undefined }): Promise<SecretLinkReply>;
+}
+let boundSecretLink: SecretLinkBinding | null = null;
+
+export function bindSecretLinkNotify(binding: SecretLinkBinding | null): void {
+  boundSecretLink = binding;
+}
+
+const secretLinkInput = z.strictObject({
+  session: z.string().min(1).max(200),
+  text: z.string().min(1).max(5_000),
+  ttlSec: z.number().int().min(1).max(86_400).optional(),
+});
 
 const LOCAL_KINDS = ["question", "final_report"] as const;
 const localNotifyInput = z
@@ -89,12 +106,59 @@ function sourceFailureReason(error: unknown): string {
   return error instanceof Error ? error.message : t("sessionsNotify.module.unexpectedError");
 }
 
+/** `wa notify --kind secret_link --session <id> [--ttl <s>] --text -`: text on stdin, never as an argument. */
+async function runSecretLink(
+  ctx: CliContext,
+  opts: Record<string, unknown>,
+  attachmentCount: number,
+): Promise<void> {
+  if (opts.session === undefined || opts.source !== undefined) {
+    throw new UsageError(t("sessionsNotify.secretLink.usage"));
+  }
+  if (attachmentCount > 0) throw new UsageError(t("sessionsNotify.secretLink.attachNotAllowed"));
+  if (opts.text !== undefined && opts.text !== "-") {
+    throw new UsageError(t("sessionsNotify.module.textFromStdinOnly"));
+  }
+  let ttlSec: number | undefined;
+  if (opts.ttl !== undefined) {
+    if (!/^\d{1,6}$/.test(String(opts.ttl)))
+      throw new UsageError(t("sessionsNotify.secretLink.ttlNotNumber"));
+    ttlSec = Number(opts.ttl);
+  }
+  const text = (await ctx.deps.io.readStdin()).trim();
+  if (text === "") throw new UsageError(t("sessionsNotify.module.emptyText"));
+  const api = (await ctx.api()) as unknown as { callModule?: <T>(m: string, i: unknown) => Promise<T> };
+  if (typeof api.callModule !== "function") {
+    throw new WaError("UNSUPPORTED", t("cliCore.doctorAccept.cannotReachModules"));
+  }
+  const reply = await api.callModule<SecretLinkReply>("agentNotifySecretLink", {
+    session: String(opts.session),
+    text,
+    ...(ttlSec !== undefined ? { ttlSec } : {}),
+  });
+  if (!reply.accepted) {
+    throw new CommandFailure(
+      reply.detail
+        ? t("sessionsNotify.module.nothingSentWithDetail", { reason: reply.reason, detail: reply.detail })
+        : t("sessionsNotify.module.nothingSent", { reason: reply.reason }),
+    );
+  }
+  ctx.print(
+    reply.dryRun
+      ? t("sessionsNotify.secretLink.dryRun")
+      : reply.redactions > 0
+        ? t("sessionsNotify.secretLink.sentRedacted", { ttl: reply.ttlSec, count: reply.redactions })
+        : t("sessionsNotify.secretLink.sentOk", { ttl: reply.ttlSec }),
+  );
+}
+
 function registerNotifyCli(program: Command, ctx: CliContext): void {
   ctx.action(
     program
       .command("notify")
       .description(t("sessionsNotify.module.commandDescription"))
       .option("--kind <kind>", t("sessionsNotify.module.kindOption"))
+      .option("--ttl <seconds>", t("sessionsNotify.module.ttlOption"))
       .option("--session <id>", t("sessionsNotify.module.sessionOption"))
       .option("--source <label>", t("sessionsNotify.module.sourceOption"))
       .option("--text <text>", t("sessionsNotify.module.textOption"))
@@ -109,6 +173,13 @@ function registerNotifyCli(program: Command, ctx: CliContext): void {
       const attachments = ((call.opts.attach as string[] | undefined) ?? []).map((path) => resolvePath(path));
       if (attachments.length > MAX_NOTIFY_ATTACHMENTS) {
         throw new UsageError(t("sessionsNotify.module.tooManyAttach", { max: MAX_NOTIFY_ATTACHMENTS }));
+      }
+      if (call.opts.ttl !== undefined && String(call.opts.kind ?? "") !== SECRET_LINK_KIND) {
+        throw new UsageError(t("sessionsNotify.secretLink.ttlOnlyForSecretLink"));
+      }
+      if (String(call.opts.kind ?? "") === SECRET_LINK_KIND) {
+        await runSecretLink(ctx, call.opts, attachments.length);
+        return;
       }
       if (call.opts.source !== undefined) {
         if (call.opts.session !== undefined) {
@@ -224,6 +295,18 @@ export const notifyModule: AssistantModuleDescriptor = {
           throw new WaError("UNSUPPORTED", "notifications are not available", { reason: "unavailable" });
         }
         return boundLocal.notify(localNotifyInput.parse(input));
+      },
+    },
+    // Temporary secret link (unredacted, deleted after the ttl). Same channel and actor as `agentNotifyLocal`: only the
+    // `cli` actor, never MCP or the assistant, and the session must be one the daemon knows.
+    agentNotifySecretLink: {
+      schema: secretLinkInput,
+      actors: ["cli"],
+      call: async (input) => {
+        if (!boundSecretLink) {
+          throw new WaError("UNSUPPORTED", "notifications are not available", { reason: "unavailable" });
+        }
+        return boundSecretLink.send(secretLinkInput.parse(input));
       },
     },
     [NOTIFY_RPC_METHOD]: {

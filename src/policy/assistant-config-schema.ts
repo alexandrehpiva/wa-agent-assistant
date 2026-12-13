@@ -7,6 +7,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { QUEUE_TASK_CLASSES } from "../core/agent-ports.js";
+import { DEFAULT_SECRET_LINK_HOSTS } from "../core/ephemeral-secret.js";
 import { GATEWAY_DEFAULT_CAPABILITIES, type ProviderCapabilities } from "../core/model-provider.js";
 import { NINEROUTER_KEY_REF } from "../core/ninerouter-key-ref.js";
 import { SESSION_ID_RE } from "../core/session-id.js";
@@ -720,6 +721,41 @@ const watchConfig = z.strictObject({
 /** Session notice: how the session wakes the assistant. The remaining limits have defaults in the module. */
 export const NOTIFY_WAKE_POLICIES = ["relay", "relay_and_assistant"] as const;
 
+/** Host rule of a temporary secret link: exact name or IPv4, `*.suffix` (at least two labels), or an IPv4 CIDR. */
+const SECRET_LINK_HOST_RULE =
+  /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$|^\d{1,3}(?:\.\d{1,3}){3}\/(?:[0-9]|[12][0-9]|3[0-2])$/;
+const secretLinkHostRule = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .regex(SECRET_LINK_HOST_RULE, "must be a host name, an IPv4, *.suffix or an IPv4 CIDR range")
+  .refine((rule) => !rule.startsWith("*.") || rule.split(".").length >= 3, {
+    message: "a wildcard needs at least two labels after *. (for example *.ts.net)",
+  });
+
+/**
+ * Temporary secret link (`wa notify --kind secret_link`): an unredacted link to the owner's own chat, deleted after
+ * a short time. Only `allowedHosts` may be linked; widening the list or any limit loosens (human gate).
+ */
+const secretLink = z
+  .strictObject({
+    enabled: z.boolean().default(true),
+    allowedHosts: z
+      .array(secretLinkHostRule)
+      .max(50)
+      .default([...DEFAULT_SECRET_LINK_HOSTS]),
+    defaultTtlSec: positiveInt.max(3600).default(120),
+    maxTtlSec: positiveInt.max(3600).default(600),
+    maxChars: positiveInt.max(2000).default(300),
+    perSessionPerHour: positiveInt.default(10),
+    globalPerHour: positiveInt.default(30),
+  })
+  .refine((value) => value.defaultTtlSec <= value.maxTtlSec, {
+    message: "defaultTtlSec cannot be above maxTtlSec",
+    path: ["defaultTtlSec"],
+  });
+
 const notify = z.strictObject({
   enabled: z.boolean().default(true),
   /** `relay`: the daemon's report only; `relay_and_assistant`: wakes an assistant run (with the fallback report). */
@@ -732,6 +768,7 @@ const notify = z.strictObject({
   wakeFallbackSec: positiveInt.default(120),
   /** A session question with no answer closes after this many hours. */
   questionTtlHours: positiveInt.default(24),
+  secretLink: secretLink.prefault({}),
 });
 
 /** Daemon restart through WhatsApp (`wa_daemon_restart`): off by default and always with the authenticator code. */

@@ -422,3 +422,50 @@ describe("doctor.acceptedWarnings", () => {
     expect(problemsOf({ doctor: { typo: [] } })).toContain("assistant.doctor");
   });
 });
+
+describe("assistant.notify.secretLink", () => {
+  it("Given no configuration, when parsing, then the defaults are the tailnet and loopback, 120 s, 600 s and 300 characters", () => {
+    expect(parseAssistantConfig({}).notify.secretLink).toEqual({
+      enabled: true,
+      allowedHosts: ["*.ts.net", "127.0.0.1", "localhost", "100.64.0.0/10"],
+      defaultTtlSec: 120,
+      maxTtlSec: 600,
+      maxChars: 300,
+      perSessionPerHour: 10,
+      globalPerHour: 30,
+    });
+  });
+
+  it("Given host rules in any case, when parsing, then they are lowercased", () => {
+    const parsed = parseAssistantConfig({
+      notify: { secretLink: { allowedHosts: ["Panel.Example.COM", "*.TS.net"] } },
+    });
+    expect(parsed.notify.secretLink.allowedHosts).toEqual(["panel.example.com", "*.ts.net"]);
+  });
+
+  it.each([
+    ["a bare wildcard", "*"],
+    ["a wildcard over a public suffix", "*.com"],
+    ["a scheme", "https://a.ts.net"],
+    ["a path", "a.ts.net/x"],
+    ["a port", "a.ts.net:10000"],
+    ["a CIDR with a bad prefix", "100.64.0.0/40"],
+    ["spaces", "a b"],
+    ["empty", ""],
+  ])("Given %s as a host rule, when parsing, then it is rejected", (_label, rule) => {
+    expect(problemsOf({ notify: { secretLink: { allowedHosts: [rule] } } })).toContain(
+      "assistant.notify.secretLink.allowedHosts",
+    );
+  });
+
+  it("Given a default ttl above the maximum, or a maximum above an hour, when parsing, then it is rejected", () => {
+    expect(problemsOf({ notify: { secretLink: { defaultTtlSec: 700 } } })).toContain("defaultTtlSec");
+    expect(problemsOf({ notify: { secretLink: { maxTtlSec: 3601 } } })).toContain("maxTtlSec");
+  });
+
+  it("Given an unknown key inside the section, when parsing, then it is rejected (strict)", () => {
+    expect(problemsOf({ notify: { secretLink: { redact: false } } })).toContain(
+      "assistant.notify.secretLink",
+    );
+  });
+});

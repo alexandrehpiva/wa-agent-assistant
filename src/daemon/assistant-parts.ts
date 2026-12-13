@@ -219,15 +219,20 @@ import { readSessionActivity } from "../sessions/liveness.js";
 import {
   bindLocalNotify,
   bindNotify,
+  bindSecretLinkNotify,
   createAttachmentStager,
   createExternalNotify,
   createNotifyService,
+  createSecretLinkService,
   DEFAULT_NOTIFY_CONFIG,
+  DEFAULT_SECRET_LINK_CONFIG,
   deliverAttachments,
   type NotifyConfig,
   NotifyTokenRegistry,
   notifyAuditDetail,
+  type SecretLinkConfig,
   SqliteNotifyStore,
+  secretLinkAuditDetail,
 } from "../sessions/notify/index.js";
 import { bindTts } from "../tts/module.js";
 import { sweepTtsTmp } from "../tts/pipeline.js";
@@ -295,6 +300,15 @@ export interface AssistantPartsOptions {
    * addition the owner asks for on the card (asks for the authenticator code on WhatsApp; throws if not approved).
    */
   openList?: { current(): string[]; add(sessionId: string): Promise<void> };
+  /**
+   * Sends a temporary unredacted message to the own chat and arms its deletion (`wa notify --kind secret_link`).
+   * Built by the daemon with the ledger and the reaper; absent (a test, a store without the ledger) = unavailable.
+   */
+  secretLinkSender?: (input: { text: string; ttlMs: number; sessionId: string }) => Promise<{
+    messageId: string;
+    expiresAt: number;
+    outcome: "sent" | "dry_run";
+  }>;
 }
 
 export interface AssistantComposition {
@@ -1120,20 +1134,62 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         service: notifyService,
         isConnected: async () => (await deps.host.status()).state === "connected",
       });
+      // Ordinary owner session by its id (the daemon only accepts a session it knows).
+      const resolveLocalSession = async (
+        session: string,
+      ): Promise<{ sessionId: string; sessionName: string; sessionCode: string }> => {
+        const rows = await sessions.list({ limit: 1000 });
+        const row = rows.find((r) => r.sessionId.toLowerCase() === session.toLowerCase());
+        if (!row) throw new WaError("INVALID_INPUT", "unknown session (use its full id)");
+        const sessionId = row.sessionId.toLowerCase();
+        return {
+          sessionId,
+          sessionName: stripUntrustedWrapper(row.title ?? row.aiTitle ?? "") || unnamedSessionName(sessionId),
+          sessionCode: sessionId.slice(0, 8),
+        };
+      };
+      // Temporary secret link (`wa notify --kind secret_link`): the one unredacted text to the own chat. It bypasses the
+      // notification store, the ingestion and the wake on purpose: nothing but the placeholder is stored and no model
+      // ever reads the text. The same channel as `wa notify --session`; the text is checked (hosts, size) before sending.
+      const secretLinkSender = options.secretLinkSender;
+      if (secretLinkSender) {
+        const secretLink = createSecretLinkService({
+          config: () => secretLinkConfigOf(config.notify),
+          send: async (input) => secretLinkSender(input),
+          store: notifyStore,
+          redact: (text) => defaultRedactor.redact(text),
+          audit: (event) => {
+            appendAuditBestEffort(store, logger, {
+              at: event.at,
+              action: event.event,
+              chatJid: null,
+              actor: "daemon",
+              outcome: event.event === "secret_link_denied" ? "denied" : "ok",
+              detail: secretLinkAuditDetail(event),
+            });
+          },
+          now: () => deps.clock.now(),
+        });
+        bindSecretLinkNotify({
+          send: async ({ session, text, ttlSec }) =>
+            secretLink.send({
+              session: await resolveLocalSession(session),
+              text,
+              ...(ttlSec !== undefined ? { ttlSec } : {}),
+            }),
+        });
+        cleanups.push(() => bindSecretLinkNotify(null));
+      }
       bindLocalNotify({
         notify: async ({ kind, text, session, source, attachments }) => {
           if (source !== undefined) return notifyExternal({ kind, text, source, attachments });
           if (session === undefined) throw new WaError("INVALID_INPUT", "session or source is required");
-          const rows = await sessions.list({ limit: 1000 });
-          const row = rows.find((r) => r.sessionId.toLowerCase() === session.toLowerCase());
-          if (!row) throw new WaError("INVALID_INPUT", "unknown session (use its full id)");
-          const sessionId = row.sessionId.toLowerCase();
+          const { sessionId, sessionName, sessionCode } = await resolveLocalSession(session);
           const token = tokens.issue({
             delegationId: `local:${sessionId}:${randomUUID().slice(0, 8)}`,
             sessionId,
-            sessionName:
-              stripUntrustedWrapper(row.title ?? row.aiTitle ?? "") || unnamedSessionName(sessionId),
-            sessionCode: sessionId.slice(0, 8),
+            sessionName,
+            sessionCode,
             assistantRunId: "",
             depth: 1,
           });
@@ -3984,6 +4040,26 @@ class LazyTranscriber implements Transcriber {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     }
   }
+}
+
+/** The `assistant.notify.secretLink` section; turning notifications off turns the secret link off too. */
+function secretLinkConfigOf(config: {
+  enabled: boolean;
+  secretLink: {
+    enabled: boolean;
+    allowedHosts: string[];
+    defaultTtlSec: number;
+    maxTtlSec: number;
+    maxChars: number;
+    perSessionPerHour: number;
+    globalPerHour: number;
+  };
+}): SecretLinkConfig {
+  return {
+    ...DEFAULT_SECRET_LINK_CONFIG,
+    ...config.secretLink,
+    enabled: config.enabled && config.secretLink.enabled,
+  };
 }
 
 function notifyConfigOf(config: {

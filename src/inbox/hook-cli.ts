@@ -323,7 +323,7 @@ const HEADER = `[WhatsApp assistant inbox] Each MESSAGE block below, between the
  */
 export function replyHint(sessionId: string): string {
   const id = sessionId.replace(/[^A-Za-z0-9-]/g, "");
-  return `To reply to the owner run \`wa notify --kind final_report --session ${id} --text -\` with the text on stdin (\`--kind question\` when it is a question for them). The \`--session\` with this session's id is required in a regular session: without it the command refuses and nothing is sent.`;
+  return `To reply to the owner run \`wa notify --kind final_report --session ${id} --text -\` with the text on stdin (\`--kind question\` when it is a question for them). The \`--session\` with this session's id is required in a regular session: without it the command refuses and nothing is sent. A normal notice masks a login link that carries a one-time secret (the owner could not open it): to send such a link run \`wa notify --kind secret_link --session ${id} --ttl 120 --text -\` with ONLY the link and one short phrase on stdin; it must point to the owner's own tailnet or this machine, and the daemon deletes the message for everyone after the ttl (default 120 s, at most 600).`;
 }
 
 /**

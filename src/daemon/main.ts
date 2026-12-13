@@ -31,6 +31,7 @@ import {
 } from "../core/agent-ports.js";
 import type { RawMessageStore, WaDriver } from "../core/driver.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import type { EphemeralSecretLedger } from "../core/ephemeral-secret.js";
 import { maskJid } from "../core/log-redaction.js";
 import type { Store } from "../core/store.js";
 import { type ActorKind, type PolicyConfig, WaError } from "../core/types.js";
@@ -45,6 +46,11 @@ import {
   parseAssistantConfig,
 } from "../policy/index.js";
 import { MacKeychain, type SeedKeychain } from "../secrets/keychain.js";
+import {
+  createEphemeralSecretReaper,
+  createEphemeralSecretSender,
+  type EphemeralSecretReaper,
+} from "../service/ephemeral-secret-reaper.js";
 import type { Logger } from "../service/ports.js";
 import { type SecretScrubLedger, WaService } from "../service/wa-service.js";
 import type { ProcessProbe } from "../sessions/delegation-manager.js";
@@ -52,7 +58,12 @@ import { SqliteStore } from "../store/sqlite-store.js";
 import type { ProcessKiller } from "../unlock/service.js";
 import { bindDaemonAdmin } from "./admin-module.js";
 import { approvedConfigPath, loadApprovedConfig, saveApprovedConfig } from "./approved-config.js";
-import { type AssistantPartsOptions, createAssistantComposition, EMPTY_KEYCHAIN } from "./assistant-parts.js";
+import {
+  type AssistantPartsOptions,
+  appendAuditBestEffort,
+  createAssistantComposition,
+  EMPTY_KEYCHAIN,
+} from "./assistant-parts.js";
 import { raiseBootEscalation } from "./boot-escalation.js";
 import {
   type DaemonConfig,
@@ -185,6 +196,10 @@ function productionDefaults(
   };
 }
 
+function hasEphemeralLedger(store: Store): store is Store & EphemeralSecretLedger {
+  return typeof (store as Partial<EphemeralSecretLedger>).hasEphemeralSecret === "function";
+}
+
 function newSelfMessageId(): string {
   return `3EB0${randomBytes(16).toString("hex").toUpperCase()}`;
 }
@@ -225,6 +240,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   let store: Store | undefined;
   let session: OpenSessionStore | null = null;
   let service: WaService | undefined;
+  let ephemeralReaper: EphemeralSecretReaper | null = null;
+  let stopReaper: () => void = () => undefined;
   let server: ReturnType<typeof createDaemonServer> | undefined;
   let pruneTimer: NodeJS.Timeout | undefined;
   let watchdogTimer: NodeJS.Timeout | undefined;
@@ -382,6 +399,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     }
     await saveApprovedConfig(approvedPath, approved);
 
+    const ephemeralLedger = hasEphemeralLedger(openStore) ? openStore : undefined;
     const policy = new ReloadablePolicy((config) => createEnginePolicy(config, openStore), currentPolicy);
     wa = new WaService({
       driver,
@@ -392,9 +410,59 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       humanGate: gate,
       // Store's sweep ledger (only ids and state): without it, redelivery of a message with a code is not recognized.
       scrubLedger: openStore as unknown as SecretScrubLedger,
+      // Ledger of the temporary secret messages (ids and times only); a store without it (a test fake) turns the feature off.
+      ...(ephemeralLedger ? { ephemeralLedger } : {}),
     });
     const host = wa;
     service = host;
+    // Deletes the temporary secret messages for everyone once they expire; the schedule is in the ledger, so it survives a restart.
+    ephemeralReaper = ephemeralLedger
+      ? createEphemeralSecretReaper({
+          ledger: ephemeralLedger,
+          clock: systemClock,
+          revoke: (messageId) => host.revokeOwnSelfMessage(messageId),
+          notifyOwner: (text) =>
+            host.sendSelfText({ text, messageId: newSelfMessageId(), purpose: "notice" }),
+          audit: (event) =>
+            appendAuditBestEffort(openStore, logger, {
+              at: systemClock.now(),
+              action: event.event,
+              chatJid: null,
+              actor: "daemon",
+              outcome: event.event === "secret_link_delete_failed" ? "error" : "ok",
+              detail: [
+                `session=${(event.sessionId ?? "unknown").slice(0, 8)}`,
+                "attempts" in event ? `attempts=${event.attempts}` : undefined,
+                "final" in event && event.final ? "final=true" : undefined,
+              ]
+                .filter((part): part is string => part !== undefined)
+                .join(" "),
+            }),
+          log: (line) => logger.warn({}, line),
+        })
+      : null;
+    const reaperHandle = ephemeralReaper;
+    const secretLinkSender =
+      reaperHandle && ephemeralLedger
+        ? createEphemeralSecretSender({
+            wa: host,
+            ledger: ephemeralLedger,
+            reaper: reaperHandle,
+            clock: systemClock,
+            newMessageId: newSelfMessageId,
+          })
+        : null;
+    const unsubscribeReaper = reaperHandle
+      ? driver.onEvent((event) => {
+          if (event.type === "connection" && event.state === "connected") {
+            reaperHandle.resume({ retryNow: true });
+          }
+        })
+      : null;
+    stopReaper = () => {
+      unsubscribeReaper?.();
+      reaperHandle?.dispose();
+    };
 
     // Assistant: only exists with `assistant.enabled`. A failure creating it is isolated (WhatsApp keeps working).
     const runTokens = new RunTokenRegistry();
@@ -416,6 +484,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       gateCode: gateBridge,
       ...(vaultBridge ? { vaultBridge } : {}),
       ...(ownerChannel ? { ownerChannel } : {}),
+      ...(secretLinkSender ? { secretLinkSender } : {}),
       openList: {
         current: () => assistantConfig.inbox.openSessions,
         // Owner's request through the daemon card: the code is asked on WhatsApp, saying it was them through the card.
@@ -846,6 +915,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         );
       });
     }
+    // Pending deletions of temporary secret messages: re-armed from the ledger (overdue ones are deleted at once).
+    ephemeralReaper?.resume();
     if (assistantConfig.enabled) await startAssistant();
     logger.info({ mode: currentPolicy.mode, assistant: assistant !== null }, "daemon started");
 
@@ -919,6 +990,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         // The assistant stops first: cancels runs and releases subscriptions before the service and the server exit.
         bindDaemonAdmin(null);
         await stopAssistant();
+        stopReaper();
         await host.stop().catch(() => undefined);
         await server?.close();
         if (!options.store) openStore.close();
@@ -933,6 +1005,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     clearInterval(watchdogTimer);
     loopLag?.stop();
     bindDaemonAdmin(null);
+    stopReaper();
     await (assistant as AssistantRuntime | null)?.stop().catch(() => undefined);
     await service?.stop().catch(() => undefined);
     await server?.close().catch(() => undefined);

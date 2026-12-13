@@ -46,7 +46,13 @@ export {
   writeNotifyMcpConfig,
 } from "./mcp-server.js";
 export { MemoryNotifyStore } from "./memory-store.js";
-export { bindLocalNotify, bindNotify, notifyModule } from "./module.js";
+export {
+  bindLocalNotify,
+  bindNotify,
+  bindSecretLinkNotify,
+  notifyModule,
+  type SecretLinkBinding,
+} from "./module.js";
 export {
   type NotifyAuditEvent,
   type NotifyObserver,
@@ -62,6 +68,22 @@ export {
   prependNotifyPreamble,
   stripNotifyPreamble,
 } from "./preamble.js";
+export {
+  checkSecretLinkText,
+  createSecretLinkService,
+  DEFAULT_SECRET_LINK_CONFIG,
+  DEFAULT_SECRET_LINK_HOSTS,
+  hostAllowed,
+  SECRET_LINK_KIND,
+  SECRET_LINK_PLACEHOLDER,
+  type SecretLinkAuditEvent,
+  type SecretLinkCheck,
+  type SecretLinkConfig,
+  type SecretLinkReply,
+  type SecretLinkService,
+  type SecretLinkServiceDeps,
+  secretLinkAuditDetail,
+} from "./secret-link.js";
 export {
   createNotifyService,
   type NotifyCallInput,
