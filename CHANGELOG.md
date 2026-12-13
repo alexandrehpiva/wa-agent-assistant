@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `settings` module: owner-only routes (`assistantConfigGet`, `assistantConfigPropose`, `assistantConfigConfirm`, `assistantConfigCancel`, `accountUsage`) to read and change the adjustable limits. Tightening applies at once, without a restart; loosening is held for 10 minutes until it is confirmed with the authenticator code. The assistant, sessions and MCP clients cannot reach them.
+- `assistant.alerts.planUsagePercent` (80) and `assistant.alerts.dailyTurns` (150): one informational notice when an account's plan use or the day's turns reach the threshold, none when `null`.
+- The daily dollar limit can be turned off (`limits.dailyBudgetUsd: null`, a loosening). `wa install` writes `null` into a new configuration for a subscription login and `5` for an API key; it asks in a terminal when it cannot tell and keeps 5 otherwise.
+
 ## [0.4.0] - 2026-12-11
 
 ### Fixed

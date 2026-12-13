@@ -147,6 +147,7 @@ Human-only actions (denied to `mcp` and `assistant` in every mode):
 - **Set or remove an alias.** An alias decides which number a name reaches, so a hijacked agent could redirect "Mom" to another person. Aliases are owner-authored and trusted, so they appear in a separate `alias` field.
 - **Confirm a draft**, unless `policy.agentMayConfirmDrafts` is `true` (default `false`).
 - `POST /admin/shutdown` and `POST /admin/reload-config` deny the `assistant` actor.
+- **Settings area routes** (`assistantConfigGet`, `assistantConfigPropose`, `assistantConfigConfirm`, `assistantConfigCancel`, `accountUsage`) accept only the `cli` actor. There is no MCP tool for them, and `assistant`, `session` and `mcp` are refused. What loosens a limit (raising it, or turning it off) is held until it is confirmed with the authenticator code, through the same gate and attempt limits as everything else; what tightens applies at once. Because the actor header is a label, the code is the protection. The code is never stored or logged, a held change expires after 10 minutes, and a change made from a stale view is refused.
 
 `wa logout` always erases stored original messages and cancels pending long polls. Chat history stays unless you pass `--purge-data`, which also erases local chats, contacts, groups and messages (the audit log is kept).
 
@@ -343,23 +344,23 @@ Every write attempt is audited whether it succeeds, is denied or is a dry run: a
 
 ### Limits and budgets
 
-| Limit                                                 | Default                                                               | Where                                     |
-| ----------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
-| Sends per minute / hour / day / per chat per minute   | 6 / 60 / 300 / 3                                                      | `policy.rateLimits`                       |
-| Interactions (react, typing, mark read) per minute    | 30                                                                    | `policy.rateLimits`                       |
-| Jitter before each send                               | 800 to 3500 ms                                                        | `policy.rateLimits`                       |
-| Maximum media size                                    | 64 MiB                                                                | `policy.maxMediaBytes`                    |
-| Draft lifetime                                        | 15 minutes                                                            | fixed                                     |
-| Authenticator wrong codes before lockout              | 5, lockout 15 minutes                                                 | `src/secrets/totp-gate.ts`                |
-| Assistant runs per hour                               | 20                                                                    | `assistant.limits.runsPerHour`            |
-| Assistant daily budget                                | 5 (nominal USD), or none                                              | `assistant.limits.dailyBudgetUsd`         |
-| Assistant replies per minute                          | 12                                                                    | `assistant.limits.repliesPerMinute`       |
-| Consecutive failures before the circuit breaker trips | 3                                                                     | `assistant.limits.circuitBreakerFailures` |
-| Reply part size / parts                               | 3000 characters / 6                                                   | reply sender                              |
-| Conversation rotation                                 | 40 turns or 12 idle hours                                             | `assistant.session`                       |
-| Local-tool notices (`wa notify`)                      | per-source and global hourly caps, size cap                           | `src/sessions/notify/config.ts`           |
-| Temporary secret links (`--kind secret_link`)         | 10 per session and 30 per hour, 300 characters, ttl 120 s (max 600 s) | `assistant.notify.secretLink`             |
-| Gate dialogs                                          | 3 per 10 minutes                                                      | `src/agent/human-gate/human-gate.ts`      |
+| Limit                                                 | Default                                                                                         | Where                                     |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Sends per minute / hour / day / per chat per minute   | 6 / 60 / 300 / 3                                                                                | `policy.rateLimits`                       |
+| Interactions (react, typing, mark read) per minute    | 30                                                                                              | `policy.rateLimits`                       |
+| Jitter before each send                               | 800 to 3500 ms                                                                                  | `policy.rateLimits`                       |
+| Maximum media size                                    | 64 MiB                                                                                          | `policy.maxMediaBytes`                    |
+| Draft lifetime                                        | 15 minutes                                                                                      | fixed                                     |
+| Authenticator wrong codes before lockout              | 5, lockout 15 minutes                                                                           | `src/secrets/totp-gate.ts`                |
+| Assistant runs per hour                               | 20                                                                                              | `assistant.limits.runsPerHour`            |
+| Assistant daily budget                                | 5 (nominal USD), or none (a loosening; off by default only for a subscription login at install) | `assistant.limits.dailyBudgetUsd`         |
+| Assistant replies per minute                          | 12                                                                                              | `assistant.limits.repliesPerMinute`       |
+| Consecutive failures before the circuit breaker trips | 3                                                                                               | `assistant.limits.circuitBreakerFailures` |
+| Reply part size / parts                               | 3000 characters / 6                                                                             | reply sender                              |
+| Conversation rotation                                 | 40 turns or 12 idle hours                                                                       | `assistant.session`                       |
+| Local-tool notices (`wa notify`)                      | per-source and global hourly caps, size cap                                                     | `src/sessions/notify/config.ts`           |
+| Temporary secret links (`--kind secret_link`)         | 10 per session and 30 per hour, 300 characters, ttl 120 s (max 600 s)                           | `assistant.notify.secretLink`             |
+| Gate dialogs                                          | 3 per 10 minutes                                                                                | `src/agent/human-gate/human-gate.ts`      |
 
 Defaults are in `src/policy/config-schema.ts` and `src/policy/assistant-config-schema.ts`; [CONFIGURATION.md](CONFIGURATION.md) is the reference.
 
