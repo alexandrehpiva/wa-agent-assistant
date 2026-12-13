@@ -198,6 +198,12 @@ export interface EventQuery {
   /** `null` = events without a subject; left out = events of every subject (e.g. all open pending items). */
   subjectId?: string | null;
   filter: "all" | "pending_open" | "pending_done";
+  /** Only events of these kinds. */
+  kinds?: readonly EventKind[];
+  /** Only events with `at` at or after this (epoch ms). */
+  from?: number;
+  /** Only events with `at` at or before this (epoch ms). */
+  to?: number;
   limit: number;
   /**
    * Pagination cursor: the `at` and `id` of the last event already seen. With both, the page continues strictly

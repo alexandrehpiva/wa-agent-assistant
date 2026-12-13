@@ -1,20 +1,22 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Actions } from "../../actions/index.js";
-import { subjectPatchSchema } from "../../contracts/api.js";
-import { SubjectState } from "../../contracts/domain.js";
-import { limitQuery } from "../parse.js";
+import { subjectPatchSchema, subjectsQuerySchema } from "../../contracts/api.js";
 
-const listQuery = z.object({
-  state: z.enum([SubjectState.Open, SubjectState.Closed]).optional(),
-  limit: limitQuery(200),
-});
 const idParams = z.object({ id: z.string().min(1) });
+const DEFAULT_LIST_LIMIT = 200;
 
 export function subjectRoutes(app: FastifyInstance, actions: Actions): void {
   app.get("/api/subjects", { config: { access: ["owner", "agent"] } }, async (request) => {
-    const { state, limit } = listQuery.parse(request.query);
-    return { subjects: await actions.listSubjects({ ...(state === undefined ? {} : { state }), limit }) };
+    const query = subjectsQuerySchema.parse(request.query);
+    return {
+      subjects: await actions.listSubjects({
+        ...(query.state === undefined ? {} : { state: query.state }),
+        ...(query.groupId === undefined ? {} : { groupId: query.groupId }),
+        includeRedirects: query.includeRedirects === "true",
+        limit: query.limit ?? DEFAULT_LIST_LIMIT,
+      }),
+    };
   });
 
   app.get("/api/subjects/:id", { config: { access: ["owner", "agent"] } }, async (request) => {
@@ -22,14 +24,13 @@ export function subjectRoutes(app: FastifyInstance, actions: Actions): void {
     return { subject: await actions.getSubject(id) };
   });
 
+  app.get("/api/subjects/:id/detail", { config: { access: ["owner", "agent"] } }, async (request) => {
+    const { id } = idParams.parse(request.params);
+    return actions.getSubjectDetail(id);
+  });
+
   app.patch("/api/subjects/:id", { config: { access: ["owner"] } }, async (request) => {
     const { id } = idParams.parse(request.params);
-    const patch = subjectPatchSchema.parse(request.body);
-    return {
-      subject: await actions.updateSubject(id, {
-        ...(patch.title === undefined ? {} : { title: patch.title }),
-        ...(patch.state === undefined ? {} : { state: patch.state }),
-      }),
-    };
+    return actions.updateSubject(id, subjectPatchSchema.parse(request.body));
   });
 }

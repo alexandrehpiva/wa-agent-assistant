@@ -4,7 +4,9 @@
  */
 import { ObjectId } from "mongodb";
 import {
+  type ChangeRecord,
   EVENT_DEFAULTS,
+  type Group,
   type Outgoing,
   type PanelEvent,
   SUBJECT_DEFAULTS,
@@ -23,6 +25,8 @@ type WithOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 export type SubjectDocument = WithOptional<DocumentOf<Subject>, keyof typeof SUBJECT_DEFAULTS>;
 export type EventDocument = WithOptional<DocumentOf<PanelEvent>, keyof typeof EVENT_DEFAULTS>;
 export type ViewDocument = DocumentOf<View>;
+export type GroupDocument = DocumentOf<Group>;
+export type ChangeDocument = DocumentOf<ChangeRecord>;
 export type OutgoingDocument = DocumentOf<Outgoing>;
 
 export const COLLECTIONS = {
@@ -30,6 +34,8 @@ export const COLLECTIONS = {
   events: "events",
   views: "views",
   outgoing: "outgoing",
+  groups: "groups",
+  changes: "changes",
   ingestState: "ingest_state",
 } as const;
 

@@ -19,8 +19,13 @@ beforeEach(async () => {
   stack = await buildStack(database);
 });
 
+/** A post as the assistant; the tests read the event it recorded. */
+async function agentPost(body: Parameters<TestStack["actions"]["agentPostEvent"]>[0]) {
+  return (await stack.actions.agentPostEvent(body, "assistant")).event;
+}
+
 async function kitchenWithPending() {
-  const post = await stack.actions.agentPostEvent({
+  const post = await agentPost({
     newSubjectTitle: "Reforma da cozinha",
     kind: "session_question",
     summary: "Bruno pergunta qual bancada comprar",
@@ -60,7 +65,7 @@ describe("agentPostEvent", () => {
   it("Given an existing subject, When the agent posts with a status and a session, Then both are applied", async () => {
     const first = await kitchenWithPending();
 
-    await stack.actions.agentPostEvent({
+    await agentPost({
       subjectId: first.subjectId ?? "",
       kind: "note",
       summary: "Ana aprovou o orçamento",
@@ -80,9 +85,7 @@ describe("agentPostEvent", () => {
   });
 
   it("Given an unknown subject id, When the agent posts, Then not_found", async () => {
-    const error = await failureOf(
-      stack.actions.agentPostEvent({ subjectId: "nope", kind: "note", summary: "x", sessions: [] }),
-    );
+    const error = await failureOf(agentPost({ subjectId: "nope", kind: "note", summary: "x", sessions: [] }));
 
     expect(error.code).toBe("not_found");
   });
@@ -102,7 +105,7 @@ describe("resolve and reopen", () => {
 
   it("Given a done pending, When it is resolved again, Then nothing changes and nothing is published", async () => {
     const event = await kitchenWithPending();
-    const first = await stack.actions.resolvePending(event.id, "agent");
+    const first = await stack.actions.resolvePending(event.id, "assistant");
     stack.changes.length = 0;
 
     const second = await stack.actions.resolvePending(event.id, "owner");
@@ -123,7 +126,7 @@ describe("resolve and reopen", () => {
   });
 
   it("Given an event without pending, When resolved, Then invalid_input; unknown event gives not_found", async () => {
-    const note = await stack.actions.agentPostEvent({
+    const note = await agentPost({
       newSubjectTitle: "Viagem",
       kind: "note",
       summary: "so uma nota",
@@ -168,10 +171,10 @@ describe("moveEvent and updateSubject", () => {
     const closed = await stack.actions.updateSubject(id, { state: "closed" });
     const reopened = await stack.actions.updateSubject(id, { state: "open" });
 
-    expect(renamed.title).toBe("Cozinha nova");
-    expect(closed.state).toBe("closed");
-    expect(reopened.state).toBe("open");
-    expect(stack.changes).toHaveLength(3);
+    expect(renamed.subject.title).toBe("Cozinha nova");
+    expect(closed.subject.state).toBe("closed");
+    expect(reopened.subject.state).toBe("open");
+    expect(stack.changes.filter((change) => change.type === "subject")).toHaveLength(3);
     expect((await failureOf(stack.actions.updateSubject("nope", { title: "x" }))).code).toBe("not_found");
   });
 });

@@ -45,6 +45,11 @@ export function matcherFor(change: Change | null): KeyMatcher {
       return (id) => isViewList(id) || id === queryKeys.view(change.viewId);
     case "ingest":
       return (id) => id === queryKeys.health || isSubjectList(id) || isSubjectDetail(id) || isEventQuery(id);
+    case "group":
+    case "organize":
+    case "proposal":
+      // Organization notices (panel v2): the screen of the folders refines these; until then everything refreshes.
+      return () => true;
   }
 }
 

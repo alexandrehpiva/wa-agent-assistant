@@ -6,7 +6,11 @@ export type Change =
   | { type: "subject"; subjectId: string }
   | { type: "event"; eventId: string; subjectId: string | null }
   | { type: "view"; viewId: string; subjectId: string | null }
-  | { type: "ingest" };
+  | { type: "ingest" }
+  | { type: "group"; groupId: string }
+  | { type: "organize"; batchId: string }
+  | { type: "organize"; changeId: string }
+  | { type: "proposal"; proposalId: string };
 
 export interface ChangeBus {
   publish(change: Change): void;

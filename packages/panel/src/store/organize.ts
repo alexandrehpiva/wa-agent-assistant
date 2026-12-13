@@ -1,0 +1,59 @@
+import type { Db, MongoClient } from "mongodb";
+import type { OrganizeData, OrganizeStore } from "../contracts/organize.js";
+import { type Collections, collectionsOf } from "./collections.js";
+import { newId } from "./documents.js";
+import { createChangeStore } from "./organize-changes.js";
+import { createEventStore } from "./organize-events.js";
+import { createGroupStore } from "./organize-groups.js";
+import { createSubjectStore } from "./organize-subjects.js";
+
+function dataOf(collections: Collections, session: Parameters<typeof createGroupStore>[1]): OrganizeData {
+  return {
+    newId,
+    groups: createGroupStore(collections, session),
+    subjects: createSubjectStore(collections, session),
+    events: createEventStore(collections, session),
+    changes: createChangeStore(collections, session),
+  };
+}
+
+/** Thrown inside a transaction to abort it after a preview; carries what the preview computed. */
+class PreviewAbort<T> extends Error {
+  constructor(readonly result: T) {
+    super("preview transaction aborted on purpose");
+    this.name = "PreviewAbort";
+  }
+}
+
+/**
+ * The organization store over MongoDB. A transaction needs a replica set (the compose service is a single-node one);
+ * `withTransaction` retries the whole function on a transient error, so `work` must not have effects outside the
+ * data it is handed (the use cases publish on the bus after the transaction returns).
+ */
+export function createOrganizeStore(client: MongoClient, db: Db): OrganizeStore {
+  const collections = collectionsOf(db);
+
+  return {
+    read: dataOf(collections, undefined),
+
+    transaction<T>(work: (data: OrganizeData) => Promise<T>): Promise<T> {
+      return client.withSession((session) =>
+        session.withTransaction(() => work(dataOf(collections, session))),
+      );
+    },
+
+    async preview<T>(work: (data: OrganizeData) => Promise<T>): Promise<T> {
+      try {
+        await client.withSession((session) =>
+          session.withTransaction(async () => {
+            throw new PreviewAbort(await work(dataOf(collections, session)));
+          }),
+        );
+      } catch (error) {
+        if (error instanceof PreviewAbort) return error.result as T;
+        throw error;
+      }
+      throw new Error("the preview transaction was not aborted");
+    },
+  };
+}

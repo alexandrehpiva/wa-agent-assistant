@@ -1,13 +1,17 @@
 /** A full action stack over the test MongoDB, with a fake daemon and a recording bus. */
 import { type Actions, createActions } from "../../src/actions/index.js";
 import { type Change, createChangeBus } from "../../src/contracts/bus.js";
+import type { OrganizeLimits, OrganizeStore } from "../../src/contracts/organize.js";
 import type { Repositories } from "../../src/contracts/ports.js";
-import { createMongoRepositories } from "../../src/store/index.js";
+import { createMongoRepositories, createOrganizeStore } from "../../src/store/index.js";
 import { FakeDaemon } from "./server-fake-daemon.js";
 import type { TestDatabase } from "./server-mongo.js";
 
 export interface TestStack {
   repos: Repositories;
+  organize: OrganizeStore;
+  /** The hourly step limit the actions read; tests change `stepsPerHour`. */
+  limits: { stepsPerHour: number };
   actions: Actions;
   daemon: FakeDaemon;
   bus: ReturnType<typeof createChangeBus>;
@@ -24,9 +28,23 @@ export async function buildStack(database: TestDatabase, language = "pt-BR"): Pr
   const bus = createChangeBus();
   const changes: Change[] = [];
   bus.subscribe((change) => changes.push(change));
-  const actions = createActions({ repos, daemon, bus, language, version: "0.0.0-test", now });
+  const organize = createOrganizeStore(database.connection.client, database.db);
+  const limits = { stepsPerHour: 60 };
+  const limitSource: OrganizeLimits = { organizeStepsPerHour: () => limits.stepsPerHour };
+  const actions = createActions({
+    repos,
+    organize,
+    limits: limitSource,
+    daemon,
+    bus,
+    language,
+    version: "0.0.0-test",
+    now,
+  });
   return {
     repos,
+    organize,
+    limits,
     actions,
     daemon,
     bus,

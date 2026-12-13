@@ -7,9 +7,10 @@ import type { FastifyInstance } from "fastify";
 import { type Actions, createActions } from "../actions/index.js";
 import type { Config, PanelState } from "../config/index.js";
 import { type ChangeBus, createChangeBus } from "../contracts/bus.js";
+import type { OrganizeLimits, OrganizeStore } from "../contracts/organize.js";
 import type { DaemonPort, Repositories } from "../contracts/ports.js";
 import { buildServer, listenLoopback } from "../http/index.js";
-import { connectMongo, createMongoRepositories } from "../store/index.js";
+import { connectMongo, createMongoRepositories, createOrganizeStore } from "../store/index.js";
 import { packageVersion, webRootPath } from "./paths.js";
 
 export interface DaemonFactoryInput {
@@ -34,6 +35,9 @@ export interface AppDeps {
   ownerToken: string;
   agentToken: string;
   repos: Repositories;
+  organize: OrganizeStore;
+  /** Hourly step limit source; the registry default (60) when absent. */
+  limits?: OrganizeLimits;
   daemon: DaemonPort;
   bus: ChangeBus;
   webRoot: string | null;
@@ -50,6 +54,8 @@ export interface App {
 export async function createApp(deps: AppDeps): Promise<App> {
   const actions = createActions({
     repos: deps.repos,
+    organize: deps.organize,
+    ...(deps.limits === undefined ? {} : { limits: deps.limits }),
     daemon: deps.daemon,
     bus: deps.bus,
     language: deps.config.language,
@@ -104,6 +110,7 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       ownerToken: state.ownerToken,
       agentToken: state.agentToken,
       repos,
+      organize: createOrganizeStore(connection.client, connection.db),
       daemon,
       bus,
       webRoot: options.webRoot === undefined ? webRootPath() : options.webRoot,
