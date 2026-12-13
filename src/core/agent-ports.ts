@@ -1315,6 +1315,38 @@ export interface ModuleRpcRoute {
   actors: ModuleRouteActors;
   call(input: unknown, ctx: ModuleRpcContext): Promise<unknown>;
 }
+
+/** What a stream route receives when a client opens it. */
+export interface ModuleStreamContext {
+  /** The query string of the request. */
+  query: URLSearchParams;
+  /** Actor already authenticated by the server (`assistant` only with a valid token). */
+  actor: ActorKind;
+  runId: string | null;
+}
+/** Where a stream route writes. `write` returns `false` once the client is gone or too far behind (it was cut). */
+export interface ModuleStreamSink {
+  write(chunk: string): boolean;
+}
+/** An opened stream: its content type and the loop that feeds the client. */
+export interface ModuleStream {
+  contentType: string;
+  /**
+   * Runs after the response headers went out (status 200 first, so the client knows the stream is open before any
+   * line). Returns, or resolves, when the stream ends on its own or when `signal` aborts (the client closed).
+   */
+  run(sink: ModuleStreamSink, signal: AbortSignal): void | Promise<void>;
+}
+/**
+ * Route `GET /stream/<name>`, beside `/rpc`, on the same socket. `open` validates and may refuse by throwing a `WaError`
+ * (the answer is then the usual error envelope with its status, since no header went out yet); it must not start work
+ * that outlives the stream. A route accepts only the actors it lists.
+ */
+export interface ModuleStreamRoute {
+  actors: ModuleRouteActors;
+  open(ctx: ModuleStreamContext): ModuleStream | Promise<ModuleStream>;
+}
+
 /** Route `POST /admin/<name>`. Always requires the `cli` actor. */
 export interface ModuleAdminRoute {
   call(ctx: ModuleRpcContext): Promise<unknown>;
@@ -1355,6 +1387,8 @@ export interface AssistantModuleDescriptor<TCliRegistrar = unknown> {
   name: string;
   rpcRoutes: Readonly<Record<string, ModuleRpcRoute>>;
   adminRoutes?: Readonly<Record<string, ModuleAdminRoute>>;
+  /** Long-lived `GET /stream/<name>` routes (the chat event stream). */
+  streamRoutes?: Readonly<Record<string, ModuleStreamRoute>>;
   mcpTools: readonly ModuleMcpTool[];
   cliCommands: readonly TCliRegistrar[];
 }
