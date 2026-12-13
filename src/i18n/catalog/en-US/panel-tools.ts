@@ -25,6 +25,8 @@ export default {
         "A step cites a { ref } to something that no earlier step of the batch creates. Only group_create and subject_create produce references, and the creating step comes first.",
       duplicateAlias: "Two steps of the batch use the same alias. Each alias (as) must be unique.",
       undoOfUndo: "An undo cannot be undone. To redo the change, make it again with the same tool.",
+      replyOtherConversation:
+        "A quoted message must belong to the same conversation as the reply. Quote a message of this conversation instead.",
       unlisted: "The panel refused the step by the rule {rule}. Nothing was changed.",
     },
     undoBlocked: {
