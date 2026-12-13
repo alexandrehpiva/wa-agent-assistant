@@ -13,7 +13,7 @@ import {
   WEB_CHANNEL_ACTORS,
   webChannelModule,
 } from "../../src/web-channel/descriptor.js";
-import { textBytes } from "./file-fixtures.js";
+import { pdfBytes, textBytes, windowsExecutableBytes } from "./file-fixtures.js";
 import { type Assembled, assemble } from "./helpers.js";
 
 let dir: string;
@@ -384,5 +384,97 @@ describe("GET /stream/chat-events (AC-C-11)", () => {
       res.resume();
     }
     expect(a.journal.subscribers).toBe(0);
+  });
+});
+
+interface RawAnswer {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: Buffer;
+}
+
+function raw(
+  method: "PUT" | "GET",
+  path: string,
+  options: { headers?: Record<string, string>; body?: Uint8Array } = {},
+): Promise<RawAnswer> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        socketPath: join(dir, "d.sock"),
+        path,
+        method,
+        headers: {
+          "x-wa-actor": "cli",
+          ...(options.body ? { "content-length": options.body.length } : {}),
+          ...options.headers,
+        },
+      },
+      (res: IncomingMessage) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(options.body);
+  });
+}
+
+describe("the chat file routes through the socket (AC-C-29, 31, 34)", () => {
+  const putPath = (name: string) => `/stream/chat-files?name=${encodeURIComponent(name)}&conversation=web`;
+
+  it("Given a PDF as the body of a PUT, When it is uploaded, Then the answer is the envelope with the file reference", async () => {
+    const answer = await raw("PUT", putPath("a.pdf"), { body: pdfBytes(600) });
+    const json = JSON.parse(answer.body.toString("utf8")) as {
+      ok: boolean;
+      data: { file: { kind: string } };
+    };
+    expect(answer.status).toBe(200);
+    expect(json.ok).toBe(true);
+    expect(json.data.file.kind).toBe("document");
+  });
+
+  it("Given a renamed executable, When it is uploaded, Then the envelope says unsupported_type", async () => {
+    const answer = await raw("PUT", putPath("photo.png"), { body: windowsExecutableBytes() });
+    const json = JSON.parse(answer.body.toString("utf8")) as Answer["body"];
+    expect(json.ok).toBe(false);
+    expect(json.error?.details).toMatchObject({ reason: "unsupported_type" });
+  });
+
+  it("Given an uploaded file, When it is read with and without Range, Then the bytes, the status and the security headers are right", async () => {
+    const content = textBytes("0123456789");
+    const put = JSON.parse((await raw("PUT", putPath("n.txt"), { body: content })).body.toString("utf8")) as {
+      data: { file: { id: string } };
+    };
+    const id = put.data.file.id;
+
+    const whole = await raw("GET", `/stream/chat-files/${id}`);
+    const part = await raw("GET", `/stream/chat-files/${id}`, { headers: { range: "bytes=3-6" } });
+
+    expect(whole.status).toBe(200);
+    expect(whole.body.toString()).toBe("0123456789");
+    expect(whole.headers["x-content-type-options"]).toBe("nosniff");
+    expect(String(whole.headers["content-disposition"])).toMatch(/^attachment;/);
+    expect(part.status).toBe(206);
+    expect(part.body.toString()).toBe("3456");
+    expect(part.headers["content-range"]).toBe("bytes 3-6/10");
+  });
+
+  it("Given anyone but the command line, When the blob routes are called, Then they are refused before the body is read", async () => {
+    const put = await raw("PUT", putPath("a.pdf"), { body: pdfBytes(300), headers: { "x-wa-actor": "mcp" } });
+    const get = await raw("GET", "/stream/chat-files/any", { headers: { "x-wa-actor": "mcp" } });
+    expect(put.status).toBe(403);
+    expect(get.status).toBe(403);
+    // Only the file the test seeded: the refused upload stored nothing.
+    expect(a.store.channelFiles.all().map((f) => f.id)).toEqual([seededFileId]);
+  });
+
+  it("Given a file that does not exist, When it is read, Then the answer is a not_found envelope", async () => {
+    const answer = await raw("GET", "/stream/chat-files/ghost");
+    expect(answer.status).toBe(404);
+    expect(JSON.parse(answer.body.toString("utf8")).error.details.reason).toBe("not_found");
   });
 });
