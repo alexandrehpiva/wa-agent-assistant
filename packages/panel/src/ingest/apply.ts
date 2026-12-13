@@ -11,6 +11,7 @@ import {
   type SessionRef,
 } from "../contracts/domain.js";
 import type { ClassifierInput, ClassifierOutput, Repositories } from "../contracts/ports.js";
+import { CorrectionTracker } from "./corrections.js";
 import { applyPendingChanges } from "./pending-changes.js";
 import { ingestTexts } from "./texts.js";
 
@@ -80,7 +81,13 @@ class SubjectResolver {
 }
 
 export async function applyClassification(
-  deps: { repos: Repositories; bus: ChangeBus; language: string; clock?: () => number },
+  deps: {
+    repos: Repositories;
+    bus: ChangeBus;
+    language: string;
+    clock?: () => number;
+    warn?: (message: string, fields?: Record<string, unknown>) => void;
+  },
   input: ClassifierInput,
   output: ClassifierOutput,
 ): Promise<ApplyResult> {
@@ -98,6 +105,7 @@ export async function applyClassification(
     pendingChangesDiscarded: 0,
   };
 
+  const corrections = new CorrectionTracker();
   const touch = (subjectId: string, at: number) => {
     touched.set(subjectId, Math.max(touched.get(subjectId) ?? at, at));
   };
@@ -139,6 +147,7 @@ export async function applyClassification(
       if (item.pendingTitle !== null && event.pending !== null) {
         result.pendingsOpened += 1;
         openedBySeq.set(message.seq, event.id);
+        corrections.opened(subjectId);
       }
       if (subjectId !== null) {
         if (sessions.length > 0) await repos.subjects.update(subjectId, { addSessions: sessions });
@@ -157,6 +166,7 @@ export async function applyClassification(
       changes.push({ type: "event", eventId: event.id, subjectId: event.subjectId });
       if (event.subjectId !== null) touch(event.subjectId, lastAt ?? event.at);
     }
+    corrections.settled(settled.changedEvents);
     result.pendingsResolved = settled.resolved;
     result.pendingsReopened = settled.reopened;
     result.pendingsRetitled = settled.retitled;
@@ -166,6 +176,7 @@ export async function applyClassification(
       const subjectId = await resolver.resolve(update.subjectRef, lastAt ?? 0, false);
       if (subjectId === null) continue;
       await repos.subjects.update(subjectId, { status: update.status });
+      corrections.statusChanged(subjectId);
       touch(subjectId, touched.get(subjectId) ?? lastAt ?? 0);
     }
 
@@ -174,6 +185,7 @@ export async function applyClassification(
       changes.push({ type: "subject", subjectId });
     }
     result.subjectsCreated = resolver.createdCount;
+    await corrections.flush(deps, messages, output.items);
     return result;
   } finally {
     // Whatever was written before a failure is still announced.

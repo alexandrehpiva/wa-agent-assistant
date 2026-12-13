@@ -1,3 +1,4 @@
+import type { ClassifierCorrection } from "@wa-agent/contracts";
 import type { Collection, Db } from "mongodb";
 import {
   COLLECTIONS,
@@ -22,6 +23,7 @@ export interface Collections {
   views: Collection<ViewDocument>;
   outgoing: Collection<OutgoingDocument>;
   ingestState: Collection<IngestStateDocument>;
+  classifierCorrections: Collection<ClassifierCorrection>;
 }
 
 export function collectionsOf(db: Db): Collections {
@@ -31,5 +33,6 @@ export function collectionsOf(db: Db): Collections {
     views: db.collection<ViewDocument>(COLLECTIONS.views),
     outgoing: db.collection<OutgoingDocument>(COLLECTIONS.outgoing),
     ingestState: db.collection<IngestStateDocument>(COLLECTIONS.ingestState),
+    classifierCorrections: db.collection<ClassifierCorrection>(COLLECTIONS.classifierCorrections),
   };
 }

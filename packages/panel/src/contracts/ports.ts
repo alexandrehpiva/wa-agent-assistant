@@ -3,6 +3,7 @@
  * `DaemonPort`; the AI classifier implements `ClassifierPort`. Tests use fakes of these ports; production wires the
  * real implementations in `src/main`.
  */
+import type { AgentTurnStatsOutput, ClassifierCorrection } from "@wa-agent/contracts";
 import { z } from "zod";
 import {
   type Actor,
@@ -66,7 +67,15 @@ export interface DaemonPort {
   assistantTopics(): Promise<AssistantTopicHint[]>;
   /** Hands a request to the assistant as if the owner had written it in the self chat. */
   askAssistant(text: string): Promise<AskResult>;
+  /**
+   * The turns of the assistant that ended in `[since, until)`, with no text (duty measurement). Rejects when the
+   * assistant does not answer or does not have the route yet; the caller degrades.
+   */
+  agentTurnStats(input: { since: number; until: number }): Promise<AssistantTurnStat[]>;
 }
+
+/** One turn of the assistant as the duty measurement reads it. */
+export type AssistantTurnStat = AgentTurnStatsOutput["turns"][number];
 
 // ---- classifier --------------------------------------------------------------------------------------------
 
@@ -250,10 +259,21 @@ export interface IngestStateRepository {
   save(patch: Partial<IngestState>): Promise<IngestState>;
 }
 
+/** What the classifier had to do that the assistant could have done in the turn (spec section 9). */
+export type NewClassifierCorrection = Omit<ClassifierCorrection, "at">;
+
+export interface ClassifierCorrectionRepository {
+  /** Stores the corrections of one processed batch, all stamped with `at`. An empty list stores nothing. */
+  record(corrections: NewClassifierCorrection[], at: number): Promise<void>;
+  /** The corrections whose batch window overlaps `[since, until)`, oldest window first. */
+  list(query: { since: number; until: number }): Promise<ClassifierCorrection[]>;
+}
+
 export interface Repositories {
   subjects: SubjectRepository;
   events: EventRepository;
   views: ViewRepository;
   outgoing: OutgoingRepository;
   ingest: IngestStateRepository;
+  corrections: ClassifierCorrectionRepository;
 }

@@ -12,5 +12,6 @@ export async function ensureIndexes(collections: Collections): Promise<void> {
     ),
     collections.views.createIndex({ subjectId: 1, updatedAt: -1 }),
     collections.outgoing.createIndex({ createdAt: -1 }),
+    collections.classifierCorrections.createIndex({ "turnWindow.to": 1 }),
   ]);
 }

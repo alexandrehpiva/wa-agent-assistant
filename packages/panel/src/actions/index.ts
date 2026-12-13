@@ -1,3 +1,4 @@
+import type { DutyResponse } from "@wa-agent/contracts";
 import type { AskResponse, HealthResponse, MessageView } from "../contracts/api.js";
 import type { Actor, PanelEvent, Subject, SubjectState, View } from "../contracts/domain.js";
 import type { EventQuery } from "../contracts/ports.js";
@@ -5,6 +6,7 @@ import { type AgentEventBody, agentPostEvent } from "./agent.js";
 import { askAssistant } from "./assistant.js";
 import { catalogFor } from "./catalog.js";
 import type { ActionContext, ActionDeps } from "./context.js";
+import { dutyReport } from "./duty.js";
 import { listEvents, moveEvent } from "./events.js";
 import { health } from "./health.js";
 import { messageOf } from "./messages.js";
@@ -20,6 +22,8 @@ export type { ViewBody, ViewUpdate } from "./views.js";
 /** The use cases the HTTP layer calls. Each write publishes its change on the bus. */
 export interface Actions {
   health(): Promise<HealthResponse>;
+  /** Weekly measurement of the assistant's panel duty (owner only; indicative, blocks nothing). */
+  duty(weeks?: number): Promise<DutyResponse>;
   listSubjects(query: { state?: SubjectState; limit: number }): Promise<Subject[]>;
   getSubject(id: string): Promise<Subject>;
   updateSubject(id: string, patch: { title?: string; state?: SubjectState }): Promise<Subject>;
@@ -50,6 +54,7 @@ export function createActions(deps: ActionDeps): Actions {
   };
   return {
     health: () => health(context),
+    duty: (weeks) => dutyReport(context, weeks),
     listSubjects: (query) => listSubjects(context, query),
     getSubject: (id) => getSubject(context, id),
     updateSubject: (id, patch) => updateSubject(context, id, patch),

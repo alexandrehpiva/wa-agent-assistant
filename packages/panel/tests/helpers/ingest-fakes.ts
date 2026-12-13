@@ -3,6 +3,7 @@ import type { SelfChatMessage } from "../../src/contracts/domain.js";
 import type {
   AskResult,
   AssistantTopicHint,
+  AssistantTurnStat,
   ClassifierInput,
   ClassifierOutput,
   ClassifierPort,
@@ -98,6 +99,16 @@ export class FakeDaemon implements DaemonPort {
 
   async assistantTopics(): Promise<AssistantTopicHint[]> {
     return this.topics;
+  }
+
+  /** Scripted turns of the assistant (duty measurement); `statsFail` makes the call reject like a missing route. */
+  turnStats: AssistantTurnStat[] = [];
+  statsFail = false;
+  statsCalls: { since: number; until: number }[] = [];
+  async agentTurnStats(input: { since: number; until: number }): Promise<AssistantTurnStat[]> {
+    this.statsCalls.push(input);
+    if (this.statsFail) throw new Error("the assistant has no such route");
+    return this.turnStats.filter((turn) => turn.at >= input.since && turn.at < input.until);
   }
 
   async askAssistant(): Promise<AskResult> {

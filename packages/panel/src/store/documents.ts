@@ -31,6 +31,7 @@ export const COLLECTIONS = {
   views: "views",
   outgoing: "outgoing",
   ingestState: "ingest_state",
+  classifierCorrections: "classifier_corrections",
 } as const;
 
 export function newId(): string {

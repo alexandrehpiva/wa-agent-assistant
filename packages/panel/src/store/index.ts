@@ -1,5 +1,6 @@
 import type { Db } from "mongodb";
 import type { Repositories } from "../contracts/ports.js";
+import { createCorrectionRepository } from "./classifier-corrections.js";
 import { collectionsOf } from "./collections.js";
 import { createEventRepository } from "./events.js";
 import { ensureIndexes } from "./indexes.js";
@@ -30,5 +31,6 @@ export async function createMongoRepositories(
     views: createViewRepository(collections, now),
     outgoing: createOutgoingRepository(collections, now),
     ingest: createIngestStateRepository(collections),
+    corrections: createCorrectionRepository(collections),
   };
 }
