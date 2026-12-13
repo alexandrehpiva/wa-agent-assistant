@@ -24,8 +24,8 @@ import {
 } from "../composer/pending-choices.js";
 import { useActiveOption } from "../composer/use-active-option.js";
 import { MAX_PENDING_REFS } from "../composer/use-pending-refs.js";
-import { useChatInternals } from "./ChatProvider.js";
 import { CommandList, commandOptionId } from "./CommandList.js";
+import { useChatInternals } from "./chat-internals.js";
 import { isTurnRunning } from "./chat-state.js";
 import { applyCommand, filterCommands, findSlashTrigger } from "./slash-trigger.js";
 import { useCoarsePointer } from "./use-media.js";

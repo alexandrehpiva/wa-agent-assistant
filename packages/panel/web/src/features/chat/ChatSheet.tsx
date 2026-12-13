@@ -4,7 +4,7 @@ import { ActionMenu } from "../../ui/ActionMenu.js";
 import { Dialog } from "../../ui/Dialog.js";
 import { ApprovalCard, GateCard } from "./ChatCards.js";
 import { ChatInput } from "./ChatInput.js";
-import { useChatInternals } from "./ChatProvider.js";
+import { useChatInternals } from "./chat-internals.js";
 import { statusLineOf, timelineOf } from "./chat-state.js";
 import { MessageList } from "./MessageList.js";
 import { StatusLine } from "./StatusLine.js";

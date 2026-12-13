@@ -16,9 +16,10 @@ import type { PendingChoice } from "../composer/pending-choices.js";
 import { usePendingRefs } from "../composer/use-pending-refs.js";
 import { ChatButton } from "./ChatButton.js";
 import { ChatSheet } from "./ChatSheet.js";
+import { type ChatInternals, InternalsContext } from "./chat-internals.js";
 import { isTurnRunning } from "./chat-state.js";
 import { readDraft, writeDraft } from "./draft-storage.js";
-import { type ChatController, useChatController } from "./use-chat-controller.js";
+import { useChatController } from "./use-chat-controller.js";
 import { usePhone } from "./use-media.js";
 
 /** What opens the chat with something already in it. */
@@ -60,29 +61,6 @@ const SheetContext = createContext<ChatSheetApi>(CLOSED);
 
 /** Opens and closes the chat. Outside the provider it is a chat that is not there (`available` is false). */
 export const useChatSheet = (): ChatSheetApi => useContext(SheetContext);
-
-/** Everything the sheet itself needs; not for the rest of the panel. */
-export interface ChatInternals {
-  controller: ChatController;
-  phone: boolean;
-  draft: string;
-  setDraft(text: string): void;
-  /** A text waiting for the owner's answer to "replace what is written?". */
-  draftConflict: string | null;
-  answerConflict(replace: boolean): void;
-  contextSubject: { id: string; title: string } | null;
-  removeContext(): void;
-  refs: ReturnType<typeof usePendingRefs>;
-  close(): void;
-}
-
-const InternalsContext = createContext<ChatInternals | null>(null);
-
-export function useChatInternals(): ChatInternals {
-  const internals = useContext(InternalsContext);
-  if (!internals) throw new Error("ChatProvider is missing");
-  return internals;
-}
 
 /** Marks the history entry that the sheet pushed, so the system back button closes the sheet and nothing else. */
 const HISTORY_MARK = "waChatSheet";
