@@ -2,10 +2,16 @@ import { useCallback, useState } from "react";
 import type { PanelEvent } from "../../api/types.js";
 import { useApi, useCache } from "../../data/context.js";
 import { eventUpdate } from "../../data/event-patches.js";
-import { isEventQuery, isSubjectDetail, isSubjectList } from "../../data/keys.js";
+import { isEventQuery, isPendingContext, isSubjectDetail, isSubjectList } from "../../data/keys.js";
 import { t } from "../../i18n/pt-BR.js";
 
 const OPEN_COUNT_DELTA = { resolve: -1, reopen: 1 } as const;
+
+/** How a resolve or reopen ended: whether it went through and the change it recorded (what undo takes). */
+export interface StatusOutcome {
+  ok: boolean;
+  changeId: string | null;
+}
 
 /** Resolve, reopen and move, with an optimistic update that is undone when the server refuses. */
 export function useEventActions() {
@@ -14,12 +20,14 @@ export function useEventActions() {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
-    cache.invalidate((id) => isEventQuery(id) || isSubjectList(id) || isSubjectDetail(id));
+    cache.invalidate(
+      (id) => isEventQuery(id) || isSubjectList(id) || isSubjectDetail(id) || isPendingContext(id),
+    );
   }, [cache]);
 
   const toggle = useCallback(
-    async (event: PanelEvent, action: "resolve" | "reopen") => {
-      if (!event.pending) return;
+    async (event: PanelEvent, action: "resolve" | "reopen"): Promise<StatusOutcome> => {
+      if (!event.pending) return { ok: false, changeId: null };
       setError(null);
       const now = Date.now();
       const optimistic: PanelEvent = {
@@ -34,10 +42,12 @@ export function useEventActions() {
         const confirmed = await (action === "resolve"
           ? api.resolveEvent(event.id)
           : api.reopenEvent(event.id));
-        cache.patch(eventUpdate(confirmed, 0));
+        cache.patch(eventUpdate(confirmed.event, 0));
+        return { ok: true, changeId: confirmed.changeId };
       } catch {
         cache.restore(snapshot);
         setError(action === "resolve" ? t.pending.resolveError : t.pending.reopenError);
+        return { ok: false, changeId: null };
       } finally {
         refresh();
       }

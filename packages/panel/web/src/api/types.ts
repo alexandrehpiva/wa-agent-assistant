@@ -22,6 +22,8 @@ export type {
   PanelChange as Change,
   PanelGroupColor,
   PendingApproval,
+  PendingContext,
+  PendingContextEntry,
   PendingGate,
   Proposal,
   ProposalState,

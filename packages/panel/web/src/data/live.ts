@@ -4,6 +4,7 @@ import type { LiveStatus } from "./context.js";
 import {
   isEventQuery,
   isOrganizationQuery,
+  isPendingContext,
   isProposalQuery,
   isSubjectDetail,
   isSubjectList,
@@ -54,11 +55,16 @@ export function matcherFor(change: Change | null): KeyMatcher {
     case "subject":
       return (id) => isSubjectList(id) || id === queryKeys.subject(change.subjectId);
     case "event":
-      return (id) => isSubjectList(id) || isSubjectDetail(id) || isEventQuery(id);
+      return (id) => isSubjectList(id) || isSubjectDetail(id) || isEventQuery(id) || isPendingContext(id);
     case "view":
       return (id) => isViewList(id) || id === queryKeys.view(change.viewId);
     case "ingest":
-      return (id) => id === queryKeys.health || isSubjectList(id) || isSubjectDetail(id) || isEventQuery(id);
+      return (id) =>
+        id === queryKeys.health ||
+        isSubjectList(id) ||
+        isSubjectDetail(id) ||
+        isEventQuery(id) ||
+        isPendingContext(id);
     case "group":
     case "organize":
       // A folder or organization write changes the folders, the counts on the rows, the histories and what undo does.

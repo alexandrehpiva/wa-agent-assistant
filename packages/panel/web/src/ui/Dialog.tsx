@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 interface Props {
   title: string;
   onClose: () => void;
+  /** `sheet` fills a phone and sits as a drawer on a wide screen; the default is a centered window. */
+  variant?: "window" | "sheet";
   children: ReactNode;
 }
 
@@ -14,7 +16,7 @@ const FOCUSABLE =
  * A modal window: it takes the focus when it opens (the element marked `data-autofocus`, else the first control),
  * keeps Tab inside, closes on Escape or on a click on the backdrop, and gives the focus back to where it came from.
  */
-export function Dialog({ title, onClose, children }: Props) {
+export function Dialog({ title, onClose, variant = "window", children }: Props) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -53,7 +55,7 @@ export function Dialog({ title, onClose, children }: Props) {
   }
 
   return createPortal(
-    <div className="dialog-backdrop">
+    <div className="dialog-backdrop" data-variant={variant}>
       {/* The scrim is a button no one tabs to: a pointer click outside the window closes it, the keyboard uses Escape. */}
       <button
         type="button"

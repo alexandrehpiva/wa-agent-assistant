@@ -96,39 +96,65 @@ describe("subject panel", () => {
     expect(within(sessions[0] as HTMLElement).getByText("a1b2c3d4")).toBeInTheDocument();
   });
 
-  it("Given an open pending item, When the owner resolves it, Then it leaves the list and shows under Mostrar concluídas, where it can be reopened", async () => {
+  it("Given an open pending item, When the owner marks it done and confirms, Then it leaves the list and shows under Mostrar concluídas, where it can be reopened", async () => {
     const { user } = renderApp(createFakeFetch(kitchenRoutes()), "#/assunto/s-kitchen");
     await screen.findByText("Aprovar o orçamento");
 
-    await user.click(screen.getByRole("button", { name: "Resolver: Aprovar o orçamento" }));
+    await user.click(screen.getByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }));
+    const confirmation = await screen.findByRole("dialog", { name: "Marcar como feita?" });
+    await user.click(within(confirmation).getByRole("button", { name: "Marcar como feita" }));
 
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Resolver: Aprovar o orçamento" })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }),
+      ).not.toBeInTheDocument(),
     );
+    expect(await screen.findByText("Pendência marcada como feita.")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Mostrar concluídas" }));
     const reopen = await screen.findByRole("button", { name: "Reabrir: Aprovar o orçamento" });
 
     await user.click(reopen);
 
-    expect(await screen.findByRole("button", { name: "Resolver: Aprovar o orçamento" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Reabrir: Aprovar o orçamento" })).not.toBeInTheDocument(),
     );
   });
 
-  it("Given the server refuses the resolution, When the owner resolves, Then the item comes back with an error message", async () => {
+  it("Given the confirmation is open, When the owner cancels, Then nothing is sent and the item stays open", async () => {
+    const fake = createFakeFetch(kitchenRoutes());
+    const { user } = renderApp(fake, "#/assunto/s-kitchen");
+    await screen.findByText("Aprovar o orçamento");
+
+    await user.click(screen.getByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }));
+    await user.click(await screen.findByRole("button", { name: "Cancelar" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fake.count("POST /api/events/e-quote/resolve")).toBe(0);
+    expect(
+      screen.getByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the server refuses the resolution, When the owner marks it done, Then the item comes back with an error message", async () => {
     const routes = kitchenRoutes();
     routes["POST /api/events/e-quote/resolve"] = () =>
       json({ error: { code: "internal", message: "falha" } }, 500);
     const { user } = renderApp(createFakeFetch(routes), "#/assunto/s-kitchen");
     await screen.findByText("Aprovar o orçamento");
 
-    await user.click(screen.getByRole("button", { name: "Resolver: Aprovar o orçamento" }));
+    await user.click(screen.getByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }));
+    const confirmation = await screen.findByRole("dialog", { name: "Marcar como feita?" });
+    await user.click(within(confirmation).getByRole("button", { name: "Marcar como feita" }));
 
     expect(
       await screen.findByText("Não foi possível resolver. A pendência voltou para a lista."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Resolver: Aprovar o orçamento" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Marcar como feita: Aprovar o orçamento" }),
+    ).toBeInTheDocument();
   });
 
   it("Given an event from WhatsApp, When the owner asks to see the message, Then the text shows as plain text even with markup in it", async () => {
@@ -158,10 +184,47 @@ describe("subject panel", () => {
     ).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(item.querySelector("b")).toBeNull();
+    expect(within(item).getByText("Mensagem do evento")).toBeInTheDocument();
+  });
+
+  it("Given the original message of an event, When it opens, Then the neighbours stay folded until the owner asks, and then they show dimmed and labeled", async () => {
+    const routes = kitchenRoutes();
+    routes["GET /api/events/e-note/message"] = () =>
+      json({
+        messages: [
+          { messageId: "m0", at: minutesAgo(61), kind: "text", text: "Mensagem anterior", focus: false },
+          { messageId: "m1", at: minutesAgo(60), kind: "text", text: "Mensagem do assunto", focus: true },
+          { messageId: "m2", at: minutesAgo(59), kind: "image", text: null, focus: false },
+        ],
+      });
+    const { user } = renderApp(createFakeFetch(routes), "#/assunto/s-kitchen");
+    const item = (await screen.findByText("Visita agendada para sexta.")).closest("li");
+    if (!item) throw new Error("event not found");
+
+    await user.click(within(item).getByRole("button", { name: "Ver mensagem" }));
+
+    expect(await within(item).findByText("Mensagem do assunto")).toBeInTheDocument();
+    expect(within(item).getByText("Mensagem do evento")).toBeInTheDocument();
+    expect(within(item).queryByText("Mensagem anterior")).not.toBeInTheDocument();
+    const toggle = within(item).getByRole("button", { name: "Ver mensagens vizinhas" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveTextContent("Ocultar mensagens vizinhas");
+    expect(
+      within(item).getByText("Mensagens vizinhas no WhatsApp, podem ser de outros assuntos"),
+    ).toBeInTheDocument();
     expect(within(item).getByText("Mensagem anterior").closest("li")).toHaveAttribute("data-focus", "false");
     expect(
       within(item).getByText("Mensagem sem texto (por exemplo, uma imagem ou um áudio)."),
     ).toBeInTheDocument();
+    expect(within(item).getByText("Mensagem do assunto").closest("li")).toHaveAttribute("data-focus", "true");
+
+    await user.click(toggle);
+
+    expect(within(item).queryByText("Mensagem anterior")).not.toBeInTheDocument();
   });
 
   it("Given an event, When the owner moves it to another subject, Then the move is sent to the server", async () => {
