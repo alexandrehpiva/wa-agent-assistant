@@ -129,6 +129,8 @@ export interface TurnPromptInput {
   daemonStateBlock?: string;
   /** `<recent_history>` block: only when the conversation restarted; trusted daemon content. */
   historyBlock?: string;
+  /** `<other_channel_requests>` block: the owner's last requests on the other channel, built by the daemon. */
+  otherChannelRequestsBlock?: string;
   /** `<conversation_state>` block: the thread of the conversation, built by the daemon every turn. */
   conversationStateBlock?: string;
   /** `<conversation_topics>` block: the assistant's own working memory by subject, built by the daemon. */
@@ -184,6 +186,7 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   if (input.subjectsPanelBlock) parts.push(input.subjectsPanelBlock);
   if (input.ownerMessagesBlock) parts.push(input.ownerMessagesBlock);
   if (input.historyBlock) parts.push(input.historyBlock);
+  if (input.otherChannelRequestsBlock) parts.push(input.otherChannelRequestsBlock);
   if (input.memoryBlock) parts.push(input.memoryBlock);
   if (input.openQuestionsBlock) parts.push(input.openQuestionsBlock);
   if (input.forwarded && input.forwarded.length > 0) {

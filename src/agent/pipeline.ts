@@ -18,7 +18,7 @@
  * - 3 failures in a row pause the assistant (circuit breaker); resuming requires the human gate.
  */
 import { randomUUID } from "node:crypto";
-import { ChannelId, PANEL_TOOLS, PanelToolKind } from "@wa-agent/contracts";
+import { CHANNEL_IDS, ChannelId, PANEL_TOOLS, PanelToolKind } from "@wa-agent/contracts";
 import { isAudioError } from "../audio/errors.js";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type {
@@ -106,6 +106,7 @@ import type { ReplyRouter } from "./inbox/reply-router.js";
 import type { DefaultTriggerPolicy } from "./inbox/trigger-policy.js";
 import { runLangCommand } from "./lang-command.js";
 import { backendSwitchNotice, type RunLimiter, usageLimitNotice, usageWaitNotice } from "./limits.js";
+import { buildOtherChannelRequestsBlock } from "./other-channel-requests.js";
 import { countPanelWriteCalls } from "./panel-duty.js";
 import { buildTurnPrompt, type ForwardedContext, personaVersionFor, type TurnRequest } from "./prompt.js";
 import { describeBackend } from "./providers/provider-description.js";
@@ -1472,6 +1473,7 @@ export class AgentPipeline {
       const history = session.resume ? null : this.historyBlock(now, conversationId);
       // A retry in a new process (marker emitted twice) starts a new conversation and needs the history.
       const retryHistory = session.resume ? this.historyBlock(now, conversationId) : history;
+      const otherChannel = this.otherChannelRequests(conversationId);
       const promptInput: Parameters<typeof buildTurnPrompt>[0] = {
         requests,
         forwarded,
@@ -1483,6 +1485,7 @@ export class AgentPipeline {
         ...(panel ? { subjectsPanelBlock: panel.text } : {}),
         ...(ownerMessages ? { ownerMessagesBlock: ownerMessages } : {}),
         ...(history ? { historyBlock: history.text } : {}),
+        ...(otherChannel ? { otherChannelRequestsBlock: otherChannel } : {}),
         ...(quotedBlock ? { quotedBlock } : {}),
         ...(pending ? { pendingQuestionBlock: buildPendingQuestionBlock(pending) } : {}),
         ...(batch.some((item) => item.lateChoose) ? { lateChoose: true } : {}),
@@ -1936,6 +1939,18 @@ export class AgentPipeline {
       if (answered.lastResort) notice += t("agentRuntime.pipeline.turnLastResort");
     }
     await sink(notice, "notice", runId);
+  }
+
+  /** The owner's last requests on the channels other than this conversation's, for `<other_channel_requests>`. */
+  private otherChannelRequests(conversationId: ConversationId): string | null {
+    try {
+      const other = CHANNEL_IDS.find((id) => id !== conversationId);
+      if (other === undefined) return null;
+      return buildOtherChannelRequestsBlock(this.deps.store.trustedLog.recent(0, 40, other), other);
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "other channel requests read failed");
+      return null;
+    }
   }
 
   /** Writes to the trusted log; a write failure never breaks the turn. */
