@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { entityIdSchema, PANEL_LIMITS } from "../panel/domain.js";
+import { pendingDossierSchema } from "../panel/pending-context.js";
 import { CHAT_LIMITS, chatIdSchema, conversationIdSchema, epochMsSchema } from "./constants.js";
 
 /* ---------- files ---------- */
@@ -62,6 +63,19 @@ export const chatPendingRefSchema = z.object({
 });
 export type ChatPendingRef = z.infer<typeof chatPendingRefSchema>;
 export const chatPendingRefsSchema = z.array(chatPendingRefSchema).max(CHAT_LIMITS.pendingRefsMax);
+
+/**
+ * A reference as the panel forwards it to the assistant: the stored reference plus what the panel holds about the item
+ * (the detail an assistant attached, where it came from, its history). The assistant hands the dossier to the turn and
+ * does not store it: the message keeps the plain reference, so history stays small and the dossier is never stale text
+ * on screen. Optional: an older panel does not send it and an older assistant drops it. Every text in it that someone
+ * other than the owner wrote is marked, and the assistant treats it as data.
+ */
+export const chatSendPendingRefSchema = chatPendingRefSchema.extend({
+  dossier: pendingDossierSchema.optional(),
+});
+export type ChatSendPendingRef = z.infer<typeof chatSendPendingRefSchema>;
+export const chatSendPendingRefsSchema = z.array(chatSendPendingRefSchema).max(CHAT_LIMITS.pendingRefsMax);
 
 /** The quote a message carries: the id of the message of the same conversation and the excerpt stored when it was sent. */
 export const chatReplyToSchema = z.object({

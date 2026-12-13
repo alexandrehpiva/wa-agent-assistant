@@ -160,11 +160,16 @@ export const agentEventBodySchema = z
     kind: z.enum(PANEL_EVENT_KINDS).default(NOTE_EVENT_KIND),
     summary: z.string().trim().min(1).max(PANEL_LIMITS.eventSummary),
     pendingTitle: z.string().trim().min(1).max(PANEL_LIMITS.pendingTitle).optional(),
+    /** Free text that explains the pending item (up to `PANEL_LIMITS.pendingDetail`); only with `pendingTitle`. */
+    pendingDetail: z.string().trim().min(1).max(PANEL_LIMITS.pendingDetail).optional(),
     sessions: z.array(sessionRefSchema).max(10).default([]),
     subjectStatus: z.string().trim().min(1).max(PANEL_LIMITS.subjectStatus).optional(),
   })
   .refine((b) => (b.subjectId === undefined) !== (b.newSubjectTitle === undefined), {
     message: "give exactly one of subjectId or newSubjectTitle",
+  })
+  .refine((b) => b.pendingDetail === undefined || b.pendingTitle !== undefined, {
+    message: "pendingDetail needs pendingTitle",
   });
 
 export const viewBodySchema = z.strictObject({
@@ -217,6 +222,9 @@ const panelPendingSchema = z.object({
   doneBy: actor.nullable(),
   titleBy: organizeActorSchema.optional(),
   linkedOutgoingIds: z.array(z.string()).optional(),
+  /** Text the assistant or a session attached to the item: never written by the owner, always unverified. */
+  detail: z.string().optional(),
+  detailBy: organizeActorSchema.optional(),
 });
 
 const panelEventSourceSchema = z.discriminatedUnion("type", [
@@ -261,6 +269,14 @@ export const eventsResponseSchema = z.object({
   redirectedFrom: id.optional(),
 });
 export const eventResponseSchema = z.object({ event: panelEventSchema });
+/**
+ * Answer of resolve and reopen: the event, and the id of the change the call recorded (`null` when the item was
+ * already in the asked state and nothing was written). The screen undoes the change by that id.
+ */
+export const pendingStatusResponseSchema = eventResponseSchema.extend({
+  changeId: id.nullable().default(null),
+});
+export type PendingStatusResponse = z.infer<typeof pendingStatusResponseSchema>;
 export const viewPublishResponseSchema = z.object({ view: panelViewSchema, event: panelEventSchema });
 export const viewResponseSchema = z.object({ view: panelViewSchema });
 

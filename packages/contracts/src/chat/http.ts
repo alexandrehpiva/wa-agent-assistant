@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema } from "./constants.js";
 import { chatEventSchema } from "./events.js";
-import { chatMessageSchema, fileRefSchema } from "./messages.js";
+import { chatMessageSchema, chatPendingRefsSchema, fileRefSchema } from "./messages.js";
 import {
   CHAT_APPROVAL_DECISIONS,
   CHAT_FILE_DIRECTIONS,
@@ -91,8 +91,13 @@ export type ChatSseData = z.infer<typeof chatSseDataSchema>;
 
 /* ---------- bodies, queries and answers ---------- */
 
-/** `POST /api/chat/messages`: the body of `chatSend`. */
-export const chatMessagesPostBodySchema = chatSendInputSchema;
+/**
+ * `POST /api/chat/messages`: the body of `chatSend` as the browser sends it. The dossier of a pending item is read by
+ * the panel, never accepted from the browser, so the references here are the plain ones.
+ */
+export const chatMessagesPostBodySchema = chatSendInputSchema.extend({
+  pendingRefs: chatPendingRefsSchema.optional(),
+});
 /** 202 `{ message }`; the same `clientId` again answers 200 with the same message and starts no new turn. */
 export const chatMessagesPostResponseSchema = z.object({ message: chatMessageSchema });
 export type ChatMessagesPostResponse = z.infer<typeof chatMessagesPostResponseSchema>;

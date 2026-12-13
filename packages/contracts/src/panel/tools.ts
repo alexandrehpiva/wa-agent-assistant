@@ -125,11 +125,19 @@ function stepInputs<
       toSubjectId: subjectRef.nullable(),
       ...extra,
     }),
-    [StepName.PendingRename]: z.strictObject({
-      eventId: entityIdSchema,
-      title: z.string().trim().min(1).max(PANEL_LIMITS.pendingTitle),
-      ...extra,
-    }),
+    [StepName.PendingRename]: z
+      .strictObject({
+        eventId: entityIdSchema,
+        /** The new title. Optional since the detail can be updated alone. */
+        title: z.string().trim().min(1).max(PANEL_LIMITS.pendingTitle).optional(),
+        /** Free text that explains the item (what the owner is asked to approve, and why); `null` clears it. */
+        detail: z.string().trim().min(1).max(PANEL_LIMITS.pendingDetail).nullable().optional(),
+        ...extra,
+      })
+      // The shape is generic (`extra`), so the check reads the two fields through a plain record.
+      .refine((input: Record<string, unknown>) => input.title !== undefined || input.detail !== undefined, {
+        message: "give a title, a detail or both",
+      }),
     [StepName.SessionLink]: z.strictObject({
       subjectId: subjectRef,
       code: z.string().trim().min(1).max(PANEL_LIMITS.sessionCode),

@@ -71,6 +71,23 @@ export function createEventStore(collections: Collections, session: ClientSessio
       if (result.matchedCount === 0) throw new NotFoundError("pending item of event", id);
     },
 
+    async setPendingDetail(id, detail, by) {
+      const filter = { _id: id, pending: { $ne: null } };
+      const result =
+        detail === null || by === null
+          ? await events.updateOne(
+              filter,
+              { $unset: { "pending.detail": true, "pending.detailBy": true } },
+              options,
+            )
+          : await events.updateOne(
+              filter,
+              { $set: { "pending.detail": detail, "pending.detailBy": by } },
+              options,
+            );
+      if (result.matchedCount === 0) throw new NotFoundError("pending item of event", id);
+    },
+
     async setPendingStatus(id, status, by, at) {
       const current = await events.findOne({ _id: id }, options);
       if (current === null) throw new NotFoundError("event", id);

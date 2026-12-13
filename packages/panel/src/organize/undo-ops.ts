@@ -250,16 +250,33 @@ const revertPendingRename: Reverter = async (data, env, change) => {
   const event = await data.events.get(change.target.id);
   if (event === null || event.pending === null) throw notFound("event", change.target.id);
   if (event.subjectId !== null) await data.guards.touchSubject(event.subjectId);
-  const title = beforeValue<string>(change, ChangeField.PendingTitle);
-  await data.events.setPendingTitle(
-    event.id,
-    title,
-    beforeValue<OrganizeActor | undefined>(change, ChangeField.TitleBy) ?? env.actor,
-  );
+  const fields: string[] = [];
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  // A row written before the detail existed lists only the title; a row of a detail-only change lists only the detail.
+  if (change.fields.includes(ChangeField.PendingTitle)) {
+    const title = beforeValue<string>(change, ChangeField.PendingTitle);
+    await data.events.setPendingTitle(
+      event.id,
+      title,
+      beforeValue<OrganizeActor | undefined>(change, ChangeField.TitleBy) ?? env.actor,
+    );
+    fields.push(ChangeField.PendingTitle);
+    before.pendingTitle = event.pending.title;
+    after.pendingTitle = title;
+  }
+  if (change.fields.includes(ChangeField.PendingDetail)) {
+    const detail = beforeValue<string | null>(change, ChangeField.PendingDetail);
+    const by = beforeValue<OrganizeActor | null>(change, ChangeField.DetailBy);
+    await data.events.setPendingDetail(event.id, detail, detail === null ? null : (by ?? env.actor));
+    fields.push(ChangeField.PendingDetail);
+    before.pendingDetail = event.pending.detail ?? null;
+    after.pendingDetail = detail;
+  }
   return {
-    fields: [ChangeField.PendingTitle],
-    before: { pendingTitle: event.pending.title },
-    after: { pendingTitle: title },
+    fields,
+    before,
+    after,
     touched: event.subjectId === null ? subjectTouched() : subjectTouched(event.subjectId),
   };
 };

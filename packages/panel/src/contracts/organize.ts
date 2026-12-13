@@ -132,6 +132,8 @@ export interface EventStore {
   move(moves: readonly EventMove[]): Promise<void>;
   /** Sets the title of the pending item and `titleBy`, the actor that wrote it. */
   setPendingTitle(id: string, title: string, by: OrganizeActor): Promise<void>;
+  /** Sets the detail of the pending item and `detailBy`, or takes both away when `detail` is null. */
+  setPendingDetail(id: string, detail: string | null, by: OrganizeActor | null): Promise<void>;
   /** Marks the pending item done (by and at recorded) or open again (both cleared). */
   setPendingStatus(id: string, status: PendingStatus, by: Actor, at: number): Promise<PanelEvent>;
   insert(event: NewEvent, at: number): Promise<PanelEvent>;
