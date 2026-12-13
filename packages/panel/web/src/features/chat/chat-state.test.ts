@@ -1,0 +1,584 @@
+import { CHAT_EVENT_TYPES, type ChatSseData } from "@wa-agent/contracts";
+import { describe, expect, it } from "vitest";
+import { chatState, connection, event, message, ownerMessage, page } from "./chat-fixtures.js";
+import {
+  type ChatAction,
+  type ChatState,
+  chatReducer,
+  initialChatState,
+  type OutboxItem,
+  statusLineOf,
+  timelineOf,
+} from "./chat-state.js";
+
+const ready = (overrides: Partial<ChatState> = {}): ChatState => ({
+  ...initialChatState,
+  phase: "ready",
+  ...overrides,
+});
+
+const apply = (state: ChatState, ...data: ChatSseData[]) =>
+  data.reduce((acc, one) => chatReducer(acc, { type: "frame", data: one }), state);
+
+const outbox = (clientId: string, text: string, overrides: Partial<OutboxItem> = {}): OutboxItem => ({
+  clientId,
+  text,
+  subjectId: null,
+  pendingRefs: [],
+  at: 1,
+  status: "sending",
+  failure: null,
+  ...overrides,
+});
+
+describe("chat state: loading", () => {
+  it("Given the first reading, When it arrives, Then the page, the state and the pending requests are in", () => {
+    const approval = {
+      approvalId: "ap1",
+      summary: "Send the quote",
+      destination: "Ana",
+      expiresAt: 5,
+      messageId: "m1",
+    };
+    const gate = { gateId: "g1", reason: "loosen", attemptsLeft: 3, expiresAt: 5, messageId: "m2" };
+    const next = chatReducer(chatReducer(initialChatState, { type: "loading" }), {
+      type: "loaded",
+      state: chatState({
+        lastEventId: 7,
+        status: "working",
+        turnId: "t1",
+        pendingApprovals: [approval],
+        pendingGate: gate,
+      }),
+      page: page([message({ id: "m1", seq: 1, text: "hello" })], { hasMoreBefore: true }),
+    });
+    expect(next.phase).toBe("ready");
+    expect(next.messages.map((m) => m.id)).toEqual(["m1"]);
+    expect(next.hasMoreBefore).toBe(true);
+    expect(next.lastEventId).toBe(7);
+    expect(next.status).toBe("working");
+    expect(next.activeTurnId).toBe("t1");
+    expect(next.approvals).toEqual([approval]);
+    expect(next.gate).toEqual(gate);
+  });
+
+  it("Given events arrived before the first reading, When it ends, Then only the newer ones apply, in order", () => {
+    let state = chatReducer(initialChatState, { type: "loading" });
+    state = apply(
+      state,
+      event(5, { type: "turn.started", turnId: "t1" }),
+      event(6, { type: "message.accepted", clientId: "c9", message: ownerMessage(9, "late", "c9") }),
+    );
+    expect(state.messages).toEqual([]);
+    const next = chatReducer(state, {
+      type: "loaded",
+      state: chatState({ lastEventId: 5 }),
+      page: page([]),
+    });
+    expect(next.messages.map((m) => m.id)).toEqual(["m9"]);
+    // The turn.started of id 5 was already in the state it read: it must not bring "working" back.
+    expect(next.status).toBe("ready");
+    expect(next.lastEventId).toBe(6);
+  });
+
+  it("Given the running turn's tools came before the reading, When it ends, Then they are kept", () => {
+    let state = chatReducer(initialChatState, { type: "loading" });
+    state = apply(
+      state,
+      event(3, { type: "tool.started", turnId: "t1", toolCallId: "k1", tool: "search", label: "Searching" }),
+      event(4, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Hel" }),
+    );
+    const next = chatReducer(state, {
+      type: "loaded",
+      state: chatState({ lastEventId: 4, status: "working", turnId: "t1" }),
+      page: page([]),
+    });
+    expect(next.turns.t1?.tools.map((tool) => tool.label)).toEqual(["Searching"]);
+    expect(next.turns.t1?.live).toBe("Hel");
+  });
+
+  it.each([
+    ["disabled" as const, "disabled"],
+    ["unavailable" as const, "unavailable"],
+    ["loadFailed" as const, "error"],
+  ])("Given the reading fails as %s, Then the phase is %s", (type, phase) => {
+    expect(chatReducer(initialChatState, { type }).phase).toBe(phase);
+  });
+
+  it("Given a ready chat, When a later reading fails, Then the chat stays and only the link is marked down", () => {
+    const next = chatReducer(ready(), { type: "unavailable" });
+    expect(next.phase).toBe("ready");
+    expect(next.connected).toBe(false);
+  });
+
+  it("Given a reload, When the page arrives, Then the owner's unconfirmed messages and newer stream messages stay", () => {
+    const state = ready({
+      messages: [message({ id: "m1", seq: 1, text: "old" }), message({ id: "m3", seq: 3, text: "streamed" })],
+      outbox: [outbox("c1", "waiting")],
+      lastEventId: 9,
+    });
+    const next = chatReducer(state, {
+      type: "loaded",
+      state: chatState({ lastEventId: 8 }),
+      page: page([message({ id: "m1", seq: 1, text: "fresh" }), message({ id: "m2", seq: 2, text: "two" })]),
+    });
+    expect(next.messages.map((m) => `${m.id}:${m.text}`)).toEqual(["m1:fresh", "m2:two", "m3:streamed"]);
+    expect(next.outbox.map((item) => item.clientId)).toEqual(["c1"]);
+    expect(next.lastEventId).toBe(9);
+  });
+});
+
+describe("chat state: the events of the stream", () => {
+  it("Given the same stored event twice, Then it applies once", () => {
+    const accepted = event(1, {
+      type: "message.accepted",
+      clientId: "c1",
+      message: ownerMessage(1, "hi", "c1"),
+    });
+    const state = apply(ready(), accepted, accepted);
+    expect(state.messages).toHaveLength(1);
+    expect(state.lastEventId).toBe(1);
+  });
+
+  it("Given an older event after a newer one, Then it is ignored", () => {
+    const state = apply(
+      ready(),
+      event(5, { type: "turn.started", turnId: "t1" }),
+      event(3, { type: "turn.queued", turnId: "t0", position: 2 }),
+    );
+    expect(state.status).toBe("working");
+    expect(state.lastEventId).toBe(5);
+  });
+
+  it("Given message.accepted with a clientId, Then the owner's waiting message is replaced by the stored one", () => {
+    const state = apply(
+      ready({ outbox: [outbox("c1", "hi")] }),
+      event(1, { type: "message.accepted", clientId: "c1", message: ownerMessage(1, "hi", "c1") }),
+    );
+    expect(state.outbox).toEqual([]);
+    expect(state.messages.map((m) => m.text)).toEqual(["hi"]);
+  });
+
+  it("Given a resend of the same clientId, When the post answers, Then there is one message", () => {
+    let state = ready({ outbox: [outbox("c1", "hi", { status: "failed", failure: "unreachable" })] });
+    state = chatReducer(state, { type: "outboxRetry", clientId: "c1" });
+    expect(state.outbox[0]?.status).toBe("sending");
+    state = chatReducer(state, { type: "sendAccepted", message: ownerMessage(1, "hi", "c1") });
+    state = apply(
+      state,
+      event(1, { type: "message.accepted", clientId: "c1", message: ownerMessage(1, "hi", "c1") }),
+    );
+    expect(state.messages).toHaveLength(1);
+    expect(state.outbox).toEqual([]);
+  });
+
+  it("Given message.updated, Then the cards and the text change in place", () => {
+    const base = ready({ messages: [message({ id: "m1", seq: 1, text: "a" })] });
+    const state = apply(
+      base,
+      event(1, {
+        type: "message.updated",
+        messageId: "m1",
+        fields: { text: "b", cards: [{ kind: "notice", code: "x", text: "y" }] },
+      }),
+    );
+    expect(state.messages[0]?.text).toBe("b");
+    expect(state.messages[0]?.cards).toHaveLength(1);
+  });
+
+  it("Given message.updated of an unknown message, Then nothing changes", () => {
+    const base = ready();
+    expect(
+      apply(base, event(1, { type: "message.updated", messageId: "zzz", fields: { text: "b" } })).messages,
+    ).toEqual([]);
+  });
+
+  it("Given a queued turn that starts and finishes, Then the status follows", () => {
+    let state = apply(ready(), event(1, { type: "turn.queued", turnId: "t1", position: 2 }));
+    expect(state.status).toBe("queued");
+    expect(state.queuePosition).toBe(2);
+    state = apply(state, event(2, { type: "turn.started", turnId: "t1" }));
+    expect(state.status).toBe("working");
+    expect(state.queuePosition).toBeNull();
+    state = apply(state, event(3, { type: "turn.finished", turnId: "t1", durationMs: 10 }));
+    expect(state.status).toBe("ready");
+    expect(state.turns.t1?.ended).toBe("finished");
+  });
+
+  it("Given deltas, Then the text builds by offset and a repeated or overlapping delta heals the tail", () => {
+    let state = apply(
+      ready(),
+      event(1, { type: "turn.started", turnId: "t1" }),
+      event(1, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Hel" }),
+      event(1, { type: "assistant.delta", turnId: "t1", offset: 3, text: "lo wor" }),
+    );
+    expect(state.turns.t1?.live).toBe("Hello wor");
+    // The same delta again changes nothing.
+    state = apply(state, event(1, { type: "assistant.delta", turnId: "t1", offset: 3, text: "lo wor" }));
+    expect(state.turns.t1?.live).toBe("Hello wor");
+    // A restart from an earlier offset replaces the tail.
+    state = apply(state, event(1, { type: "assistant.delta", turnId: "t1", offset: 5, text: "!" }));
+    expect(state.turns.t1?.live).toBe("Hello!");
+  });
+
+  it("Given a snapshot, Then it replaces the text so far", () => {
+    const state = apply(
+      ready(),
+      event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: "abc" }),
+      event(2, { type: "assistant.snapshot", turnId: "t1", text: "abcdef" }),
+      event(2, { type: "assistant.delta", turnId: "t1", offset: 6, text: "g" }),
+    );
+    expect(state.turns.t1?.live).toBe("abcdefg");
+  });
+
+  it("Given deltas and then the final message, Then the message replaces them and the next text starts fresh", () => {
+    let state = apply(
+      ready(),
+      event(1, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Partial" }),
+      event(2, {
+        type: "assistant.message",
+        turnId: "t1",
+        message: message({ id: "m2", seq: 2, text: "Final answer", turnId: "t1" }),
+      }),
+    );
+    expect(state.turns.t1?.live).toBeNull();
+    expect(state.messages.map((m) => m.text)).toEqual(["Final answer"]);
+    state = apply(state, event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Next" }));
+    expect(state.turns.t1?.live).toBe("Next");
+  });
+
+  it("Given tools start and finish, Then they show as steps with their state and duration, once each", () => {
+    const state = apply(
+      ready(),
+      event(1, { type: "tool.started", turnId: "t1", toolCallId: "k1", tool: "search", label: "Searching" }),
+      event(1, { type: "tool.started", turnId: "t1", toolCallId: "k1", tool: "search", label: "Searching" }),
+      event(2, { type: "tool.finished", turnId: "t1", toolCallId: "k1", ok: true, durationMs: 120 }),
+      event(3, { type: "tool.started", turnId: "t1", toolCallId: "k2", tool: "read", label: "Reading" }),
+      event(4, { type: "tool.finished", turnId: "t1", toolCallId: "k2", ok: false, durationMs: 5 }),
+    );
+    expect(state.turns.t1?.tools).toEqual([
+      { id: "k1", label: "Searching", phase: "ok", durationMs: 120 },
+      { id: "k2", label: "Reading", phase: "failed", durationMs: 5 },
+    ]);
+  });
+
+  it("Given an approval is requested and then decided elsewhere, Then it leaves the pending list and its card shows who", () => {
+    const card = {
+      kind: "approval" as const,
+      approvalId: "ap1",
+      summary: "Send",
+      destination: null,
+      expiresAt: 9,
+      state: "pending" as const,
+      via: null,
+    };
+    let state = ready({ messages: [message({ id: "m1", seq: 1, cards: [card] })] });
+    state = apply(
+      state,
+      event(1, {
+        type: "approval.requested",
+        approvalId: "ap1",
+        summary: "Send",
+        destination: null,
+        expiresAt: 9,
+        messageId: "m1",
+      }),
+    );
+    expect(state.approvals.map((a) => a.approvalId)).toEqual(["ap1"]);
+    state = apply(
+      state,
+      event(2, { type: "approval.resolved", approvalId: "ap1", decision: "approved", via: "whatsapp" }),
+    );
+    expect(state.approvals).toEqual([]);
+    expect(state.messages[0]?.cards[0]).toMatchObject({ state: "approved", via: "whatsapp" });
+  });
+
+  it("Given an approval requested twice, Then it is listed once", () => {
+    const requested = {
+      type: "approval.requested" as const,
+      approvalId: "ap1",
+      summary: "Send",
+      destination: null,
+      expiresAt: 9,
+      messageId: "m1",
+    };
+    const state = apply(ready(), event(1, requested), event(2, requested));
+    expect(state.approvals).toHaveLength(1);
+  });
+
+  it("Given a code request and its answer, Then the gate is pending and then gone with its card", () => {
+    const card = {
+      kind: "gate" as const,
+      gateId: "g1",
+      reason: "x",
+      attemptsLeft: 3,
+      expiresAt: 9,
+      state: "pending" as const,
+    };
+    let state = ready({ messages: [message({ id: "m1", seq: 1, cards: [card] })] });
+    state = apply(
+      state,
+      event(1, { type: "gate.requested", gateId: "g1", reason: "x", attemptsLeft: 3, expiresAt: 9 }),
+    );
+    expect(state.gate?.gateId).toBe("g1");
+    state = apply(state, event(2, { type: "gate.resolved", gateId: "g1", result: "accepted" }));
+    expect(state.gate).toBeNull();
+    expect(state.messages[0]?.cards[0]).toMatchObject({ state: "accepted" });
+  });
+
+  it("Given file.ready, Then the file joins the message's attachments once", () => {
+    const file = {
+      id: "f1",
+      hash: null,
+      name: "a.txt",
+      mime: "text/plain",
+      size: 1,
+      kind: "document" as const,
+      origin: "assistant" as const,
+      available: true,
+    };
+    const base = ready({ messages: [message({ id: "m1", seq: 1 })] });
+    const state = apply(
+      base,
+      event(1, { type: "file.ready", messageId: "m1", file }),
+      event(2, { type: "file.ready", messageId: "m1", file }),
+    );
+    expect(state.messages[0]?.attachments).toEqual([file]);
+  });
+
+  it("Given a notice, Then a quiet line shows after the last message", () => {
+    const state = apply(
+      ready({ messages: [message({ id: "m1", seq: 1, text: "a" })] }),
+      event(1, { type: "notice", code: "usage_wait", text: "waiting" }),
+    );
+    const kinds = timelineOf(state).map((item) => item.kind);
+    expect(kinds).toEqual(["message", "quiet"]);
+  });
+
+  it.each([["cancelled" as const], ["timeout" as const], ["limit" as const], ["error" as const]])(
+    "Given the turn fails as %s, Then the turn is over, the text stays as interrupted and a line says why",
+    (reason) => {
+      const state = apply(
+        ready(),
+        event(1, { type: "turn.started", turnId: "t1" }),
+        event(1, { type: "assistant.delta", turnId: "t1", offset: 0, text: "half" }),
+        event(2, { type: "turn.failed", turnId: "t1", reason }),
+      );
+      expect(state.status).toBe("ready");
+      expect(state.turns.t1).toMatchObject({ live: "half", ended: "failed", failReason: reason });
+      expect(state.quiet.map((line) => line.code)).toEqual([`turn_${reason}`]);
+    },
+  );
+
+  it("Given the context rotated, Then a marker line is added", () => {
+    const state = apply(ready(), event(1, { type: "context.rotated", summaryAt: null }));
+    expect(state.quiet.map((line) => line.kind)).toEqual(["rotated"]);
+  });
+
+  it("Given a message is pinned and unpinned, Then its pin time follows", () => {
+    const base = ready({ messages: [message({ id: "m1", seq: 1 })] });
+    const pinned = apply(base, event(1, { type: "message.pinned", messageId: "m1" }));
+    expect(pinned.messages[0]?.pinnedAt).not.toBeNull();
+    expect(
+      apply(pinned, event(2, { type: "message.unpinned", messageId: "m1" })).messages[0]?.pinnedAt,
+    ).toBeNull();
+  });
+
+  it("Given summary.updated, Then nothing on screen changes", () => {
+    const base = ready();
+    expect(apply(base, event(1, { type: "summary.updated" })).messages).toEqual(base.messages);
+  });
+
+  it("Given the panel's connection event, Then the link follows and it never moves the resume point", () => {
+    let state = ready({ lastEventId: 4 });
+    state = apply(state, connection(false, "unavailable"));
+    expect(state.connected).toBe(false);
+    state = apply(state, connection(true));
+    expect(state.connected).toBe(true);
+    expect(state.lastEventId).toBe(4);
+  });
+
+  it("Given every type of event the contract lists, Then the reducer knows it (none is dropped silently)", () => {
+    // One sample of each type; the reducer's switch has no default, so an unknown type would be a type error, and this
+    // keeps the list of the tests tied to the contract's list.
+    const samples: Record<string, ChatSseData> = {
+      "message.accepted": event(1, {
+        type: "message.accepted",
+        clientId: "c",
+        message: ownerMessage(1, "a", "c"),
+      }),
+      "message.updated": event(1, { type: "message.updated", messageId: "m1", fields: {} }),
+      "turn.queued": event(1, { type: "turn.queued", turnId: "t", position: 1 }),
+      "turn.started": event(1, { type: "turn.started", turnId: "t" }),
+      "assistant.delta": event(1, { type: "assistant.delta", turnId: "t", offset: 0, text: "a" }),
+      "assistant.snapshot": event(1, { type: "assistant.snapshot", turnId: "t", text: "a" }),
+      "assistant.message": event(1, {
+        type: "assistant.message",
+        turnId: "t",
+        message: message({ id: "m", seq: 1 }),
+      }),
+      "tool.started": event(1, { type: "tool.started", turnId: "t", toolCallId: "k", tool: "x", label: "X" }),
+      "tool.finished": event(1, {
+        type: "tool.finished",
+        turnId: "t",
+        toolCallId: "k",
+        ok: true,
+        durationMs: 1,
+      }),
+      "approval.requested": event(1, {
+        type: "approval.requested",
+        approvalId: "a",
+        summary: "s",
+        destination: null,
+        expiresAt: 1,
+        messageId: "m",
+      }),
+      "approval.resolved": event(1, {
+        type: "approval.resolved",
+        approvalId: "a",
+        decision: "rejected",
+        via: "web",
+      }),
+      "gate.requested": event(1, {
+        type: "gate.requested",
+        gateId: "g",
+        reason: "r",
+        attemptsLeft: 3,
+        expiresAt: 1,
+      }),
+      "gate.resolved": event(1, { type: "gate.resolved", gateId: "g", result: "expired" }),
+      "file.ready": event(1, {
+        type: "file.ready",
+        messageId: "m",
+        file: {
+          id: "f",
+          hash: null,
+          name: "n",
+          mime: "m",
+          size: 0,
+          kind: "other",
+          origin: "assistant",
+          available: true,
+        },
+      }),
+      notice: event(1, { type: "notice", code: "c", text: "t" }),
+      "turn.finished": event(1, { type: "turn.finished", turnId: "t", durationMs: 1 }),
+      "turn.failed": event(1, { type: "turn.failed", turnId: "t", reason: "error" }),
+      "context.rotated": event(1, { type: "context.rotated", summaryAt: null }),
+      "message.pinned": event(1, { type: "message.pinned", messageId: "m" }),
+      "message.unpinned": event(1, { type: "message.unpinned", messageId: "m" }),
+      "summary.updated": event(1, { type: "summary.updated" }),
+    };
+    expect(Object.keys(samples).sort()).toEqual([...CHAT_EVENT_TYPES].sort());
+    for (const sample of Object.values(samples)) {
+      expect(() => chatReducer(ready(), { type: "frame", data: sample })).not.toThrow();
+    }
+  });
+});
+
+describe("chat state: what the owner does", () => {
+  it("Given a message is sent and fails, Then it stays with its text, can be retried and can be discarded", () => {
+    let state = chatReducer(ready(), { type: "outboxAdd", item: outbox("c1", "hello") });
+    state = chatReducer(state, { type: "outboxFailed", clientId: "c1", failure: "unreachable" });
+    expect(state.outbox[0]).toMatchObject({ status: "failed", failure: "unreachable", text: "hello" });
+    state = chatReducer(state, { type: "outboxDiscard", clientId: "c1" });
+    expect(state.outbox).toEqual([]);
+  });
+
+  it("Given an approval is decided here, Then it leaves the list and its card says it was decided in the panel", () => {
+    const card = {
+      kind: "approval" as const,
+      approvalId: "ap1",
+      summary: "s",
+      destination: null,
+      expiresAt: 1,
+      state: "pending" as const,
+      via: null,
+    };
+    const state = chatReducer(
+      ready({
+        approvals: [{ approvalId: "ap1", summary: "s", destination: null, expiresAt: 1, messageId: "m1" }],
+        messages: [message({ id: "m1", seq: 1, cards: [card] })],
+      }),
+      { type: "approvalDecided", approvalId: "ap1", state: "approved" },
+    );
+    expect(state.approvals).toEqual([]);
+    expect(state.messages[0]?.cards[0]).toMatchObject({ state: "approved", via: "web" });
+  });
+
+  it("Given a wrong code, Then the attempts left change; given the right one, Then the gate closes", () => {
+    const gate = { gateId: "g1", reason: "r", attemptsLeft: 3, expiresAt: 1, messageId: "m1" };
+    let state = chatReducer(ready({ gate }), { type: "gateAnswered", gateId: "g1", attemptsLeft: 2 });
+    expect(state.gate?.attemptsLeft).toBe(2);
+    state = chatReducer(state, { type: "gateClosed", gateId: "g1", state: "accepted" });
+    expect(state.gate).toBeNull();
+  });
+});
+
+describe("chat state: what the screen draws", () => {
+  it("Given a turn that is working with a tool and no text yet, Then it shows as a live item with its steps", () => {
+    const state = apply(
+      ready(),
+      event(1, { type: "turn.started", turnId: "t1" }),
+      event(2, { type: "tool.started", turnId: "t1", toolCallId: "k1", tool: "x", label: "Searching" }),
+    );
+    const live = timelineOf(state).find((item) => item.kind === "live");
+    expect(live?.kind === "live" && live.turn.tools.length).toBe(1);
+  });
+
+  it("Given the turn's answer is stored, Then its steps show above the first message of that turn only", () => {
+    const state = apply(
+      ready(),
+      event(1, { type: "tool.started", turnId: "t1", toolCallId: "k1", tool: "x", label: "Searching" }),
+      event(2, {
+        type: "assistant.message",
+        turnId: "t1",
+        message: message({ id: "m1", seq: 1, text: "a", turnId: "t1" }),
+      }),
+      event(3, {
+        type: "assistant.message",
+        turnId: "t1",
+        message: message({ id: "m2", seq: 2, text: "b", turnId: "t1" }),
+      }),
+    );
+    const steps = timelineOf(state).flatMap((item) => (item.kind === "message" ? [item.steps.length] : []));
+    expect(steps).toEqual([1, 0]);
+  });
+
+  it("Given each state of the status, Then the status line says the right thing", () => {
+    expect(statusLineOf(ready(), true)).toEqual({ kind: "ready" });
+    expect(statusLineOf(ready({ status: "working" }), true)).toEqual({ kind: "working" });
+    expect(statusLineOf(ready({ status: "queued", queuePosition: 2 }), true)).toEqual({
+      kind: "queued",
+      ahead: 2,
+    });
+    expect(statusLineOf(ready({ status: "paused" }), true)).toEqual({ kind: "paused" });
+    expect(statusLineOf(ready({ status: "usage_wait", resetAt: 5 }), true)).toEqual({
+      kind: "usage_wait",
+      resetAt: 5,
+    });
+    expect(statusLineOf(ready({ connected: false }), true)).toEqual({ kind: "offline" });
+    expect(statusLineOf(ready(), false)).toEqual({ kind: "offline" });
+  });
+});
+
+describe("chat state: actions are total", () => {
+  it("Given every action type, Then none throws on a ready state", () => {
+    const actions: ChatAction[] = [
+      { type: "loading" },
+      { type: "disabled" },
+      { type: "unavailable" },
+      { type: "loadFailed" },
+      { type: "stateRefreshed", state: chatState() },
+      { type: "outboxAdd", item: outbox("c", "t") },
+      { type: "outboxFailed", clientId: "c", failure: "refused" },
+      { type: "outboxRetry", clientId: "c" },
+      { type: "outboxDiscard", clientId: "c" },
+      { type: "sendAccepted", message: ownerMessage(1, "t", "c") },
+      { type: "approvalDecided", approvalId: "a", state: "rejected" },
+      { type: "gateAnswered", gateId: "g", attemptsLeft: 1 },
+      { type: "gateClosed", gateId: "g", state: "expired" },
+    ];
+    for (const action of actions) expect(() => chatReducer(ready(), action)).not.toThrow();
+  });
+});

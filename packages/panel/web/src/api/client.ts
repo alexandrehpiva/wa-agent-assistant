@@ -7,6 +7,13 @@ import type {
   BatchBody,
   BatchResponse,
   ChangeView,
+  ChatApprovalDecision,
+  ChatCommand,
+  ChatGateSubmitOutput,
+  ChatHistoryOutput,
+  ChatMessage,
+  ChatPendingRef,
+  ChatStateOutput,
   DutyResponse,
   GroupPatchBody,
   GroupView,
@@ -89,6 +96,14 @@ export interface AskInput {
   pendingRefs?: ReadonlyArray<{ eventId: string }>;
 }
 
+/** What the browser sends to start a chat message: the title of a referenced item is read again by the server. */
+export interface ChatSendBody {
+  clientId: string;
+  text: string;
+  subjectId?: string;
+  pendingRefs?: ReadonlyArray<Pick<ChatPendingRef, "eventId" | "title">>;
+}
+
 export interface ApiClient {
   health(): Promise<HealthResponse>;
   /** How the assistant keeps the panel current, by week (owner only). */
@@ -130,6 +145,18 @@ export interface ApiClient {
   cancelAssistantSettings(confirmationId: string): Promise<{ cancelled: boolean }>;
   savePanelSettings(body: SettingsPanelPatchBody): Promise<{ applied: string[]; version: number }>;
   settingsHistory(params: { before?: number; limit?: number }): Promise<SettingChangeRecord[]>;
+  /** The chat's state; the error `channel_disabled` (409) means the assistant's web channel is off. */
+  chatState(): Promise<ChatStateOutput>;
+  /** The newest page of messages, or the page before `before` (a `seq`). */
+  chatMessages(params?: { before?: number; limit?: number }): Promise<ChatHistoryOutput>;
+  /** Sending the same `clientId` again answers with the same message and starts no new turn. */
+  chatSend(body: ChatSendBody): Promise<ChatMessage>;
+  chatCommands(): Promise<ChatCommand[]>;
+  chatCancel(): Promise<{ cancelled: boolean }>;
+  chatDecideApproval(approvalId: string, decision: ChatApprovalDecision): Promise<{ state: string }>;
+  /** The code is sent once, in this call, and is not kept by the client. */
+  chatSubmitGateCode(gateId: string, code: string): Promise<ChatGateSubmitOutput>;
+  chatNewConversation(): Promise<{ rotatedAt: number }>;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -260,5 +287,23 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
           `/api/settings/history${query({ before, limit })}`,
         )
       ).changes,
+    chatState: () => request<ChatStateOutput>("GET", "/api/chat/state"),
+    chatMessages: (params = {}) =>
+      request<ChatHistoryOutput>(
+        "GET",
+        `/api/chat/messages${query({ before: params.before, limit: params.limit })}`,
+      ),
+    chatSend: async (body) =>
+      (await request<{ message: ChatMessage }>("POST", "/api/chat/messages", body)).message,
+    chatCommands: async () =>
+      (await request<{ commands: ChatCommand[] }>("GET", "/api/chat/commands")).commands,
+    chatCancel: () => request<{ cancelled: boolean }>("POST", "/api/chat/cancel", {}),
+    chatDecideApproval: (approvalId, decision) =>
+      request<{ state: string }>("POST", `/api/chat/approvals/${encodeURIComponent(approvalId)}/decision`, {
+        decision,
+      }),
+    chatSubmitGateCode: (gateId, code) =>
+      request<ChatGateSubmitOutput>("POST", `/api/chat/gates/${encodeURIComponent(gateId)}/code`, { code }),
+    chatNewConversation: () => request<{ rotatedAt: number }>("POST", "/api/chat/new", {}),
   };
 }

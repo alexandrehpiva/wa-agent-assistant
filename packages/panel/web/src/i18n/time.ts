@@ -26,3 +26,10 @@ export function formatRelative(at: number, now: number): string {
 export function formatDateTime(at: number): string {
   return dateTimeFormat.format(at);
 }
+
+const clockFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+/** The time of day (HH:MM) of an instant, for "volta às 14:30". */
+export function formatClock(at: number): string {
+  return clockFormat.format(at);
+}
