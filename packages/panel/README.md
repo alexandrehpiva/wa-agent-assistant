@@ -83,6 +83,14 @@ node dist/cli/main.js remote off
 launchctl kickstart -k gui/$(id -u)/com.wa-agent-assistant.panel
 ```
 
+## Install as an app (Chrome on Android)
+
+The panel is an installable web app, so it opens full screen from the home screen with its own icon. Open the tailnet address (see above) in Chrome on the phone, signed in, then open the menu (three dots) and choose "Instalar app" (on some versions the entry reads "Adicionar à tela inicial", and it then offers "Instalar"). Chrome only offers the install over HTTPS (or localhost), which `tailscale serve` provides; if the menu shows only "Criar atalho", the page was opened over plain HTTP, through an address that is not the `tailscale serve` one, or Chrome has not yet registered the service worker (reload once and wait a few seconds).
+
+What ships: `web/public/manifest.webmanifest` (name, start page and scope at the root, standalone display, dark theme colours), the icons `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` and `apple-touch-icon.png` (drawn by `scripts/generate-icons.mjs`; run `node scripts/generate-icons.mjs` after changing the design), and `web/public/sw.js`, registered by `web/src/pwa.ts` in the production build only.
+
+The service worker exists to make the page installable. It stores nothing and answers no request: no subject, message, file or API response is ever cached, and `/api/` (including the live stream) goes straight to the server. The server sends `sw.js` and the manifest with `Cache-Control: no-cache`, so a new version installs on the next visit, takes over the open pages and drops any cache an older version could have left. These static files need no sign-in; the entry page and the API keep theirs.
+
 ## Layout
 
 ```

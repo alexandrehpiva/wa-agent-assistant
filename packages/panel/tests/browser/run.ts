@@ -22,6 +22,7 @@ import {
   smallTargets,
   windowsFit,
 } from "./audit.js";
+import { installCheck } from "./install.js";
 import { DESKTOP, launchBrowser, newContext, PIXEL_7, SMALL_PHONE } from "./launch.js";
 import { type BrowserWorld, startBrowserWorld } from "./world.js";
 
@@ -1566,6 +1567,11 @@ async function main(): Promise<void> {
       const sheetPhone = await open(PIXEL_7, true, "pixel7", chatWorld.loginUrl);
       await goHome(sheetPhone);
       await pendingSheet(chatWorld, sheetPhone);
+    }
+    if (phase("install")) {
+      await installCheck(world.origin, check).catch((error: unknown) =>
+        check("install", false, error instanceof Error ? error.message : String(error)),
+      );
     }
     if (phase("chat")) {
       // A panel whose assistant has no chat: no button, on any screen.

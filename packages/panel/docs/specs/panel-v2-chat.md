@@ -175,7 +175,7 @@ Floating button 56 px, bottom right above the Android gesture area, with a badge
 - Links only `https`, `http` and `mailto`, opening in a new tab with `rel="noopener noreferrer"` and showing the domain; external images do not load; images from the chat itself do.
 - Code blocks with light syntax highlighting and a copy button; wide tables scroll horizontally inside the bubble.
 - Real HTML from the assistant is a view (the existing sandboxed iframe route); the chat shows a card "Abrir relatório" (message card `view`: `viewId`, `title`).
-- The main application sends a Content-Security-Policy: `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. The inline style allowance exists only for styles and is revisited if the build no longer needs it. The view frame keeps its own stricter policy.
+- The main application sends a Content-Security-Policy: `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. `manifest-src` is needed by the installable app: without it `default-src 'none'` blocks the web manifest and Chrome reports the page as not installable (checked in a real Chromium). `worker-src` states what `script-src` already implies for the service worker. The inline style allowance exists only for styles and is revisited if the build no longer needs it. The view frame keeps its own stricter policy.
 
 ### 3.2 Files
 
