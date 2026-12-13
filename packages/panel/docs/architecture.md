@@ -45,17 +45,19 @@ The panel is a local web application that organises the traffic of the owner's s
 3. `ingest` validates it structurally and applies it: creates subjects, inserts events (idempotent per message id), closes, reopens and retitles pending items, updates statuses and `lastActivityAt`, then saves the cursor and publishes changes on the bus.
    Between batches `ingest` also runs a review of the open pending items (interval and idle triggers, ADR 0003).
 4. The HTTP layer serves the UI and the API; the SSE stream forwards bus changes; the UI refetches what changed.
-5. Message bodies are never stored: `GET /api/events/:id/message` asks the daemon for the message and its neighbours.
+5. Duty measurement (assistant ADR 0007): when a batch holds the assistant's reply to a turn and the classifier resolves or opens a pending item or changes a status, `ingest/corrections.ts` records it in `classifier_corrections` with the batch window (no text). `GET /api/health/duty` (owner only) joins those records with the turns the assistant reports through `agentTurnStats` and returns one entry per week; without the assistant the weeks come with the corrections and no turns.
+6. Message bodies are never stored: `GET /api/events/:id/message` asks the daemon for the message and its neighbours.
 
 ## Storage (MongoDB database `wa_panel`)
 
-| Collection     | Content                            | Main indexes                                                                                             |
-| -------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `subjects`     | `Subject`                          | `{ state: 1, lastActivityAt: -1 }`                                                                       |
-| `events`       | `PanelEvent`                       | `{ subjectId: 1, at: -1 }`, `{ "pending.status": 1, at: -1 }`, unique sparse `{ "source.messageId": 1 }` |
-| `views`        | `View`                             | `{ subjectId: 1, updatedAt: -1 }`                                                                        |
-| `outgoing`     | `Outgoing`                         | `{ createdAt: -1 }`                                                                                      |
-| `ingest_state` | single document `_id: "self_chat"` |                                                                                                          |
+| Collection               | Content                            | Main indexes                                                                                             |
+| ------------------------ | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `subjects`               | `Subject`                          | `{ state: 1, lastActivityAt: -1 }`                                                                       |
+| `events`                 | `PanelEvent`                       | `{ subjectId: 1, at: -1 }`, `{ "pending.status": 1, at: -1 }`, unique sparse `{ "source.messageId": 1 }` |
+| `views`                  | `View`                             | `{ subjectId: 1, updatedAt: -1 }`                                                                        |
+| `outgoing`               | `Outgoing`                         | `{ createdAt: -1 }`                                                                                      |
+| `ingest_state`           | single document `_id: "self_chat"` |                                                                                                          |
+| `classifier_corrections` | `ClassifierCorrection`             | `{ "turnWindow.to": 1 }`                                                                                 |
 
 ## Remote access
 

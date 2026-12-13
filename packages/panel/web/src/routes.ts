@@ -1,16 +1,23 @@
 import { useSyncExternalStore } from "react";
 
-export type Route = { kind: "home" } | { kind: "none" } | { kind: "subject"; id: string };
+export type Route =
+  | { kind: "home" }
+  | { kind: "none" }
+  | { kind: "subject"; id: string }
+  | { kind: "health" };
 
 const SUBJECT_PREFIX = "#/assunto/";
 const UNPLACED_HASH = "#/sem-assunto";
+const HEALTH_HASH = "#/saude";
 
 export const subjectHref = (id: string) => `${SUBJECT_PREFIX}${encodeURIComponent(id)}`;
 export const UNPLACED_HREF = UNPLACED_HASH;
 export const HOME_HREF = "#/";
+export const HEALTH_HREF = HEALTH_HASH;
 
 export function parseRoute(hash: string): Route {
   if (hash === UNPLACED_HASH) return { kind: "none" };
+  if (hash === HEALTH_HASH) return { kind: "health" };
   if (hash.startsWith(SUBJECT_PREFIX) && hash.length > SUBJECT_PREFIX.length) {
     return { kind: "subject", id: decodeURIComponent(hash.slice(SUBJECT_PREFIX.length)) };
   }

@@ -1,6 +1,8 @@
 export type {
   ApiErrorCode,
   AskResponse,
+  DutyResponse,
+  DutyWeek,
   HealthResponse,
   MessageView,
 } from "../../../src/contracts/api.js";

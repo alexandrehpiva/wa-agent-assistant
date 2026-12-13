@@ -1,5 +1,13 @@
 import { ApiRequestError, NETWORK_ERROR, UnauthorizedError } from "./errors.js";
-import type { AskResponse, HealthResponse, MessageView, PanelEvent, Subject, View } from "./types.js";
+import type {
+  AskResponse,
+  DutyResponse,
+  HealthResponse,
+  MessageView,
+  PanelEvent,
+  Subject,
+  View,
+} from "./types.js";
 
 export type EventFilter = "all" | "pending_open" | "pending_done";
 
@@ -25,6 +33,8 @@ export interface AskInput {
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
+  /** How the assistant keeps the panel current, by week (owner only). */
+  duty(weeks: number): Promise<DutyResponse>;
   listSubjects(state: "open" | "closed", limit: number): Promise<Subject[]>;
   getSubject(id: string): Promise<Subject>;
   patchSubject(id: string, patch: SubjectPatchBody): Promise<Subject>;
@@ -93,6 +103,7 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
 
   return {
     health: () => request<HealthResponse>("GET", "/api/health"),
+    duty: (weeks) => request<DutyResponse>("GET", `/api/health/duty${query({ weeks })}`),
     listSubjects: async (state, limit) =>
       (await request<{ subjects: Subject[] }>("GET", `/api/subjects${query({ state, limit })}`)).subjects,
     getSubject: async (id) => (await request<{ subject: Subject }>("GET", subjectPath(id))).subject,

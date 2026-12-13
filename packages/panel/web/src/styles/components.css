@@ -689,3 +689,71 @@ fieldset.segmented {
   margin: 0;
   min-width: 0;
 }
+
+/* Saúde do painel: a medição semanal do dever do assistente. */
+.status-link {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  text-decoration: underline;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.duty {
+  display: grid;
+  gap: 12px;
+}
+
+.duty h2,
+.duty p {
+  margin: 0;
+}
+
+.duty-target {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.duty-week {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.duty-week h3 {
+  margin: 0 0 8px;
+  font-size: var(--text-base);
+}
+
+.duty-empty {
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.duty-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.duty-figures dt {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.duty-figures dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.duty-figures dd [data-tone="ok"] {
+  color: var(--ok);
+}
+
+.duty-figures dd [data-tone="warn"] {
+  color: var(--attention);
+}
