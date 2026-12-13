@@ -23,6 +23,13 @@ interface Listing {
 const EMPTY: Listing = { files: [], status: "loading", more: true };
 
 /**
+ * The tabs speak from the owner's side ("Recebidos" came from the assistant, "Enviados" went up from here); the
+ * assistant's list names the same two sets from its own side (`received` is what the assistant received, the owner's
+ * uploads). This table is the only place that turns one into the other.
+ */
+const WIRE_DIRECTION: Record<Direction, "received" | "sent"> = { received: "sent", sent: "received" };
+
+/**
  * The files of the conversation: the ones the owner received (from the assistant or cited from WhatsApp) and the ones the
  * owner sent, newest first, in pages that load as the list scrolls. A row downloads the file or goes to its message.
  */
@@ -46,7 +53,7 @@ export function FilesDialog({
       const mine = generation.current;
       try {
         const files = await api.chatFiles({
-          direction: which,
+          direction: WIRE_DIRECTION[which],
           limit: PAGE_SIZE,
           ...(before === undefined ? {} : { before }),
         });

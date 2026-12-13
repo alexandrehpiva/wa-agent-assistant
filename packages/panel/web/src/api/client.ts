@@ -120,7 +120,7 @@ export interface UploadOptions {
   onProgress?: (fraction: number) => void;
 }
 
-/** The files of the chat in one direction: `received` are the owner's uploads and the assistant's files. */
+/** The files of the chat in one direction, named as the assistant names them: `received` are the owner's uploads, `sent` the assistant's files. */
 export interface ChatFilesParams {
   direction: "received" | "sent";
   /** The `createdAt` of the last file of the previous page. */

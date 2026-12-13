@@ -547,12 +547,12 @@ export class FakeChatAssistant {
     return { data: { pins: this.pins } };
   }
 
-  /** "Received" are the files that reached the owner (the assistant's and WhatsApp's); "sent" are the owner's uploads. */
+  /** The assistant's own words: "received" are the owner's uploads, "sent" are the files it delivered. */
   private runFileList(input: { direction: "received" | "sent"; before?: number; limit?: number }): {
     data: { files: ChatFileEntry[] };
   } {
     const wanted = (stored: StoredFile): boolean =>
-      input.direction === "sent" ? stored.ref.origin === "owner" : stored.ref.origin !== "owner";
+      input.direction === "received" ? stored.ref.origin === "owner" : stored.ref.origin !== "owner";
     const files = [...this.files.values()]
       .filter(wanted)
       .filter((stored) => input.before === undefined || stored.createdAt < input.before)

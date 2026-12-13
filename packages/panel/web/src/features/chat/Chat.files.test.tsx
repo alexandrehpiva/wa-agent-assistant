@@ -265,14 +265,15 @@ describe("files in the conversation", () => {
 describe("the files menu", () => {
   it("Given received and sent files, Then the menu lists them by tab with name, size, date and download", async () => {
     const chat = createFakeChat();
-    chat.files.received = [entry({ id: "r1", name: "resposta.pdf", origin: "assistant", messageId: "m9" })];
-    chat.files.sent = [entry({ id: "s1", name: "enviado.pdf" })];
+    // The assistant names the sets from its side: what it sent is what the owner received.
+    chat.files.sent = [entry({ id: "r1", name: "resposta.pdf", origin: "assistant", messageId: "m9" })];
+    chat.files.received = [entry({ id: "s1", name: "enviado.pdf" })];
     const page = await open(chat);
     await page.user.click(screen.getByRole("button", { name: "Opções do chat" }));
     await page.user.click(screen.getByRole("menuitem", { name: "Arquivos" }));
     const dialog = await screen.findByRole("dialog", { name: "Arquivos" });
     expect(await within(dialog).findByText("resposta.pdf")).toBeInTheDocument();
-    expect(chat.fileQueries[0]).toMatchObject({ direction: "received" });
+    expect(chat.fileQueries[0]).toMatchObject({ direction: "sent" });
     expect(within(dialog).getByRole("link", { name: "Baixar resposta.pdf" })).toHaveAttribute(
       "href",
       "/api/chat/files/r1",
@@ -280,12 +281,12 @@ describe("the files menu", () => {
     await page.user.click(within(dialog).getByRole("tab", { name: "Enviados" }));
     expect(await within(dialog).findByText("enviado.pdf")).toBeInTheDocument();
     expect(within(dialog).queryByText("resposta.pdf")).not.toBeInTheDocument();
-    expect(chat.fileQueries.at(-1)).toMatchObject({ direction: "sent" });
+    expect(chat.fileQueries.at(-1)).toMatchObject({ direction: "received" });
   });
 
   it("Given more files than a page, Then the list asks for the next page from the date of the last one", async () => {
     const chat = createFakeChat();
-    chat.files.received = Array.from({ length: 60 }, (_, index) =>
+    chat.files.sent = Array.from({ length: 60 }, (_, index) =>
       entry({ id: `r${index}`, name: `arquivo-${index}.pdf`, createdAt: 2_000_000_000_000 - index }),
     );
     const page = await open(chat);
@@ -302,7 +303,7 @@ describe("the files menu", () => {
 
   it("Given a long list, When it is scrolled near the end, Then the next page loads without a tap", async () => {
     const chat = createFakeChat();
-    chat.files.received = Array.from({ length: 60 }, (_, index) =>
+    chat.files.sent = Array.from({ length: 60 }, (_, index) =>
       entry({ id: `r${index}`, name: `arquivo-${index}.pdf`, createdAt: 2_000_000_000_000 - index }),
     );
     const page = await open(chat);
