@@ -1,6 +1,6 @@
 # Spec: panel v2, the chat (phases 3 to 6)
 
-Status: planned. Nothing in this document is implemented yet; the acceptance criteria say how each part is verified.
+Status: implemented in phases 3 to 6, except the voice reply with a player in the chat (the existing voice tool sends to WhatsApp only). Sections 7.1 to 7.10 record the details fixed while building; the acceptance criteria say how each part is verified.
 
 Related: the repository ADRs [0005](../../../../docs/adr/0005-channel-adapters.md) and [0006](../../../../docs/adr/0006-conversation-per-channel-and-continuity.md), the panel ADRs [0007](../adr/0007-panel-chat-as-assistant-channel.md) and [0008](../adr/0008-chat-attachments.md), and [panel-v2-organization.md](panel-v2-organization.md) (folders, duty, Settings), whose error envelope, settings mechanism and owner rules apply here too.
 
