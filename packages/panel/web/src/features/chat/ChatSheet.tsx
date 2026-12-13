@@ -52,7 +52,8 @@ export function ChatSheet() {
 
   function onKeyDown(event: KeyboardEvent) {
     // A window over the sheet (it is part of this tree) closes on its own Escape first.
-    if (event.key === "Escape" && !event.defaultPrevented && !confirmingNew && draftConflict === null) {
+    const windowOpen = confirmingNew || draftConflict !== null || filesOpen || summaryOpen || searchOpen;
+    if (event.key === "Escape" && !event.defaultPrevented && !windowOpen) {
       event.preventDefault();
       close();
     }
