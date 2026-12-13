@@ -47,6 +47,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   // The Settings routes only need the configuration types and the schema (`core`, `policy`); the human gate, the
   // approved snapshot and the account manager reach them through ports that the daemon composes.
   settings: ["core", "policy"],
+  // The panel chat (ADR 0005): the adapter, journal and routes of the web channel. It never imports `agent`; the daemon
+  // binds it to the pipeline through the ports declared in `core/channel-ports.ts`.
+  "web-channel": ["core", "policy"],
 };
 
 /** Composition: unrestricted. */
@@ -279,8 +282,45 @@ describe("layer boundaries", () => {
       "memory",
       "secrets",
       "unlock",
+      "web-channel",
     ]);
     const leaks = edges.filter((e) => inner.has(e.fromModule) && outer.has(e.toModule));
     expect(leaks.map((e) => `${e.from} -> ${e.specifier}`)).toEqual([]);
+  });
+});
+
+/**
+ * AC-C-13. The two port files declare types only: they may import the shared contract package (a workspace package,
+ * not a module of the assistant) and nothing else.
+ */
+describe("channel ports", () => {
+  const PORT_FILES = ["core/channel-ports.ts", "core/file-store.ts"];
+  const IMPORT = /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s*"([^"]+)"/g;
+
+  it("Given the port files, When their imports are read, Then they import only the contracts package, type-only", () => {
+    for (const file of PORT_FILES) {
+      const text = readFileSync(join(SRC, file), "utf8");
+      const specifiers = [...text.matchAll(IMPORT)].map((m) => m[1]);
+      expect(specifiers.length, `${file} imports the contracts (the scan found them)`).toBeGreaterThan(0);
+      expect(
+        specifiers.filter((s) => s !== "@wa-agent/contracts"),
+        `${file} imports only @wa-agent/contracts`,
+      ).toEqual([]);
+      expect(text, `${file} has no value import`).not.toMatch(/^import\s+(?!type\b)/m);
+    }
+  });
+
+  it("Given the matrix, When the web channel's row is read, Then it may import only core and policy", () => {
+    expect([...(ALLOWED["web-channel"] ?? [])].sort()).toEqual(["core", "policy"]);
+    expect(ALLOWED["web-channel"]).not.toContain("agent");
+  });
+
+  it("Given the web channel module, When its sources are scanned, Then every import crosses only into core or policy", () => {
+    const own = collectEdges().filter((edge) => edge.fromModule === "web-channel");
+    expect(
+      own
+        .filter((edge) => !["core", "policy", "i18n"].includes(edge.toModule))
+        .map((e) => `${e.from} -> ${e.specifier}`),
+    ).toEqual([]);
   });
 });

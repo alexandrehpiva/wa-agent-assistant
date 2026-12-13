@@ -769,6 +769,7 @@ class AgentRuntime implements AssistantRuntime {
               }
             : null,
           source: "simulated",
+          conversationId: "whatsapp",
         };
         const capture = input.replyMode === "capture" ? [] : undefined;
         const result = pipeline.ingest(candidate, {
