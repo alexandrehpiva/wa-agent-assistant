@@ -14,6 +14,8 @@ import type {
   MessageView,
   PanelEvent,
   PanelGroupColor,
+  Proposal,
+  ProposalState,
   SettingChangeRecord,
   SettingsPanelPatchBody,
   SettingsResponse,
@@ -76,6 +78,9 @@ export interface ChangesParams {
   includeUndone?: boolean;
 }
 
+/** The state of the proposals asked for: `pending` are the ones waiting for the owner. */
+export type ProposalListState = ProposalState;
+
 export interface AskInput {
   text: string;
   subjectId: string | null;
@@ -96,6 +101,11 @@ export interface ApiClient {
   /** Whether an undo would be refused, and which later changes block it. */
   previewUndo(target: UndoTarget): Promise<UndoPreview>;
   listChanges(params: ChangesParams): Promise<ChangeView[]>;
+  /** What the assistant suggested, by state (owner only). */
+  listProposals(state: ProposalListState): Promise<Proposal[]>;
+  /** Applies a suggestion as one set of changes, leaving out the steps at `skipSteps`. A stale one answers 409. */
+  applyProposal(id: string, skipSteps: readonly number[]): Promise<BatchResponse>;
+  rejectProposal(id: string): Promise<Proposal>;
   listEvents(params: ListEventsParams): Promise<PanelEvent[]>;
   resolveEvent(id: string): Promise<PanelEvent>;
   reopenEvent(id: string): Promise<PanelEvent>;
@@ -195,6 +205,17 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
           `/api/changes${query({ ...rest, includeUndone: includeUndone === undefined ? undefined : String(includeUndone) })}`,
         )
       ).changes,
+    listProposals: async (state) =>
+      (await request<{ proposals: Proposal[] }>("GET", `/api/proposals${query({ state })}`)).proposals,
+    applyProposal: (id, skipSteps) =>
+      request<BatchResponse>(
+        "POST",
+        `/api/proposals/${encodeURIComponent(id)}/apply`,
+        skipSteps.length === 0 ? {} : { skipSteps: [...skipSteps] },
+      ),
+    rejectProposal: async (id) =>
+      (await request<{ proposal: Proposal }>("POST", `/api/proposals/${encodeURIComponent(id)}/reject`, {}))
+        .proposal,
     listEvents: async ({ subjectId, filter, limit, before, beforeId }) =>
       (
         await request<{ events: PanelEvent[] }>(

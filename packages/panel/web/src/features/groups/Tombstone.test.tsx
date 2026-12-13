@@ -64,4 +64,10 @@ describe("routes", () => {
     expect(parseRoute("#/assunto/s1?de=s0")).toEqual({ kind: "subject", id: "s1", from: "s0" });
     expect(parseRoute(subjectHref("a b", "c/d"))).toEqual({ kind: "subject", id: "a b", from: "c/d" });
   });
+
+  it("Given the address of the suggestions, When parsed, Then it is its own route and the other routes are unchanged", () => {
+    expect(parseRoute("#/sugestoes")).toEqual({ kind: "proposals" });
+    expect(parseRoute("#/saude")).toEqual({ kind: "health" });
+    expect(parseRoute("#/")).toEqual({ kind: "home" });
+  });
 });

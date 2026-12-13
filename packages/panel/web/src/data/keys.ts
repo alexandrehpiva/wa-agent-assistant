@@ -13,6 +13,8 @@ export const queryKeys = {
   /** The history of one subject or folder: the scope is `subject:<id>` or `group:<id>`. */
   changes: (scope: string) => `changes:${scope}`,
   undoPreview: (target: string) => `undo-preview:${target}`,
+  /** The suggestions of the assistant by state (`pending`, `applied`, `rejected`). */
+  proposals: (state: string) => `proposals:${state}`,
   views: (scope: string) => `views:${scope}`,
   view: (id: string) => `view:${id}`,
   message: (eventId: string) => `message:${eventId}`,

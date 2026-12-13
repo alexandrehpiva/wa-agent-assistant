@@ -7,6 +7,7 @@ import { ErrorNotice, LoadingLine } from "../ui/Notice.js";
 import { Composer } from "./composer/Composer.js";
 import { TombstoneNotice, useTombstoneRedirect } from "./groups/TombstoneNotice.js";
 import { DutyHealth } from "./health/DutyHealth.js";
+import { ProposalsPanel } from "./proposals/ProposalsPanel.js";
 import { SubjectPanel } from "./subject/SubjectPanel.js";
 import { useSubject } from "./subjects/use-subjects.js";
 
@@ -51,6 +52,14 @@ export function Workspace({ route }: { route: Route }) {
       <div className="workspace-scroll">
         <BackLink />
         <DutyHealth />
+      </div>
+    );
+  }
+  if (route.kind === "proposals") {
+    return (
+      <div className="workspace-scroll">
+        <BackLink />
+        <ProposalsPanel />
       </div>
     );
   }

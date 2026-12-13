@@ -56,7 +56,8 @@
   background: var(--surface-2);
 }
 
-.merge-event input {
+.merge-event input,
+.proposal-step-check input {
   width: 20px;
   height: 20px;
   margin-top: 1px;
@@ -78,21 +79,143 @@
   overflow-y: auto;
 }
 
-/* Touch: every control of this window is at least 44 px */
+/* Suggestions */
+.proposals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.proposal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.proposal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.proposal-card[data-decision="rejected"],
+.proposal-card[data-decision="applied"] {
+  background: var(--surface-2);
+}
+
+.proposal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.proposal-title {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.proposal-why {
+  overflow-wrap: anywhere;
+}
+
+.proposal-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proposal-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.proposal-step-text {
+  overflow-wrap: anywhere;
+}
+
+.proposal-step[data-skipped="true"] .proposal-step-text {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+
+.proposal-step-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.proposal-step-note {
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  padding-left: 30px;
+}
+
+.proposal-stale {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--attention-soft);
+  font-size: var(--text-sm);
+}
+
+.proposal-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.count-badge {
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.proposals-link[aria-current="page"] {
+  font-weight: 700;
+}
+
+/* Touch: every control of these screens is at least 44 px */
 @media (pointer: coarse) {
   .merge-event,
+  .proposal-step-check,
   .dialog .choice,
-  .merge-events-head .btn {
+  .proposal-card .btn,
+  .merge-events-head .btn,
+  .proposals .segmented button {
     min-height: 44px;
   }
 
-  .merge-event input {
+  .merge-event input,
+  .proposal-step-check input {
     width: 24px;
     height: 24px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .proposal-card,
   .merge-event {
     animation: none;
     transition: none;
