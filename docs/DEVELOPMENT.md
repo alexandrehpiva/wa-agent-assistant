@@ -9,10 +9,12 @@ Requirements: Node.js >= 24 (`.nvmrc` pins 24) and pnpm 11 (pinned in `packageMa
 ```bash
 git clone https://github.com/alexandrehpiva/wa-agent-assistant.git
 cd wa-agent-assistant
-pnpm install --frozen-lockfile   # also installs the git hooks (lefthook) via the `prepare` script
+pnpm install --frozen-lockfile   # every workspace package, and the git hooks (lefthook) via the `prepare` script
 pnpm build
 pnpm dev status                  # run the CLI from source with tsx
 ```
+
+The repository is a pnpm workspace (`pnpm-workspace.yaml`): the assistant is the root package and `packages/*` holds the optional panel and the shared contract (see [Packages](#packages)). The documented default for someone who only runs the assistant is narrower: `pnpm install --frozen-lockfile --filter "wa-agent-assistant..."` installs the assistant and the workspace packages it depends on, without the panel's dependencies (`tests/install/default-install-closure.test.ts` checks this against the lockfile). Contributors install everything.
 
 `pnpm dev <command>` is `tsx src/cli/main.ts <command>`. Use a throwaway state directory while developing so you never touch a real WhatsApp session:
 
@@ -28,18 +30,19 @@ Tests never touch the real Keychain: stores open without a key unless a test pas
 | -------------------- | --------------------------------------------------------------------- |
 | `pnpm lint`          | `biome check .` (lint, format check, import order)                    |
 | `pnpm format`        | `biome check --write .` (formatting, safe fixes, import ordering)     |
-| `pnpm typecheck`     | `tsc --noEmit` over `src` and `tests` (strict)                        |
-| `pnpm cycles`        | `madge --circular` over `src`: no import cycles                       |
-| `pnpm test`          | Vitest, the whole suite (`pnpm test:watch` to watch)                  |
+| `pnpm typecheck`     | `tsc --noEmit` over `src` and `tests` (strict), then in each package  |
+| `pnpm cycles`        | `madge --circular` over `src`, then in each package: no import cycles |
+| `pnpm test`          | Vitest, the assistant suite (`pnpm test:watch` to watch)              |
+| `pnpm test:packages` | The suites of `packages/*` (the panel one needs Docker)               |
 | `pnpm test:coverage` | Vitest with V8 coverage and the floors enforced in `vitest.config.ts` |
 | `pnpm build`         | Clean build with `scripts/build.mjs` (below)                          |
 | `pnpm pack:check`    | Build, then `npm pack --dry-run` to list what would be published      |
-| `pnpm check`         | `lint`, `typecheck`, `cycles` and `test` in order                     |
+| `pnpm check`         | `lint`, `typecheck`, `cycles`, `test` and `test:packages` in order    |
 | `pnpm clean`         | Remove `dist/`                                                        |
 
 `pnpm build` compiles with `tsc` into a fresh sibling folder and swaps it into `dist/` with two renames only if the compile succeeds. Files of deleted sources never linger, a failed build leaves `dist/` intact, and a daemon running from `dist/` (for example under launchd) never sees a half-written tree. Restart a running daemon after a rebuild (`wa daemon restart`).
 
-CI (`.github/workflows/ci.yml`) runs on Node 24 and 25: frozen-lockfile install, `pnpm audit --prod`, lint, typecheck, test, build and `pack:check`.
+CI (`.github/workflows/ci.yml`) runs on Node 24 and 25: frozen-lockfile install, `pnpm audit --prod`, lint, typecheck, test, build and `pack:check`. A separate job named `Panel` (Linux, Node 24, Docker for the MongoDB container its tests start) runs `pnpm --filter wa-agent-assistant-panel run check` and `run build`. Lint, typecheck and cycles already cover every package through the root scripts.
 
 ## Git hooks
 
@@ -87,7 +90,19 @@ src/
 scripts/              build, git hook setup, text-to-speech setup
 tests/                mirrors src/, plus architecture and integration suites
 docs/                 documentation
+packages/
+  panel/              the optional subjects panel (own server, web interface, MongoDB; command wa-panel)
+  contracts/          @wa-agent/contracts: schemas and types shared by the assistant and the panel
 ```
+
+### Packages
+
+The root package is the assistant. `packages/panel` is a separate program that reaches the daemon only through its socket, and `packages/contracts` holds the formats both sides must agree on (subjects, events, tool inputs, panel and chat bodies). The contract is internal and not published, imports only `zod`, and does nothing at runtime beyond validating shapes: no I/O, no Node builtins.
+
+- **Rule between packages**, enforced by `tests/architecture/packages.test.ts`: the assistant never imports the panel; the panel imports only itself, its declared dependencies, Node and `@wa-agent/contracts`, never `src/` of the assistant (by relative path or by package name); the contract imports only `zod` and its own files, and its `package.json` lists only `zod` as a dependency. A folder under `packages/` without a rule in the test fails it, and the number of folders has a ceiling. Each check is a pure function over a directory tree, and the same test runs it over temporary trees that carry each violation to show it is reported.
+- **Changing a shared format** means changing `packages/contracts` and both sides in the same commit; there is no version to publish between them.
+- **Commands for one package**: `pnpm --filter wa-agent-assistant-panel run check` (types, cycles, tests), `run build`, `run test`. The root `lint` and `format` (Biome), commitlint and the git hooks apply to every package.
+- **Installing only the assistant**: `pnpm install --frozen-lockfile --filter "wa-agent-assistant..."`. The installed copy of the assistant uses this form so the panel's dependencies are not installed. The panel is installed separately, with the steps in `packages/panel/README.md`.
 
 **Layers talk only through `src/core` interfaces.** Do not import `src/driver` from `src/service`, or `src/store` from `src/mcp`. `tests/architecture/boundaries.test.ts` scans imports against an allowed-imports matrix; known exceptions are listed per file with the reason, and an exception that is no longer used fails the test. Changing a contract in `src/core` affects every layer: discuss it in the pull request.
 

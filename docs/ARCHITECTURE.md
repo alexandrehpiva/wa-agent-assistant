@@ -16,6 +16,7 @@ Related documents: [MCP.md](MCP.md) (tools), [ASSISTANT.md](ASSISTANT.md) (the a
 - [Data flow of the main journeys](#data-flow-of-the-main-journeys)
 - [Storage](#storage)
 - [Extension points](#extension-points)
+- [Packages and the rule between them](#packages-and-the-rule-between-them)
 - [How the boundaries are enforced](#how-the-boundaries-are-enforced)
 - [Design decisions](#design-decisions)
 
@@ -394,17 +395,44 @@ The CLI, the MCP server and the tests all iterate the same list, so a new module
 
 Other seams for replacement: `WaDriver` (swap the WhatsApp engine), `Store` (swap persistence), the audio and TTS ports (swap engines), the runner and backends (swap how the model is invoked), and the approval and human-gate ports.
 
+## Packages and the rule between them
+
+The repository is a pnpm workspace with three packages. The assistant is the root package. The optional subjects panel lives in `packages/panel` and the formats the two share live in `packages/contracts` (`@wa-agent/contracts`, internal, not published).
+
+```mermaid
+flowchart LR
+  A["assistant (root)<br/>daemon, wa, wa-mcp"]
+  P["panel (packages/panel)<br/>server, web UI, MongoDB"]
+  C["@wa-agent/contracts<br/>schemas and types, imports only zod"]
+  A -- imports --> C
+  P -- imports --> C
+  P -. "daemon socket, at runtime" .-> A
+```
+
+They stay two programs on purpose: a panel failure must not stop the WhatsApp session, and the assistant must not carry a web server, a React interface or a MongoDB driver. Living in one repository changes where the code is stored, not how it runs. The rule that keeps the packages apart is a test, `tests/architecture/packages.test.ts`:
+
+| Package                              | May import                                                 | Never                                                                                         |
+| ------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| assistant (`src/`)                   | `@wa-agent/contracts`, its own modules, dependencies       | the panel, by path or by package name                                                         |
+| panel (`src/`, `web/src/`, `tests/`) | itself, declared dependencies, Node, `@wa-agent/contracts` | `src/` of the assistant, by relative path or as `wa-agent-assistant`                          |
+| contracts (`src/`)                   | `zod`, its own files                                       | Node builtins, any other package, the other two packages; and `package.json` lists only `zod` |
+
+A folder under `packages/` with no row in the test's table fails it, and the number of folders is capped. Each check runs over a temporary tree that carries the violation, so a rule that stops matching shows up as a failing test. Documented exceptions work as in the layer matrix: listed one by one with a reason, with a ceiling, and an unused one fails the test. The ceiling is zero today.
+
+The default installation of the assistant (`pnpm install --frozen-lockfile --filter "wa-agent-assistant..."`) installs the assistant and the contract only; `tests/install/default-install-closure.test.ts` checks that against the lockfile.
+
 ## How the boundaries are enforced
 
-| Check                   | Command                                                 | What it guarantees                                                                                                                               |
-| ----------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Layer matrix            | `pnpm vitest run tests/architecture/boundaries.test.ts` | Scans every relative import in `src/`. Each cross-module import must be allowed by the matrix or listed as a documented exception.               |
-| No stale exceptions     | same test                                               | An exception that no longer matches an import fails the test, so the list cannot rot.                                                            |
-| Exception ceiling       | same test                                               | The number of exceptions has a fixed maximum, and each needs a real reason (a sentence, not a label). The path is to reduce exceptions, not add. |
-| Inner layers stay inner | same test                                               | `core`, `policy`, `store`, `driver`, `audio` and `tts` never import an outer layer.                                                              |
-| Environment access      | `tests/architecture/env-access.test.ts`                 | Only `src/core/env.ts` reads `process.env`; no production branch depends on the test runner.                                                     |
-| Import cycles           | `pnpm cycles` (madge)                                   | No circular imports in `src/`.                                                                                                                   |
-| Types and style         | `pnpm typecheck`, `pnpm lint`                           | Strict TypeScript, Biome lint, format and import order.                                                                                          |
+| Check                   | Command                                                 | What it guarantees                                                                                                                                                                            |
+| ----------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layer matrix            | `pnpm vitest run tests/architecture/boundaries.test.ts` | Scans every relative import in `src/`. Each cross-module import must be allowed by the matrix or listed as a documented exception.                                                            |
+| No stale exceptions     | same test                                               | An exception that no longer matches an import fails the test, so the list cannot rot.                                                                                                         |
+| Exception ceiling       | same test                                               | The number of exceptions has a fixed maximum, and each needs a real reason (a sentence, not a label). The path is to reduce exceptions, not add.                                              |
+| Inner layers stay inner | same test                                               | `core`, `policy`, `store`, `driver`, `audio` and `tts` never import an outer layer.                                                                                                           |
+| Environment access      | `tests/architecture/env-access.test.ts`                 | Only `src/core/env.ts` reads `process.env`; no production branch depends on the test runner.                                                                                                  |
+| Rule between packages   | `pnpm vitest run tests/architecture/packages.test.ts`   | The assistant never imports the panel; the panel never imports the assistant; the contract imports only `zod`. See [Packages and the rule between them](#packages-and-the-rule-between-them). |
+| Import cycles           | `pnpm cycles` (madge)                                   | No circular imports in `src/` and in each package.                                                                                                                                            |
+| Types and style         | `pnpm typecheck`, `pnpm lint`                           | Strict TypeScript, Biome lint, format and import order.                                                                                                                                       |
 
 `pnpm check` runs lint, typecheck, cycles and the whole test suite. Tests never connect to WhatsApp: they use fakes (`tests/helpers/fake-driver.ts`, `fake-api.ts`) and temporary directories. Relative imports use the `.js` suffix (NodeNext ESM); Node 24 or newer, TypeScript strict.
 

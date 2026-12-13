@@ -94,9 +94,11 @@ The package is not published to npm; install from source.
    ```bash
    git clone https://github.com/alexandrehpiva/wa-agent-assistant.git
    cd wa-agent-assistant
-   pnpm install --frozen-lockfile
+   pnpm install --frozen-lockfile --filter "wa-agent-assistant..."
    pnpm build
    ```
+
+   This repository is a pnpm workspace. The assistant is the root package; the optional subjects panel (`packages/panel`) and the schemas the two share (`packages/contracts`) are packages inside it. The filter installs the assistant and the workspace packages it depends on, and leaves out the panel and its dependencies (a web server, a React interface and a MongoDB driver). The assistant works without the panel. To add the panel later, follow [its README](packages/panel/README.md); it has its own install and its own service. A plain `pnpm install` installs every package and is meant for contributors.
 
 2. Put `wa` and `wa-mcp` on your `PATH`, with either of:
 
@@ -196,7 +198,7 @@ Everywhere a command takes `<chat>` you can pass a JID, a phone number (with or 
 
 If you are an AI agent asked to install, configure or operate this project, follow these steps in order.
 
-1. **Install:** `git clone https://github.com/alexandrehpiva/wa-agent-assistant.git && cd wa-agent-assistant && pnpm install --frozen-lockfile && pnpm build`, then make `wa` and `wa-mcp` resolvable (`pnpm link --global`).
+1. **Install:** `git clone https://github.com/alexandrehpiva/wa-agent-assistant.git && cd wa-agent-assistant && pnpm install --frozen-lockfile --filter "wa-agent-assistant..." && pnpm build`, then make `wa` and `wa-mcp` resolvable (`pnpm link --global`).
 2. **Start and verify:** run `wa daemon start`, then `wa --version`, `wa status --json` and `wa doctor`. `wa status --json` must print `"state": "connected"`; if it prints `awaiting_login` or `logged_out`, the **user** must run `wa login` and scan the QR code on their phone. Do not try to read or relay the QR code.
 3. **Register the MCP server:** run `wa mcp --client claude-code` and execute the printed `claude mcp add ...` command (or `claude mcp add wa -- wa-mcp`). For a client that must not act, register `wa-mcp --profile readonly`. For Cursor or Claude Desktop, `wa mcp --client cursor|claude-desktop` prints the JSON to merge.
 4. **Read state:** call `wa_status` first, then `wa_get_policy` to learn the mode, allowlist and limits. Read with `wa_list_chats`, `wa_list_messages`, `wa_search_messages`. CLI equivalents: `wa chats --json`, `wa messages <chat> --json`, `wa search <query> --json`.
