@@ -29,7 +29,7 @@ import {
 import type { ChannelStores, ConversationPatch } from "../../core/channel-store.js";
 import { type DbKeyProvider, DbPurpose } from "../../core/db-key.js";
 import type { SqlDatabase, SqlInputValue } from "../../core/sql.js";
-import type { MessageKind } from "../../core/types.js";
+import type { MessageKind, WaError } from "../../core/types.js";
 import { HOME_ACCOUNT_LABEL } from "../../policy/assistant-config-schema.js";
 import { openDatabase } from "../../store/db-driver.js";
 import { rollbackQuietly, runMigrations } from "../../store/migrations.js";
@@ -45,6 +45,7 @@ import {
   buildAgentMigrations,
   ensureBackendStateTables,
   ensureBatch1Columns,
+  ensureChannelFilesRecordedColumn,
   ensureConversationTables,
   ensurePanelWriteCallsColumn,
   type ModuleMigration,
@@ -349,6 +350,12 @@ export interface AgentStoreOptions {
   laterMigrations?: readonly ModuleMigration[];
   /** Database key. Default: the provider registered by the `wa` binary (Keychain); tests: no key. */
   keyProvider?: DbKeyProvider;
+  /**
+   * Told when the backup that precedes the first creation of the conversation tables fails. The daemon passes a
+   * logger so that a full disk does not keep the assistant (and WhatsApp) from starting; without it the failure
+   * stops the open.
+   */
+  onBackupFailed?: (error: WaError) => void;
 }
 
 function toInt(value: boolean): number {
@@ -589,7 +596,9 @@ export class SqliteAgentStore implements AgentStoreEx {
         ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
         clock: this.clock,
         existing,
+        ...(options.onBackupFailed ? { onBackupFailed: options.onBackupFailed } : {}),
       });
+      ensureChannelFilesRecordedColumn(this.db);
       this.ensureTrustedLog();
       this.ensureVoiceTranscripts();
       this.ensureVocabulary();

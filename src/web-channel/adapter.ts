@@ -417,6 +417,9 @@ export class WebChannelAdapter implements ChannelAdapter {
           expiresAt: event.expiresAt,
           state: "pending",
           via: null,
+          ...(event.thirdPartyContext ? { thirdPartyContext: true } : {}),
+          ...(event.delegatedSession ? { delegatedSession: true } : {}),
+          ...(event.strictRoute ? { strictRoute: true } : {}),
         },
         event.turnId,
       );

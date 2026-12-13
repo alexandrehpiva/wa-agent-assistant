@@ -273,6 +273,16 @@ export function ensurePanelWriteCallsColumn(db: SqlDatabase): void {
   db.exec("ALTER TABLE agent_runs ADD COLUMN panel_write_calls INTEGER NOT NULL DEFAULT 0");
 }
 
+/**
+ * `channel_files.recorded` (1 for audio the owner recorded with the panel's microphone). A database that already had the
+ * table gets the column on open; existing rows read 0, so a file stored before it is never taken for the owner's voice.
+ */
+export function ensureChannelFilesRecordedColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_files")) return;
+  if (columnNames(db, "channel_files").has("recorded")) return;
+  db.exec("ALTER TABLE channel_files ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0");
+}
+
 /** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
 export const panelWriteCallsMigration: ModuleMigration = {
   name: "panel-write-calls",
@@ -377,7 +387,8 @@ CREATE TABLE IF NOT EXISTS channel_files (
   message_id TEXT,
   created_at INTEGER NOT NULL,
   last_used_at INTEGER NOT NULL,
-  available INTEGER NOT NULL DEFAULT 1
+  available INTEGER NOT NULL DEFAULT 1,
+  recorded INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_channel_files_conversation ON channel_files (conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_channel_files_hash ON channel_files (sha256);
@@ -392,6 +403,12 @@ export interface ConversationTablesOptions {
   clock: Clock;
   /** True when the database already existed before this open (it had `agent_state`). */
   existing: boolean;
+  /**
+   * Told when the copy that precedes the first creation failed. With it the creation goes on (it is additive, and the
+   * previous version of the assistant ignores the new tables, so nothing is lost and WhatsApp keeps working); without
+   * it the failure stops the open.
+   */
+  onBackupFailed?: (error: WaError) => void;
 }
 
 /** Whether an existing installation still has to go through the creation of the conversation tables. */
@@ -401,8 +418,8 @@ export function conversationTablesPending(db: SqlDatabase): boolean {
 
 /**
  * Copies `agent.sqlite` into `<state>/backups/pre-conversations-<date>/` with the same routine `wa db backup` uses
- * (encrypted copy, verified by reopening). An in-memory database has nothing to copy. A failed backup stops the open:
- * the step is additive, but an installation is not changed without its copy.
+ * (encrypted copy, verified by reopening). An in-memory database has nothing to copy. A failed backup throws; the
+ * caller decides whether that stops the open (`ensureConversationTables`).
  */
 export function backupBeforeConversations(options: {
   path: string;
@@ -445,11 +462,18 @@ export function ensureConversationTables(db: SqlDatabase, options: ConversationT
   )
     return;
   if (options.existing && conversationTablesPending(db)) {
-    backupBeforeConversations({
-      path: options.path,
-      ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
-      now: options.clock.now(),
-    });
+    try {
+      backupBeforeConversations({
+        path: options.path,
+        ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
+        now: options.clock.now(),
+      });
+    } catch (error) {
+      // The step only adds tables and reads `agent_state`; rolling back to the previous version ignores them. A full
+      // disk or a permission problem must not take WhatsApp down, so the owner of the store is told and the step runs.
+      if (options.onBackupFailed === undefined || !(error instanceof WaError)) throw error;
+      options.onBackupFailed(error);
+    }
   }
   db.exec("BEGIN IMMEDIATE");
   try {

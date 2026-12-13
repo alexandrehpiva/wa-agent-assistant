@@ -58,6 +58,9 @@ export const assistantMessage: ChatMessage = {
       expiresAt: 1_700_003_600_000,
       state: "pending",
       via: null,
+      thirdPartyContext: true,
+      delegatedSession: false,
+      strictRoute: true,
     },
     {
       kind: "gate",

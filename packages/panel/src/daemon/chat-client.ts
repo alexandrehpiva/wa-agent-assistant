@@ -145,8 +145,8 @@ export class SocketChatClient implements ChatDaemonPort {
     return this.call(CHAT_RPC.fileCleanup, chatFileCleanupOutputSchema, input);
   }
 
-  putFile(name: string, body: AsyncIterable<Uint8Array>) {
-    return putChatFile({ socketPath: this.socketPath, timeoutMs: this.fileTimeoutMs }, name, body);
+  putFile(name: string, body: AsyncIterable<Uint8Array>, recorded = false) {
+    return putChatFile({ socketPath: this.socketPath, timeoutMs: this.fileTimeoutMs }, name, body, recorded);
   }
 
   getFile(input: ChatFileDownloadRequest) {

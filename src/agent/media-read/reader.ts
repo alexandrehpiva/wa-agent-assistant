@@ -17,7 +17,7 @@
  * chain). Images, documents and videos always taint, even when he sent them: the content is usually third-party (a
  * screenshot, a contract, an invoice). While an authenticator code is awaited, no media is opened.
  */
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { WHATSAPP_FILE_ID_PREFIX } from "@wa-agent/contracts";
@@ -25,6 +25,7 @@ import { runProcess } from "../../audio/run-process.js";
 import type { InboxRow } from "../../core/agent-ports.js";
 import { isoLocal, truncationMarker } from "../../core/text.js";
 import { type Message, WaError } from "../../core/types.js";
+import { readZipDirectory } from "../../core/zip-directory.js";
 import { t } from "../../i18n/index.js";
 import { isOwnerRow } from "../inbox/owner-messages.js";
 import { isMediaGone, type OwnerVoiceTranscripts, type VoiceEnsureResult } from "../voice-transcripts.js";
@@ -40,6 +41,14 @@ export const PDF_MAX_PAGES = 200;
 /** Cap on bytes read from a plain-text file. */
 const TEXT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 const TOOL_TIMEOUT_MS = 60_000;
+/**
+ * What a ZIP-based document (Word, OpenDocument) may declare before `textutil` opens it: the decompressed total, the
+ * number of files inside and how many times larger the decompressed total is than the file. A real document stays far
+ * below all three; a decompression bomb crosses them in its central directory, so it is refused without opening it.
+ */
+export const ZIP_MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+export const ZIP_MAX_ENTRIES = 5_000;
+export const ZIP_MAX_RATIO = 200;
 const TOOL_ENV: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" };
 
 const TEXT_EXTENSIONS = new Set([
@@ -122,6 +131,8 @@ export interface ChatFileSource {
   mime: string;
   kind: "image" | "document" | "audio";
   origin: "owner" | "assistant";
+  /** The owner's own microphone recording made in the panel (the store checked the bytes are audio). */
+  recorded?: boolean;
 }
 
 export interface ReadMessageInput {
@@ -213,7 +224,8 @@ export class MessageReader {
 
   /**
    * A file of the panel chat. Same trust rule as WhatsApp: the owner's own recording stays clean; photos and documents
-   * taint the run (their content is usually third-party), and so does anything the assistant produced.
+   * taint the run (their content is usually third-party), and so does anything the assistant produced. An audio file
+   * the owner merely attached is not his voice (the panel marks only what its microphone recorded): it taints too.
    */
   private async readChatFile(
     id: string,
@@ -221,7 +233,7 @@ export class MessageReader {
     offset: number,
     signal: AbortSignal,
   ): Promise<ReadMessageOutput> {
-    const ownerSpeech = file.kind === "audio" && file.origin === "owner";
+    const ownerSpeech = file.kind === "audio" && file.origin === "owner" && file.recorded === true;
     if (!ownerSpeech) this.ports.markTainted();
     const base: ReadMessageOutput = {
       status: "ok",
@@ -482,6 +494,8 @@ export class MessageReader {
     if (TEXTUTIL_EXTENSIONS.has(ext)) {
       const textutil = this.ports.tools.textutil;
       if (!textutil) return { text: null, note: t("agentChat.mediaReadReader.textutilMissing") };
+      if (await expandsTooMuch(path))
+        return { text: null, note: t("agentChat.mediaReadReader.docTooExpansive") };
       const run = await runProcess(textutil, ["-convert", "txt", "-stdout", path], {
         timeoutMs: TOOL_TIMEOUT_MS,
         signal,
@@ -566,5 +580,26 @@ export class MessageReader {
         : {}),
       note: notes.join(" "),
     };
+  }
+}
+
+/**
+ * Does a ZIP-based file declare more decompressed bytes, files or ratio than a document may? Only the central directory
+ * is read. A file that is not a ZIP (an old `.doc`, RTF, HTML) is not judged here; a ZIP whose directory cannot be read
+ * (corrupt, ZIP64) counts as too expansive, because it cannot be checked.
+ */
+export async function expandsTooMuch(path: string): Promise<boolean> {
+  const handle = await open(path, "r");
+  try {
+    const size = (await handle.stat()).size;
+    const magic = Buffer.alloc(4);
+    await handle.read(magic, 0, 4, 0);
+    if (magic.readUInt32LE(0) !== 0x04034b50 && magic.readUInt32LE(0) !== 0x06054b50) return false;
+    const entries = await readZipDirectory(handle, size);
+    if (entries === null || entries.length > ZIP_MAX_ENTRIES) return true;
+    const total = entries.reduce((sum, entry) => sum + entry.uncompressedBytes, 0);
+    return total > ZIP_MAX_UNCOMPRESSED_BYTES || total > Math.max(size, 1) * ZIP_MAX_RATIO;
+  } finally {
+    await handle.close();
   }
 }

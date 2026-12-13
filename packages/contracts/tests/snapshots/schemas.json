@@ -358,6 +358,15 @@
             "type": "null"
           }
         ]
+      },
+      "thirdPartyContext": {
+        "type": "boolean"
+      },
+      "delegatedSession": {
+        "type": "boolean"
+      },
+      "strictRoute": {
+        "type": "boolean"
       }
     },
     "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -1042,6 +1051,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -1151,6 +1169,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -1224,6 +1245,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -8075,6 +8099,15 @@
                 "type": "null"
               }
             ]
+          },
+          "thirdPartyContext": {
+            "type": "boolean"
+          },
+          "delegatedSession": {
+            "type": "boolean"
+          },
+          "strictRoute": {
+            "type": "boolean"
           }
         },
         "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -8183,6 +8216,9 @@
                 "enum": ["owner", "assistant", "whatsapp"]
               },
               "available": {
+                "type": "boolean"
+              },
+              "recorded": {
                 "type": "boolean"
               }
             },
@@ -8465,6 +8501,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -8582,6 +8627,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -8655,6 +8703,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -8790,6 +8841,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -8907,6 +8967,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -8980,6 +9043,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -9280,6 +9346,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -9397,6 +9472,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -9470,6 +9548,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -9854,6 +9935,9 @@
               },
               "available": {
                 "type": "boolean"
+              },
+              "recorded": {
+                "type": "boolean"
               }
             },
             "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -10186,6 +10270,9 @@
       "available": {
         "type": "boolean"
       },
+      "recorded": {
+        "type": "boolean"
+      },
       "createdAt": {
         "type": "integer",
         "minimum": 0,
@@ -10350,6 +10437,9 @@
             "available": {
               "type": "boolean"
             },
+            "recorded": {
+              "type": "boolean"
+            },
             "createdAt": {
               "type": "integer",
               "minimum": 0,
@@ -10433,6 +10523,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "recorded": {
+            "type": "boolean"
           }
         },
         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -10453,6 +10546,10 @@
         "default": "web",
         "type": "string",
         "const": "web"
+      },
+      "recorded": {
+        "type": "string",
+        "enum": ["1"]
       }
     },
     "required": ["name"],
@@ -10490,6 +10587,17 @@
       }
     },
     "required": ["files", "bytes"]
+  },
+  "chatFilesPostQuerySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "recorded": {
+        "type": "string",
+        "enum": ["1"]
+      }
+    },
+    "additionalProperties": false
   },
   "chatFilesPostResponseSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -10538,6 +10646,9 @@
             "enum": ["owner", "assistant", "whatsapp"]
           },
           "available": {
+            "type": "boolean"
+          },
+          "recorded": {
             "type": "boolean"
           }
         },
@@ -10617,6 +10728,9 @@
               "enum": ["owner", "assistant", "whatsapp"]
             },
             "available": {
+              "type": "boolean"
+            },
+            "recorded": {
               "type": "boolean"
             },
             "createdAt": {
@@ -10874,6 +10988,15 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "thirdPartyContext": {
+                        "type": "boolean"
+                      },
+                      "delegatedSession": {
+                        "type": "boolean"
+                      },
+                      "strictRoute": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -10983,6 +11106,9 @@
                           },
                           "available": {
                             "type": "boolean"
+                          },
+                          "recorded": {
+                            "type": "boolean"
                           }
                         },
                         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -11056,6 +11182,9 @@
                     "enum": ["owner", "assistant", "whatsapp"]
                   },
                   "available": {
+                    "type": "boolean"
+                  },
+                  "recorded": {
                     "type": "boolean"
                   }
                 },
@@ -11174,6 +11303,15 @@
                       "type": "null"
                     }
                   ]
+                },
+                "thirdPartyContext": {
+                  "type": "boolean"
+                },
+                "delegatedSession": {
+                  "type": "boolean"
+                },
+                "strictRoute": {
+                  "type": "boolean"
                 }
               },
               "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -11283,6 +11421,9 @@
                     },
                     "available": {
                       "type": "boolean"
+                    },
+                    "recorded": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -11356,6 +11497,9 @@
               "enum": ["owner", "assistant", "whatsapp"]
             },
             "available": {
+              "type": "boolean"
+            },
+            "recorded": {
               "type": "boolean"
             }
           },
@@ -11512,6 +11656,15 @@
                       "type": "null"
                     }
                   ]
+                },
+                "thirdPartyContext": {
+                  "type": "boolean"
+                },
+                "delegatedSession": {
+                  "type": "boolean"
+                },
+                "strictRoute": {
+                  "type": "boolean"
                 }
               },
               "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -11621,6 +11774,9 @@
                     },
                     "available": {
                       "type": "boolean"
+                    },
+                    "recorded": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -11694,6 +11850,9 @@
               "enum": ["owner", "assistant", "whatsapp"]
             },
             "available": {
+              "type": "boolean"
+            },
+            "recorded": {
               "type": "boolean"
             }
           },
@@ -11939,6 +12098,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -12048,6 +12216,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -12121,6 +12292,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -12334,6 +12508,15 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "thirdPartyContext": {
+                        "type": "boolean"
+                      },
+                      "delegatedSession": {
+                        "type": "boolean"
+                      },
+                      "strictRoute": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -12443,6 +12626,9 @@
                           },
                           "available": {
                             "type": "boolean"
+                          },
+                          "recorded": {
+                            "type": "boolean"
                           }
                         },
                         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -12516,6 +12702,9 @@
                     "enum": ["owner", "assistant", "whatsapp"]
                   },
                   "available": {
+                    "type": "boolean"
+                  },
+                  "recorded": {
                     "type": "boolean"
                   }
                 },
@@ -13413,6 +13602,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -13522,6 +13720,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -13595,6 +13796,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -14297,6 +14501,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "thirdPartyContext": {
+                              "type": "boolean"
+                            },
+                            "delegatedSession": {
+                              "type": "boolean"
+                            },
+                            "strictRoute": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -14414,6 +14627,9 @@
                                 },
                                 "available": {
                                   "type": "boolean"
+                                },
+                                "recorded": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -14496,6 +14712,9 @@
                           "enum": ["owner", "assistant", "whatsapp"]
                         },
                         "available": {
+                          "type": "boolean"
+                        },
+                        "recorded": {
                           "type": "boolean"
                         }
                       },
@@ -14631,6 +14850,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "thirdPartyContext": {
+                              "type": "boolean"
+                            },
+                            "delegatedSession": {
+                              "type": "boolean"
+                            },
+                            "strictRoute": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -14748,6 +14976,9 @@
                                 },
                                 "available": {
                                   "type": "boolean"
+                                },
+                                "recorded": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -14830,6 +15061,9 @@
                           "enum": ["owner", "assistant", "whatsapp"]
                         },
                         "available": {
+                          "type": "boolean"
+                        },
+                        "recorded": {
                           "type": "boolean"
                         }
                       },
@@ -15130,6 +15364,15 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "thirdPartyContext": {
+                              "type": "boolean"
+                            },
+                            "delegatedSession": {
+                              "type": "boolean"
+                            },
+                            "strictRoute": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -15247,6 +15490,9 @@
                                 },
                                 "available": {
                                   "type": "boolean"
+                                },
+                                "recorded": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -15329,6 +15575,9 @@
                           "enum": ["owner", "assistant", "whatsapp"]
                         },
                         "available": {
+                          "type": "boolean"
+                        },
+                        "recorded": {
                           "type": "boolean"
                         }
                       },
@@ -15721,6 +15970,9 @@
                     "enum": ["owner", "assistant", "whatsapp"]
                   },
                   "available": {
+                    "type": "boolean"
+                  },
+                  "recorded": {
                     "type": "boolean"
                   }
                 },
@@ -16532,6 +16784,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -16649,6 +16910,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -16722,6 +16986,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -16857,6 +17124,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -16974,6 +17250,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -17047,6 +17326,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -17347,6 +17629,15 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "thirdPartyContext": {
+                          "type": "boolean"
+                        },
+                        "delegatedSession": {
+                          "type": "boolean"
+                        },
+                        "strictRoute": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -17464,6 +17755,9 @@
                             },
                             "available": {
                               "type": "boolean"
+                            },
+                            "recorded": {
+                              "type": "boolean"
                             }
                           },
                           "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -17537,6 +17831,9 @@
                       "enum": ["owner", "assistant", "whatsapp"]
                     },
                     "available": {
+                      "type": "boolean"
+                    },
+                    "recorded": {
                       "type": "boolean"
                     }
                   },
@@ -17920,6 +18217,9 @@
                 "enum": ["owner", "assistant", "whatsapp"]
               },
               "available": {
+                "type": "boolean"
+              },
+              "recorded": {
                 "type": "boolean"
               }
             },
@@ -19828,6 +20128,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "recorded": {
+            "type": "boolean"
           }
         },
         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -19906,6 +20209,9 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "recorded": {
+            "type": "boolean"
           }
         },
         "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -19957,6 +20263,9 @@
         "enum": ["owner", "assistant", "whatsapp"]
       },
       "available": {
+        "type": "boolean"
+      },
+      "recorded": {
         "type": "boolean"
       }
     },
@@ -21138,6 +21447,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -21247,6 +21565,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -21320,6 +21641,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },
@@ -21516,6 +21840,15 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "thirdPartyContext": {
+                      "type": "boolean"
+                    },
+                    "delegatedSession": {
+                      "type": "boolean"
+                    },
+                    "strictRoute": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["kind", "approvalId", "summary", "destination", "expiresAt", "state", "via"]
@@ -21625,6 +21958,9 @@
                         },
                         "available": {
                           "type": "boolean"
+                        },
+                        "recorded": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["id", "hash", "name", "mime", "size", "kind", "origin", "available"]
@@ -21698,6 +22034,9 @@
                   "enum": ["owner", "assistant", "whatsapp"]
                 },
                 "available": {
+                  "type": "boolean"
+                },
+                "recorded": {
                   "type": "boolean"
                 }
               },

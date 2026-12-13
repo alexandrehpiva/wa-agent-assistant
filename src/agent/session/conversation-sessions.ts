@@ -46,6 +46,13 @@ export interface ConversationSessionsDeps {
    * while `assistant.continuity.inWhatsapp` is on, so with it off WhatsApp rotates exactly as it did before.
    */
   contextTrigger?: (conversationId: ConversationId) => boolean;
+  /**
+   * When did the conversation last have activity, when that is not the time its own last turn ended? WhatsApp answers
+   * with the end of the latest run of any kind (a card reply, a group reply or a routine renews it too), as it always
+   * has: a number or `null` (no run ended yet) overrides, `undefined` leaves the conversation's own last turn (the web
+   * conversation counts only its own turns).
+   */
+  lastActivityOverride?: (conversationId: ConversationId) => number | null | undefined;
   /** The persona version a session must have been started with (it changes with the language and the fixed text). */
   personaVersion: () => number;
   /**
@@ -68,7 +75,11 @@ export class ConversationSessions {
     const now = clock.now();
     const config = this.deps.config();
     let conversation = conversations.ensure(conversationId);
-    const lastActivity = conversation.lastActivityAt ?? conversation.sessionStartedAt ?? now;
+    const override = this.deps.lastActivityOverride?.(conversationId);
+    const lastActivity =
+      override === undefined
+        ? (conversation.lastActivityAt ?? conversation.sessionStartedAt ?? now)
+        : (override ?? conversation.sessionStartedAt ?? now);
     const tainted =
       conversation.claudeSessionId !== null &&
       conversation.sessionTurns > 0 &&

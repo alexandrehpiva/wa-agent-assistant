@@ -609,6 +609,10 @@ export type ApprovalCardEvent =
       /** Where the action goes (a person, a group), or `null` when it has no destination. */
       destination: string | null;
       expiresAt: number;
+      /** The same warnings the WhatsApp card carries, as data (the chat words them itself). */
+      thirdPartyContext: boolean;
+      delegatedSession: boolean;
+      strictRoute: boolean;
     }
   | {
       phase: "resolved";

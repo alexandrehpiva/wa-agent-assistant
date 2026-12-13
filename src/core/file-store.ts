@@ -15,6 +15,11 @@ export interface FileWriteRequest {
   /** Where the file came from. */
   origin: FileRef["origin"];
   conversationId: "web";
+  /**
+   * The owner's microphone recording made in the panel (the writer says so; the store only checks the bytes are
+   * audio). Only the owner's own uploads can carry it.
+   */
+  recorded?: boolean;
   /** The largest file the writer accepts, by the kind the store detects from the content. */
   limits: FileSizeLimits;
 }
@@ -61,8 +66,12 @@ export interface FileCleanupResult {
 export interface FileStore {
   /** Streams the bytes to a temporary file, checks size and type, renames by hash (0600 in a 0700 folder); the same bytes make one file. */
   write(request: FileWriteRequest, bytes: AsyncIterable<Uint8Array>): Promise<FileRef>;
-  /** Registers a file that already exists on disk (a file of the assistant's outbox): hard link or move, then as `write`. */
-  adopt(request: FileWriteRequest, path: string): Promise<FileRef>;
+  /**
+   * Registers a file that already exists on disk (a file of the assistant's outbox): the path is opened once and the
+   * bytes are copied, hashed and checked as `write` does, so the assistant changing its file later changes nothing.
+   * `within` is the real folder the file must lie in; it is checked against the file actually opened.
+   */
+  adopt(request: FileWriteRequest, path: string, within?: string): Promise<FileRef>;
   /** Opens a file, or a byte range of it; `null` when the id is unknown. WhatsApp media (`wa:` ids) is served from its folder. */
   open(id: string, range?: FileRange): Promise<FileReadResult | null>;
   /** The reference of a file by id, or `null`. */

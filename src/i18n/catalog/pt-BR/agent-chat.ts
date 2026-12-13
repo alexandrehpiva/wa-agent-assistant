@@ -275,6 +275,8 @@ const ptBR: Shape<typeof en> = {
     plainText: "Arquivo de texto simples.",
     textutilMissing: "Este tipo de documento precisa do textutil, que não foi encontrado.",
     docConvertFailed: "O documento não pôde ser convertido em texto.",
+    docTooExpansive:
+      "O documento se expande além do limite seguro ao ser aberto (muito maior descompactado, ou arquivos demais dentro dele), então não foi lido.",
     docExtracted: "Texto extraído do documento.",
     unknownType: "desconhecido",
     docTypeUnsupported:

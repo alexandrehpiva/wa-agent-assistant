@@ -275,6 +275,8 @@ export type ChatEventsStreamQuery = z.infer<typeof chatEventsStreamQuerySchema>;
 export const chatFilePutQuerySchema = z.strictObject({
   name: z.string().min(1).max(CHAT_LIMITS.fileNameMax),
   conversation: z.literal(WEB_CONVERSATION_ID).default(WEB_CONVERSATION_ID),
+  /** `1` only for audio the panel's recorder captured from the microphone; the assistant checks the bytes are audio. */
+  recorded: z.enum(["1"]).optional(),
 });
 export type ChatFilePutQuery = z.infer<typeof chatFilePutQuerySchema>;
 /**

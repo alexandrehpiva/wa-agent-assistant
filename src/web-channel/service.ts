@@ -53,7 +53,7 @@ import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import type { WebChannelAdapter } from "./adapter.js";
 import type { FileLinks } from "./file-links.js";
-import { fileLimitsOf } from "./files.js";
+import { fileLimitsOf, fileRefOf } from "./files.js";
 import type { ChatJournal } from "./journal.js";
 import { excerptOf } from "./text.js";
 import { chatRefusal, noopWebChannelLogger, type WebChannelConfig, type WebChannelLogger } from "./types.js";
@@ -234,16 +234,7 @@ export class WebChannelService {
       if (record === null || record.conversationId !== WEB_CONVERSATION_ID || !record.available) {
         throw chatRefusal(ChatReason.NotFound, "An attached file does not exist.");
       }
-      return {
-        id: record.id,
-        hash: record.hash,
-        name: record.name,
-        mime: record.mime,
-        size: record.size,
-        kind: record.kind,
-        origin: record.origin,
-        available: record.available,
-      };
+      return fileRefOf(record);
     });
   }
 
@@ -442,7 +433,13 @@ export class WebChannelService {
     const query = chatFilePutQuerySchema.safeParse(Object.fromEntries(request.query));
     if (!query.success) throw chatRefusal(ChatReason.InvalidInput, "The upload query is not valid.");
     const file = await this.files.write(
-      { name: query.data.name, origin: "owner", conversationId: WEB_CONVERSATION_ID, limits: this.limits() },
+      {
+        name: query.data.name,
+        origin: "owner",
+        conversationId: WEB_CONVERSATION_ID,
+        limits: this.limits(),
+        ...(query.data.recorded === "1" ? { recorded: true } : {}),
+      },
       request.body,
     );
     return chatFilePutOutputSchema.parse({ file });
@@ -497,14 +494,7 @@ export class WebChannelService {
     });
     return {
       files: records.map((record) => ({
-        id: record.id,
-        hash: record.hash,
-        name: record.name,
-        mime: record.mime,
-        size: record.size,
-        kind: record.kind,
-        origin: record.origin,
-        available: record.available,
+        ...fileRefOf(record),
         createdAt: record.createdAt,
         messageId: record.messageId,
       })),
@@ -531,7 +521,7 @@ export class WebChannelService {
   /**
    * `wa_chat_send_file`: the assistant delivers a file it wrote to the owner's panel. Only a turn of the web
    * conversation may; the file must be a regular file inside the outbox folder (the real path is checked, so a link
-   * cannot lead out). It is registered by hash (hard linked, not copied) and appears as a card with name, size and download.
+   * cannot lead out). It is copied into the store by hash and appears as a card with name, size and download.
    */
   async sendFile(
     runId: string | null,
@@ -542,7 +532,7 @@ export class WebChannelService {
     if (turn === null) {
       throw new WaError("POLICY_DENIED", t("webChannel.files.sendNotWeb"), { reason: "not_web_turn" });
     }
-    const real = await this.insideOutbox(input.path);
+    const { real, root } = await this.insideOutbox(input.path);
     const ref = await this.files.adopt(
       {
         name: input.name ?? basename(real),
@@ -551,14 +541,19 @@ export class WebChannelService {
         limits: this.limits(),
       },
       real,
+      root,
     );
     const caption = input.caption?.trim() ? input.caption.trim() : null;
     this.adapter.deliverFile(ref, caption, turn.turnId);
     return { fileId: ref.id };
   }
 
-  /** The real path of a regular file strictly inside the outbox, or a refusal that does not tell whether the path exists. */
-  private async insideOutbox(raw: string): Promise<string> {
+  /**
+   * The real path of a regular file strictly inside the outbox and the real outbox folder, or a refusal that does not
+   * tell whether the path exists. The store opens the path once more and checks it against this folder again, so a
+   * swap between the two steps cannot lead out.
+   */
+  private async insideOutbox(raw: string): Promise<{ real: string; root: string }> {
     const refuse = (): never => {
       throw new WaError("INVALID_INPUT", t("webChannel.files.outsideOutbox"), { reason: "outside_outbox" });
     };
@@ -572,7 +567,7 @@ export class WebChannelService {
     }
     const info = await lstat(real).catch(() => null);
     if (info === null || !info.isFile()) return refuse();
-    return real;
+    return { real, root };
   }
 
   /** A report the assistant published in a turn of the chat: a card that opens it. Any other run is not the chat's. */

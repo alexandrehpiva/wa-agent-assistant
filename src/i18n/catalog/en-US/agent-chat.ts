@@ -268,6 +268,8 @@ export default {
     plainText: "Plain text file.",
     textutilMissing: "This document type needs textutil, which was not found.",
     docConvertFailed: "The document could not be converted to text.",
+    docTooExpansive:
+      "The document expands past the safe limit when opened (far larger once decompressed, or too many files inside), so it was not read.",
     docExtracted: "Text extracted from the document.",
     unknownType: "unknown",
     docTypeUnsupported:

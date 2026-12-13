@@ -49,13 +49,17 @@ function refusalOf(text: string, what: string): DaemonRpcError {
   return new DaemonRpcError(code, message, details);
 }
 
-/** Streams `body` to the assistant as the file `name` and returns the reference it answers with. */
+/**
+ * Streams `body` to the assistant as the file `name` and returns the reference it answers with. `recorded` marks audio
+ * the chat's own recorder captured from the microphone (the assistant checks the bytes are audio).
+ */
 export function putChatFile(
   transport: ChatFilesTransport,
   name: string,
   body: AsyncIterable<Uint8Array>,
+  recorded = false,
 ): Promise<ChatFilePutOutput> {
-  const query = new URLSearchParams({ name, conversation: "web" });
+  const query = new URLSearchParams({ name, conversation: "web", ...(recorded ? { recorded: "1" } : {}) });
   return new Promise((resolve, reject) => {
     let answered = false;
     const req = request(

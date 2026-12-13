@@ -428,6 +428,60 @@ describe("the same mechanism on WhatsApp (AC-C-58)", () => {
     expect(s.h.reply.texts()).toEqual(["pong", "pong", "pong"]);
   });
 
+  it("Given a stored summary, When the WhatsApp session rotates, Then the 24-hour block is the one it was without the summary and the older messages come next to it", async () => {
+    const run = async (inWhatsapp: boolean) => {
+      const s = setup({
+        session: { rotateAfterTurns: 15, rotateAfterIdleHours: 1000 },
+        continuity: { inWhatsapp, recentMessages: 50 },
+      });
+      await sayOnWhatsapp(s, "owner message from three days ago");
+      s.h.clock.advance(3 * 24 * 3_600_000);
+      // Fourteen messages in the last day: more than the twelve of the owner the block keeps.
+      for (let i = 1; i <= 14; i += 1) {
+        s.h.clock.advance(60_000);
+        await sayOnWhatsapp(s, `owner message number ${i}`);
+      }
+      if (inWhatsapp) s.h.runner.enqueue({ text: SUMMARY });
+      s.h.clock.advance(60_000);
+      await sayOnWhatsapp(s, "owner message after the rotation");
+      return turnRequests(s.h.runner).at(-1) as ClaudeRunRequest;
+    };
+    const slice = (prompt: string, tag: string): string =>
+      prompt.slice(prompt.indexOf(`<${tag}>`), prompt.indexOf(`</${tag}>`));
+
+    const without = await run(false);
+    const withSummary = await run(true);
+
+    expect(withSummary.resume).toBe(false);
+    expect(withSummary.prompt).toContain(SUMMARY);
+    // Nothing of the window is removed or reshaped: the block is byte for byte the one of a restart without a summary.
+    const window = slice(without.prompt, "recent_history");
+    expect(window).toContain("owner message number 14");
+    expect(window.match(/\] owner:/g)).toHaveLength(12);
+    expect(slice(withSummary.prompt, "recent_history")).toBe(window);
+    // The message older than the window is not in it; it comes in its own block, with no duplicate of the window.
+    expect(window).not.toContain("three days ago");
+    const earlier = slice(withSummary.prompt, "earlier_history");
+    expect(earlier).toContain("owner message from three days ago");
+    expect(earlier).not.toContain("owner message number 14");
+    expect(withSummary.prompt.indexOf("<recent_history>")).toBeLessThan(
+      withSummary.prompt.indexOf("<earlier_history>"),
+    );
+  });
+
+  it("Given a stored summary and nothing older than the window, When the WhatsApp session rotates, Then there is no earlier block", async () => {
+    const s = setup({ session: { rotateAfterTurns: 2 }, continuity: { inWhatsapp: true } });
+    await sayOnWhatsapp(s, "wa one");
+    await sayOnWhatsapp(s, "wa two");
+    s.h.runner.enqueue({ text: SUMMARY });
+
+    await sayOnWhatsapp(s, "wa three");
+
+    const fresh = turnRequests(s.h.runner)[2] as ClaudeRunRequest;
+    expect(fresh.prompt).toContain("<recent_history>");
+    expect(fresh.prompt).not.toContain("<earlier_history>");
+  });
+
   it("Given the setting off, When the WhatsApp session rotates, Then no summary is written and the history is the 24-hour window as always", async () => {
     const s = setup({ session: { rotateAfterTurns: 2 }, continuity: { inWhatsapp: false } });
     await sayOnWhatsapp(s, "wa one");

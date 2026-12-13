@@ -294,6 +294,11 @@ class AgentRuntime implements AssistantRuntime {
     const store = new SqliteAgentStore({
       path: join(deps.stateDir, "agent.sqlite"),
       clock: deps.clock,
+      onBackupFailed: (error) =>
+        deps.logger.error(
+          { err: error.message, event: "conversation_tables_backup_failed" },
+          "the backup before creating the conversation tables failed; creating them without it",
+        ),
       ...(parts.extraMigrations ? { extraMigrations: parts.extraMigrations } : {}),
       ...(parts.laterMigrations ? { laterMigrations: parts.laterMigrations } : {}),
     });

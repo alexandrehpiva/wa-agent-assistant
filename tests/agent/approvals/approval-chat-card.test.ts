@@ -30,6 +30,90 @@ describe("Approval of a chat run", () => {
       expect(h.service.listPending()).toHaveLength(1);
     });
 
+    it("when the turn is clean, then the card carries no warning", async () => {
+      const { h, events } = chatHarness();
+      askFor(h, SEND, sendToAlice);
+      await flush();
+      expect(events[0]).toMatchObject({
+        phase: "requested",
+        thirdPartyContext: false,
+        delegatedSession: false,
+        strictRoute: false,
+      });
+    });
+
+    it("when the turn read third-party text, then the card says so and the button still decides it (it stands for the quote)", async () => {
+      const { h, events } = chatHarness((id) => (id === "run-t" ? "web" : null));
+      h.runs.start("run-t", true);
+      const decision = askFor(h, SEND, sendToAlice, "tu-1", "run-t");
+      await flush();
+      expect(events[0]).toMatchObject({
+        phase: "requested",
+        thirdPartyContext: true,
+        delegatedSession: false,
+        strictRoute: true,
+      });
+      const approvalId = h.service.listPending()[0]?.id as string;
+      // The same request typed as words on WhatsApp is refused without the quote of its message.
+      await h.service.sendCardToWhatsApp(approvalId);
+      expect(
+        h.service.matchOwnerReply({
+          text: "1",
+          messageId: "R0",
+          timestamp: (h.sender.sent.at(-1)?.timestamp ?? 0) + 1000,
+        }),
+      ).toMatchObject({
+        matched: true,
+        outcome: "needs_quote",
+      });
+      // The button is bound to this exact card, which is what the quote proves on WhatsApp.
+      expect(h.service.decideByButton({ approvalId, approve: true })).toEqual({
+        outcome: "decided",
+        state: "approved",
+      });
+      await expect(decision).resolves.toMatchObject({ behavior: "allow" });
+    });
+
+    it("when the request comes from a delegated session, then the card says so and asks for the strict route", async () => {
+      const { h, events } = chatHarness();
+      h.runs.see("run-1", "tu-d", SEND, sendToAlice);
+      void h.service.request({
+        runId: "run-1",
+        toolUseId: "tu-d",
+        toolName: SEND,
+        input: sendToAlice,
+        context: { delegatedSessionId: "sess-1" },
+      });
+      await flush();
+      expect(events[0]).toMatchObject({
+        phase: "requested",
+        thirdPartyContext: false,
+        delegatedSession: true,
+        strictRoute: true,
+      });
+    });
+
+    it("when the request is above the level a bare reply can decide, then the button still decides it as the quote would", async () => {
+      const h = makeHarness({ chatOf: () => "web", plainReplyMaxTier: "T1" });
+      h.service.observeCards(() => undefined);
+      const decision = askFor(h, SEND, sendToAlice);
+      await flush();
+      const approvalId = h.service.listPending()[0]?.id as string;
+      await h.service.sendCardToWhatsApp(approvalId);
+      expect(
+        h.service.matchOwnerReply({
+          text: "1",
+          messageId: "R0",
+          timestamp: (h.sender.sent.at(-1)?.timestamp ?? 0) + 1000,
+        }),
+      ).toMatchObject({
+        matched: true,
+        outcome: "needs_quote",
+      });
+      expect(h.service.decideByButton({ approvalId, approve: true })).toMatchObject({ outcome: "decided" });
+      await expect(decision).resolves.toMatchObject({ behavior: "allow" });
+    });
+
     it("when the owner presses Approve, then the call is allowed once and the card resolves via web", async () => {
       const { h, events } = chatHarness();
       const decision = askFor(h, SEND, sendToAlice);

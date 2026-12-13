@@ -54,7 +54,7 @@ export interface ChatDaemonPort {
   fileLink(fileId: string): Promise<ChatFileLinkOutput>;
   fileCleanup(input: ChatFileCleanupInput): Promise<ChatFileCleanupOutput>;
   /** Streams `body` to the assistant as the file `name`; the panel keeps no byte of it. */
-  putFile(name: string, body: AsyncIterable<Uint8Array>): Promise<ChatFilePutOutput>;
+  putFile(name: string, body: AsyncIterable<Uint8Array>, recorded?: boolean): Promise<ChatFilePutOutput>;
   /** Opens the bytes of a file, all of it or a range; a refusal of the assistant is thrown before any byte flows. */
   getFile(input: ChatFileDownloadRequest): Promise<ChatFileDownload>;
   /** How many browser streams are open, so the assistant knows whether an approval can wait for the screen. */

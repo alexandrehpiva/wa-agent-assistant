@@ -166,7 +166,8 @@ export class WebTurn implements ChatTurnPort {
     if (!config.webChannel.enabled) return refused("disabled");
     const attached = this.resolveAttachments(request.attachments);
     if (attached === null) return refused("empty");
-    // A recording is the request itself (its transcript); the other files travel next to the text.
+    // A recording made in the panel is the request itself (its transcript); the other files, audio files included,
+    // travel next to the text.
     const recording = attached.recording;
     const text =
       request.text.trim() === "" && attached.files.length > 0 && recording === null
@@ -242,7 +243,9 @@ export class WebTurn implements ChatTurnPort {
     for (const ref of attachments) {
       const path = store?.pathOf(ref.id) ?? null;
       if (path === null) return null;
-      if (ref.kind === "audio" && recording === null) {
+      // Only a recording the owner made with the panel's microphone is his speech. An audio file he attached (a clip
+      // someone sent him, a download) is content of unknown authorship: it travels as a file, never as his request.
+      if (ref.kind === "audio" && ref.recorded === true && recording === null) {
         recording = { ref, path };
         continue;
       }
@@ -485,6 +488,7 @@ export class WebTurn implements ChatTurnPort {
           expiresAt: event.expiresAt,
           state: "pending",
           via: null,
+          ...warningsOf(event),
         },
       });
       record.messageId = receipt.messageId;
@@ -503,6 +507,7 @@ export class WebTurn implements ChatTurnPort {
       expiresAt: event.expiresAt,
       state: "pending",
       via: null,
+      ...warningsOf(event),
     });
     this.scheduleFallback(record);
   }
@@ -633,4 +638,17 @@ export function bindWebChannelHost(host: WebChannelHost | null): void {
 /** The host of the running assistant, or `null` while it is not running (the web channel then refuses). */
 export function liveWebChannelHost(): WebChannelHost | null {
   return bound;
+}
+
+/** The warnings of an approval card, only those that are on (an absent field reads as off). */
+function warningsOf(event: {
+  thirdPartyContext?: boolean;
+  delegatedSession?: boolean;
+  strictRoute?: boolean;
+}): { thirdPartyContext?: true; delegatedSession?: true; strictRoute?: true } {
+  return {
+    ...(event.thirdPartyContext ? { thirdPartyContext: true as const } : {}),
+    ...(event.delegatedSession ? { delegatedSession: true as const } : {}),
+    ...(event.strictRoute ? { strictRoute: true as const } : {}),
+  };
 }

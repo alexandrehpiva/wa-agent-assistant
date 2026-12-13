@@ -67,13 +67,25 @@ describe("a file of the chat opened by its id", () => {
 
   it("Given a recording of the owner, When read, Then it is transcribed from the stored file and the run stays clean", async () => {
     const path = fileOf("voice.ogg", "audio");
-    const s = setup({ r1: { path, name: "voice.ogg", mime: "audio/ogg", kind: "audio", origin: "owner" } });
+    const s = setup({
+      r1: { path, name: "voice.ogg", mime: "audio/ogg", kind: "audio", origin: "owner", recorded: true },
+    });
 
     const out = await s.reader.read({ messageId: "r1" }, signal);
 
     expect(out).toMatchObject({ status: "ok", untrusted_transcript: "heard it", author: "owner" });
     expect(s.transcribed).toEqual([path]);
     expect(s.taints).toEqual([]);
+  });
+
+  it("Given an audio file the owner attached (not recorded), When read, Then it is transcribed as data and the run is tainted", async () => {
+    const path = fileOf("clip.ogg", "audio");
+    const s = setup({ a1: { path, name: "clip.ogg", mime: "audio/ogg", kind: "audio", origin: "owner" } });
+
+    const out = await s.reader.read({ messageId: "a1" }, signal);
+
+    expect(out).toMatchObject({ status: "ok", untrusted_transcript: "heard it" });
+    expect(s.taints).toEqual(["tainted"]);
   });
 
   it("Given a recording that the assistant produced, When read, Then the run is tainted (not the owner's speech)", async () => {

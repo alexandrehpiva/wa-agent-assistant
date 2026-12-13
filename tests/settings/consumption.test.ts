@@ -20,6 +20,7 @@ import { type AssistantConfig, parseAssistantConfig } from "../../src/policy/ind
 import { ChatFileStore, fileLimitsOf } from "../../src/web-channel/files.js";
 import { askFor, flush, makeHarness } from "../agent/approvals/harness.js";
 import { candidate, createHarness } from "../agent/pipeline/helpers.js";
+import { askDuringTurn, setup, webTurnOf } from "../agent/pipeline/web-turn-fixture.js";
 import { FakeClock } from "../helpers/fake-clock.js";
 import { pdfBytes, pngBytes } from "../web-channel/file-fixtures.js";
 import { openStore, tempDir } from "../web-channel/helpers.js";
@@ -194,6 +195,21 @@ async function alertsSaid(key: string, value: number | null, runsToday: number):
   return said.length;
 }
 
+/** Whether an approval card nobody answers has reached WhatsApp after 30 seconds, with the chat tab still open. */
+async function approvalSentToWhatsAppWith(value: number | null): Promise<unknown> {
+  const s = setup();
+  applyLive(s.h.config, "assistant.webChannel.approvalFallbackSec", value);
+  const turn = webTurnOf(s);
+  turn.setPresence(1, s.h.clock.now());
+  await askDuringTurn(s, turn);
+  for (let i = 0; i < 3; i += 1) {
+    s.h.clock.advance(10_000);
+    turn.setPresence(1, s.h.clock.now());
+  }
+  await flush();
+  return { sentToWhatsApp: s.sender.sent.length };
+}
+
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
@@ -305,6 +321,9 @@ const PROBES: Readonly<Record<string, Probe>> = {
     fileStoreWith("assistant.webChannel.fileQuotaGb", value, pdfBytes(1000), { size: GIB }),
   "assistant.webChannel.fileWarnPercent": (value) =>
     fileStoreWith("assistant.webChannel.fileWarnPercent", value, pdfBytes(1000), { size: 3 * GIB }),
+  // The chat turn reads the fallback time when a card is raised: with a tab open and reporting, whether the card has
+  // gone to WhatsApp after half a minute of nobody answering.
+  "assistant.webChannel.approvalFallbackSec": (value) => approvalSentToWhatsAppWith(value),
   "assistant.session.rotateAtContextPercent": (value) =>
     rotationWith("assistant.session.rotateAtContextPercent", value, { turns: 2, percent: 62 }),
   "assistant.continuity.recentMessages": (value) =>
@@ -316,17 +335,6 @@ const PROBES: Readonly<Record<string, Probe>> = {
   "assistant.alerts.planUsagePercent": (value) => alertsSaid("assistant.alerts.planUsagePercent", value, 0),
   "assistant.alerts.dailyTurns": (value) => alertsSaid("assistant.alerts.dailyTurns", value, 30),
 };
-
-/**
- * Keys the chat phase registered in the contract before the code that reads them exists. Each one names who reads it.
- * This list is a debt, not a permission: a key leaves it when its probe is written (the test fails if a listed key
- * already has a probe), and the list may only shrink (`MAX_AWAITING`). Chat keys that no probe covers once the chat is
- * built are a Settings field that does nothing.
- */
-const AWAITING_CONSUMER: Readonly<Record<string, string>> = {
-  "assistant.webChannel.approvalFallbackSec": "the approval card that also goes to WhatsApp (phase 4)",
-};
-const MAX_AWAITING = 1;
 
 function entriesOfTheAssistant(): SettingEntry[] {
   return ASSISTANT_SETTING_KEYS.flatMap((key) => {
@@ -346,25 +354,13 @@ describe("the approval deadline reaches the daemon's two readers", () => {
 });
 
 describe("every adjustable key of the assistant changes what it does", () => {
-  it("Given the registry, When listing the assistant keys, Then each has a probe, or waits for its reader on the list, and no probe is left without a key", () => {
+  it("Given the registry, When listing the assistant keys, Then each has a probe and no probe is left without a key", () => {
     const keys = entriesOfTheAssistant().map((entry) => entry.key);
 
-    expect([...Object.keys(PROBES), ...Object.keys(AWAITING_CONSUMER)].sort()).toEqual([...keys].sort());
+    expect(Object.keys(PROBES).sort()).toEqual([...keys].sort());
   });
 
-  it("Given the keys awaiting their reader, When listed, Then none has a probe yet, each says who reads it, and the list does not grow", () => {
-    for (const [key, reader] of Object.entries(AWAITING_CONSUMER)) {
-      expect(key in PROBES, `${key} has a probe: take it off the awaiting list`).toBe(false);
-      expect(reader.length, key).toBeGreaterThan(20);
-    }
-    expect(Object.keys(AWAITING_CONSUMER).length).toBeLessThanOrEqual(MAX_AWAITING);
-  });
-
-  it.each(
-    entriesOfTheAssistant()
-      .filter((entry) => !(entry.key in AWAITING_CONSUMER))
-      .map((entry) => [entry.key, entry] as const),
-  )(
+  it.each(entriesOfTheAssistant().map((entry) => [entry.key, entry] as const))(
     "Given %s, When its value moves from one end of the range to the other, Then the assistant behaves differently",
     async (key, entry) => {
       const probe = PROBES[key] as Probe;

@@ -62,10 +62,10 @@ function multipart(parts: Part[]): Buffer {
   return Buffer.concat(pieces);
 }
 
-const upload = (parts: Part[]) =>
+const upload = (parts: Part[], query = "") =>
   server.asOwner({
     method: "POST",
-    url: "/api/chat/files",
+    url: `/api/chat/files${query}`,
     headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
     payload: multipart(parts),
   });
@@ -93,6 +93,22 @@ describe("the upload (AC-C-29, 31)", () => {
     expect(fake.uploads).toEqual([{ name: "contract.pdf", size: content.length }]);
     const call = fake.calls.find((c) => c.method === "PUT /stream/chat-files");
     expect(call?.actor).toBe("cli");
+  });
+
+  it("Given the recorder's mark, When a file is posted, Then the assistant receives recorded=1, and without the mark it receives none", async () => {
+    await upload([{ field: "file", filename: "voice.pdf", content: pdf(10) }], "?recorded=1");
+    await upload([{ field: "file", filename: "plain.pdf", content: pdf(10) }]);
+
+    const calls = fake.calls.filter((c) => c.method === "PUT /stream/chat-files");
+    expect(calls[0]?.input).toMatchObject({ recorded: "1" });
+    expect(calls[1]?.input).not.toHaveProperty("recorded");
+  });
+
+  it("Given a mark that is not 1, When a file is posted, Then it is invalid_input and nothing reaches the assistant", async () => {
+    const response = await upload([{ field: "file", filename: "a.pdf", content: pdf(10) }], "?recorded=yes");
+
+    expect(response.statusCode).toBe(400);
+    expect(fake.uploads).toEqual([]);
   });
 
   it("Given a file name with a path and accents, When it is posted, Then the name goes to the assistant as the browser sent it (the assistant cleans it)", async () => {

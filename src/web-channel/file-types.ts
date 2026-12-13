@@ -7,6 +7,7 @@
 import type { FileHandle } from "node:fs/promises";
 import { open } from "node:fs/promises";
 import type { ChatFileKind } from "@wa-agent/contracts";
+import { readZipDirectory } from "../core/zip-directory.js";
 
 export interface DetectedType {
   mime: string;
@@ -16,8 +17,6 @@ export interface DetectedType {
 }
 
 const HEAD_BYTES = 64 * 1024;
-const ZIP_TAIL_BYTES = 22 + 65_535;
-const ZIP_DIRECTORY_MAX_BYTES = 2 * 1024 * 1024;
 const OLE_SECTORS_MAX = 256;
 
 const OOXML = {
@@ -103,31 +102,8 @@ function looksLikeText(head: Uint8Array, complete: boolean): boolean {
 
 /** The names in the central directory of a ZIP, or `null` when there is none to read (corrupt, or ZIP64). */
 async function zipEntryNames(handle: FileHandle, size: number): Promise<string[] | null> {
-  const tailLength = Math.min(size, ZIP_TAIL_BYTES);
-  const tail = await readAt(handle, size - tailLength, tailLength);
-  let end = -1;
-  for (let at = tail.length - 22; at >= 0; at--) {
-    if (tail.readUInt32LE(at) === 0x06054b50) {
-      end = at;
-      break;
-    }
-  }
-  if (end < 0) return null;
-  const directorySize = tail.readUInt32LE(end + 12);
-  const directoryOffset = tail.readUInt32LE(end + 16);
-  if (directorySize === 0xffffffff || directoryOffset === 0xffffffff) return null;
-  if (directoryOffset + directorySize > size || directorySize > ZIP_DIRECTORY_MAX_BYTES) return null;
-  const directory = await readAt(handle, directoryOffset, directorySize);
-  const names: string[] = [];
-  let at = 0;
-  while (at + 46 <= directory.length && directory.readUInt32LE(at) === 0x02014b50) {
-    const nameLength = directory.readUInt16LE(at + 28);
-    const extraLength = directory.readUInt16LE(at + 30);
-    const commentLength = directory.readUInt16LE(at + 32);
-    names.push(directory.subarray(at + 46, at + 46 + nameLength).toString("utf8"));
-    at += 46 + nameLength + extraLength + commentLength;
-  }
-  return names;
+  const entries = await readZipDirectory(handle, size);
+  return entries === null ? null : entries.map((entry) => entry.name);
 }
 
 async function classifyZip(handle: FileHandle, size: number): Promise<DetectedType> {

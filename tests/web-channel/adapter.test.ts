@@ -412,6 +412,29 @@ describe("approvals and gates (AC-C-17, card side)", () => {
     ]);
   });
 
+  it("Given an approval request with warnings, when the core reports it, then the stored card carries them as data and a plain one carries none", () => {
+    const { adapter, store } = setup();
+    adapter.onTurnEvent({
+      ...requested,
+      thirdPartyContext: true,
+      delegatedSession: false,
+      strictRoute: true,
+    });
+    adapter.onTurnEvent({ ...requested, turnId: "t2", approvalId: "ap2" });
+
+    const cards = store.channelMessages
+      .page("web", { limit: 10 })
+      .messages.flatMap((message) => message.cards);
+    expect(cards.find((card) => card.kind === "approval" && card.approvalId === "ap1")).toMatchObject({
+      thirdPartyContext: true,
+      strictRoute: true,
+    });
+    const plain = cards.find((card) => card.kind === "approval" && card.approvalId === "ap2");
+    expect(plain).toBeDefined();
+    expect(plain).not.toHaveProperty("thirdPartyContext");
+    expect(plain).not.toHaveProperty("strictRoute");
+  });
+
   it("Given the card delivered and the event emitted, when both arrive, then there is one message for the approval", async () => {
     const { adapter, store } = setup();
     await adapter.deliver({

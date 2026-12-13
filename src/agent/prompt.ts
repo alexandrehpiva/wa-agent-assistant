@@ -129,6 +129,8 @@ export interface TurnPromptInput {
   daemonStateBlock?: string;
   /** `<recent_history>` block: only when the conversation restarted; trusted daemon content. */
   historyBlock?: string;
+  /** `<earlier_history>` block: older literal messages next to the summary, for a conversation that keeps its 24-hour window (WhatsApp). */
+  earlierHistoryBlock?: string;
   /** `<conversation_summary>` block: the continuity summary, only when the conversation starts a new session. */
   summaryBlock?: string;
   /** `<other_channel_requests>` block: the owner's last requests on the other channel, built by the daemon. */
@@ -191,6 +193,7 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   if (input.ownerMessagesBlock) parts.push(input.ownerMessagesBlock);
   if (input.summaryBlock) parts.push(input.summaryBlock);
   if (input.historyBlock) parts.push(input.historyBlock);
+  if (input.earlierHistoryBlock) parts.push(input.earlierHistoryBlock);
   if (input.otherChannelRequestsBlock) parts.push(input.otherChannelRequestsBlock);
   if (input.memoryBlock) parts.push(input.memoryBlock);
   if (input.openQuestionsBlock) parts.push(input.openQuestionsBlock);
