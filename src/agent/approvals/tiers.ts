@@ -120,11 +120,14 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_topics_get: T0,
   wa_topics_save: T0,
   /**
-   * Subjects panel (optional add-on, a local web page of the owner): reads are T0. Writes are T0 too, by the same
-   * criterion as `wa_topics_save`: they only write into the owner's own local panel (notes, pending items, views),
-   * never into WhatsApp or to third parties, and an HTML view runs isolated without network access. Third-party text
-   * comes back in `untrusted_*` fields, and, unlike `wa_topics_*`, these tools are NOT in the pipeline's list of
-   * clean tools, so any run that calls one is tainted by name.
+   * Subjects panel (optional add-on, a local web page of the owner): reads are T0. Writes and controls are T0 too, by
+   * the same criterion as `wa_topics_save`: they only write into the owner's own local panel (notes, pending items,
+   * views, folders, titles, moves, merges), never into WhatsApp or to third parties, an HTML view runs isolated
+   * without network access, and every organization step is recorded with its author and can be undone (the owner
+   * locks what the assistant must not touch, and the panel limits the steps per hour). Third-party text comes back
+   * in `untrusted_*` fields of the reads, which still taint a run by name; the write and control answers hold only
+   * ids, numbers and states, so those tools are in the pipeline's list of clean tools and do not taint it.
+   * A test fails when a tool of the contract's `PANEL_TOOLS` has no entry here.
    */
   wa_panel_subjects: T0,
   wa_panel_events: T0,
@@ -132,6 +135,27 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_panel_resolve: T0,
   wa_panel_view_publish: T0,
   wa_panel_view_update: T0,
+  wa_panel_subject_get: T0,
+  wa_panel_groups: T0,
+  wa_panel_compare: T0,
+  wa_panel_find_similar: T0,
+  wa_panel_changes: T0,
+  wa_panel_group_create: T0,
+  wa_panel_group_edit: T0,
+  wa_panel_group_archive: T0,
+  wa_panel_subject_create: T0,
+  wa_panel_subject_rename: T0,
+  wa_panel_subject_edit: T0,
+  wa_panel_subject_move: T0,
+  wa_panel_subject_state: T0,
+  wa_panel_events_move: T0,
+  wa_panel_pending_rename: T0,
+  wa_panel_session_link: T0,
+  wa_panel_session_unlink: T0,
+  wa_panel_subject_redirect: T0,
+  wa_panel_batch: T0,
+  wa_panel_undo: T0,
+  wa_panel_propose: T0,
   wa_sessions_list: T0,
   wa_sessions_search: T0,
   wa_sessions_read: T0,
