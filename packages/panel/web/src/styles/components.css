@@ -551,11 +551,15 @@
   flex-direction: column;
   gap: 1px;
   font-size: var(--text-sm);
-  opacity: 0.55;
+}
+
+/* The neighbours are dimmed with softer colors, not with opacity: that would drop the text under the contrast floor. */
+.message-line[data-focus="false"] .message-text {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
 }
 
 .message-line[data-focus="true"] {
-  opacity: 1;
   padding: 8px 10px;
   border-left: 4px solid var(--accent);
   background: var(--accent-soft);

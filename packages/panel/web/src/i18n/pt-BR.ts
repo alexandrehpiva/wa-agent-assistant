@@ -152,6 +152,7 @@ export const t = {
         "O chat com o assistente não está disponível agora. Você ainda pode marcar a pendência como feita.",
       detailHeading: "O que foi anexado à pendência",
       detailHint: "Texto anexado pelo assistente ou por uma sessão de trabalho. Não foi conferido.",
+      actorAgent: "O assistente ou uma sessão de trabalho",
       detailNone: "Nada foi anexado a esta pendência.",
       detailBy: (who: string) => `Anexado por: ${who}`,
       originHeading: "De onde veio",

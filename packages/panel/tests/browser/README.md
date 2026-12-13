@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `chat` (default: all).                                                                                                |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `chat`, `sheet` (default: all).                                                                                                |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -65,6 +65,16 @@ and keeps the isolated panel up until Ctrl+C.
    "↓ N novas" and the button goes to the end; the button pulses while a turn runs and does not with reduced motion;
    the desktop side panel is 420 px, does not cover the list and Esc closes it. The states are swept like every other
    (44 px, contrast, fit) in light and dark.
+
+6. `sheet` (Pixel 7 by touch, on the panel connected to the fake assistant): a tap on a pending item opens its sheet
+   with the detail the assistant attached, the origin (with the WhatsApp text read on demand) and the history, all as
+   plain text and marked "não conferido"; Tratar no chat closes the sheet and opens the chat with the item as a chip and
+   the intent message in the box, and sending it hands the assistant the context of the item (read from the fake
+   assistant's call); Marcar como feita asks first (cancelling changes nothing), then marks the item and offers
+   Desfazer, which opens it again (each effect is read from the server); the list row shows both actions; in the
+   timeline the original message of an event is highlighted ("Mensagem do evento") and its WhatsApp neighbours stay
+   folded behind "Ver mensagens vizinhas", then show labeled and dimmed with softer colors (not opacity) so the text
+   keeps its contrast. The states are swept like every other.
 
 The last lines print how many targets and text blocks the sweeps looked at, so a sweep that sees nothing cannot pass
 unnoticed.

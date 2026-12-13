@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { t } from "../../web/src/i18n/pt-BR.js";
 import { VALID_GATE_CODE } from "../helpers/chat-fake-assistant.js";
+import { chatMessage } from "../helpers/server-fake-daemon.js";
 import {
   type FitProblem,
   horizontalOverflow,
@@ -721,6 +722,208 @@ async function pendingReferences(view: View, world: BrowserWorld): Promise<void>
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The sheet of a pending item (needs the chat: "Tratar no chat" opens it)
+// ---------------------------------------------------------------------------------------------------------------
+
+async function pendingSheet(world: BrowserWorld, view: View): Promise<void> {
+  const { page } = view;
+  const fake = world.chat;
+  if (fake === null) throw new Error("the sheet phase needs a world with a fake assistant");
+  const sheetText = t.pending.sheet;
+  const title = "Conferir a cor da parede";
+  const events = world.server.repos.events;
+  const hour = 3_600_000;
+  const base = Date.now() - 6 * hour;
+  // Invented data for the sheet: a pending item that came from WhatsApp with a detail the assistant attached, one
+  // later event of the subject, and a plain WhatsApp event whose neighbours the timeline can show.
+  const pending = await events.insert({
+    subjectId: world.ids.pintura,
+    kind: "owner_message",
+    at: base,
+    summary: "Ana pediu para conferir a cor",
+    sessions: [],
+    pending: {
+      title,
+      status: "open",
+      openedAt: base,
+      doneAt: null,
+      doneBy: null,
+      detail: "A tinta escolhida está em falta; a loja sugeriu um tom parecido.",
+      detailBy: "assistant",
+    },
+    source: { type: "whatsapp", messageId: "wa-origin", seq: 20 },
+    viewId: null,
+    createdBy: "classifier",
+  });
+  await events.insert({
+    subjectId: world.ids.pintura,
+    kind: "session_report",
+    at: base + hour,
+    summary: "A loja confirmou o tom parecido.",
+    sessions: [],
+    pending: null,
+    source: { type: "agent" },
+    viewId: null,
+    createdBy: "agent",
+  });
+  await events.insert({
+    subjectId: world.ids.pintura,
+    kind: "owner_message",
+    at: base + 2 * hour,
+    summary: "Pintor chega na terça",
+    sessions: [],
+    pending: null,
+    source: { type: "whatsapp", messageId: "wa-plain", seq: 22 },
+    viewId: null,
+    createdBy: "classifier",
+  });
+  world.server.daemon.messages = [
+    chatMessage({ messageId: "wa-before", at: base + 2 * hour - 60_000, text: "Bom dia, tudo bem?" }),
+    chatMessage({ messageId: "wa-origin", at: base, text: "Confere a cor da parede, por favor." }),
+    chatMessage({ messageId: "wa-plain", at: base + 2 * hour, text: "O pintor chega na terça." }),
+    chatMessage({ messageId: "wa-after", at: base + 2 * hour + 60_000, text: "Vou ao mercado depois." }),
+  ];
+  const subjectUrl = `${world.origin}/#/assunto/${world.ids.pintura}`;
+  const sheet = (page: Page) => page.getByRole("dialog", { name: title });
+  const state = async () => (await events.get(pending.id))?.pending?.status;
+  const openSheet = async () => {
+    // A draft left by an earlier scenario would make the chat ask before replacing it: start from an empty box.
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto(subjectUrl);
+    await page.reload();
+    await press(view, page.getByRole("button", { name: `${t.pending.openDetails}: ${title}`, exact: true }));
+    await sheet(page).waitFor();
+  };
+
+  await scenario(
+    "pending sheet: a tap on the item opens it with detail, origin and history",
+    view,
+    async () => {
+      await openSheet();
+      await sheet(page)
+        .getByText("A tinta escolhida está em falta; a loja sugeriu um tom parecido.")
+        .waitFor();
+      await sheet(page).getByText("Confere a cor da parede, por favor.").waitFor();
+      await sheet(page).getByText("A loja confirmou o tom parecido.").waitFor();
+      must(
+        (await sheet(page).getByText(sheetText.unverified).count()) > 0,
+        "nothing is marked as not verified",
+      );
+      must(
+        (await sheet(page).getByRole("button", { name: t.pending.treatInChat, exact: true }).count()) === 1,
+        "the sheet has no Tratar no chat",
+      );
+      await audit(view, "pending-sheet-open");
+      await page.keyboard.press("Escape");
+      await sheet(page).waitFor({ state: "detached" });
+    },
+  );
+
+  await scenario(
+    "pending sheet: Tratar no chat opens the chat with the chip, the draft and the context",
+    view,
+    async () => {
+      await openSheet();
+      await press(view, sheet(page).getByRole("button", { name: t.pending.treatInChat, exact: true }));
+      await chatSheet(page).waitFor();
+      await sheet(page).waitFor({ state: "detached" });
+      await page.getByRole("list", { name: t.composer.pendingChipsLabel }).getByText(title).waitFor();
+      must(
+        (await chatBox(page).inputValue()) === t.pending.treatDraft,
+        "the intent message is not in the box",
+      );
+      await audit(view, "pending-treat-in-chat");
+      const before = fake.calls.filter((call) => call.method === "chatSend").length;
+      await press(view, inChat(page, chatText.send));
+      await until(
+        "the message to reach the assistant",
+        () => fake.calls.filter((c) => c.method === "chatSend").length > before,
+      );
+      const input = fake.calls.filter((call) => call.method === "chatSend").at(-1)?.input as {
+        pendingRefs?: Array<{ eventId: string; dossier?: { detail: { text: string } | null } }>;
+      };
+      must(input.pendingRefs?.[0]?.eventId === pending.id, "the item is not referenced in the message");
+      must(
+        input.pendingRefs?.[0]?.dossier?.detail?.text.startsWith("A tinta escolhida") === true,
+        "the assistant did not receive the detail of the item",
+      );
+      await page.goBack().catch(() => undefined);
+    },
+  );
+
+  await scenario("pending sheet: Marcar como feita asks first, then offers Desfazer", view, async () => {
+    await openSheet();
+    await press(view, sheet(page).getByRole("button", { name: t.pending.markDone, exact: true }));
+    const confirmation = dialog(page).filter({ hasText: t.pending.confirmTitle });
+    await confirmation.waitFor();
+    await audit(view, "pending-confirm-done");
+    await press(view, confirmation.getByRole("button", { name: t.pending.confirmCancel, exact: true }));
+    await confirmation.waitFor({ state: "detached" });
+    must((await state()) === "open", "cancelling the confirmation changed the item");
+    await press(view, sheet(page).getByRole("button", { name: t.pending.markDone, exact: true }));
+    await press(view, confirmation.getByRole("button", { name: t.pending.markDone, exact: true }));
+    await toast(page, t.pending.markedDone).waitFor();
+    await until("the item to be done on the server", async () => (await state()) === "done");
+    await audit(view, "pending-marked-done");
+    await press(
+      view,
+      toast(page, t.pending.markedDone).getByRole("button", { name: t.pending.undo, exact: true }),
+    );
+    await until("the item to be open again", async () => (await state()) === "open");
+    await toast(page, org.toast.undone).waitFor();
+  });
+
+  await scenario(
+    "pending sheet: the row has Tratar no chat and a small Marcar como feita",
+    view,
+    async () => {
+      await page.goto(subjectUrl);
+      const row = page.locator(".pending-row", { hasText: title });
+      await row.waitFor();
+      must(
+        (await row.getByRole("button", { name: `${t.pending.treatInChat}: ${title}` }).count()) === 1,
+        "no Tratar no chat",
+      );
+      must(
+        (await row.getByRole("button", { name: `${t.pending.markDone}: ${title}` }).count()) === 1,
+        "no Marcar como feita",
+      );
+      await audit(view, "pending-row-actions");
+    },
+  );
+
+  await scenario(
+    "event message: the neighbours are folded, labeled and dimmed when shown",
+    view,
+    async () => {
+      await page.goto(subjectUrl);
+      const item = page.locator(".event", { hasText: "Pintor chega na terça" });
+      await item.waitFor();
+      await press(view, item.getByRole("button", { name: t.timeline.showMessage, exact: true }));
+      await item.getByText(t.timeline.eventMessageLabel, { exact: true }).waitFor();
+      must(
+        (await item.getByText("Bom dia, tudo bem?").count()) === 0,
+        "the neighbours show before they are asked for",
+      );
+      await audit(view, "event-message-folded");
+      await press(view, item.getByRole("button", { name: t.timeline.showNeighbours, exact: true }));
+      await item.getByText(t.timeline.neighboursLabel, { exact: true }).waitFor();
+      await item.getByText("Bom dia, tudo bem?").waitFor();
+      const colorOf = (text: string) => item.getByText(text).evaluate((el) => getComputedStyle(el).color);
+      const [dimmed, focused] = [
+        await colorOf("Bom dia, tudo bem?"),
+        await colorOf("O pintor chega na terça."),
+      ];
+      must(
+        dimmed !== focused,
+        `the neighbours are not dimmed against the event message (${dimmed} / ${focused})`,
+      );
+      await audit(view, "event-message-neighbours");
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1358,6 +1561,12 @@ async function main(): Promise<void> {
       await goHome(phone);
       await pendingReferences(phone, world);
     }
+    if (phase("sheet") && !phase("chat")) {
+      chatWorld = await startBrowserWorld({ chat: true });
+      const sheetPhone = await open(PIXEL_7, true, "pixel7", chatWorld.loginUrl);
+      await goHome(sheetPhone);
+      await pendingSheet(chatWorld, sheetPhone);
+    }
     if (phase("chat")) {
       // A panel whose assistant has no chat: no button, on any screen.
       await goHome(phone);
@@ -1370,6 +1579,10 @@ async function main(): Promise<void> {
       const chatPhone = await open(PIXEL_7, true, "pixel7", chatWorld.loginUrl);
       await goHome(chatPhone);
       await chat(browser, chatWorld, chatPhone);
+      if (phase("sheet")) {
+        await goHome(chatPhone);
+        await pendingSheet(chatWorld, chatPhone);
+      }
     }
   } finally {
     for (const context of contexts) await context.close().catch(() => undefined);

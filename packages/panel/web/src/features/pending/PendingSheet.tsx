@@ -19,7 +19,7 @@ interface Props {
   onReopen: (event: PanelEvent) => void;
 }
 
-const ACTORS: Record<string, string> = t.organization.actors;
+const ACTORS: Record<string, string> = { ...t.organization.actors, agent: t.pending.sheet.actorAgent };
 
 const actorLabel = (who: string): string => ACTORS[who] ?? who;
 
