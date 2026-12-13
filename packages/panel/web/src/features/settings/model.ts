@@ -159,11 +159,17 @@ export function hasProblem(response: SettingsResponse, drafts: Drafts): boolean 
   });
 }
 
+/** A switch is 1 (on) or 0 (off) on the wire; people read it as on or off. */
+function flagText(value: number): string {
+  return value === 1 ? t.settings.flag.on : t.settings.flag.off;
+}
+
 const numberFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
 /** A number with the unit of the setting, as people say it ("20 por hora", "US$ 5"); `null` is off. */
 export function formatValue(entry: SettingEntry, value: number | null): string {
   if (value === null) return t.settings.off;
+  if (entry.unit === "flag") return flagText(value);
   const unit = t.settings.unitTexts[entry.unit];
   return `${unit.prefix}${numberFormat.format(value)}${unit.suffix}`;
 }
@@ -171,6 +177,7 @@ export function formatValue(entry: SettingEntry, value: number | null): string {
 /** A value for a sentence that already names the setting: the unit only where a bare number would confuse (money, percent). */
 export function formatBare(entry: SettingEntry, value: number | null): string {
   if (value === null) return t.settings.off;
+  if (entry.unit === "flag") return flagText(value);
   const unit = t.settings.unitTexts[entry.unit];
   const keepUnit = entry.unit === "usd" || entry.unit === "percent";
   return keepUnit ? `${unit.prefix}${numberFormat.format(value)}${unit.suffix}` : numberFormat.format(value);
@@ -178,6 +185,7 @@ export function formatBare(entry: SettingEntry, value: number | null): string {
 
 /** "1 a 120 por hora": the unit once, at the end. */
 export function formatRange(entry: SettingEntry, state: SettingState): string {
+  if (entry.unit === "flag") return t.settings.flag.range;
   const unit = t.settings.unitTexts[entry.unit];
   const min = numberFormat.format(state.min);
   const max = numberFormat.format(state.max);

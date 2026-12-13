@@ -96,7 +96,7 @@ export function readOnlyItems(policy: PolicyConfig, assistant: AssistantConfig):
       value: assistant.runner.permissionMode === "auto" ? Automatic : Manual,
     },
     { id: ReadOnlySettingId.ToolTiers, value: Object.keys(assistant.tiers.overrides).length },
-    // No web channel exists in this version of the assistant: reported as off until a later phase registers it.
-    { id: ReadOnlySettingId.WebChannel, value: Off },
+    // Turned on from the terminal, never from the screen: the screen only shows the state.
+    { id: ReadOnlySettingId.WebChannel, value: onOff(assistant.webChannel.enabled) },
   ];
 }

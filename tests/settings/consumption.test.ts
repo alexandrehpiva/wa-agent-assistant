@@ -197,6 +197,26 @@ const PROBES: Readonly<Record<string, Probe>> = {
   "assistant.alerts.dailyTurns": (value) => alertsSaid("assistant.alerts.dailyTurns", value, 30),
 };
 
+/**
+ * Keys the chat phase registered in the contract before the code that reads them exists. Each one names who reads it.
+ * This list is a debt, not a permission: a key leaves it when its probe is written (the test fails if a listed key
+ * already has a probe), and the list may only shrink (`MAX_AWAITING`). Chat keys that no probe covers once the chat is
+ * built are a Settings field that does nothing.
+ */
+const AWAITING_CONSUMER: Readonly<Record<string, string>> = {
+  "assistant.session.rotateAtContextPercent":
+    "the rotation trigger on the context usage a turn reports (phase 6)",
+  "assistant.continuity.recentMessages": "the literal messages the new session receives (phase 6)",
+  "assistant.continuity.maxSummaryChars": "the cut of the generated summary (phase 6)",
+  "assistant.continuity.inWhatsapp": "the summary also applied to the WhatsApp conversation (phase 6)",
+  "assistant.webChannel.approvalFallbackSec": "the approval card that also goes to WhatsApp (phase 4)",
+  "assistant.webChannel.maxImageMb": "the validation of a photo upload (phase 5)",
+  "assistant.webChannel.maxDocumentMb": "the validation of a document upload (phase 5)",
+  "assistant.webChannel.fileQuotaGb": "the quota of the chat file store (phase 5)",
+  "assistant.webChannel.fileWarnPercent": "the quota warning notice (phase 5)",
+};
+const MAX_AWAITING = 9;
+
 function entriesOfTheAssistant(): SettingEntry[] {
   return ASSISTANT_SETTING_KEYS.flatMap((key) => {
     const entry = settingEntry(key);
@@ -215,13 +235,25 @@ describe("the approval deadline reaches the daemon's two readers", () => {
 });
 
 describe("every adjustable key of the assistant changes what it does", () => {
-  it("Given the registry, When listing the assistant keys, Then each has a probe and no probe is left without a key", () => {
+  it("Given the registry, When listing the assistant keys, Then each has a probe, or waits for its reader on the list, and no probe is left without a key", () => {
     const keys = entriesOfTheAssistant().map((entry) => entry.key);
 
-    expect(Object.keys(PROBES).sort()).toEqual([...keys].sort());
+    expect([...Object.keys(PROBES), ...Object.keys(AWAITING_CONSUMER)].sort()).toEqual([...keys].sort());
   });
 
-  it.each(entriesOfTheAssistant().map((entry) => [entry.key, entry] as const))(
+  it("Given the keys awaiting their reader, When listed, Then none has a probe yet, each says who reads it, and the list does not grow", () => {
+    for (const [key, reader] of Object.entries(AWAITING_CONSUMER)) {
+      expect(key in PROBES, `${key} has a probe: take it off the awaiting list`).toBe(false);
+      expect(reader.length, key).toBeGreaterThan(20);
+    }
+    expect(Object.keys(AWAITING_CONSUMER).length).toBeLessThanOrEqual(MAX_AWAITING);
+  });
+
+  it.each(
+    entriesOfTheAssistant()
+      .filter((entry) => !(entry.key in AWAITING_CONSUMER))
+      .map((entry) => [entry.key, entry] as const),
+  )(
     "Given %s, When its value moves from one end of the range to the other, Then the assistant behaves differently",
     async (key, entry) => {
       const probe = PROBES[key] as Probe;

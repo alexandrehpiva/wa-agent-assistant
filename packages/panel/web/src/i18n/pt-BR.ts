@@ -263,7 +263,14 @@ export const t = {
       percent: { prefix: "", suffix: "%" },
       "per-hour": { prefix: "", suffix: " por hora" },
       "per-minute": { prefix: "", suffix: " por minuto" },
+      megabytes: { prefix: "", suffix: " MB" },
+      gigabytes: { prefix: "", suffix: " GB" },
+      characters: { prefix: "", suffix: " caracteres" },
+      messages: { prefix: "", suffix: " mensagens" },
+      flag: { prefix: "", suffix: "" },
     },
+    /** A setting that is a switch: the words for its two states and its range. */
+    flag: { on: "Ligado", off: "Desligado", range: "ligado ou desligado" },
     applies: {
       "at-once": "Vale na hora",
       "next-reply": "Vale a partir da próxima resposta",
@@ -427,6 +434,42 @@ export const t = {
       "assistant.session.rotateAfterIdleHours": {
         label: "Horas sem uso até trocar a conversa",
         hint: "Depois de tanto tempo parado, a próxima mensagem abre uma conversa nova.",
+      },
+      "assistant.session.rotateAtContextPercent": {
+        label: "Uso da memória da conversa até trocar",
+        hint: "Quando a conversa ocupa essa parte da memória do assistente, a próxima mensagem abre uma conversa nova, levando o resumo.",
+      },
+      "assistant.continuity.recentMessages": {
+        label: "Mensagens recentes levadas à conversa nova",
+        hint: "Quantas das últimas mensagens, sem resumir, a conversa nova recebe junto com o resumo.",
+      },
+      "assistant.continuity.maxSummaryChars": {
+        label: "Tamanho máximo do resumo",
+        hint: "O resumo da conversa é cortado nesse tamanho.",
+      },
+      "assistant.continuity.inWhatsapp": {
+        label: "Resumo também no WhatsApp",
+        hint: "Quando a conversa do WhatsApp é trocada, o assistente também leva um resumo dela.",
+      },
+      "assistant.webChannel.approvalFallbackSec": {
+        label: "Espera antes de mandar o pedido de aprovação ao WhatsApp",
+        hint: "Se você não responder no painel nesse tempo, o mesmo pedido também vai ao seu WhatsApp. Desligado, nunca vai.",
+      },
+      "assistant.webChannel.maxImageMb": {
+        label: "Tamanho máximo de uma foto",
+        hint: "Fotos maiores que isso não são aceitas no chat.",
+      },
+      "assistant.webChannel.maxDocumentMb": {
+        label: "Tamanho máximo de um documento",
+        hint: "Documentos maiores que isso não são aceitos no chat.",
+      },
+      "assistant.webChannel.fileQuotaGb": {
+        label: "Espaço para os arquivos do chat",
+        hint: "Ao chegar nesse espaço, o chat para de aceitar arquivos novos. Nada é apagado sozinho.",
+      },
+      "assistant.webChannel.fileWarnPercent": {
+        label: "Avisar quando o espaço dos arquivos passar de",
+        hint: "Só avisa; não bloqueia nada.",
       },
       "assistant.alerts.planUsagePercent": {
         label: "Avisar quando o plano passar de",

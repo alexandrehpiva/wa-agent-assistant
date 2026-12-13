@@ -533,6 +533,15 @@
             "assistant.approvals.ttlSec",
             "assistant.session.rotateAfterTurns",
             "assistant.session.rotateAfterIdleHours",
+            "assistant.session.rotateAtContextPercent",
+            "assistant.continuity.recentMessages",
+            "assistant.continuity.maxSummaryChars",
+            "assistant.continuity.inWhatsapp",
+            "assistant.webChannel.approvalFallbackSec",
+            "assistant.webChannel.maxImageMb",
+            "assistant.webChannel.maxDocumentMb",
+            "assistant.webChannel.fileQuotaGb",
+            "assistant.webChannel.fileWarnPercent",
             "assistant.alerts.planUsagePercent",
             "assistant.alerts.dailyTurns"
           ]
@@ -590,7 +599,12 @@
                 "usd",
                 "percent",
                 "per-hour",
-                "per-minute"
+                "per-minute",
+                "megabytes",
+                "gigabytes",
+                "characters",
+                "messages",
+                "flag"
               ]
             },
             "applies": {
@@ -670,6 +684,15 @@
             "assistant.approvals.ttlSec",
             "assistant.session.rotateAfterTurns",
             "assistant.session.rotateAfterIdleHours",
+            "assistant.session.rotateAtContextPercent",
+            "assistant.continuity.recentMessages",
+            "assistant.continuity.maxSummaryChars",
+            "assistant.continuity.inWhatsapp",
+            "assistant.webChannel.approvalFallbackSec",
+            "assistant.webChannel.maxImageMb",
+            "assistant.webChannel.maxDocumentMb",
+            "assistant.webChannel.fileQuotaGb",
+            "assistant.webChannel.fileWarnPercent",
             "assistant.alerts.planUsagePercent",
             "assistant.alerts.dailyTurns"
           ]
@@ -713,6 +736,15 @@
             "assistant.approvals.ttlSec",
             "assistant.session.rotateAfterTurns",
             "assistant.session.rotateAfterIdleHours",
+            "assistant.session.rotateAtContextPercent",
+            "assistant.continuity.recentMessages",
+            "assistant.continuity.maxSummaryChars",
+            "assistant.continuity.inWhatsapp",
+            "assistant.webChannel.approvalFallbackSec",
+            "assistant.webChannel.maxImageMb",
+            "assistant.webChannel.maxDocumentMb",
+            "assistant.webChannel.fileQuotaGb",
+            "assistant.webChannel.fileWarnPercent",
             "assistant.alerts.planUsagePercent",
             "assistant.alerts.dailyTurns"
           ]
@@ -747,6 +779,15 @@
                         "assistant.approvals.ttlSec",
                         "assistant.session.rotateAfterTurns",
                         "assistant.session.rotateAfterIdleHours",
+                        "assistant.session.rotateAtContextPercent",
+                        "assistant.continuity.recentMessages",
+                        "assistant.continuity.maxSummaryChars",
+                        "assistant.continuity.inWhatsapp",
+                        "assistant.webChannel.approvalFallbackSec",
+                        "assistant.webChannel.maxImageMb",
+                        "assistant.webChannel.maxDocumentMb",
+                        "assistant.webChannel.fileQuotaGb",
+                        "assistant.webChannel.fileWarnPercent",
                         "assistant.alerts.planUsagePercent",
                         "assistant.alerts.dailyTurns"
                       ]
@@ -1227,6 +1268,15 @@
       "assistant.approvals.ttlSec",
       "assistant.session.rotateAfterTurns",
       "assistant.session.rotateAfterIdleHours",
+      "assistant.session.rotateAtContextPercent",
+      "assistant.continuity.recentMessages",
+      "assistant.continuity.maxSummaryChars",
+      "assistant.continuity.inWhatsapp",
+      "assistant.webChannel.approvalFallbackSec",
+      "assistant.webChannel.maxImageMb",
+      "assistant.webChannel.maxDocumentMb",
+      "assistant.webChannel.fileQuotaGb",
+      "assistant.webChannel.fileWarnPercent",
       "assistant.alerts.planUsagePercent",
       "assistant.alerts.dailyTurns"
     ]
@@ -18166,6 +18216,15 @@
           "assistant.approvals.ttlSec",
           "assistant.session.rotateAfterTurns",
           "assistant.session.rotateAfterIdleHours",
+          "assistant.session.rotateAtContextPercent",
+          "assistant.continuity.recentMessages",
+          "assistant.continuity.maxSummaryChars",
+          "assistant.continuity.inWhatsapp",
+          "assistant.webChannel.approvalFallbackSec",
+          "assistant.webChannel.maxImageMb",
+          "assistant.webChannel.maxDocumentMb",
+          "assistant.webChannel.fileQuotaGb",
+          "assistant.webChannel.fileWarnPercent",
           "assistant.alerts.planUsagePercent",
           "assistant.alerts.dailyTurns"
         ]
@@ -20047,6 +20106,15 @@
                 "assistant.approvals.ttlSec",
                 "assistant.session.rotateAfterTurns",
                 "assistant.session.rotateAfterIdleHours",
+                "assistant.session.rotateAtContextPercent",
+                "assistant.continuity.recentMessages",
+                "assistant.continuity.maxSummaryChars",
+                "assistant.continuity.inWhatsapp",
+                "assistant.webChannel.approvalFallbackSec",
+                "assistant.webChannel.maxImageMb",
+                "assistant.webChannel.maxDocumentMb",
+                "assistant.webChannel.fileQuotaGb",
+                "assistant.webChannel.fileWarnPercent",
                 "assistant.alerts.planUsagePercent",
                 "assistant.alerts.dailyTurns"
               ]
@@ -31091,6 +31159,15 @@
             "assistant.approvals.ttlSec",
             "assistant.session.rotateAfterTurns",
             "assistant.session.rotateAfterIdleHours",
+            "assistant.session.rotateAtContextPercent",
+            "assistant.continuity.recentMessages",
+            "assistant.continuity.maxSummaryChars",
+            "assistant.continuity.inWhatsapp",
+            "assistant.webChannel.approvalFallbackSec",
+            "assistant.webChannel.maxImageMb",
+            "assistant.webChannel.maxDocumentMb",
+            "assistant.webChannel.fileQuotaGb",
+            "assistant.webChannel.fileWarnPercent",
             "assistant.alerts.planUsagePercent",
             "assistant.alerts.dailyTurns"
           ]
@@ -31134,6 +31211,15 @@
             "assistant.approvals.ttlSec",
             "assistant.session.rotateAfterTurns",
             "assistant.session.rotateAfterIdleHours",
+            "assistant.session.rotateAtContextPercent",
+            "assistant.continuity.recentMessages",
+            "assistant.continuity.maxSummaryChars",
+            "assistant.continuity.inWhatsapp",
+            "assistant.webChannel.approvalFallbackSec",
+            "assistant.webChannel.maxImageMb",
+            "assistant.webChannel.maxDocumentMb",
+            "assistant.webChannel.fileQuotaGb",
+            "assistant.webChannel.fileWarnPercent",
             "assistant.alerts.planUsagePercent",
             "assistant.alerts.dailyTurns"
           ]
@@ -31168,6 +31254,15 @@
                         "assistant.approvals.ttlSec",
                         "assistant.session.rotateAfterTurns",
                         "assistant.session.rotateAfterIdleHours",
+                        "assistant.session.rotateAtContextPercent",
+                        "assistant.continuity.recentMessages",
+                        "assistant.continuity.maxSummaryChars",
+                        "assistant.continuity.inWhatsapp",
+                        "assistant.webChannel.approvalFallbackSec",
+                        "assistant.webChannel.maxImageMb",
+                        "assistant.webChannel.maxDocumentMb",
+                        "assistant.webChannel.fileQuotaGb",
+                        "assistant.webChannel.fileWarnPercent",
                         "assistant.alerts.planUsagePercent",
                         "assistant.alerts.dailyTurns"
                       ]
@@ -31257,6 +31352,15 @@
             "assistant.approvals.ttlSec",
             "assistant.session.rotateAfterTurns",
             "assistant.session.rotateAfterIdleHours",
+            "assistant.session.rotateAtContextPercent",
+            "assistant.continuity.recentMessages",
+            "assistant.continuity.maxSummaryChars",
+            "assistant.continuity.inWhatsapp",
+            "assistant.webChannel.approvalFallbackSec",
+            "assistant.webChannel.maxImageMb",
+            "assistant.webChannel.maxDocumentMb",
+            "assistant.webChannel.fileQuotaGb",
+            "assistant.webChannel.fileWarnPercent",
             "assistant.alerts.planUsagePercent",
             "assistant.alerts.dailyTurns"
           ]
@@ -31437,7 +31541,12 @@
                     "usd",
                     "percent",
                     "per-hour",
-                    "per-minute"
+                    "per-minute",
+                    "megabytes",
+                    "gigabytes",
+                    "characters",
+                    "messages",
+                    "flag"
                   ]
                 },
                 "applies": {
@@ -31544,7 +31653,12 @@
                     "usd",
                     "percent",
                     "per-hour",
-                    "per-minute"
+                    "per-minute",
+                    "megabytes",
+                    "gigabytes",
+                    "characters",
+                    "messages",
+                    "flag"
                   ]
                 },
                 "applies": {
@@ -31688,7 +31802,22 @@
       },
       "unit": {
         "type": "string",
-        "enum": ["count", "turns", "steps", "seconds", "hours", "usd", "percent", "per-hour", "per-minute"]
+        "enum": [
+          "count",
+          "turns",
+          "steps",
+          "seconds",
+          "hours",
+          "usd",
+          "percent",
+          "per-hour",
+          "per-minute",
+          "megabytes",
+          "gigabytes",
+          "characters",
+          "messages",
+          "flag"
+        ]
       },
       "applies": {
         "type": "string",
@@ -31735,7 +31864,22 @@
         },
         "unit": {
           "type": "string",
-          "enum": ["count", "turns", "steps", "seconds", "hours", "usd", "percent", "per-hour", "per-minute"]
+          "enum": [
+            "count",
+            "turns",
+            "steps",
+            "seconds",
+            "hours",
+            "usd",
+            "percent",
+            "per-hour",
+            "per-minute",
+            "megabytes",
+            "gigabytes",
+            "characters",
+            "messages",
+            "flag"
+          ]
         },
         "applies": {
           "type": "string",

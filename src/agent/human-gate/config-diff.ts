@@ -511,6 +511,20 @@ export const KEY_CLASSIFICATION: Readonly<Record<string, Comparator>> = {
   "assistant.runner.allowBash": trueIsLooser,
   "assistant.session.rotateAfterTurns": neutral,
   "assistant.session.rotateAfterIdleHours": neutral,
+  // What a new session is told about the conversation before it: it never releases anything.
+  "assistant.session.rotateAtContextPercent": neutral,
+  "assistant.continuity.recentMessages": neutral,
+  "assistant.continuity.maxSummaryChars": neutral,
+  "assistant.continuity.inWhatsapp": neutral,
+  // The panel chat: turning it on opens a second way in to the assistant (a loosening, asks for the code). Larger
+  // upload limits let bigger third-party files in, so raising them loosens; the fallback delay, the quota and its
+  // warning only tune how the owner is reached or warned and are neutral.
+  "assistant.webChannel.enabled": trueIsLooser,
+  "assistant.webChannel.approvalFallbackSec": neutral,
+  "assistant.webChannel.maxImageMb": raiseIsLooser,
+  "assistant.webChannel.maxDocumentMb": raiseIsLooser,
+  "assistant.webChannel.fileQuotaGb": neutral,
+  "assistant.webChannel.fileWarnPercent": neutral,
   "assistant.limits.runsPerHour": raiseIsLooser,
   "assistant.limits.dailyBudgetUsd": nullableCapRaiseIsLooser,
   "assistant.limits.repliesPerMinute": raiseIsLooser,

@@ -50,7 +50,8 @@ export function SettingRow({ view, waitingForCode }: { view: SettingView; waitin
   const code = asksCode(view, draft);
   const atDefault =
     draft === undefined ? state.value === state.default : resolve(view, draft) === state.default;
-  const decimal = entry.unit === "usd";
+  const decimal = entry.unit === "usd" || entry.unit === "gigabytes";
+  const isSwitch = entry.unit === "flag";
 
   function typeValue(text: string) {
     setDraft(entry.key, { kind: "value", text });
@@ -80,22 +81,35 @@ export function SettingRow({ view, waitingForCode }: { view: SettingView; waitin
         </p>
       ) : null}
       <div className="setting-controls">
-        <input
-          id={fieldId}
-          className="input setting-input"
-          type="text"
-          inputMode={decimal ? "decimal" : "numeric"}
-          autoComplete="off"
-          value={isOff ? "" : shown}
-          placeholder={isOff ? t.settings.off : undefined}
-          disabled={isOff}
-          aria-label={t.settings.field.valueLabel(label)}
-          aria-describedby={
-            [hint ? hintId : null, problem ? problemId : null].filter(Boolean).join(" ") || undefined
-          }
-          aria-invalid={problem !== null}
-          onChange={(event) => typeValue(event.target.value)}
-        />
+        {isSwitch ? (
+          <label className="check">
+            <input
+              id={fieldId}
+              type="checkbox"
+              checked={shown === "1"}
+              aria-describedby={hint ? hintId : undefined}
+              onChange={(event) => typeValue(event.target.checked ? "1" : "0")}
+            />
+            {t.settings.flag.on}
+          </label>
+        ) : (
+          <input
+            id={fieldId}
+            className="input setting-input"
+            type="text"
+            inputMode={decimal ? "decimal" : "numeric"}
+            autoComplete="off"
+            value={isOff ? "" : shown}
+            placeholder={isOff ? t.settings.off : undefined}
+            disabled={isOff}
+            aria-label={t.settings.field.valueLabel(label)}
+            aria-describedby={
+              [hint ? hintId : null, problem ? problemId : null].filter(Boolean).join(" ") || undefined
+            }
+            aria-invalid={problem !== null}
+            onChange={(event) => typeValue(event.target.value)}
+          />
+        )}
         {entry.offAllowed ? (
           <label className="check">
             <input

@@ -11,7 +11,9 @@ import {
   type SettingEntry,
   SettingOwner,
   type SettingState,
+  settingConfigValue,
   settingEntry,
+  settingStoredValue,
 } from "@wa-agent/contracts";
 import { type AssistantConfig, getConfigPath, parseAssistantConfig, setConfigPath } from "../policy/index.js";
 
@@ -26,10 +28,9 @@ export function assistantEntries(): SettingEntry[] {
   });
 }
 
-/** The value of a registered key in a validated configuration (`null` when it is off). */
+/** The value of a registered key in a validated configuration (`null` when it is off; a switch reads 1 or 0). */
 export function readStored(config: AssistantConfig, entry: SettingEntry): StoredValue {
-  const value = getConfigPath(config, "assistant", entry.key);
-  return typeof value === "number" ? value : null;
+  return settingStoredValue(entry, getConfigPath(config, "assistant", entry.key));
 }
 
 /**
@@ -81,6 +82,10 @@ export function withValues(
   values: Readonly<Record<string, StoredValue>>,
 ): AssistantConfig {
   const draft = structuredClone(config);
-  for (const [key, value] of Object.entries(values)) setConfigPath(draft, "assistant", key, value);
+  for (const [key, value] of Object.entries(values)) {
+    const entry = settingEntry(key);
+    // A switch is a number on the routes and a boolean in the file; the schema below has the last word.
+    setConfigPath(draft, "assistant", key, entry === undefined ? value : settingConfigValue(entry, value));
+  }
   return parseAssistantConfig(draft);
 }
