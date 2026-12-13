@@ -7,8 +7,11 @@ export class FakeMediaRecorder {
   static isTypeSupported(type: string): boolean {
     return FakeMediaRecorder.supported.has(type);
   }
+  /** Makes `start()` throw, as a browser does when the recorder is not in a state that can start. */
+  static failStart = false;
   static reset() {
     FakeMediaRecorder.instances = [];
+    FakeMediaRecorder.failStart = false;
     FakeMediaRecorder.supported = new Set(["audio/webm;codecs=opus", "audio/webm"]);
   }
   static last(): FakeMediaRecorder {
@@ -34,6 +37,7 @@ export class FakeMediaRecorder {
   }
 
   start(): void {
+    if (FakeMediaRecorder.failStart) throw new DOMException("cannot start", "InvalidStateError");
     this.state = "recording";
   }
 
@@ -44,9 +48,18 @@ export class FakeMediaRecorder {
   }
 }
 
+/** One track of a microphone stream the fake handed out. */
+export interface FakeTrack {
+  stopped: boolean;
+}
+
 export interface FakeMicrophone {
   getUserMedia: ReturnType<typeof vi.fn>;
   stops: number;
+  /** Every track of every stream handed out so far, in order. A microphone is off when all its tracks are stopped. */
+  tracks: FakeTrack[];
+  /** The next request waits, as it does while the browser shows its permission prompt; the call answers it. */
+  hold(): { grant(): void; refuse(name: string): void };
   /** Makes the next request for the microphone fail with a browser error of this name. */
   refuseWith(name: string): void;
 }
@@ -56,20 +69,43 @@ export function installMicrophone(): { mic: FakeMicrophone; restore: () => void 
   FakeMediaRecorder.reset();
   const mic: FakeMicrophone = {
     stops: 0,
+    tracks: [],
     getUserMedia: vi.fn(),
+    hold() {
+      let answer!: { grant(): void; refuse(name: string): void };
+      this.getUserMedia.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            answer = {
+              grant: () => resolve(makeStream()),
+              refuse: (name) => reject(new DOMException("refused", name)),
+            };
+          }),
+      );
+      return {
+        grant: () => answer.grant(),
+        refuse: (name) => answer.refuse(name),
+      };
+    },
     refuseWith(name) {
       this.getUserMedia.mockRejectedValueOnce(new DOMException("refused", name));
     },
   };
-  mic.getUserMedia.mockImplementation(async () => ({
-    getTracks: () => [
-      {
-        stop: () => {
-          mic.stops += 1;
+  const makeStream = () => {
+    const track: FakeTrack = { stopped: false };
+    mic.tracks.push(track);
+    return {
+      getTracks: () => [
+        {
+          stop: () => {
+            mic.stops += 1;
+            track.stopped = true;
+          },
         },
-      },
-    ],
-  }));
+      ],
+    };
+  };
+  mic.getUserMedia.mockImplementation(async () => makeStream());
   const original = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
   Object.defineProperty(navigator, "mediaDevices", {
     value: { getUserMedia: mic.getUserMedia },

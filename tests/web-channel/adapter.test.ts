@@ -435,6 +435,24 @@ describe("approvals and gates (AC-C-17, card side)", () => {
     expect(plain).not.toHaveProperty("strictRoute");
   });
 
+  it("Given an approval request with warnings, when the core reports it, then approval.requested carries the same flags (the tray reads them) and a plain one carries none", () => {
+    const { adapter, seen } = setup();
+    adapter.onTurnEvent({
+      ...requested,
+      thirdPartyContext: true,
+      delegatedSession: false,
+      strictRoute: true,
+    });
+    adapter.onTurnEvent({ ...requested, turnId: "t2", approvalId: "ap2" });
+
+    const events = seen.lines.filter((line) => line.type === "approval.requested");
+    expect(events[0]).toMatchObject({ approvalId: "ap1", thirdPartyContext: true, strictRoute: true });
+    expect(events[0]).not.toHaveProperty("delegatedSession");
+    for (const key of ["thirdPartyContext", "delegatedSession", "strictRoute"]) {
+      expect(events[1]).not.toHaveProperty(key);
+    }
+  });
+
   it("Given the card delivered and the event emitted, when both arrive, then there is one message for the approval", async () => {
     const { adapter, store } = setup();
     await adapter.deliver({

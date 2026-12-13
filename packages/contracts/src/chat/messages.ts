@@ -154,18 +154,10 @@ export type ChatGateState = (typeof ChatGateState)[keyof typeof ChatGateState];
 export const CHAT_GATE_STATES = Object.values(ChatGateState) as [ChatGateState, ...ChatGateState[]];
 
 /**
- * A request for the owner's yes. The Approve and Reject buttons call the decision route; the result stays on the card
- * (`state`, and `via` once decided). It has no Reply action.
+ * The warnings of an approval request, as optional booleans (absent reads as false). They are on the card of the
+ * message, on `approval.requested` and on `pendingApprovals`, so the tray at the top shows what the card shows.
  */
-export const approvalCardSchema = z.object({
-  kind: z.literal(ChatCardKind.Approval),
-  approvalId: chatIdSchema,
-  summary: z.string(),
-  /** Where the action goes (a person, a group, a path), or `null` when it has no destination. */
-  destination: z.string().nullable(),
-  expiresAt: epochMsSchema,
-  state: z.enum(CHAT_APPROVAL_STATES),
-  via: z.enum(CHAT_APPROVAL_VIAS).nullable(),
+export const approvalWarningFields = {
   /**
    * The warnings the card of the same request carries on WhatsApp, as data: the panel words them from its catalog.
    * Absent reads as false (a card written before they existed, or by a client that does not set them).
@@ -180,6 +172,22 @@ export const approvalCardSchema = z.object({
    * request is delegated). The buttons of the card are bound to this exact request, so they stand for that quote.
    */
   strictRoute: z.boolean().optional(),
+};
+
+/**
+ * A request for the owner's yes. The Approve and Reject buttons call the decision route; the result stays on the card
+ * (`state`, and `via` once decided). It has no Reply action.
+ */
+export const approvalCardSchema = z.object({
+  kind: z.literal(ChatCardKind.Approval),
+  approvalId: chatIdSchema,
+  summary: z.string(),
+  /** Where the action goes (a person, a group, a path), or `null` when it has no destination. */
+  destination: z.string().nullable(),
+  expiresAt: epochMsSchema,
+  state: z.enum(CHAT_APPROVAL_STATES),
+  via: z.enum(CHAT_APPROVAL_VIAS).nullable(),
+  ...approvalWarningFields,
 });
 export type ApprovalCard = z.infer<typeof approvalCardSchema>;
 

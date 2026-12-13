@@ -80,6 +80,8 @@ describe("the voice recorder in the chat (AC-C-32, screen side)", () => {
     expect(player?.getAttribute("src") ?? "").not.toBe("");
     await page.user.click(inSheet().getByRole("button", { name: "Enviar o áudio" }));
     const xhr = FakeXhr.last();
+    // The upload says it is a recording of the chat (a file picked from the device does not).
+    expect(xhr.url).toBe("/api/chat/files?recorded=1");
     expect(xhr.sentFile?.type).toBe("audio/webm;codecs=opus");
     expect(xhr.sentFile?.name).toMatch(/^audio-.*\.webm$/);
     act(() => xhr.progress(0.4));
@@ -209,6 +211,148 @@ describe("the timer and the limit", () => {
     });
     unmount();
     expect(mic.stops).toBe(1);
+  });
+});
+
+describe("the microphone is never left on (every path ends with all tracks stopped)", () => {
+  const allStopped = () => mic.tracks.every((track) => track.stopped);
+
+  it("Given the owner cancels while the browser still asks, When the permission is granted later, Then the stream is stopped and nothing records", async () => {
+    const answer = mic.hold();
+    const { result } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      void result.current.start();
+    });
+    expect(result.current.phase).toBe("asking");
+    await reactAct(async () => result.current.discard());
+    expect(result.current.phase).toBe("idle");
+    await reactAct(async () => answer.grant());
+    expect(mic.tracks).toHaveLength(1);
+    expect(allStopped()).toBe(true);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    expect(result.current.phase).toBe("idle");
+  });
+
+  it("Given the screen goes away while the browser asks, When the permission is granted later, Then the stream is stopped", async () => {
+    const answer = mic.hold();
+    const { result, unmount } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      void result.current.start();
+    });
+    unmount();
+    await reactAct(async () => answer.grant());
+    expect(mic.tracks).toHaveLength(1);
+    expect(allStopped()).toBe(true);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+  });
+
+  it("Given the owner cancels while the browser asks and the request is refused later, Then the screen stays idle", async () => {
+    const answer = mic.hold();
+    const { result } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      void result.current.start();
+    });
+    await reactAct(async () => result.current.discard());
+    await reactAct(async () => answer.refuse("NotAllowedError"));
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("Given the owner cancels while the browser asks, When they try again, Then the new request records and the old one does not", async () => {
+    const first = mic.hold();
+    const { result } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      void result.current.start();
+    });
+    await reactAct(async () => result.current.discard());
+    const second = mic.hold();
+    await reactAct(async () => {
+      void result.current.start();
+    });
+    await reactAct(async () => first.grant());
+    await reactAct(async () => second.grant());
+    expect(result.current.phase).toBe("recording");
+    expect(mic.tracks).toHaveLength(2);
+    expect(mic.tracks[0]?.stopped).toBe(true);
+    expect(mic.tracks[1]?.stopped).toBe(false);
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    await reactAct(async () => result.current.discard());
+    expect(allStopped()).toBe(true);
+  });
+
+  it("Given two taps in the same moment, Then one microphone is asked for and one is released", async () => {
+    const { result } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      await Promise.all([result.current.start(), result.current.start()]);
+    });
+    expect(mic.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(mic.tracks).toHaveLength(1);
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    await reactAct(async () => result.current.discard());
+    expect(allStopped()).toBe(true);
+  });
+
+  it("Given the recorder cannot start, Then the microphone is released and the screen says it failed", async () => {
+    FakeMediaRecorder.failStart = true;
+    const { result } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      await result.current.start();
+    });
+    expect(result.current.phase).toBe("error");
+    expect(result.current.error).toBe("failed");
+    expect(mic.tracks).toHaveLength(1);
+    expect(allStopped()).toBe(true);
+    // Nothing keeps running: the timer is gone and a new try works once the recorder can start.
+    FakeMediaRecorder.failStart = false;
+    await reactAct(async () => {
+      await result.current.start();
+    });
+    expect(result.current.phase).toBe("recording");
+    await reactAct(async () => result.current.discard());
+    expect(allStopped()).toBe(true);
+  });
+
+  it("Given the recorder cannot be built, Then the stream is stopped", async () => {
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        static isTypeSupported = () => true;
+        constructor() {
+          throw new DOMException("no", "NotSupportedError");
+        }
+      },
+    );
+    const { result } = renderHook(() => useVoiceRecorder());
+    await reactAct(async () => {
+      await result.current.start();
+    });
+    expect(result.current.phase).toBe("error");
+    expect(allStopped()).toBe(true);
+  });
+
+  it("Given the owner closes the sheet while the browser asks, When it is granted later, Then the microphone is off", async () => {
+    const answer = mic.hold();
+    const page = await open();
+    await page.user.click(inSheet().getByRole("button", { name: "Gravar áudio" }));
+    expect(await inSheet().findByText("Permita o uso do microfone para gravar.")).toBeInTheDocument();
+    await page.user.click(inSheet().getByRole("button", { name: "Fechar o chat" }));
+    await waitFor(() => expect(document.querySelector(".chat-sheet")).toBeNull());
+    await act(async () => answer.grant());
+    expect(mic.tracks).toHaveLength(1);
+    expect(allStopped()).toBe(true);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+  });
+
+  it("Given the owner taps Cancel in the asking state, When it is granted later, Then the microphone is off and the box is back", async () => {
+    const answer = mic.hold();
+    const page = await open();
+    await page.user.click(inSheet().getByRole("button", { name: "Gravar áudio" }));
+    await inSheet().findByText("Permita o uso do microfone para gravar.");
+    await page.user.click(inSheet().getByRole("button", { name: "Cancelar a gravação" }));
+    await act(async () => answer.grant());
+    expect(allStopped()).toBe(true);
+    expect(inSheet().getByRole("button", { name: "Gravar áudio" })).toBeInTheDocument();
+    expect(inSheet().queryByText(/de 5:00/)).toBeNull();
   });
 });
 

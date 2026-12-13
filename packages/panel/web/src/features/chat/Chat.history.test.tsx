@@ -73,7 +73,7 @@ describe("the line that marks a restart of the session (AC-C-52)", () => {
       seq: 3,
       role: "system",
       at,
-      cards: [{ kind: "notice", code: "context_rotated", text: "" }],
+      cards: [{ kind: "notice", code: "context_summarized", text: "" }],
     });
     const chat = createFakeChat({
       messages: [
@@ -99,7 +99,7 @@ describe("the line that marks a restart of the session (AC-C-52)", () => {
           seq: 2,
           role: "system",
           at,
-          cards: [{ kind: "notice", code: "context_restarted", text: "" }],
+          cards: [{ kind: "notice", code: "context_rotated", text: "" }],
         }),
       ],
     });
@@ -121,7 +121,7 @@ describe("the line that marks a restart of the session (AC-C-52)", () => {
           seq: 3,
           role: "system",
           at: at + 1,
-          cards: [{ kind: "notice", code: "context_rotated", text: "" }],
+          cards: [{ kind: "notice", code: "context_summarized", text: "" }],
         }),
       }),
     });
@@ -461,7 +461,7 @@ describe("infinite scroll backwards (AC-C-57)", () => {
             seq: 75,
             role: "system",
             at: entry.at,
-            cards: [{ kind: "notice", code: "context_rotated", text: "" }],
+            cards: [{ kind: "notice", code: "context_summarized", text: "" }],
           })
         : entry,
     );

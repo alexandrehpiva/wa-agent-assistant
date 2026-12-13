@@ -112,7 +112,15 @@ function Body({ context }: { context: PendingContext }) {
               {sheet.detailHint}
               {context.detail.by ? ` ${sheet.detailBy(actorLabel(context.detail.by))}` : ""}
             </p>
-            <p className="pending-detail-text">{context.detail.text}</p>
+            <p className="pending-detail-text">
+              {context.detail.text}
+              {context.detail.verified ? null : (
+                <>
+                  {" "}
+                  <Unverified />
+                </>
+              )}
+            </p>
           </>
         ) : (
           <p className="pending-note">{sheet.detailNone}</p>
@@ -138,7 +146,15 @@ function Body({ context }: { context: PendingContext }) {
           ) : (
             <>
               <p className="pending-note">{sheet.originMessage}</p>
-              <p className="pending-detail-text">{context.origin.messageText}</p>
+              <p className="pending-detail-text">
+                {context.origin.messageText}
+                {context.origin.messageTextVerified ? null : (
+                  <>
+                    {" "}
+                    <Unverified />
+                  </>
+                )}
+              </p>
             </>
           )
         ) : null}

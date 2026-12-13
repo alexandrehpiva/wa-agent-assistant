@@ -2,7 +2,7 @@
  * In-memory implementations of the repository ports, faithful to their documented behaviour: ordering,
  * idempotent insert by WhatsApp message id, `touch` recomputing the open pending count, sessions merged by code.
  */
-import type { ClassifierCorrection } from "@wa-agent/contracts";
+import { type ClassifierCorrection, PANEL_LIMITS } from "@wa-agent/contracts";
 import {
   type Actor,
   EVENT_DEFAULTS,
@@ -245,9 +245,9 @@ export function createMemoryRepos(clock: () => number = Date.now): MemoryRepos {
     async linkOutgoing(id, outgoingId) {
       const event = requireEvent(id);
       if (event.pending === null) return;
-      const linked = event.pending.linkedOutgoingIds ?? [];
-      if (linked.includes(outgoingId)) return;
-      events.set(id, { ...event, pending: { ...event.pending, linkedOutgoingIds: [...linked, outgoingId] } });
+      const linked = (event.pending.linkedOutgoingIds ?? []).filter((known) => known !== outgoingId);
+      const kept = [...linked, outgoingId].slice(-PANEL_LIMITS.pendingLinkedOutgoing);
+      events.set(id, { ...event, pending: { ...event.pending, linkedOutgoingIds: kept } });
     },
   };
 

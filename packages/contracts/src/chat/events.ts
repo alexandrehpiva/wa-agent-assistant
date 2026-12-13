@@ -6,7 +6,13 @@
  */
 import { z } from "zod";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema, WEB_CONVERSATION_ID } from "./constants.js";
-import { CHAT_APPROVAL_VIAS, chatMessageFieldsSchema, chatMessageSchema, fileRefSchema } from "./messages.js";
+import {
+  approvalWarningFields,
+  CHAT_APPROVAL_VIAS,
+  chatMessageFieldsSchema,
+  chatMessageSchema,
+  fileRefSchema,
+} from "./messages.js";
 
 export const ChatEventType = {
   MessageAccepted: "message.accepted",
@@ -95,7 +101,7 @@ export const turnQueuedEventSchema = event(ChatEventType.TurnQueued, {
 
 export const turnStartedEventSchema = event(ChatEventType.TurnStarted, { turnId });
 
-/** Text appended since the previous delta, batched; `offset` is the character offset where it starts. */
+/** Text appended since the previous delta, batched; `offset` is where it starts, in UTF-16 code units (the length of a JS string). */
 export const assistantDeltaEventSchema = event(ChatEventType.AssistantDelta, {
   turnId,
   offset: z.number().int().min(0),
@@ -135,6 +141,7 @@ export const approvalRequestedEventSchema = event(ChatEventType.ApprovalRequeste
   destination: z.string().nullable(),
   expiresAt: epochMsSchema,
   messageId: chatIdSchema,
+  ...approvalWarningFields,
 });
 
 /** `via` is `null` when nobody decided (the approval expired). */

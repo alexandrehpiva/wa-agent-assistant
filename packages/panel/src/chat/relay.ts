@@ -14,12 +14,14 @@
  * Nothing here reads the text of a message to decide anything: events are forwarded as they are.
  */
 import {
+  CHAT_CONNECTION_EVENT_TYPE,
   CHAT_STREAM,
   CHAT_UNSTORED_EVENT_TYPES,
   type ChatConnectionEvent,
   ChatConnectionReason,
   type ChatEvent,
   ChatEventType,
+  WEB_CONVERSATION_ID,
 } from "@wa-agent/contracts";
 import type {
   ChatDaemonPort,
@@ -67,6 +69,14 @@ interface RunningTurn {
 }
 
 const UNSTORED = new Set<string>(CHAT_UNSTORED_EVENT_TYPES);
+
+/** Defaults of the pauses of the relay (each can be changed through its options). */
+const DEFAULT_RETRY_BASE_MS = 1000;
+const DEFAULT_RETRY_MAX_MS = 30_000;
+/** How long to wait before looking again at an assistant whose web channel is off. */
+const DEFAULT_DISABLED_RETRY_MS = 60_000;
+/** The longest the journal of a long-absent browser is waited for. */
+const DEFAULT_JOURNAL_WAIT_MS = 10_000;
 
 function isStored(event: ChatEvent): boolean {
   return !UNSTORED.has(event.type);
@@ -124,17 +134,21 @@ class Relay implements ChatRelay {
     this.timers = options.timers;
     this.now = options.now ?? Date.now;
     this.ringSize = options.ringSize ?? CHAT_STREAM.relayRingSize;
-    this.retryBaseMs = options.retryBaseMs ?? 1000;
-    this.retryMaxMs = options.retryMaxMs ?? 30_000;
-    this.disabledRetryMs = options.disabledRetryMs ?? 60_000;
-    this.journalWaitMs = options.journalWaitMs ?? 10_000;
+    this.retryBaseMs = options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
+    this.retryMaxMs = options.retryMaxMs ?? DEFAULT_RETRY_MAX_MS;
+    this.disabledRetryMs = options.disabledRetryMs ?? DEFAULT_DISABLED_RETRY_MS;
+    this.journalWaitMs = options.journalWaitMs ?? DEFAULT_JOURNAL_WAIT_MS;
     this.presenceDebounceMs = options.presenceDebounceMs ?? CHAT_STREAM.presenceDebounceMs;
     this.presenceRefreshMs = options.presenceRefreshMs ?? CHAT_STREAM.presenceRefreshMs;
   }
 
   /* ---------- browsers ---------- */
 
-  async subscribe(lastEventId: number | null, sink: ChatRelaySink): Promise<ChatSubscription> {
+  async subscribe(resumeFrom: number | null, sink: ChatRelaySink): Promise<ChatSubscription> {
+    // A resume point past the newest event the assistant has is not one it ever sent (another journal, a damaged
+    // header): it is treated as no resume point, so the browser is not left deaf waiting for ids that never come.
+    const lastEventId =
+      resumeFrom !== null && this.lastId !== null && resumeFrom > this.lastId ? null : resumeFrom;
     const client: Client = { sink, sentUpTo: lastEventId ?? this.lastId ?? 0, buffer: null };
     this.clients.add(client);
     if (this.lastId === null && this.seedAfter === null) this.seedAfter = lastEventId;
@@ -179,7 +193,9 @@ class Relay implements ChatRelay {
 
   /** The browser is up to date when the ring (or the stream about to start) reaches back to what it last saw. */
   private covers(lastEventId: number): boolean {
-    if (this.lastId === null) return this.seedAfter === null || lastEventId >= this.seedAfter;
+    // Before the first look at the assistant the stream will start at the first resume point seen (`seedAfter`), so a
+    // browser is covered only when it resumes from there or later; with no seed nothing is known and the journal is read.
+    if (this.lastId === null) return this.seedAfter !== null && lastEventId >= this.seedAfter;
     if (lastEventId >= this.lastId) return true;
     const first = this.ring[0];
     return first !== undefined && first.id <= lastEventId + 1;
@@ -205,7 +221,7 @@ class Relay implements ChatRelay {
       type: ChatEventType.AssistantSnapshot,
       id: this.lastId ?? 0,
       at: this.now(),
-      conversationId: "web",
+      conversationId: WEB_CONVERSATION_ID,
       turnId: turn.turnId,
       text: turn.text,
     };
@@ -303,7 +319,7 @@ class Relay implements ChatRelay {
   private connectionMessage(): ChatRelayMessage {
     const state = this.connection ?? { connected: false, reason: ChatConnectionReason.Unavailable };
     const connection: ChatConnectionEvent = {
-      type: "chat.connection",
+      type: CHAT_CONNECTION_EVENT_TYPE,
       at: this.now(),
       connected: state.connected,
       reason: state.connected ? null : state.reason,
@@ -343,6 +359,10 @@ class Relay implements ChatRelay {
         this.lastId = after;
       } else {
         after = this.lastId;
+      }
+      // A browser that attached before the first look may carry a point the assistant never reached.
+      for (const client of this.clients) {
+        if (client.sentUpTo > state.lastEventId) client.sentUpTo = state.lastEventId;
       }
     } catch (error) {
       this.failed(reasonOf(error));

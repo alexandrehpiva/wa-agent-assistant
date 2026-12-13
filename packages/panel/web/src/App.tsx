@@ -91,7 +91,7 @@ export function App({
   const feed = useMemo(() => createChangeFeed(), []);
   const toasts = useMemo(() => createToastStore(), []);
   const chatBus = useMemo(() => createChatBus(), []);
-  const live = useLiveUpdates(cache, createEventSource, feed.publish, chatBus.publish);
+  const live = useLiveUpdates(cache, createEventSource, feed.publish, chatBus);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);

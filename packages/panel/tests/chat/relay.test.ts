@@ -304,6 +304,62 @@ describe("a browser with no resume point", () => {
   });
 });
 
+describe("the first subscriptions, before the relay follows the assistant (review finding)", () => {
+  it("Given a browser with no resume point and a second one with an old resume point attaching while the relay is still connecting, Then the second gets every event after its point, once", async () => {
+    // Given an assistant whose journal already holds ids 1 to 30, and a relay that has not looked at it yet
+    const { fake, relay } = await world();
+    for (let n = 0; n < 30; n += 1) fake.publish({ type: "notice", code: "paused", text: `n${n}` });
+    // When a browser with no resume point attaches and, before the connection is up, another one resumes from id 10
+    const first = await open(relay);
+    const second = await open(relay, 10);
+    await waitFor(() => fake.openStreams >= 1 && second.connections().includes(true));
+    fake.publish({ type: "notice", code: "paused", text: "live" });
+    await waitFor(() => idsOf(second.events()).includes(31));
+    // Then the second one got ids 11 to 31 in order, none twice and none missing; the first only what is new
+    expect(idsOf(second.events())).toEqual(Array.from({ length: 21 }, (_, index) => 11 + index));
+    expect(idsOf(first.events())).toEqual([31]);
+  });
+
+  it("Given a browser with an old resume point attaching first and one with a newer point attaching during the connection, Then both are complete", async () => {
+    const { fake, relay } = await world();
+    for (let n = 0; n < 30; n += 1) fake.publish({ type: "notice", code: "paused", text: `n${n}` });
+    const older = await open(relay, 5);
+    const newer = await open(relay, 20);
+    await waitFor(() => fake.openStreams >= 1 && newer.connections().includes(true));
+    fake.publish({ type: "notice", code: "paused", text: "live" });
+    await waitFor(() => idsOf(newer.events()).includes(31) && idsOf(older.events()).includes(31));
+    expect(idsOf(older.events())).toEqual(Array.from({ length: 26 }, (_, index) => 6 + index));
+    expect(idsOf(newer.events())).toEqual(Array.from({ length: 11 }, (_, index) => 21 + index));
+  });
+});
+
+describe("a resume point the assistant never reached (review finding)", () => {
+  it("Given a browser whose resume point is past the newest event, When it attaches, Then it is treated as having none and hears what comes next", async () => {
+    // Given a relay that already follows an assistant whose newest id is 3
+    const { fake, relay } = await world();
+    const watcher = await open(relay);
+    await waitFor(() => fake.openStreams === 1);
+    for (let n = 0; n < 3; n += 1) fake.publish({ type: "notice", code: "paused", text: `n${n}` });
+    await waitFor(() => watcher.events().length === 3);
+    // When a browser attaches with a point nothing ever had, and then a new event happens
+    const stray = await open(relay, 9_007_199_254_740_000);
+    fake.publish({ type: "notice", code: "paused", text: "next" });
+    await waitFor(() => idsOf(stray.events()).includes(4));
+    // Then it did not get the old ones and was not left deaf: it got id 4
+    expect(idsOf(stray.events())).toEqual([4]);
+  });
+
+  it("Given such a browser is the first one and the relay has not looked yet, When the relay connects, Then it still hears what comes next", async () => {
+    const { fake, relay } = await world();
+    for (let n = 0; n < 3; n += 1) fake.publish({ type: "notice", code: "paused", text: `n${n}` });
+    const stray = await open(relay, 9_007_199_254_740_000);
+    await waitFor(() => fake.openStreams >= 1 && stray.connections().includes(true));
+    fake.publish({ type: "notice", code: "paused", text: "next" });
+    await waitFor(() => idsOf(stray.events()).includes(4));
+    expect(idsOf(stray.events())).toEqual([4]);
+  });
+});
+
 describe("a long absence (older than the ring)", () => {
   it("Given a browser older than the ring, When it attaches, Then the journal of the assistant fills the gap in order", async () => {
     // Given a relay with a ring of 3 that has seen ids 1 to 8

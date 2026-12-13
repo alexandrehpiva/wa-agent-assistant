@@ -413,6 +413,15 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 128
+      },
+      "thirdPartyContext": {
+        "type": "boolean"
+      },
+      "delegatedSession": {
+        "type": "boolean"
+      },
+      "strictRoute": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -9730,6 +9739,15 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "thirdPartyContext": {
+            "type": "boolean"
+          },
+          "delegatedSession": {
+            "type": "boolean"
+          },
+          "strictRoute": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -13297,6 +13315,9 @@
                         "by": {
                           "type": "string",
                           "enum": ["owner", "assistant", "session", "classifier"]
+                        },
+                        "verified": {
+                          "type": "boolean"
                         }
                       },
                       "required": ["text"]
@@ -13334,6 +13355,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "messageTextVerified": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["type", "at", "summary", "summaryVerified", "messageText"]
@@ -13933,6 +13957,9 @@
                   "by": {
                     "type": "string",
                     "enum": ["owner", "assistant", "session", "classifier"]
+                  },
+                  "verified": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["text"]
@@ -13970,6 +13997,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "messageTextVerified": {
+                "type": "boolean"
               }
             },
             "required": ["type", "at", "summary", "summaryVerified", "messageText"]
@@ -14178,6 +14208,9 @@
                     "by": {
                       "type": "string",
                       "enum": ["owner", "assistant", "session", "classifier"]
+                    },
+                    "verified": {
+                      "type": "boolean"
                     }
                   },
                   "required": ["text"]
@@ -14215,6 +14248,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "messageTextVerified": {
+                  "type": "boolean"
                 }
               },
               "required": ["type", "at", "summary", "summaryVerified", "messageText"]
@@ -15757,6 +15793,15 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128
+              },
+              "thirdPartyContext": {
+                "type": "boolean"
+              },
+              "delegatedSession": {
+                "type": "boolean"
+              },
+              "strictRoute": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -16332,6 +16377,15 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
+            },
+            "thirdPartyContext": {
+              "type": "boolean"
+            },
+            "delegatedSession": {
+              "type": "boolean"
+            },
+            "strictRoute": {
+              "type": "boolean"
             }
           },
           "required": ["approvalId", "summary", "destination", "expiresAt", "messageId"]
@@ -16528,6 +16582,15 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128
+            },
+            "thirdPartyContext": {
+              "type": "boolean"
+            },
+            "delegatedSession": {
+              "type": "boolean"
+            },
+            "strictRoute": {
+              "type": "boolean"
             }
           },
           "required": ["approvalId", "summary", "destination", "expiresAt", "messageId"]
@@ -18013,6 +18076,15 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "thirdPartyContext": {
+            "type": "boolean"
+          },
+          "delegatedSession": {
+            "type": "boolean"
+          },
+          "strictRoute": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -23198,6 +23270,15 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 128
+      },
+      "thirdPartyContext": {
+        "type": "boolean"
+      },
+      "delegatedSession": {
+        "type": "boolean"
+      },
+      "strictRoute": {
+        "type": "boolean"
       }
     },
     "required": ["approvalId", "summary", "destination", "expiresAt", "messageId"]
@@ -23421,6 +23502,9 @@
                   "by": {
                     "type": "string",
                     "enum": ["owner", "assistant", "session", "classifier"]
+                  },
+                  "verified": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["text"]
@@ -23458,6 +23542,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "messageTextVerified": {
+                "type": "boolean"
               }
             },
             "required": ["type", "at", "summary", "summaryVerified", "messageText"]
@@ -23661,6 +23748,9 @@
               "by": {
                 "type": "string",
                 "enum": ["owner", "assistant", "session", "classifier"]
+              },
+              "verified": {
+                "type": "boolean"
               }
             },
             "required": ["text"]
@@ -23698,6 +23788,9 @@
                 "type": "null"
               }
             ]
+          },
+          "messageTextVerified": {
+            "type": "boolean"
           }
         },
         "required": ["type", "at", "summary", "summaryVerified", "messageText"]
@@ -23898,6 +23991,9 @@
               "by": {
                 "type": "string",
                 "enum": ["owner", "assistant", "session", "classifier"]
+              },
+              "verified": {
+                "type": "boolean"
               }
             },
             "required": ["text"]
@@ -23935,6 +24031,9 @@
                 "type": "null"
               }
             ]
+          },
+          "messageTextVerified": {
+            "type": "boolean"
           }
         },
         "required": ["type", "at", "summary", "summaryVerified", "messageText"]
@@ -24121,6 +24220,9 @@
             "type": "null"
           }
         ]
+      },
+      "messageTextVerified": {
+        "type": "boolean"
       }
     },
     "required": ["type", "at", "summary", "summaryVerified", "messageText"]

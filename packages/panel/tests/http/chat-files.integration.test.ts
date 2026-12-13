@@ -111,6 +111,40 @@ describe("the upload (AC-C-29, 31)", () => {
     expect(fake.uploads).toEqual([]);
   });
 
+  it("Given the upload says it is a recording, Then the assistant is told and the reference carries it; otherwise it is not", async () => {
+    const audio = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(60, 1)]);
+    const parts: Part[] = [{ field: "file", filename: "voice.ogg", content: audio }];
+    const recorded = await server.asOwner({
+      method: "POST",
+      url: "/api/chat/files?recorded=1",
+      headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
+      payload: multipart(parts),
+    });
+    expect(recorded.statusCode).toBe(201);
+    expect(recorded.json().file.recorded).toBe(true);
+    const puts = () => fake.calls.filter((c) => c.method === "PUT /stream/chat-files");
+    expect(puts().at(-1)?.input).toMatchObject({ recorded: "1" });
+
+    const plain = await upload(parts);
+    expect(plain.json().file.recorded).toBeUndefined();
+    expect(puts().at(-1)?.input).not.toHaveProperty("recorded");
+  });
+
+  it("Given an upload query the panel does not know, or a recorded value other than 1, Then it is invalid_input and nothing reaches the assistant", async () => {
+    const parts: Part[] = [{ field: "file", filename: "doc.pdf", content: pdf(10) }];
+    for (const search of ["?recorded=0", "?recorded=true", "?other=1"]) {
+      const response = await server.asOwner({
+        method: "POST",
+        url: `/api/chat/files${search}`,
+        headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
+        payload: multipart(parts),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe("invalid_input");
+    }
+    expect(fake.uploads).toHaveLength(0);
+  });
+
   it("Given a file name with a path and accents, When it is posted, Then the name goes to the assistant as the browser sent it (the assistant cleans it)", async () => {
     await upload([{ field: "file", filename: "pasta/relatório final.pdf", content: pdf(10) }]);
     expect(fake.uploads[0]?.name).toBe("pasta/relatório final.pdf");
@@ -227,6 +261,34 @@ describe("the download (AC-C-33, 34)", () => {
     expect(response.headers["content-security-policy"]).toContain("sandbox");
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.rawPayload.length).toBe(209);
+  });
+
+  it("Given inline=1 on audio, Then it plays inline; on anything else, even when the assistant says inline, Then it stays an attachment (the panel imposes it)", async () => {
+    const audio = Buffer.concat([Buffer.from("OggS"), Buffer.alloc(60, 1)]);
+    const audioId = (
+      (await upload([{ field: "file", filename: "note.ogg", content: audio }])).json() as {
+        file: { id: string };
+      }
+    ).file.id;
+    const docId = await stored(pdf(50));
+
+    const player = await server.asOwner({ method: "GET", url: `/api/chat/files/${audioId}?inline=1` });
+    expect(player.headers["content-disposition"]).toMatch(/^inline;/);
+    // Without the flag the same audio is a download.
+    const plain = await server.asOwner({ method: "GET", url: `/api/chat/files/${audioId}` });
+    expect(plain.headers["content-disposition"]).toMatch(/^attachment;/);
+
+    // An assistant that serves a PDF inline when asked is not believed.
+    fake.inlineAnything = true;
+    const forced = await server.asOwner({ method: "GET", url: `/api/chat/files/${docId}?inline=1` });
+    expect(forced.statusCode).toBe(200);
+    expect(forced.headers["content-disposition"]).toMatch(/^attachment;/);
+    expect(forced.headers["x-content-type-options"]).toBe("nosniff");
+    // And the same through a link, which is the way a browser without the cookie reaches a file.
+    const link = await server.asOwner({ method: "GET", url: `/api/chat/files/${docId}/link` });
+    const { url } = link.json() as { url: string };
+    const viaLink = await server.anonymous({ method: "GET", url: `${url}&inline=1` });
+    expect(viaLink.headers["content-disposition"]).toMatch(/^attachment;/);
   });
 
   it("Given a Range, When the owner opens the file, Then 206 with Content-Range, and an impossible range is 416", async () => {

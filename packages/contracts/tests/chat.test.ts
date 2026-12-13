@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  approvalCardSchema,
+  approvalRequestedEventSchema,
   CHAT_EVENT_TYPES,
   CHAT_LIMITS,
   CHAT_REASON_TO_ERROR,
@@ -36,6 +38,7 @@ import {
   PANEL_ERROR_CODES,
   PANEL_ERROR_STATUS,
   PanelErrorCode,
+  pendingApprovalSchema,
   RULE_CODES,
   RuleCode,
   typedApiErrorSchema,
@@ -67,6 +70,11 @@ describe("chat messages", () => {
     expect(roundTrip(fileRefSchema, fileRef)).toEqual(fileRef);
     expect(roundTrip(fileRefSchema, whatsappFileRef)).toEqual(whatsappFileRef);
     expect(fileRefSchema.safeParse({ ...fileRef, hash: "not-a-hash" }).success).toBe(false);
+    // `recorded` is optional: a reference without it still parses, and it must be a boolean when present.
+    expect(fileRefSchema.safeParse({ ...fileRef, recorded: true }).success).toBe(true);
+    expect(fileRefSchema.safeParse({ ...fileRef, recorded: "yes" }).success).toBe(false);
+    expect(chatFilePutQuerySchema.safeParse({ name: "voice.ogg", recorded: "1" }).success).toBe(true);
+    expect(chatFilePutQuerySchema.safeParse({ name: "voice.ogg", recorded: "0" }).success).toBe(false);
     expect(fileRefSchema.safeParse({ ...fileRef, kind: "video" }).success).toBe(false);
   });
 
@@ -293,5 +301,54 @@ describe("chat error codes", () => {
       expect(PANEL_ERROR_CODES).toContain(mapped.code);
       if (mapped.code === PanelErrorCode.RuleViolation) expect(RULE_CODES).toContain(mapped.rule);
     }
+  });
+});
+
+describe("the warning flags of an approval card", () => {
+  const base = {
+    kind: "approval",
+    approvalId: "ap1",
+    summary: "Send the quote",
+    destination: "Ana",
+    expiresAt: 1,
+    state: "pending",
+    via: null,
+  };
+
+  it("Given a card without flags, Then it is valid (older assistants never send them)", () => {
+    expect(approvalCardSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("Given boolean flags, Then they survive parsing", () => {
+    const parsed = approvalCardSchema.parse({ ...base, thirdPartyContext: true, strictRoute: false });
+    expect(parsed.thirdPartyContext).toBe(true);
+    expect(parsed.strictRoute).toBe(false);
+  });
+
+  it("Given a flag that is not a boolean, Then it is refused", () => {
+    expect(approvalCardSchema.safeParse({ ...base, strictRoute: "yes" }).success).toBe(false);
+  });
+
+  it("Given the same flags on approval.requested and on a pending approval, Then both keep them and both stay valid without them", () => {
+    const requested = {
+      id: 8,
+      at: 1,
+      conversationId: "web",
+      type: "approval.requested",
+      approvalId: "ap1",
+      summary: "Send the quote",
+      destination: null,
+      expiresAt: 1,
+      messageId: "m1",
+    };
+    const flags = { thirdPartyContext: true, delegatedSession: true, strictRoute: false };
+    expect(approvalRequestedEventSchema.parse(requested)).not.toHaveProperty("thirdPartyContext");
+    expect(approvalRequestedEventSchema.parse({ ...requested, ...flags })).toMatchObject(flags);
+    expect(approvalRequestedEventSchema.safeParse({ ...requested, strictRoute: 1 }).success).toBe(false);
+
+    const { type: _type, id: _id, at: _at, conversationId: _conversation, ...pending } = requested;
+    expect(pendingApprovalSchema.parse(pending)).not.toHaveProperty("strictRoute");
+    expect(pendingApprovalSchema.parse({ ...pending, ...flags })).toMatchObject(flags);
+    expect(pendingApprovalSchema.safeParse({ ...pending, delegatedSession: "yes" }).success).toBe(false);
   });
 });

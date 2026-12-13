@@ -27,13 +27,14 @@ const dossier = {
   doneAt: null,
   doneBy: null,
   subject: { id: "s1", title: "Trip", titleVerified: true },
-  detail: { text: "Suggested reply: yes, on Friday.", by: "assistant" },
+  detail: { text: "Suggested reply: yes, on Friday.", by: "assistant", verified: false },
   origin: {
     type: "whatsapp",
     at: 1_700_000_000_000,
     summary: "Ana asks to confirm",
     summaryVerified: false,
     messageText: "Can you confirm?",
+    messageTextVerified: false,
   },
   history: [
     {
@@ -65,6 +66,21 @@ describe("pending detail (additive contract)", () => {
   it("Given a pending item with a detail and its author, When round-tripped, Then both are kept", () => {
     const stored = { ...pendingOf(event), detail: "Reply with the price list.", detailBy: "assistant" };
     expect(roundTrip(pendingSchema, stored)).toEqual(stored);
+  });
+
+  it("Given a dossier from a panel that did not mark the detail or the source message, When read, Then both count as unverified", () => {
+    const { messageTextVerified: _m, ...origin } = dossier.origin;
+    const older = {
+      eventId: "e1",
+      title: "Confirm",
+      titleVerified: false,
+      ...dossier,
+      detail: { text: "Why" },
+      origin,
+    };
+    const parsed = pendingContextResponseSchema.parse({ context: older }).context;
+    expect(parsed.detail?.verified).not.toBe(true);
+    expect(parsed.origin.messageTextVerified).not.toBe(true);
   });
 
   it("Given a pending item stored before the detail existed, When read, Then it is valid and has no detail", () => {

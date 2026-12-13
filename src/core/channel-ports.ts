@@ -238,6 +238,10 @@ export interface ChatPipelineState {
     destination: string | null;
     expiresAt: number;
     messageId: string;
+    /** The warnings of the request, as the card of the message carries them (absent reads as false). */
+    thirdPartyContext?: boolean;
+    delegatedSession?: boolean;
+    strictRoute?: boolean;
   }[];
   pendingGate: {
     gateId: string;

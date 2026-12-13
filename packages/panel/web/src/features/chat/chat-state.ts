@@ -4,6 +4,7 @@ import {
   ChatEventType,
   type ChatGateState,
   type ChatMessage,
+  ChatNoticeCode,
   type ChatPin,
   type ChatReplyTo,
   type ChatSseData,
@@ -41,6 +42,11 @@ export interface TurnView {
   tools: ToolStep[];
   ended: TurnEnd | null;
   failReason: ChatTurnFailReason | null;
+  /**
+   * True from the moment a delta showed that text was missed (its offset lies past the end of the text on screen) until
+   * a snapshot replaces the text. Deltas are not applied meanwhile: gluing them on would hide the hole.
+   */
+  gap: boolean;
 }
 
 export type SendFailure = "unreachable" | "refused";
@@ -78,7 +84,10 @@ export interface QuietLine {
  * The notice codes of a stored system message that marks a restart of the session: a summary was carried over, or the
  * new session began without one. The words are the screen's own (`t.chat.rotated`).
  */
-export const ROTATION_CODES = { withSummary: "context_rotated", fresh: "context_restarted" } as const;
+export const ROTATION_CODES = {
+  withSummary: ChatNoticeCode.ContextSummarized,
+  fresh: ChatNoticeCode.ContextRotated,
+} as const;
 
 /** A stored rotation marker and the event of the same rotation are the same line when they are this close in time. */
 const ROTATION_MATCH_MS = 5000;
@@ -136,6 +145,8 @@ export interface ChatState {
   buffered: ChatSseData[];
   /** How many messages were added by the stream since the page was loaded (for the sheet's own bookkeeping). */
   nextQuietId: number;
+  /** Counts the times a hole in the live text was found; each one makes the controller open the stream again. */
+  gaps: number;
 }
 
 export const initialChatState: ChatState = {
@@ -160,6 +171,7 @@ export const initialChatState: ChatState = {
   transcripts: {},
   buffered: [],
   nextQuietId: 1,
+  gaps: 0,
 };
 
 export type ChatAction =
@@ -167,7 +179,11 @@ export type ChatAction =
   | { type: "disabled" }
   | { type: "unavailable" }
   | { type: "loadFailed" }
-  | { type: "loaded"; state: ChatStateOutput; page: ChatHistoryOutput }
+  /**
+   * The newest page and the state, read from the assistant. `keepOlder` is for a re-read after a break: the older pages
+   * the owner already scrolled through stay when the new page reaches them, so the list does not jump back.
+   */
+  | { type: "loaded"; state: ChatStateOutput; page: ChatHistoryOutput; keepOlder?: boolean }
   | { type: "stateRefreshed"; state: ChatStateOutput }
   | { type: "frame"; data: ChatSseData }
   | { type: "outboxAdd"; item: OutboxItem }
@@ -225,7 +241,7 @@ function lastSeq(messages: readonly ChatMessage[]): number {
 }
 
 function turnOf(state: ChatState, id: string): TurnView {
-  return state.turns[id] ?? { id, live: null, tools: [], ended: null, failReason: null };
+  return state.turns[id] ?? { id, live: null, tools: [], ended: null, failReason: null, gap: false };
 }
 
 function withTurn(state: ChatState, turn: TurnView): ChatState {
@@ -318,20 +334,33 @@ function isRunningTurnDetail(data: ChatSseData, turnId: string | null): boolean 
   }
 }
 
-function applyLoaded(prev: ChatState, state: ChatStateOutput, page: ChatHistoryOutput): ChatState {
+function applyLoaded(
+  prev: ChatState,
+  state: ChatStateOutput,
+  page: ChatHistoryOutput,
+  keepOlder: boolean,
+): ChatState {
   const known = new Set(page.messages.map((message) => message.id));
   // Messages the stream added that the page does not have yet stay; the page's own copy wins for the rest.
   const extra = prev.messages.filter(
     (message) => !known.has(message.id) && message.seq > lastSeq(page.messages),
   );
-  const messages = [...page.messages, ...extra].sort((a, b) => a.seq - b.seq);
+  // After a break the page may be longer than what was missed (then it reaches the older messages already on screen and
+  // they stay) or shorter (then there is a hole between them and the page, and the page alone is the truth).
+  const pageOldest = page.messages[0]?.seq ?? Number.POSITIVE_INFINITY;
+  const reaches =
+    keepOlder && prev.phase === "ready" && !prev.hasMoreAfter && lastSeq(prev.messages) >= pageOldest - 1;
+  const older = reaches
+    ? prev.messages.filter((message) => !known.has(message.id) && message.seq < pageOldest)
+    : [];
+  const messages = [...older, ...page.messages, ...extra].sort((a, b) => a.seq - b.seq);
   const clientIds = new Set(messages.flatMap((message) => (message.clientId ? [message.clientId] : [])));
   const loaded: ChatState = {
     ...applyStateFields(prev, state),
     phase: "ready",
     connected: true,
     messages,
-    hasMoreBefore: page.hasMoreBefore,
+    hasMoreBefore: older.length > 0 ? prev.hasMoreBefore : page.hasMoreBefore,
     hasMoreAfter: false,
     outbox: prev.outbox.filter((item) => !clientIds.has(item.clientId)),
     lastEventId: Math.max(prev.lastEventId, state.lastEventId),
@@ -372,11 +401,13 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
     }
     case ChatEventType.MessageUpdated: {
       const target = state.messages.find((message) => message.id === data.messageId);
-      if (!target) return state;
+      // The transcript is kept by message id, so it is there when the message scrolls into the loaded window. The other
+      // fields of a message that is not loaded come from the assistant's own copy when the page that holds it is read.
       const transcripts =
         data.fields.transcript === undefined
           ? state.transcripts
           : { ...state.transcripts, [data.messageId]: data.fields.transcript };
+      if (!target) return transcripts === state.transcripts ? state : { ...state, transcripts };
       const next: ChatMessage = {
         ...target,
         ...(data.fields.text === undefined ? {} : { text: data.fields.text }),
@@ -415,12 +446,22 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
     }
     case ChatEventType.AssistantDelta: {
       const turn = turnOf(state, data.turnId);
+      // A delta that comes after its turn ended (a replay after a reconnection) must not bring the bubble back.
+      if (turn.ended !== null || turn.gap) return state;
+      const written = turn.live ?? "";
+      // Offsets count UTF-16 code units, like the string length the assistant measures. An offset past the end means a
+      // delta was missed: the text is not glued on in silence; the stream opens again and its snapshot fills the hole.
+      if (data.offset > written.length) {
+        return { ...withTurn(state, { ...turn, gap: true }), gaps: state.gaps + 1 };
+      }
       // The receiver replaces the tail from the offset (the assistant may restart a message), so a repeat changes nothing.
-      const head = (turn.live ?? "").slice(0, data.offset);
-      return withTurn(state, { ...turn, live: head + data.text });
+      return withTurn(state, { ...turn, live: written.slice(0, data.offset) + data.text });
     }
-    case ChatEventType.AssistantSnapshot:
-      return withTurn(state, { ...turnOf(state, data.turnId), live: data.text });
+    case ChatEventType.AssistantSnapshot: {
+      const turn = turnOf(state, data.turnId);
+      if (turn.ended !== null) return state;
+      return withTurn(state, { ...turn, live: data.text, gap: false });
+    }
     case ChatEventType.AssistantMessage: {
       const turn = turnOf(state, data.turnId);
       return {
@@ -453,6 +494,9 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
         destination: data.destination,
         expiresAt: data.expiresAt,
         messageId: data.messageId,
+        ...(data.thirdPartyContext === undefined ? {} : { thirdPartyContext: data.thirdPartyContext }),
+        ...(data.delegatedSession === undefined ? {} : { delegatedSession: data.delegatedSession }),
+        ...(data.strictRoute === undefined ? {} : { strictRoute: data.strictRoute }),
       };
       return { ...state, approvals: [...state.approvals, approval] };
     }
@@ -500,7 +544,14 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
       return endTurn(state, data.turnId, "failed", data.reason, data.at);
     }
     case ChatEventType.ContextRotated:
-      return addQuiet(state, "rotated", ROTATION_CODES.withSummary, "", data.at, data.summaryAt);
+      return addQuiet(
+        state,
+        "rotated",
+        data.summaryAt === null ? ROTATION_CODES.fresh : ROTATION_CODES.withSummary,
+        "",
+        data.at,
+        data.summaryAt,
+      );
     case ChatEventType.MessagePinned: {
       const target = state.messages.find((message) => message.id === data.messageId);
       if (!target) return state;
@@ -534,7 +585,14 @@ function endTurn(
 ): ChatState {
   const turn = turnOf(state, turnId);
   const wasActive = state.activeTurnId === turnId;
-  const marked = withTurn(state, { ...turn, ended, failReason });
+  // A finished turn's text is the stored message by now, so the live bubble goes. A failed one keeps what was written
+  // (it is shown as interrupted, with the line that says why).
+  const marked = withTurn(state, {
+    ...turn,
+    ended,
+    failReason,
+    live: ended === "finished" ? null : turn.live,
+  });
   const next = failReason === null ? marked : addQuiet(marked, "notice", `turn_${failReason}`, "", at);
   if (!wasActive) return next;
   return { ...next, status: ChatStatus.Ready, queuePosition: null, activeTurnId: null };
@@ -584,7 +642,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "loadFailed":
       return state.phase === "ready" ? state : { ...state, phase: "error" };
     case "loaded":
-      return applyLoaded(state, action.state, action.page);
+      return applyLoaded(state, action.state, action.page, action.keepOlder === true);
     case "stateRefreshed":
       return applyStateFields(state, action.state);
     case "frame": {

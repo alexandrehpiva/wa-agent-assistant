@@ -295,6 +295,32 @@ describe("chat state: the events of the stream", () => {
     expect(state.messages[0]?.cards[0]).toMatchObject({ state: "approved", via: "whatsapp" });
   });
 
+  it("Given an approval requested with warnings and no card loaded, Then the tray item keeps them", () => {
+    const flagged = apply(
+      ready(),
+      event(1, {
+        type: "approval.requested",
+        approvalId: "ap1",
+        summary: "Send",
+        destination: null,
+        expiresAt: 9,
+        messageId: "m-gone",
+        thirdPartyContext: true,
+        strictRoute: true,
+      }),
+      event(2, {
+        type: "approval.requested",
+        approvalId: "ap2",
+        summary: "Send",
+        destination: null,
+        expiresAt: 9,
+        messageId: "m-gone",
+      }),
+    );
+    expect(flagged.approvals[0]).toMatchObject({ thirdPartyContext: true, strictRoute: true });
+    expect(flagged.approvals[1]).not.toHaveProperty("thirdPartyContext");
+  });
+
   it("Given an approval requested twice, Then it is listed once", () => {
     const requested = {
       type: "approval.requested" as const,
@@ -724,9 +750,19 @@ describe("chat state: pins, transcripts and a page around a quote", () => {
 
   it("Given a rotation event, Then the line keeps when it happened and whether a summary came with it", () => {
     const withSummary = apply(ready(), { ...event(9, { type: "context.rotated", summaryAt: 5 }), at: 700 });
-    expect(withSummary.quiet.at(-1)).toMatchObject({ kind: "rotated", at: 700, summaryAt: 5 });
+    expect(withSummary.quiet.at(-1)).toMatchObject({
+      kind: "rotated",
+      at: 700,
+      summaryAt: 5,
+      code: "context_summarized",
+    });
     const fresh = apply(ready(), { ...event(9, { type: "context.rotated", summaryAt: null }), at: 800 });
-    expect(fresh.quiet.at(-1)).toMatchObject({ kind: "rotated", at: 800, summaryAt: null });
+    expect(fresh.quiet.at(-1)).toMatchObject({
+      kind: "rotated",
+      at: 800,
+      summaryAt: null,
+      code: "context_rotated",
+    });
   });
 
   it("Given the state, Then the summary facts and the context use come from it", () => {
@@ -734,5 +770,126 @@ describe("chat state: pins, transcripts and a page around a quote", () => {
     const next = chatReducer(ready(), { type: "stateRefreshed", state });
     expect(next.summary).toEqual({ at: 5, edited: true });
     expect(next.contextPercent).toBe(42);
+  });
+});
+
+describe("chat state: late and missing events (review findings)", () => {
+  const started = (...more: ChatSseData[]) =>
+    apply(ready(), event(1, { type: "turn.started", turnId: "t1" }), ...more);
+
+  it("Given a turn finished, When a late delta or snapshot of that turn arrives, Then the live bubble does not come back", () => {
+    const state = started(
+      event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Answer" }),
+      event(3, {
+        type: "assistant.message",
+        turnId: "t1",
+        message: message({ id: "m2", seq: 2, text: "Answer", turnId: "t1" }),
+      }),
+      event(4, { type: "turn.finished", turnId: "t1", durationMs: 10 }),
+    );
+    expect(state.turns.t1?.live).toBeNull();
+    const late = apply(
+      state,
+      event(4, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Answer" }),
+      event(4, { type: "assistant.snapshot", turnId: "t1", text: "Answer" }),
+    );
+    expect(late.turns.t1?.live).toBeNull();
+    expect(timelineOf(late).filter((item) => item.kind === "live")).toEqual([]);
+  });
+
+  it("Given a turn finished with text still on screen, Then ending it clears the text (the message is the truth)", () => {
+    const state = started(
+      event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Half" }),
+      event(3, { type: "turn.finished", turnId: "t1", durationMs: 10 }),
+    );
+    expect(state.turns.t1).toMatchObject({ live: null, ended: "finished" });
+  });
+
+  it("Given a turn failed, When a late delta arrives, Then the interrupted text is not changed", () => {
+    const state = started(
+      event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Half" }),
+      event(3, { type: "turn.failed", turnId: "t1", reason: "cancelled" }),
+      event(3, { type: "assistant.delta", turnId: "t1", offset: 4, text: " more" }),
+    );
+    expect(state.turns.t1?.live).toBe("Half");
+  });
+
+  it("Given a delta whose offset is past the text on screen, Then it is not glued on, a hole is flagged and a snapshot heals it", () => {
+    let state = started(event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Hello" }));
+    state = apply(state, event(2, { type: "assistant.delta", turnId: "t1", offset: 9, text: "tail" }));
+    expect(state.turns.t1).toMatchObject({ live: "Hello", gap: true });
+    expect(state.gaps).toBe(1);
+    // Until the snapshot, further deltas are held back and the hole is flagged only once.
+    state = apply(state, event(2, { type: "assistant.delta", turnId: "t1", offset: 13, text: "more" }));
+    expect(state.turns.t1?.live).toBe("Hello");
+    expect(state.gaps).toBe(1);
+    state = apply(state, event(2, { type: "assistant.snapshot", turnId: "t1", text: "Hello world tail" }));
+    expect(state.turns.t1).toMatchObject({ live: "Hello world tail", gap: false });
+    state = apply(state, event(2, { type: "assistant.delta", turnId: "t1", offset: 16, text: "!" }));
+    expect(state.turns.t1?.live).toBe("Hello world tail!");
+  });
+
+  it("Given text with accents and emoji, Then offsets count UTF-16 units, as the assistant counts them", () => {
+    const first = "Olá, mundo 🌍";
+    const state = started(
+      event(2, { type: "assistant.delta", turnId: "t1", offset: 0, text: first }),
+      event(2, { type: "assistant.delta", turnId: "t1", offset: first.length, text: " ok" }),
+    );
+    expect(state.turns.t1?.live).toBe(`${first} ok`);
+    expect(state.gaps).toBe(0);
+  });
+
+  it("Given a transcript for a message that is not loaded, Then it is kept for when the message shows up", () => {
+    const base = ready({ messages: [message({ id: "m9", seq: 9 })] });
+    const state = apply(
+      base,
+      event(1, { type: "message.updated", messageId: "m2", fields: { transcript: "the words said" } }),
+    );
+    expect(state.transcripts.m2).toBe("the words said");
+    expect(state.messages.map((m) => m.id)).toEqual(["m9"]);
+    const older = chatReducer(state, {
+      type: "olderLoaded",
+      page: page([message({ id: "m2", seq: 2 })], { hasMoreBefore: false }),
+    });
+    expect(older.messages.map((m) => m.id)).toEqual(["m2", "m9"]);
+    expect(older.transcripts.m2).toBe("the words said");
+  });
+
+  const manyMessages = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) =>
+      message({ id: `m${from + index}`, seq: from + index }),
+    );
+
+  it("Given a re-read after a break reaches the older pages already on screen, Then they stay and the way back up is kept", () => {
+    const state = ready({ messages: manyMessages(1, 60), hasMoreBefore: true });
+    const next = chatReducer(state, {
+      type: "loaded",
+      state: chatState({ lastEventId: 9 }),
+      page: page(manyMessages(31, 70), { hasMoreBefore: true }),
+      keepOlder: true,
+    });
+    expect(next.messages.map((m) => m.seq)).toEqual(Array.from({ length: 70 }, (_, index) => index + 1));
+    expect(next.hasMoreBefore).toBe(true);
+  });
+
+  it("Given a re-read after a break whose page does not reach what is on screen, Then the page alone is shown", () => {
+    const state = ready({ messages: manyMessages(1, 10), hasMoreBefore: true });
+    const next = chatReducer(state, {
+      type: "loaded",
+      state: chatState({ lastEventId: 9 }),
+      page: page(manyMessages(61, 110), { hasMoreBefore: true }),
+      keepOlder: true,
+    });
+    expect(next.messages.map((m) => m.seq)).toEqual(Array.from({ length: 50 }, (_, index) => index + 61));
+  });
+
+  it("Given a plain re-read (not after a break), Then the page replaces the older messages as before", () => {
+    const state = ready({ messages: manyMessages(1, 60), hasMoreBefore: true });
+    const next = chatReducer(state, {
+      type: "loaded",
+      state: chatState({ lastEventId: 9 }),
+      page: page(manyMessages(31, 70), { hasMoreBefore: true }),
+    });
+    expect(next.messages.map((m) => m.seq)[0]).toBe(31);
   });
 });

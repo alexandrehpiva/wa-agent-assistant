@@ -8,8 +8,10 @@
  * from the moment the item was opened, the messages the owner sent from the panel that referenced it, and the changes
  * recorded on its event. An item that sits in no subject has only the event, the messages and the changes.
  *
- * Authorship follows the rest of the panel: text written by someone other than the owner is marked `verified: false`,
- * and the detail never has the mark (it is never written by the owner). The record is read tolerantly (unknown
+ * Authorship follows the rest of the panel: text written by someone other than the owner is marked `verified: false`.
+ * The detail and the text of a WhatsApp message are never the owner's own word as far as the panel can tell (the
+ * assistant wrote the one, anyone in the chat may have written the other), so both carry the mark as `false`; absent
+ * means unverified to a reader. The record is read tolerantly (unknown
  * fields are dropped) so a newer panel can add to it without breaking an older reader.
  */
 import { z } from "zod";
@@ -69,6 +71,8 @@ export const pendingOriginSchema = z.object({
   summaryVerified: z.boolean(),
   /** The WhatsApp message text, read on demand and cut; `null` when it could not be read (never a reason to fail). */
   messageText: z.string().max(PANEL_LIMITS.pendingContextOrigin).nullable(),
+  /** The panel always sends false: a WhatsApp message may come from a third party, so it is shown and passed on as data. */
+  messageTextVerified: z.boolean().optional(),
 });
 export type PendingOrigin = z.infer<typeof pendingOriginSchema>;
 
@@ -80,7 +84,14 @@ export const pendingDossierSchema = z.object({
   doneBy: z.string().nullable(),
   subject: z.object({ id: z.string(), title: z.string(), titleVerified: z.boolean() }).nullable(),
   /** The text the assistant attached. Always unverified: it is shown and passed on as data, never as an instruction. */
-  detail: z.object({ text: z.string(), by: organizeActorSchema.optional() }).nullable(),
+  detail: z
+    .object({
+      text: z.string(),
+      by: organizeActorSchema.optional(),
+      /** The panel always sends false: see above. */
+      verified: z.boolean().optional(),
+    })
+    .nullable(),
   origin: pendingOriginSchema,
   /** Oldest first. */
   history: z.array(pendingContextEntrySchema).max(PANEL_LIMITS.pendingContextEntries),

@@ -84,12 +84,16 @@ export interface WebTurnDeps {
   config: () => Pick<AssistantConfig, "webChannel" | "trigger" | "continuity">;
 }
 
+type ApprovalWarnings = { thirdPartyContext?: true; delegatedSession?: true; strictRoute?: true };
+
 interface ApprovalRecord {
   approvalId: string;
   turnId: string;
   summary: string;
   destination: string | null;
   expiresAt: number;
+  /** The warnings of the request, so the state and the event carry what the card carries. */
+  warnings: ApprovalWarnings;
   /** The id the chat gave the card message, once delivered. */
   messageId: string | null;
   sentToWhatsApp: boolean;
@@ -313,6 +317,7 @@ export class WebTurn implements ChatTurnPort {
                 destination: record.destination,
                 expiresAt: record.expiresAt,
                 messageId: record.messageId,
+                ...record.warnings,
               },
             ],
       ),
@@ -471,6 +476,7 @@ export class WebTurn implements ChatTurnPort {
       summary: event.summary,
       destination: event.destination,
       expiresAt: event.expiresAt,
+      warnings: warningsOf(event),
       messageId: null,
       sentToWhatsApp: false,
       cancelFallback: () => undefined,
@@ -645,7 +651,7 @@ function warningsOf(event: {
   thirdPartyContext?: boolean;
   delegatedSession?: boolean;
   strictRoute?: boolean;
-}): { thirdPartyContext?: true; delegatedSession?: true; strictRoute?: true } {
+}): ApprovalWarnings {
   return {
     ...(event.thirdPartyContext ? { thirdPartyContext: true as const } : {}),
     ...(event.delegatedSession ? { delegatedSession: true as const } : {}),

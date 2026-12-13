@@ -126,6 +126,8 @@ export class FakeChatAssistant {
   /** False answers every call and the stream with `channel_disabled`. */
   enabled = true;
   readonly calls: RecordedCall[] = [];
+  /** A misbehaving assistant: serves any file inline when asked (the panel must not trust it). */
+  inlineAnything = false;
   readonly streamRequests: RecordedStream[] = [];
   readonly journal: ChatEvent[] = [];
   readonly messages: ChatMessage[] = [];
@@ -341,7 +343,13 @@ export class FakeChatAssistant {
    * Puts a file in the store as the daemon does for an upload (or for a file the assistant made). Throws a
    * `{ reason }` object when the file is refused: a type the chat does not take, a file too big, a full store.
    */
-  storeFile(name: string, mime: string, bytes: Buffer, origin: FileRef["origin"] = "owner"): FileRef {
+  storeFile(
+    name: string,
+    mime: string,
+    bytes: Buffer,
+    origin: FileRef["origin"] = "owner",
+    recorded = false,
+  ): FileRef {
     const kind = kindOf(mime);
     if (kind === null) throw { reason: "unsupported_type" };
     if (this.quotaFull) throw { reason: "quota_exceeded" };
@@ -354,6 +362,7 @@ export class FakeChatAssistant {
       kind,
       origin,
       available: true,
+      ...(recorded ? { recorded: true } : {}),
     });
     this.files.set(ref.id, { ref, bytes, createdAt: NOW + this.files.size + 1, messageId: null });
     return ref;
@@ -435,7 +444,13 @@ export class FakeChatAssistant {
     if (refused) return;
     const bytes = Buffer.concat(chunks);
     try {
-      const ref = this.storeFile(name, detectMime(bytes), bytes);
+      const ref = this.storeFile(
+        name,
+        detectMime(bytes),
+        bytes,
+        "owner",
+        url.searchParams.get("recorded") === "1",
+      );
       this.uploads.push({ name, size: bytes.length });
       this.send(res, 200, { ok: true, data: { file: ref } });
     } catch (refusal) {
@@ -471,7 +486,7 @@ export class FakeChatAssistant {
     const headers: Record<string, string> = {
       "content-type": held.ref.mime,
       "accept-ranges": "bytes",
-      "content-disposition": `${url.searchParams.get("inline") === "1" && held.ref.kind === "audio" ? "inline" : "attachment"}; filename="${held.ref.name}"`,
+      "content-disposition": `${url.searchParams.get("inline") === "1" && (this.inlineAnything || held.ref.kind === "audio") ? "inline" : "attachment"}; filename="${held.ref.name}"`,
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
     };
@@ -701,7 +716,7 @@ export class FakeChatAssistant {
           cards: [
             {
               kind: "notice",
-              code: text === null ? "context_restarted" : "context_rotated",
+              code: text === null ? "context_rotated" : "context_summarized",
               text: "",
             },
           ],

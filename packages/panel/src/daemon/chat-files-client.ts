@@ -6,7 +6,12 @@
 import { type IncomingHttpHeaders, request } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { CHAT_STREAM_ROUTES, type ChatFilePutOutput, chatFilePutOutputSchema } from "@wa-agent/contracts";
+import {
+  CHAT_STREAM_ROUTES,
+  type ChatFilePutOutput,
+  chatFilePutOutputSchema,
+  WEB_CONVERSATION_ID,
+} from "@wa-agent/contracts";
 import type { ChatFileDownload, ChatFileDownloadRequest } from "../contracts/chat.js";
 import { BAD_RESPONSE_CODE, DaemonRpcError, DaemonUnavailableError, UnavailableReason } from "./errors.js";
 import { ACTOR, ACTOR_HEADER, envelopeSchema, unavailableFrom } from "./rpc-transport.js";
@@ -59,7 +64,11 @@ export function putChatFile(
   body: AsyncIterable<Uint8Array>,
   recorded = false,
 ): Promise<ChatFilePutOutput> {
-  const query = new URLSearchParams({ name, conversation: "web", ...(recorded ? { recorded: "1" } : {}) });
+  const query = new URLSearchParams({
+    name,
+    conversation: WEB_CONVERSATION_ID,
+    ...(recorded ? { recorded: "1" } : {}),
+  });
   return new Promise((resolve, reject) => {
     let answered = false;
     const req = request(

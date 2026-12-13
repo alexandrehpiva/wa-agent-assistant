@@ -1,3 +1,4 @@
+import { PANEL_LIMITS } from "@wa-agent/contracts";
 import type { Filter } from "mongodb";
 import { EVENT_DEFAULTS } from "../contracts/domain.js";
 import type { EventRepository } from "../contracts/ports.js";
@@ -94,10 +95,26 @@ export function createEventRepository(collections: Collections, now: () => numbe
     countOpenPendings: (subjectId) => countOpenPendings(collections, subjectId),
 
     async linkOutgoing(eventId, outgoingId) {
-      await events.updateOne(
-        { _id: eventId, pending: { $ne: null } },
-        { $addToSet: { "pending.linkedOutgoingIds": outgoingId } },
-      );
+      // One atomic step: the id is there once (a resend moves it to the end) and the list never holds more than the
+      // limit, the oldest links being dropped first.
+      const links = { $ifNull: ["$pending.linkedOutgoingIds", []] };
+      await events.updateOne({ _id: eventId, pending: { $ne: null } }, [
+        {
+          $set: {
+            "pending.linkedOutgoingIds": {
+              $slice: [
+                {
+                  $concatArrays: [
+                    { $filter: { input: links, as: "link", cond: { $ne: ["$$link", outgoingId] } } },
+                    [outgoingId],
+                  ],
+                },
+                -PANEL_LIMITS.pendingLinkedOutgoing,
+              ],
+            },
+          },
+        },
+      ]);
     },
   };
 }

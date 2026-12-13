@@ -260,6 +260,21 @@
   padding-inline: 16px;
 }
 
+.chat-card-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  list-style: none;
+  border-radius: var(--radius);
+  background: var(--attention-soft);
+  color: var(--attention);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .chat-card-note {
   min-height: 1.4em;
   color: var(--danger);

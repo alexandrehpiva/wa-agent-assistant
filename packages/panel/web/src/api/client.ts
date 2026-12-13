@@ -120,6 +120,8 @@ export interface UploadOptions {
   signal?: AbortSignal;
   /** Called with the fraction sent so far (0 to 1) while the bytes go out. */
   onProgress?: (fraction: number) => void;
+  /** The file is audio recorded in the chat (the microphone), not one picked from the device. */
+  recorded?: boolean;
 }
 
 /** The files of the chat in one direction, named as the assistant names them: `received` are the owner's uploads, `sent` the assistant's files. */
@@ -284,7 +286,7 @@ export function createApiClient(
       const abort = () => xhr.abort();
       const form = new FormData();
       form.append("file", file, name);
-      xhr.open("POST", "/api/chat/files");
+      xhr.open("POST", options.recorded === true ? "/api/chat/files?recorded=1" : "/api/chat/files");
       xhr.withCredentials = true;
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) options.onProgress?.(event.loaded / event.total);

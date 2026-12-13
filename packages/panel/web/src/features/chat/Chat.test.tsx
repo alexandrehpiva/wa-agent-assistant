@@ -1,6 +1,7 @@
 import { fireEvent, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeEventSource } from "../../test/fakes.js";
+import { FOCUSABLE } from "../../ui/Dialog.js";
 import { useChatSheet } from "./ChatProvider.js";
 import {
   act,
@@ -410,6 +411,58 @@ describe("approvals", () => {
     expect(screen.queryByRole("button", { name: /Responder/ })).not.toBeInTheDocument();
   });
 
+  it("Given the card carries flags, Then the tray and the record show each warning in pt-BR", async () => {
+    const flagged = { ...approvalCard, thirdPartyContext: true, strictRoute: true };
+    const chat = withApproval();
+    chat.messages = [message({ id: "m1", seq: 1, cards: [flagged] })];
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    const tray = screen.getByRole("region", { name: "Esperando você" });
+    const warnings = within(tray).getByRole("list", { name: "Avisos sobre este pedido" });
+    expect(within(warnings).getAllByRole("listitem")).toHaveLength(2);
+    expect(warnings.querySelector('[data-warning="thirdPartyContext"]')).not.toBeNull();
+    expect(warnings.querySelector('[data-warning="strictRoute"]')).not.toBeNull();
+    expect(warnings.querySelector('[data-warning="delegatedSession"]')).toBeNull();
+  });
+
+  it("Given only the tray item carries flags (its card is not loaded), Then the tray still shows the warnings", async () => {
+    const chat = createFakeChat({
+      state: {
+        pendingApprovals: [
+          {
+            approvalId: "ap1",
+            summary: approvalCard.summary,
+            destination: "Ana",
+            expiresAt: approvalCard.expiresAt,
+            messageId: "m-outside-the-window",
+            delegatedSession: true,
+            strictRoute: true,
+          },
+        ],
+      },
+      messages: [message({ id: "m1", seq: 1 })],
+    });
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    const tray = screen.getByRole("region", { name: "Esperando você" });
+    const warnings = within(tray).getByRole("list", { name: "Avisos sobre este pedido" });
+    expect(warnings.querySelector('[data-warning="delegatedSession"]')).not.toBeNull();
+    expect(warnings.querySelector('[data-warning="strictRoute"]')).not.toBeNull();
+    expect(warnings.querySelector('[data-warning="thirdPartyContext"]')).toBeNull();
+  });
+
+  it("Given the card has no flags, Then no warning list is shown", async () => {
+    const page = renderChat(withApproval());
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    expect(screen.queryByRole("list", { name: "Avisos sobre este pedido" })).not.toBeInTheDocument();
+  });
+
   it("Given Aprovar is pressed, Then the decision is sent once and the card shows it was decided in the panel", async () => {
     const chat = withApproval();
     const page = renderChat(chat);
@@ -747,6 +800,44 @@ describe("the connection", () => {
     expect(page.fake.count("GET /api/chat/messages")).toBe(reads + 1);
   });
 
+  it("Given the stream dropped and came back, Then the newest messages are read again, not only the status", async () => {
+    const chat = createFakeChat();
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    const reads = page.fake.count("GET /api/chat/messages");
+    act(() => FakeEventSource.last().fail(false));
+    await screen.findByText("Sem conexão. Tentando de novo");
+    // What arrived while the tab was away lies outside what the journal replays: only the page has it.
+    chat.messages = [message({ id: "m1", seq: 1, text: "Chegou durante a queda" })];
+    act(() => FakeEventSource.last().open());
+    expect(await screen.findByText("Chegou durante a queda")).toBeInTheDocument();
+    expect(page.fake.count("GET /api/chat/messages")).toBe(reads + 1);
+  });
+
+  it("Given a delta that skips text, Then it is not glued on: the stream opens again from the last event and the snapshot fills the hole", async () => {
+    const page = renderChat(createFakeChat());
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    page.push(event(7, { type: "turn.started", turnId: "t1" }));
+    page.push(event(7, { type: "assistant.delta", turnId: "t1", offset: 0, text: "Olá" }), 7);
+    expect(await screen.findByText("Olá")).toBeInTheDocument();
+    const before = FakeEventSource.instances.length;
+    const first = FakeEventSource.last();
+    page.push(event(7, { type: "assistant.delta", turnId: "t1", offset: 12, text: "fim" }), 7);
+    // The text on screen is the one that is known; the lost part is not hidden by gluing "fim" on.
+    expect(screen.queryByText("Olá fim")).not.toBeInTheDocument();
+    expect(screen.queryByText("Olágfim")).not.toBeInTheDocument();
+    await waitFor(() => expect(FakeEventSource.instances.length).toBe(before + 1));
+    expect(first.readyState).toBe(2);
+    expect(FakeEventSource.last().url).toContain("lastEventId=7");
+    act(() => FakeEventSource.last().open());
+    page.push(event(7, { type: "assistant.snapshot", turnId: "t1", text: "Olá, tudo bem? fim" }), 7);
+    expect(await screen.findByText("Olá, tudo bem? fim")).toBeInTheDocument();
+  });
+
   it("Given the assistant is waiting for the usage limit, Then the status says when it is back", async () => {
     const reset = new Date(2030, 0, 1, 14, 30).getTime();
     const chat = createFakeChat({ state: { status: "usage_wait", resetAt: reset } });
@@ -869,6 +960,30 @@ describe("the sheet on a phone", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAttribute("data-mode", "sheet");
     expect(document.querySelector(".shell")).toHaveAttribute("inert");
+  });
+
+  it("Given the focus is on the last control of the sheet, When Tab is pressed, Then it goes to the first one, and Shift+Tab goes back to the last (it never leaves the dialog)", async () => {
+    restore = pretendPhone();
+    const page = renderChat(createFakeChat());
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await page.user.click(screen.getByRole("button", { name: BUTTON }));
+    const dialog = await screen.findByRole("dialog", { name: "Chat com o assistente" });
+    await screen.findByText("Pronto");
+    const controls = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const first = controls[0] as HTMLElement;
+    const last = controls.at(-1) as HTMLElement;
+    expect(controls.length).toBeGreaterThan(2);
+    act(() => last.focus());
+    await page.user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(first);
+    await page.user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(last);
+    // From the sheet itself (where the focus lands on a phone), Shift+Tab also goes to the last control.
+    act(() => dialog.focus());
+    await page.user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(last);
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   it("Given the system back button, Then the sheet closes and the screen behind stays where it was", async () => {

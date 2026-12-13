@@ -1,5 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createFakeFetch, FakeEventSource, json, kitchen, makeGroup, makeSubject } from "../test/fakes.js";
 import { renderApp } from "../test/render-app.js";
 import { baseRoutes } from "../test/routes.js";
@@ -143,6 +143,22 @@ describe("live updates of the chat", () => {
     off();
     bus.publish("c");
     expect(received).toEqual(["a", "b"]);
+  });
+
+  it("Given the chat bus, Then resumed and reopen signals reach only those who listen, until they leave", () => {
+    const bus = createChatBus();
+    const resumed = vi.fn();
+    const reopen = vi.fn();
+    const offResumed = bus.onResumed(resumed);
+    const offReopen = bus.onReopenRequest(reopen);
+    bus.publishResumed();
+    bus.requestReopen();
+    offResumed();
+    offReopen();
+    bus.publishResumed();
+    bus.requestReopen();
+    expect(resumed).toHaveBeenCalledTimes(1);
+    expect(reopen).toHaveBeenCalledTimes(1);
   });
 
   it("Given a chat frame with an id, When the tab comes back to the foreground, Then a new connection resumes from that id", async () => {

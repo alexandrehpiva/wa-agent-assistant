@@ -256,7 +256,7 @@ describe("pending items a message points at", () => {
     expect(dossier).toMatchObject({
       status: "open",
       subject: { title: "Reforma da cozinha" },
-      detail: { text: "Suggested answer: the stone one.", by: "assistant" },
+      detail: { text: "Suggested answer: the stone one.", by: "assistant", verified: false },
       origin: { type: "agent", summaryVerified: false },
       historyTruncated: false,
     });
@@ -383,7 +383,7 @@ describe("reading the conversation", () => {
     ["/api/chat/messages?before=0"],
     ["/api/chat/messages?mood=x"],
     ["/api/chat/search"],
-    ["/api/chat/search?q=" + "x".repeat(201)],
+    [`/api/chat/search?q=${"x".repeat(201)}`],
     ["/api/chat/search?q=a&limit=51"],
   ])("Given the query %s, When read, Then it is refused as invalid input", async (url) => {
     const response = await server.asOwner({ method: "GET", url });
@@ -781,6 +781,21 @@ describe("the stream: chat events beside change events (AC-C-15, AC-C-26, AC-C-6
     const garbage = await listen({ lastEventIdHeader: "abc", query: "?lastEventId=1" });
     await waitFor(() => garbage.chat("notice").length === 2);
     expect(garbage.chat("notice").map((e) => e.id)).toEqual(["2", "3"]);
+  });
+
+  it("Given a Last-Event-ID that is no safe integer, or past anything the assistant sent, When a browser connects, Then it is not left deaf", async () => {
+    const first = await listen();
+    await waitFor(() => fake.openStreams === 1);
+    for (let n = 0; n < 2; n += 1) fake.publish({ type: "notice", code: "paused", text: `n${n}` });
+    await waitFor(() => first.chat("notice").length === 2);
+    // A number with 22 digits is garbage (the query's value, here none, is used); a smaller one no event has is "none"
+    const huge = await listen({ lastEventIdHeader: "9999999999999999999999" });
+    const past = await listen({ lastEventIdHeader: "9007199254740000" });
+    await waitFor(() => huge.chat("chat.connection").length >= 1 && past.chat("chat.connection").length >= 1);
+    fake.publish({ type: "notice", code: "paused", text: "next" });
+    await waitFor(() => huge.chat("notice").length === 1 && past.chat("notice").length === 1);
+    expect(huge.chat("notice").map((e) => e.id)).toEqual(["3"]);
+    expect(past.chat("notice").map((e) => e.id)).toEqual(["3"]);
   });
 
   it("Given a query the contract does not have, When the stream is opened, Then it is refused as invalid input", async () => {

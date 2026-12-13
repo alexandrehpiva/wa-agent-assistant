@@ -71,5 +71,20 @@ export const AskRefusalCode = {
 export type AskRefusalCode = (typeof AskRefusalCode)[keyof typeof AskRefusalCode];
 export const ASK_REFUSAL_CODES = Object.values(AskRefusalCode) as [AskRefusalCode, ...AskRefusalCode[]];
 
+/** The error codes of the assistant's daemon envelope (`error.code`), as the assistant defines them. */
+export const DaemonErrorCode = {
+  NotConnected: "NOT_CONNECTED",
+  LoggedOut: "LOGGED_OUT",
+  PolicyDenied: "POLICY_DENIED",
+  RateLimited: "RATE_LIMITED",
+  NotFound: "NOT_FOUND",
+  AmbiguousChat: "AMBIGUOUS_CHAT",
+  InvalidInput: "INVALID_INPUT",
+  Unsupported: "UNSUPPORTED",
+  DriverError: "DRIVER_ERROR",
+  Internal: "INTERNAL",
+} as const;
+export type DaemonErrorCode = (typeof DaemonErrorCode)[keyof typeof DaemonErrorCode];
+
 /** Code used when a daemon answer is not an envelope or does not have the expected shape. */
 export const BAD_RESPONSE_CODE = "BAD_RESPONSE";

@@ -259,7 +259,8 @@ export interface EventRepository {
   countOpenPendings(subjectId: string): Promise<number>;
   /**
    * Records that an outgoing message references the pending item of this event: its id is added to
-   * `pending.linkedOutgoingIds` once, whatever the status of the item. Not an organization change, so it has no
+   * `pending.linkedOutgoingIds` once (a repeat moves it to the end), whatever the status of the item, and the list keeps
+   * at most `PANEL_LIMITS.pendingLinkedOutgoing` ids, dropping the oldest. Not an organization change, so it has no
    * history entry. Does nothing when the event has no pending item.
    */
   linkOutgoing(eventId: string, outgoingId: string): Promise<void>;

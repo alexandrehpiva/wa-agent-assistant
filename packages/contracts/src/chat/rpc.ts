@@ -7,6 +7,7 @@ import { z } from "zod";
 import { entityIdSchema } from "../panel/domain.js";
 import { CHAT_LIMITS, chatIdSchema, epochMsSchema, WEB_CONVERSATION_ID } from "./constants.js";
 import {
+  approvalWarningFields,
   CHAT_APPROVAL_STATES,
   chatFileEntrySchema,
   chatMessageSchema,
@@ -111,6 +112,7 @@ export const pendingApprovalSchema = z.object({
   destination: z.string().nullable(),
   expiresAt: epochMsSchema,
   messageId: chatIdSchema,
+  ...approvalWarningFields,
 });
 export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
 
@@ -271,7 +273,7 @@ export const chatEventsStreamQuerySchema = z.strictObject({
 });
 export type ChatEventsStreamQuery = z.infer<typeof chatEventsStreamQuerySchema>;
 
-/** `PUT /stream/chat-files?name=&conversation=web`. */
+/** `PUT /stream/chat-files?name=&conversation=web&recorded=1`; `recorded=1` marks audio recorded in the chat. */
 export const chatFilePutQuerySchema = z.strictObject({
   name: z.string().min(1).max(CHAT_LIMITS.fileNameMax),
   conversation: z.literal(WEB_CONVERSATION_ID).default(WEB_CONVERSATION_ID),

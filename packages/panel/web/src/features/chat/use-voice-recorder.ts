@@ -119,6 +119,10 @@ export function useVoiceRecorder(): VoiceRecorder {
   const [limitReached, setLimitReached] = useState(false);
   const session = useRef<Session | null>(null);
   const urlRef = useRef<string | null>(null);
+  /** Counts the requests for the microphone; a request whose number is no longer current has been given up. */
+  const attempt = useRef(0);
+  /** True from the tap until the browser answers: set at once, so a second tap in the same moment is ignored. */
+  const asking = useRef(false);
 
   const release = useCallback(() => {
     const current = session.current;
@@ -142,7 +146,17 @@ export function useVoiceRecorder(): VoiceRecorder {
     current.recorder.stop();
   }, []);
 
+  /**
+   * Gives up the request for the microphone that is waiting for the browser (or is about to start): whatever it
+   * resolves to later is stopped and dropped. Taking the number forward is what tells the waiting `start` it is stale.
+   */
+  const abandonAttempt = useCallback(() => {
+    attempt.current += 1;
+    asking.current = false;
+  }, []);
+
   const discard = useCallback(() => {
+    abandonAttempt();
     const current = session.current;
     if (current !== null) {
       current.cancelled = true;
@@ -155,10 +169,11 @@ export function useVoiceRecorder(): VoiceRecorder {
     setLevel(0);
     setError(null);
     setPhase("idle");
-  }, [release, forgetRecording]);
+  }, [abandonAttempt, release, forgetRecording]);
 
   const start = useCallback(async () => {
-    if (session.current !== null || phase === "asking") return;
+    // A synchronous guard: two taps before the screen redraws must not open two microphones.
+    if (session.current !== null || asking.current) return;
     forgetRecording();
     setLimitReached(false);
     setError(null);
@@ -172,85 +187,103 @@ export function useVoiceRecorder(): VoiceRecorder {
       setPhase("error");
       return;
     }
+    attempt.current += 1;
+    const mineAttempt = attempt.current;
+    asking.current = true;
     setPhase("asking");
     let stream: MediaStream;
     try {
       stream = await devices.getUserMedia({ audio: true });
     } catch (cause) {
+      if (attempt.current !== mineAttempt) return;
+      asking.current = false;
       setError(errorOf(cause));
       setPhase("error");
       return;
     }
-    const type = pickRecordingType((candidate) => MediaRecorder.isTypeSupported?.(candidate) === true);
-    let recorder: MediaRecorder;
+    // The owner cancelled, or left the screen, while the browser was still asking: the microphone it gives now has no
+    // one to use it and is turned off at once.
+    if (attempt.current !== mineAttempt) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    asking.current = false;
+    let mine: Session | null = null;
     try {
-      recorder = type === "" ? new MediaRecorder(stream) : new MediaRecorder(stream, { mimeType: type });
+      const type = pickRecordingType((candidate) => MediaRecorder.isTypeSupported?.(candidate) === true);
+      const recorder =
+        type === "" ? new MediaRecorder(stream) : new MediaRecorder(stream, { mimeType: type });
+      const { context, analyser } = startMeter(stream);
+      const chunks: Blob[] = [];
+      const startedAt = Date.now();
+      const timer = setInterval(() => {
+        const elapsed = (Date.now() - startedAt) / 1000;
+        setSeconds(elapsed);
+        setLevel(levelOf(analyser));
+        if (elapsed >= MAX_VOICE_SECONDS) {
+          setLimitReached(true);
+          if (recorder.state !== "inactive") recorder.stop();
+        }
+      }, TICK_MS);
+      const created: Session = {
+        recorder,
+        stream,
+        chunks,
+        startedAt,
+        context,
+        analyser,
+        timer,
+        cancelled: false,
+        type,
+      };
+      mine = created;
+      session.current = created;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        created.cancelled = true;
+        release();
+        setError("failed");
+        setPhase("error");
+      };
+      recorder.onstop = () => {
+        const total = Math.min(MAX_VOICE_SECONDS, (Date.now() - startedAt) / 1000);
+        const cancelled = created.cancelled;
+        release();
+        if (cancelled) return;
+        const mime = recorder.mimeType || type || "audio/webm";
+        const blob = new Blob(chunks, { type: mime });
+        if (blob.size === 0) {
+          setError("failed");
+          setPhase("error");
+          return;
+        }
+        const url = typeof URL.createObjectURL === "function" ? URL.createObjectURL(blob) : "";
+        urlRef.current = url === "" ? null : url;
+        setSeconds(total);
+        setLevel(0);
+        setRecording({ blob, url, type: mime, seconds: total });
+        setPhase("recorded");
+      };
+      setSeconds(0);
+      recorder.start();
+      setPhase("recording");
     } catch {
+      // The recorder could not be built or started: nothing is left running, whichever step failed.
+      if (mine !== null) mine.cancelled = true;
+      release();
       for (const track of stream.getTracks()) track.stop();
       setError("failed");
       setPhase("error");
-      return;
     }
-    const { context, analyser } = startMeter(stream);
-    const chunks: Blob[] = [];
-    const startedAt = Date.now();
-    const timer = setInterval(() => {
-      const elapsed = (Date.now() - startedAt) / 1000;
-      setSeconds(elapsed);
-      setLevel(levelOf(analyser));
-      if (elapsed >= MAX_VOICE_SECONDS) {
-        setLimitReached(true);
-        if (recorder.state !== "inactive") recorder.stop();
-      }
-    }, TICK_MS);
-    const mine: Session = {
-      recorder,
-      stream,
-      chunks,
-      startedAt,
-      context,
-      analyser,
-      timer,
-      cancelled: false,
-      type,
-    };
-    session.current = mine;
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
-    };
-    recorder.onerror = () => {
-      mine.cancelled = true;
-      release();
-      setError("failed");
-      setPhase("error");
-    };
-    recorder.onstop = () => {
-      const total = Math.min(MAX_VOICE_SECONDS, (Date.now() - startedAt) / 1000);
-      const cancelled = mine.cancelled;
-      release();
-      if (cancelled) return;
-      const mime = recorder.mimeType || type || "audio/webm";
-      const blob = new Blob(chunks, { type: mime });
-      if (blob.size === 0) {
-        setError("failed");
-        setPhase("error");
-        return;
-      }
-      const url = typeof URL.createObjectURL === "function" ? URL.createObjectURL(blob) : "";
-      urlRef.current = url === "" ? null : url;
-      setSeconds(total);
-      setLevel(0);
-      setRecording({ blob, url, type: mime, seconds: total });
-      setPhase("recorded");
-    };
-    setSeconds(0);
-    recorder.start();
-    setPhase("recording");
-  }, [phase, forgetRecording, release]);
+  }, [forgetRecording, release]);
 
   // Leaving the screen with the microphone open turns it off.
   useEffect(
     () => () => {
+      attempt.current += 1;
+      asking.current = false;
       const current = session.current;
       if (current !== null) {
         current.cancelled = true;

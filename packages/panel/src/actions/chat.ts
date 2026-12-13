@@ -32,6 +32,7 @@ import {
   type ChatSendInput,
   type ChatStateOutput,
   type ChatSummaryOutput,
+  DaemonErrorCode,
   type FileRef,
   PanelErrorCode,
 } from "@wa-agent/contracts";
@@ -43,12 +44,6 @@ import { resolveRefs } from "./assistant.js";
 import { type Catalog, catalogFor } from "./catalog.js";
 import { ActionError, notFound } from "./errors.js";
 import { CHAT_LINK_PREFIX, dossierOf, type PendingContextDeps } from "./pending-context.js";
-
-const DAEMON_NOT_FOUND = "NOT_FOUND";
-const DAEMON_UNSUPPORTED = "UNSUPPORTED";
-const DAEMON_INVALID_INPUT = "INVALID_INPUT";
-const DAEMON_POLICY_DENIED = "POLICY_DENIED";
-const DAEMON_RATE_LIMITED = "RATE_LIMITED";
 
 export interface ChatActionDeps {
   repos: Repositories;
@@ -126,20 +121,20 @@ function refusalFor(catalog: Catalog, error: DaemonRpcError): ActionError | null
     if (mapped.code === PanelErrorCode.RateLimited) return rateLimited(error);
     return new ActionError(mapped.code, `The assistant refused the request: ${reason}`);
   }
-  if (error.code === DAEMON_RATE_LIMITED) return rateLimited(error);
-  if (error.code === DAEMON_INVALID_INPUT)
-    return new ActionError("invalid_input", "The assistant refused the request");
-  if (error.code === DAEMON_POLICY_DENIED)
-    return new ActionError("forbidden", "The assistant refused the request");
+  if (error.code === DaemonErrorCode.RateLimited) return rateLimited(error);
+  if (error.code === DaemonErrorCode.InvalidInput)
+    return new ActionError(PanelErrorCode.InvalidInput, "The assistant refused the request");
+  if (error.code === DaemonErrorCode.PolicyDenied)
+    return new ActionError(PanelErrorCode.Forbidden, "The assistant refused the request");
   // An assistant without the chat routes answers "unknown method" with no reason, and one without the module is unsupported.
-  if (error.code === DAEMON_NOT_FOUND || error.code === DAEMON_UNSUPPORTED) {
-    return new ActionError("daemon_unavailable", catalog.daemonUnavailableReason);
+  if (error.code === DaemonErrorCode.NotFound || error.code === DaemonErrorCode.Unsupported) {
+    return new ActionError(PanelErrorCode.DaemonUnavailable, catalog.daemonUnavailableReason);
   }
   return null;
 }
 
 function rateLimited(error: DaemonRpcError): ActionError {
-  return new ActionError("rate_limited", "The authenticator gate is paused", {
+  return new ActionError(PanelErrorCode.RateLimited, "The authenticator gate is paused", {
     limit: wholeNumber(error.details.limit),
     windowSec: wholeNumber(error.details.windowSec),
     retryAfterSec: wholeNumber(error.details.retryAfterSec),
@@ -151,7 +146,7 @@ async function viaAssistant<T>(catalog: Catalog, call: () => Promise<T>): Promis
     return await call();
   } catch (error) {
     if (error instanceof DaemonUnavailableError) {
-      throw new ActionError("daemon_unavailable", catalog.daemonUnavailableReason);
+      throw new ActionError(PanelErrorCode.DaemonUnavailable, catalog.daemonUnavailableReason);
     }
     if (error instanceof DaemonRpcError) {
       const refusal = refusalFor(catalog, error);
@@ -168,7 +163,7 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
 
   async function send(body: ChatSendInput): Promise<ChatSendResult> {
     if (body.text.trim() === "" && (body.attachmentIds ?? []).length === 0) {
-      throw new ActionError("invalid_input", "A message needs text or a file");
+      throw new ActionError(PanelErrorCode.InvalidInput, "A message needs text or a file");
     }
     if (body.subjectId !== undefined && (await repos.subjects.get(body.subjectId)) === null) {
       throw notFound("subject", body.subjectId);

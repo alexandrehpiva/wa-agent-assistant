@@ -19,6 +19,7 @@ import type {
 } from "@wa-agent/contracts";
 import {
   checkSettingValue,
+  DaemonErrorCode,
   SETTING_OFF,
   SETTINGS_REGISTRY,
   SettingOwner,
@@ -41,11 +42,6 @@ const REASON = {
   GatePaused: "gate_paused",
   RateLimited: "rate_limited",
 } as const;
-
-const DAEMON_NOT_FOUND = "NOT_FOUND";
-const DAEMON_UNSUPPORTED = "UNSUPPORTED";
-const DAEMON_INVALID_INPUT = "INVALID_INPUT";
-const DAEMON_POLICY_DENIED = "POLICY_DENIED";
 
 function reasonOf(error: DaemonRpcError): string {
   const reason = error.details.reason;
@@ -85,19 +81,23 @@ function translate(context: ActionContext, error: unknown): never {
   if (reason === REASON.ConfirmationExpired) {
     throw new ActionError("confirmation_expired", "The held change expired or was cancelled");
   }
-  if (reason === REASON.GatePaused || reason === REASON.RateLimited || error.code === "RATE_LIMITED") {
+  if (
+    reason === REASON.GatePaused ||
+    reason === REASON.RateLimited ||
+    error.code === DaemonErrorCode.RateLimited
+  ) {
     throw new ActionError("rate_limited", "The authenticator gate is paused", {
       limit: wholeNumber(error.details.limit),
       windowSec: wholeNumber(error.details.windowSec),
       retryAfterSec: wholeNumber(error.details.retryAfterSec),
     });
   }
-  if (error.code === DAEMON_UNSUPPORTED) {
+  if (error.code === DaemonErrorCode.Unsupported) {
     throw new ActionError("daemon_unavailable", context.catalog.daemonUnavailableReason);
   }
-  if (error.code === DAEMON_INVALID_INPUT)
+  if (error.code === DaemonErrorCode.InvalidInput)
     throw new ActionError("invalid_input", "The assistant refused the change");
-  if (error.code === DAEMON_POLICY_DENIED)
+  if (error.code === DaemonErrorCode.PolicyDenied)
     throw new ActionError("forbidden", "The assistant refused the request");
   throw error;
 }
@@ -309,7 +309,8 @@ export async function cancelAssistantSettings(
     return await context.daemon.assistantConfigCancel(body);
   } catch (error) {
     // An unknown confirmation is already gone: cancelling it again changes nothing.
-    if (error instanceof DaemonRpcError && error.code === DAEMON_NOT_FOUND) return { cancelled: false };
+    if (error instanceof DaemonRpcError && error.code === DaemonErrorCode.NotFound)
+      return { cancelled: false };
     return translate(context, error);
   }
 }

@@ -330,6 +330,22 @@ describe("approval by button (AC-C-17 to 20)", () => {
       card: { kind: "approval", state: "pending", thirdPartyContext: true, strictRoute: true },
     });
     expect(card).not.toMatchObject({ card: { delegatedSession: true } });
+    expect(s.web.ofKind("approval")[0]).toMatchObject({ thirdPartyContext: true, strictRoute: true });
+    expect(turn.state().pendingApprovals[0]).toMatchObject({ thirdPartyContext: true, strictRoute: true });
+    expect(turn.state().pendingApprovals[0]).not.toHaveProperty("delegatedSession");
+  });
+
+  it("Given a plain request, when it asks, then the pending approval carries no warning", async () => {
+    const s = setup();
+    const turn = webTurnOf(s);
+    turn.setPresence(1, s.h.clock.now());
+    await askDuringTurn(s, turn);
+
+    const [pending] = turn.state().pendingApprovals;
+    expect(pending).toBeDefined();
+    for (const key of ["thirdPartyContext", "delegatedSession", "strictRoute"]) {
+      expect(pending).not.toHaveProperty(key);
+    }
   });
 
   it("Given a tab is open, when nobody answers for approvalFallbackSec, then the card goes to WhatsApp", async () => {

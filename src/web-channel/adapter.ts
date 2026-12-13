@@ -430,6 +430,9 @@ export class WebChannelAdapter implements ChannelAdapter {
         destination: event.destination,
         expiresAt: event.expiresAt,
         messageId: message.id,
+        ...(event.thirdPartyContext ? { thirdPartyContext: true } : {}),
+        ...(event.delegatedSession ? { delegatedSession: true } : {}),
+        ...(event.strictRoute ? { strictRoute: true } : {}),
       });
       return;
     }
