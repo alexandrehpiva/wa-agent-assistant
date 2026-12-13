@@ -8,6 +8,7 @@
 
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
+import { CHAT_STREAM, ChannelId } from "@wa-agent/contracts";
 import {
   type AgentState,
   type AgentStore,
@@ -25,6 +26,7 @@ import {
   systemClock,
   type TriggerSource,
 } from "../../core/agent-ports.js";
+import type { ChannelStores, ConversationPatch } from "../../core/channel-store.js";
 import { type DbKeyProvider, DbPurpose } from "../../core/db-key.js";
 import type { SqlDatabase, SqlInputValue } from "../../core/sql.js";
 import type { MessageKind } from "../../core/types.js";
@@ -34,9 +36,16 @@ import { rollbackQuietly, runMigrations } from "../../store/migrations.js";
 import { ConversationStore } from "../conversation/store.js";
 import { TopicStore } from "../topics/store.js";
 import {
+  buildChannelEventStore,
+  buildChannelFileStore,
+  buildChannelMessageStore,
+  buildConversationStateStore,
+} from "./conversations.js";
+import {
   buildAgentMigrations,
   ensureBackendStateTables,
   ensureBatch1Columns,
+  ensureConversationTables,
   ensurePanelWriteCallsColumn,
   type ModuleMigration,
 } from "./migrations.js";
@@ -51,6 +60,8 @@ export const RETENTION = {
   voiceTranscriptsMs: 7 * DAY_MS,
   /** A voice vocabulary term unused for this long is dropped (the rest stays, with a row cap). */
   voiceVocabularyMs: 180 * DAY_MS,
+  /** Structural events of the web channel's journal (the contract's `journalRetentionDays`). */
+  channelEventsMs: CHAT_STREAM.journalRetentionDays * DAY_MS,
 } as const;
 /** Row cap of the voice vocabulary; above it, the most used and the most recent rows stay. */
 export const VOICE_VOCABULARY_MAX_ROWS = 400;
@@ -290,7 +301,7 @@ export interface BackendStateStore {
 /** Conversation ownership unused for this long leaves the table; the conversation then restarts with the daemon's context. */
 export const BACKEND_SESSION_TTL_MS = 90 * 24 * 3_600_000;
 
-export interface AgentStoreEx extends AgentStore {
+export interface AgentStoreEx extends AgentStore, ChannelStores {
   /** State of each account in the assistant's queue (block, conversation, last answer). */
   readonly backends: BackendStateStore;
   /** The conversation thread: targets, deliveries, open questions, action ledger and session aliases. */
@@ -526,6 +537,11 @@ export class SqliteAgentStore implements AgentStoreEx {
   readonly topics: TopicStore;
   readonly approvals: AgentStore["approvals"];
   readonly backends: BackendStateStore;
+  /** One row per channel with the session state (the `whatsapp` row is what `state` shows for the session fields). */
+  readonly conversations: ChannelStores["conversations"];
+  readonly channelMessages: ChannelStores["channelMessages"];
+  readonly channelEvents: ChannelStores["channelEvents"];
+  readonly channelFiles: ChannelStores["channelFiles"];
   private readonly clock: Clock;
   private readonly path: string;
   private closed = false;
@@ -547,12 +563,22 @@ export class SqliteAgentStore implements AgentStoreEx {
       this.db.exec("PRAGMA journal_mode = WAL");
       this.db.exec("PRAGMA synchronous = NORMAL");
       this.db.exec("PRAGMA busy_timeout = 5000");
+      // Read before the migrations create `agent_state`: an installation that already had it is backed up first.
+      const existing =
+        this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_state'").get() !==
+        undefined;
       runMigrations(this.db, buildAgentMigrations(options.extraMigrations, options.laterMigrations));
       // A column added to `batch1` after the step already ran on an existing database (the versioned migration does not rerun).
       ensureBatch1Columns(this.db);
       ensurePanelWriteCallsColumn(this.db);
       this.restrictSidecarFiles();
       this.ensureMainSessions();
+      ensureConversationTables(this.db, {
+        path: this.path,
+        ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
+        clock: this.clock,
+        existing,
+      });
       this.ensureTrustedLog();
       this.ensureVoiceTranscripts();
       this.ensureVocabulary();
@@ -561,6 +587,10 @@ export class SqliteAgentStore implements AgentStoreEx {
       this.topics = new TopicStore(this.db, this.clock);
       this.inbox = this.buildInbox();
       this.ledger = this.buildLedger();
+      this.conversations = buildConversationStateStore(this.db, this.clock);
+      this.channelMessages = buildChannelMessageStore(this.db);
+      this.channelEvents = buildChannelEventStore(this.db);
+      this.channelFiles = buildChannelFileStore(this.db);
       this.state = this.buildState();
       this.runs = this.buildRuns();
       this.approvals = this.buildApprovals();
@@ -628,6 +658,7 @@ export class SqliteAgentStore implements AgentStoreEx {
     );
     removed += this.pruneVocabulary(now);
     removed += this.conversation.prune(now);
+    removed += this.channelEvents.prune(now - RETENTION.channelEventsMs);
     return removed;
   }
 
@@ -1101,34 +1132,53 @@ export class SqliteAgentStore implements AgentStoreEx {
     };
   }
 
+  /**
+   * `state` keeps the shape it always had. The session fields (`claudeSessionId`, turns, cost, persona, memory hash) are
+   * the `whatsapp` conversation's and live in `conversations`; the pause, the cursor and the failure count are not
+   * about a conversation and stay in `agent_state`.
+   */
   private buildState(): AgentStore["state"] {
     const db = this.db;
+    const conversations = this.conversations;
     const read = (): AgentState => {
       const r = db.prepare("SELECT * FROM agent_state WHERE id = 1").get() as Row;
+      const session = conversations.get(ChannelId.WhatsApp);
       return {
         paused: Number(r.paused) === 1,
         pausedReason: r.paused_reason == null ? null : String(r.paused_reason),
         pausedAt: r.paused_at == null ? null : Number(r.paused_at),
         lastSeq: Number(r.last_seq),
-        claudeSessionId: r.claude_session_id == null ? null : String(r.claude_session_id),
-        sessionStartedAt: r.session_started_at == null ? null : Number(r.session_started_at),
-        sessionTurns: Number(r.session_turns),
-        sessionLastTotalCost: Number(r.session_last_total_cost),
-        personaVersion: Number(r.persona_version),
-        memoryHashSent: r.memory_hash_sent == null ? null : String(r.memory_hash_sent),
+        claudeSessionId: session?.claudeSessionId ?? null,
+        sessionStartedAt: session?.sessionStartedAt ?? null,
+        sessionTurns: session?.sessionTurns ?? 0,
+        sessionLastTotalCost: session?.sessionLastTotalCost ?? 0,
+        personaVersion: session?.personaVersion ?? Number(r.persona_version),
+        memoryHashSent: session?.memoryHashSent ?? null,
         consecutiveFailures: Number(r.consecutive_failures),
       };
     };
     return {
       get: read,
       patch: (patch) => {
-        const { lastSeq, ...rest } = patch;
-        if (typeof rest.claudeSessionId === "string") {
-          db.prepare("INSERT OR IGNORE INTO main_sessions (session_id, first_seen_at) VALUES (?, ?)").run(
-            rest.claudeSessionId,
-            this.clock.now(),
-          );
-        }
+        const {
+          lastSeq,
+          claudeSessionId,
+          sessionStartedAt,
+          sessionTurns,
+          sessionLastTotalCost,
+          personaVersion,
+          memoryHashSent,
+          ...rest
+        } = patch;
+        const session: ConversationPatch = {
+          ...(claudeSessionId !== undefined ? { claudeSessionId } : {}),
+          ...(sessionStartedAt !== undefined ? { sessionStartedAt } : {}),
+          ...(sessionTurns !== undefined ? { sessionTurns } : {}),
+          ...(sessionLastTotalCost !== undefined ? { sessionLastTotalCost } : {}),
+          ...(personaVersion !== undefined ? { personaVersion } : {}),
+          ...(memoryHashSent !== undefined ? { memoryHashSent } : {}),
+        };
+        if (Object.keys(session).length > 0) conversations.patch(ChannelId.WhatsApp, session);
         const set = setClause<AgentState>(rest, STATE_COLUMNS);
         if (set.sql) db.prepare(`UPDATE agent_state SET ${set.sql} WHERE id = 1`).run(...set.params);
         // The cursor never goes backwards, not even through `patch`.
