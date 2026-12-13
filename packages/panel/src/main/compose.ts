@@ -86,6 +86,8 @@ export interface ServeOptions {
   logLevel?: string;
   /** Stop on SIGINT and SIGTERM. Default true. */
   handleSignals?: boolean;
+  /** Name of the MongoDB database. Defaults to the panel's own; tests give each run a database of its own. */
+  databaseName?: string;
 }
 
 export interface RunningServer {
@@ -98,7 +100,7 @@ export interface RunningServer {
 
 export async function runServe(options: ServeOptions): Promise<RunningServer> {
   const { state } = options;
-  const connection = await connectMongo(state.mongoUrl);
+  const connection = await connectMongo(state.mongoUrl, options.databaseName);
   let ingest: RunningIngest | null = null;
   let app: FastifyInstance | null = null;
   try {
@@ -111,6 +113,8 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       agentToken: state.agentToken,
       repos,
       organize: createOrganizeStore(connection.client, connection.db),
+      // The hourly step limit is the owner's setting (`panel.organizeStepsPerHour`), read at every step.
+      limits: repos.settings,
       daemon,
       bus,
       webRoot: options.webRoot === undefined ? webRootPath() : options.webRoot,
