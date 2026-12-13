@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `sheet` (default: all).                                                                                       |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `sheet` (default: all).                                                                            |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
