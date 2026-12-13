@@ -457,7 +457,13 @@ describe("counts (S-10) and history (S-01, S-11)", () => {
     expect(
       changes.every((c) => c.actor === "owner" && c.at > 0 && c.undoneBy === null && c.undone === false),
     ).toBe(true);
-    expect(await stack.actions.getSubject(subject.id)).toBeDefined();
+    // The subject outlives the folder that was archived around it: out of every folder, still open, nothing erased.
+    expect(await stack.actions.getSubject(subject.id)).toMatchObject({
+      id: subject.id,
+      title: "Chamados",
+      state: "open",
+      groupId: null,
+    });
     expect((await stack.actions.listGroups("archived")).length).toBe(1);
   });
 
