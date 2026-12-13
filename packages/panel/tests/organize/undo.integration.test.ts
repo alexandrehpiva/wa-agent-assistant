@@ -403,6 +403,80 @@ describe("undo of what a step forced (AC-O-31)", () => {
   });
 });
 
+describe("undoing a redirect never puts a live subject in an archived folder (S-13)", () => {
+  /** A subject inside a folder, redirected away (so the folder counts it no more) and the folder then archived. */
+  async function redirectedThenFolderArchived() {
+    const group = await world.group("Projeto Atlas");
+    const source = await world.subject("Chamados duplicados", group);
+    const destination = await world.subject("Chamados de produção");
+    const redirect = await world.step("subject_redirect", {
+      fromSubjectId: source.id,
+      toSubjectId: destination.id,
+    });
+    await world.step("group_archive", { groupId: group });
+    return { group, source, destination, redirect };
+  }
+
+  it("Given a redirected subject whose folder was archived, When the redirect is undone, Then group_archived and the tombstone stays", async () => {
+    const { group, source, redirect } = await redirectedThenFolderArchived();
+
+    const failure = await failureOf(undo(redirect.changeId));
+
+    expect(failure.code).toBe("rule_violation");
+    expect(failure.details).toMatchObject({ rule: "group_archived", targetKind: "group", targetId: group });
+    expect(await server.actions.getSubject(source.id)).toMatchObject({ state: "merged", groupId: group });
+    expect((await rows()).some((row) => row.op === "undo")).toBe(false);
+  });
+
+  it("Given the folder reactivated, When the redirect is undone, Then the subject returns live inside the folder", async () => {
+    const { group, source, redirect } = await redirectedThenFolderArchived();
+    const archive = (await rows()).find((row) => row.op === "group_archive");
+    await undo(archive?.id as string);
+
+    await undo(redirect.changeId);
+
+    expect(await server.actions.getSubject(source.id)).toMatchObject({ state: "open", groupId: group });
+  });
+
+  it("Given a batch with a redirect whose folder was archived, When the batch is undone, Then nothing is reverted", async () => {
+    const group = await world.group("Projeto Atlas");
+    const source = await world.subject("Chamados duplicados", group);
+    const destination = await world.subject("Chamados de produção");
+    const other = await world.subject("Reforma");
+    const applied = await server.actions.organizeBatch(
+      {
+        steps: [
+          { tool: "subject_rename", input: { subjectId: other.id, title: "Cozinha" } },
+          { tool: "subject_redirect", input: { fromSubjectId: source.id, toSubjectId: destination.id } },
+        ],
+        reason: REASON,
+      },
+      "assistant",
+    );
+    await world.step("group_archive", { groupId: group });
+
+    const failure = await failureOf(undoBatch(applied.batchId as string, "owner"));
+
+    expect(failure.details).toMatchObject({ rule: "group_archived" });
+    expect((await server.actions.getSubject(other.id)).title).toBe("Cozinha");
+    expect((await server.actions.getSubject(source.id)).state).toBe("merged");
+    expect((await rows()).some((row) => row.op === "undo")).toBe(false);
+  });
+
+  it("Given a subject moved into a folder that was archived after it left, When the move is undone, Then group_archived", async () => {
+    const origin = await world.group("Origem");
+    const subject = await world.subject("Reforma", origin);
+    const target = await world.group("Destino");
+    const move = await world.step("subject_move", { subjectId: subject.id, groupId: target });
+    await world.step("group_archive", { groupId: origin });
+
+    const failure = await failureOf(undo(move.changeId));
+
+    expect(failure.details).toMatchObject({ rule: "group_archived", targetId: origin });
+    expect((await server.actions.getSubject(subject.id)).groupId).toBe(target);
+  });
+});
+
 describe("history filters (undone flag, changeId)", () => {
   it("Given an undone change, When listing, Then undone is true on the original and the changeId filter returns that row only", async () => {
     const subject = await world.subject("Reforma");

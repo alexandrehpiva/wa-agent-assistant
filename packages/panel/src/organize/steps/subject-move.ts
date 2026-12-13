@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange } from "../errors.js";
 import { assertUnlocked } from "../guards.js";
 import { assertActiveGroup, requireGroup } from "../load.js";
@@ -36,7 +37,7 @@ export const subjectMove: StepHandler<StepInput<"subject_move">> = async (
     op: ChangeOp.SubjectMove,
     subject,
     patch: { groupId: target },
-    fields: ["groupId"],
+    fields: [ChangeField.GroupId],
     before: { groupId: subject.groupId },
     after: { groupId: target },
     groupIds: [subject.groupId, target].filter((id): id is string => id !== null),

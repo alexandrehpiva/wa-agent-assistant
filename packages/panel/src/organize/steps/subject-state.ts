@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange } from "../errors.js";
 import type { StepHandler, StepInput } from "../types.js";
 import { loadWritableSubject, writeSubject } from "./subject-common.js";
@@ -15,7 +16,7 @@ export const subjectState: StepHandler<StepInput<"subject_state">> = async (
     op: ChangeOp.SubjectState,
     subject,
     patch: { state: input.state },
-    fields: ["state"],
+    fields: [ChangeField.State],
     before: { state: subject.state },
     after: { state: input.state },
   });

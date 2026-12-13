@@ -7,6 +7,7 @@ import {
   OrganizeActor,
   PanelGroupState,
 } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { forbidden } from "../errors.js";
 import { isAgentActor } from "../guards.js";
 import type { StepHandler, StepInput } from "../types.js";
@@ -38,7 +39,13 @@ export const groupCreate: StepHandler<StepInput<"group_create">> = async (contex
   await context.record({
     op: ChangeOp.GroupCreate,
     target: { kind: ChangeTargetKind.Group, id: group.id },
-    fields: ["title", "description", "color", "order", "state"],
+    fields: [
+      ChangeField.Title,
+      ChangeField.Description,
+      ChangeField.Color,
+      ChangeField.Order,
+      ChangeField.State,
+    ],
     before: {},
     after: { title: group.title, description: group.description, color: group.color, order: group.order },
     subjectIds: [],

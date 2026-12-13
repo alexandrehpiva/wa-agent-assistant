@@ -1,5 +1,6 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
 import { mergeSessions } from "../../contracts/sessions.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange } from "../errors.js";
 import type { StepHandler, StepInput } from "../types.js";
 import { loadWritableSubject, writeSubject } from "./subject-common.js";
@@ -19,7 +20,7 @@ export const sessionLink: StepHandler<StepInput<"session_link">> = async (
     op: ChangeOp.SessionLink,
     subject,
     patch: { sessions },
-    fields: ["sessions"],
+    fields: [ChangeField.Sessions],
     before: { sessions: subject.sessions },
     after: { sessions },
   });

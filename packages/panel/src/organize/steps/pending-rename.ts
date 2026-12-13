@@ -1,5 +1,6 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
 import { ActionError } from "../../contracts/errors.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange, notFound } from "../errors.js";
 import { assertUnlocked, titleAuthorOf } from "../guards.js";
 import type { StepHandler, StepInput } from "../types.js";
@@ -24,7 +25,7 @@ export const pendingRename: StepHandler<StepInput<"pending_rename">> = async (co
   await context.record({
     op: ChangeOp.PendingRename,
     target: { kind: ChangeTargetKind.Event, id: event.id },
-    fields: ["pendingTitle"],
+    fields: [ChangeField.PendingTitle],
     before: {
       pendingTitle: event.pending.title,
       titleBy: titleAuthorOf({ ...event.pending, createdBy: event.createdBy }),

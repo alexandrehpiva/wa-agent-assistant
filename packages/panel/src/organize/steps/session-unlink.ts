@@ -1,4 +1,5 @@
 import { ChangeOp, ChangeTargetKind } from "../../contracts/domain.js";
+import { ChangeField } from "../change-fields.js";
 import { noChange } from "../errors.js";
 import type { StepHandler, StepInput } from "../types.js";
 import { loadWritableSubject, writeSubject } from "./subject-common.js";
@@ -15,7 +16,7 @@ export const sessionUnlink: StepHandler<StepInput<"session_unlink">> = async (
     op: ChangeOp.SessionUnlink,
     subject,
     patch: { sessions },
-    fields: ["sessions"],
+    fields: [ChangeField.Sessions],
     before: { sessions: subject.sessions },
     after: { sessions },
   });
