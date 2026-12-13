@@ -37,7 +37,14 @@ export interface SettingChangeDocument {
   confirmedWithCode: boolean;
 }
 
+/** Serialization documents of the organization engine (`_id` names the guard); see `GuardStore`. */
+export interface GuardDocument {
+  _id: string;
+  count: number;
+}
+
 export interface Collections {
+  guards: Collection<GuardDocument>;
   subjects: Collection<SubjectDocument>;
   events: Collection<EventDocument>;
   views: Collection<ViewDocument>;
@@ -52,6 +59,7 @@ export interface Collections {
 
 export function collectionsOf(db: Db): Collections {
   return {
+    guards: db.collection<GuardDocument>(COLLECTIONS.guards),
     subjects: db.collection<SubjectDocument>(COLLECTIONS.subjects),
     events: db.collection<EventDocument>(COLLECTIONS.events),
     views: db.collection<ViewDocument>(COLLECTIONS.views),

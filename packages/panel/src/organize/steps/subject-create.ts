@@ -15,6 +15,8 @@ export const subjectCreate: StepHandler<StepInput<"subject_create">> = async (co
     const group = await requireGroup(data, groupId);
     assertActiveGroup(group);
     assertUnlocked(context.actor, ChangeTargetKind.Group, group);
+    // The decision rests on a folder this step does not write: a concurrent archive or lock must conflict (S-12, S-13).
+    await data.guards.touchGroup(group.id);
   }
   const at = context.now();
   const subject: Subject = {

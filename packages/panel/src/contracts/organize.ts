@@ -143,9 +143,29 @@ export interface ChangeStore {
   markUndone(id: string, by: string): Promise<void>;
 }
 
+/**
+ * Serialization points inside a transaction. MongoDB isolates transactions by snapshot, so two transactions that write
+ * DIFFERENT documents never conflict, even when each one decided from a document the other changed (write skew). A
+ * step that decides from a document it does not otherwise write calls `touchSubject` / `touchGroup` on it; the
+ * transaction that touched it then conflicts with any other writer of that document, and the database retries the
+ * loser, which reads the new state. A touch changes nothing the owner can see: no `version`, no `updatedAt`.
+ */
+export interface GuardStore {
+  /**
+   * Makes the transactions that count the hourly limit (S-09) run one at a time: each writes the same guard document,
+   * so a second one conflicts, is retried and counts again after the first committed.
+   */
+  serializeAgentSteps(): Promise<void>;
+  /** The step read this subject (lock, state, tombstones) to decide; it conflicts with every other writer of it. */
+  touchSubject(id: string): Promise<void>;
+  /** The step read this folder (lock, active) to decide; it conflicts with every other writer of it. */
+  touchGroup(id: string): Promise<void>;
+}
+
 export interface OrganizeData {
   /** A new id for a folder, subject or change; ids sort by creation time. */
   newId(): string;
+  guards: GuardStore;
   groups: GroupStore;
   subjects: SubjectStore;
   events: EventStore;

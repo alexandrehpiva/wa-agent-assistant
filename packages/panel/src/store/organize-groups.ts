@@ -1,8 +1,8 @@
 import type { ClientSession } from "mongodb";
-import type { Group, SubjectState } from "../contracts/domain.js";
+import type { SubjectState } from "../contracts/domain.js";
 import type { GroupStore } from "../contracts/organize.js";
 import type { Collections } from "./collections.js";
-import { fromDocument, type GroupDocument, NotFoundError, toDocument } from "./documents.js";
+import { type GroupDocument, groupFromDocument, NotFoundError, toDocument } from "./documents.js";
 import { sessionOptions } from "./versioning.js";
 
 const LIVE_STATES: SubjectState[] = ["open", "closed"];
@@ -14,7 +14,7 @@ export function createGroupStore(collections: Collections, session: ClientSessio
   return {
     async get(id) {
       const document = await groups.findOne({ _id: id }, options);
-      return document === null ? null : fromDocument<Group>(document);
+      return document === null ? null : groupFromDocument(document);
     },
 
     async list(state) {
@@ -22,7 +22,7 @@ export function createGroupStore(collections: Collections, session: ClientSessio
         .find(state === undefined ? {} : { state }, options)
         .sort({ order: 1, createdAt: 1, _id: 1 })
         .toArray();
-      return documents.map((document) => fromDocument<Group>(document));
+      return documents.map((document) => groupFromDocument(document));
     },
 
     async highestOrder() {
@@ -48,7 +48,7 @@ export function createGroupStore(collections: Collections, session: ClientSessio
         { returnDocument: "after", ...options },
       );
       if (updated === null) throw new NotFoundError("group", id);
-      return fromDocument<Group>(updated);
+      return groupFromDocument(updated);
     },
 
     liveSubjectCount: (groupId) => subjects.countDocuments({ groupId, state: { $in: LIVE_STATES } }, options),

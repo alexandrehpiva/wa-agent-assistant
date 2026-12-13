@@ -24,6 +24,9 @@ export const subjectRedirect: StepHandler<StepInput<"subject_redirect">> = async
   if (destination === null || destination.id === source.id) throw invalid;
   assertUnlocked(context.actor, ChangeTargetKind.Subject, destination);
   if (destination.state !== SubjectState.Open && destination.state !== SubjectState.Closed) throw invalid;
+  // The decision rests on the destination (live, unlocked, not itself being redirected: S-04, S-05, S-06), which this
+  // step does not write: a concurrent lock, state change or redirect of it must conflict.
+  await data.guards.touchSubject(destination.id);
   if ((await data.events.countBySubject(source.id)) > 0) {
     throw ruleViolation(RuleCode.TombstoneNotEmpty, { kind: ChangeTargetKind.Subject, id: source.id });
   }

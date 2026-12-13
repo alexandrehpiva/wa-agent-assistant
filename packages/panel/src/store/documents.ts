@@ -22,10 +22,18 @@ export type DocumentOf<T extends { id: string }> = Omit<T, "id"> & { _id: string
  */
 type WithOptional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
-export type SubjectDocument = WithOptional<DocumentOf<Subject>, keyof typeof SUBJECT_DEFAULTS>;
+/**
+ * `touchEpoch` is a hidden counter the engine bumps to make a transaction conflict with another writer of the same
+ * document (see `GuardStore`). It is not part of the contract: the mappers below drop it, so no reader ever sees it.
+ */
+interface Touchable {
+  touchEpoch?: number;
+}
+
+export type SubjectDocument = WithOptional<DocumentOf<Subject>, keyof typeof SUBJECT_DEFAULTS> & Touchable;
 export type EventDocument = WithOptional<DocumentOf<PanelEvent>, keyof typeof EVENT_DEFAULTS>;
 export type ViewDocument = DocumentOf<View>;
-export type GroupDocument = DocumentOf<Group>;
+export type GroupDocument = DocumentOf<Group> & Touchable;
 export type ChangeDocument = DocumentOf<ChangeRecord>;
 export type OutgoingDocument = DocumentOf<Outgoing>;
 
@@ -37,6 +45,7 @@ export const COLLECTIONS = {
   groups: "groups",
   changes: "changes",
   ingestState: "ingest_state",
+  guards: "organize_guards",
   settings: "settings",
   settingsChanges: "settings_changes",
   classifierCorrections: "classifier_corrections",
@@ -53,8 +62,14 @@ export function fromDocument<T extends { id: string }>(document: DocumentOf<T>):
 
 /** A subject as the contract defines it, with the defaults of a subject stored before the organization fields. */
 export function subjectFromDocument(document: SubjectDocument): Subject {
-  const { _id, ...rest } = document;
+  const { _id, touchEpoch: _hidden, ...rest } = document;
   return { id: _id, ...SUBJECT_DEFAULTS, ...rest };
+}
+
+/** A folder as the contract defines it: the hidden `touchEpoch` is dropped. */
+export function groupFromDocument(document: GroupDocument): Group {
+  const { _id, touchEpoch: _hidden, ...rest } = document;
+  return { id: _id, ...rest };
 }
 
 /** An event as the contract defines it, with the defaults of an event stored before `movedFrom`. */
