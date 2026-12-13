@@ -2675,6 +2675,30 @@ export class AgentPipeline {
     };
   }
 
+  /**
+   * Stop in the panel chat, or `/cancel` typed there: cancels only the turns of that conversation (the one running, if it
+   * is of the conversation, and the ones waiting). A turn of another channel keeps running and keeps its place. The
+   * cancel hook (delegations and code requests) runs only when something of this conversation was in flight.
+   */
+  cancelConversation(conversationId: ConversationId): { cancelledRun: boolean; dropped: number } {
+    const runId = this.currentRunId;
+    const { cancelledRun, dropped } = this.queue.cancelGroup(conversationId);
+    if (cancelledRun || dropped.length > 0) {
+      try {
+        this.deps.onCancel?.();
+      } catch (error) {
+        this.deps.logger.error({ err: errorMessage(error) }, "cancel hook failed");
+      }
+    }
+    if (cancelledRun && runId) this.deps.approvals?.cancelRun(runId, "cancelled");
+    for (const item of dropped) {
+      this.finishRow(item.candidate, "cancelled", null);
+      item.settle();
+    }
+    this.failTurns(dropped, "cancelled");
+    return { cancelledRun, dropped: dropped.length };
+  }
+
   private statusText(): string {
     const s = this.status();
     const usage = this.deps.limiter.usage();
@@ -2708,7 +2732,11 @@ export class AgentPipeline {
     return {
       pause: (reason) => this.pause(reason),
       resume: () => this.resume(c.source === "simulated" ? "cli" : "chat"),
-      cancel: () => this.cancelFromOwner(),
+      // A command typed in the panel chat cancels the chat's own turns; on WhatsApp it still cancels everything.
+      cancel: () =>
+        c.conversationId === ChannelId.WhatsApp
+          ? this.cancelFromOwner()
+          : Promise.resolve(this.cancelConversation(c.conversationId)),
       status: () => this.statusText(),
       retry: () => this.retry(),
       newSession: () => this.newSession(c.conversationId),

@@ -229,6 +229,59 @@ describe("cancel (AC-C-21)", () => {
   });
 });
 
+describe("cancel of the chat does not touch the WhatsApp turn", () => {
+  it("Given a WhatsApp turn running and a chat turn waiting, when the owner stops the chat turn, then the WhatsApp turn goes on", async () => {
+    const s = setup();
+    const turn = webTurnOf(s);
+    s.h.runner.hold = true;
+    await s.h.send(candidate({ text: "from the phone", timestamp: s.h.clock.now() - 1000 }, s.h.clock.now()));
+    await s.h.drain();
+    expect(s.h.runner.inFlight).toBe(1);
+    turn.submit(request("from the chat", "m1"));
+    await flush();
+
+    expect(turn.cancel()).toEqual({ cancelled: true });
+    await flush();
+
+    expect(s.web.ofKind("failed")[0]).toMatchObject({ reason: "cancelled" });
+    expect(s.h.runner.inFlight).toBe(1);
+    s.h.runner.finish({ text: "phone answer" });
+    await s.h.drain();
+    expect(s.h.reply.texts()).toEqual(["phone answer"]);
+    expect(s.web.texts()).toEqual([]);
+  });
+
+  it("Given a chat turn running, when /cancel is typed on WhatsApp, then everything is cancelled as before", async () => {
+    const s = setup();
+    const turn = webTurnOf(s);
+    s.h.runner.hold = true;
+    turn.submit(request("long job", "m1"));
+    await settle(s);
+    expect(turn.state().status).toBe("working");
+
+    await s.h.pipeline.cancelFromOwner();
+    await settle(s);
+
+    expect(s.web.ofKind("failed")[0]).toMatchObject({ reason: "cancelled" });
+  });
+
+  it("Given a chat turn waiting behind a WhatsApp turn, when /cancel is typed in the chat, then only the chat turn is cancelled", async () => {
+    const s = setup();
+    const turn = webTurnOf(s);
+    s.h.runner.hold = true;
+    await s.h.send(candidate({ text: "from the phone", timestamp: s.h.clock.now() - 1000 }, s.h.clock.now()));
+    await s.h.drain();
+    turn.submit(request("from the chat", "m1"));
+    await flush();
+
+    turn.submit(request("/cancel", "m2"));
+    await flush();
+
+    expect(s.web.ofKind("failed")[0]).toMatchObject({ reason: "cancelled" });
+    expect(s.h.runner.inFlight).toBe(1);
+  });
+});
+
 describe("commands, summary and new conversation", () => {
   it("lists the commands without yes and no, with descriptions", () => {
     const turn = webTurnOf(setup());

@@ -28,6 +28,8 @@ export type EnqueueResult = "queued" | "full";
 export class RunQueue<T> {
   private pending: T[] = [];
   private current: AbortController | null = null;
+  /** The group of the turn that is running (`null` when none). */
+  private currentGroup: string | null = null;
   private cancelTimer: (() => void) | null = null;
   private waiters: (() => void)[] = [];
   private disposed = false;
@@ -104,6 +106,24 @@ export class RunQueue<T> {
     this.pending = [];
     this.settle();
     return dropped;
+  }
+
+  /**
+   * Cancels only what belongs to `group`: the pending items of that group are dropped, and the running turn is aborted
+   * only when it is of that group. The other groups keep their turns and their place in the queue. The coalescing
+   * window stays open while items of other groups are waiting.
+   */
+  cancelGroup(group: string): { cancelledRun: boolean; dropped: T[] } {
+    const dropped = this.pending.filter((item) => this.groupKey(item) === group);
+    this.pending = this.pending.filter((item) => this.groupKey(item) !== group);
+    if (this.pending.length === 0) {
+      this.cancelTimer?.();
+      this.cancelTimer = null;
+    }
+    const cancelledRun = this.current !== null && this.currentGroup === group;
+    if (cancelledRun) this.current?.abort();
+    this.settle();
+    return { cancelledRun, dropped };
   }
 
   /** `/cancel`: aborts the current turn and drops the pending items. */
@@ -186,12 +206,14 @@ export class RunQueue<T> {
       const batch = this.takeBatch();
       const controller = new AbortController();
       this.current = controller;
+      this.currentGroup = this.groupKey(batch[0] as T);
       try {
         await this.options.execute(batch, controller.signal);
       } catch (error) {
         this.options.onError?.(error, batch);
       } finally {
         this.current = null;
+        this.currentGroup = null;
       }
     }
     this.settle();
