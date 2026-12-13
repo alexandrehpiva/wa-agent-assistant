@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import type { ApiClient } from "../api/client.js";
 import type { ChangeFeed } from "./change-feed.js";
+import type { ChatBus } from "./chat-bus.js";
 import type { QueryCache } from "./query-cache.js";
 import type { ToastStore } from "./toasts.js";
 
@@ -14,6 +15,8 @@ interface Services {
   /** The notices of the live stream, for the parts of the screen that react to them (the undo toast). */
   feed: ChangeFeed;
   toasts: ToastStore;
+  /** The `chat` events of the live stream, for the chat. */
+  chatBus: ChatBus;
 }
 
 const ServicesContext = createContext<Services | null>(null);
@@ -35,3 +38,4 @@ export const useLiveStatus = (): LiveStatus => useServices().live;
 export const useNow = (): number => useServices().now;
 export const useChangeFeed = (): ChangeFeed => useServices().feed;
 export const useToastStore = (): ToastStore => useServices().toasts;
+export const useChatBus = (): ChatBus => useServices().chatBus;

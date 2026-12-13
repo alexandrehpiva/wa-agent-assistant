@@ -114,6 +114,17 @@ export class FakeEventSource {
     this.dispatch("change", new MessageEvent("change", { data: JSON.stringify(change) }));
   }
 
+  /** A `chat` event as the panel sends it: the JSON in `data` and, when it has one, the id in `lastEventId`. */
+  emitChat(data: unknown, id?: number): void {
+    this.dispatch(
+      "chat",
+      new MessageEvent("chat", {
+        data: JSON.stringify(data),
+        ...(id === undefined ? {} : { lastEventId: String(id) }),
+      }),
+    );
+  }
+
   fail(closed: boolean): void {
     this.readyState = closed ? 2 : 0;
     this.dispatch("error", new Event("error"));

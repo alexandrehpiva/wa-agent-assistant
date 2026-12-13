@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createFakeFetch, FakeEventSource, json, kitchen, makeGroup, makeSubject } from "../test/fakes.js";
 import { renderApp } from "../test/render-app.js";
 import { baseRoutes } from "../test/routes.js";
+import { createChatBus } from "./chat-bus.js";
 import { matcherFor, parseChange } from "./live.js";
 
 describe("live updates", () => {
@@ -129,5 +130,41 @@ describe("change parsing", () => {
     expect(matches("subject:s1")).toBe(true);
     expect(matches("subject:s2")).toBe(false);
     expect(matches("events:s1:all")).toBe(false);
+  });
+});
+
+describe("live updates of the chat", () => {
+  it("Given subscribers on the chat bus, Then each gets the raw frames in order until it leaves", () => {
+    const received: string[] = [];
+    const bus = createChatBus();
+    const off = bus.subscribe((raw) => received.push(raw));
+    bus.publish("a");
+    bus.publish("b");
+    off();
+    bus.publish("c");
+    expect(received).toEqual(["a", "b"]);
+  });
+
+  it("Given a chat frame with an id, When the tab comes back to the foreground, Then a new connection resumes from that id", async () => {
+    const fake = createFakeFetch(baseRoutes());
+    renderApp(fake);
+    await screen.findByText("Reforma da cozinha");
+    act(() => {
+      FakeEventSource.last().open();
+      FakeEventSource.last().emitChat({ type: "chat.connection", connected: true }, 41);
+      FakeEventSource.last().emitChat({ type: "chat.connection", connected: true });
+    });
+    const first = FakeEventSource.last();
+    expect(first.url).not.toContain("lastEventId");
+
+    act(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    const second = FakeEventSource.last();
+    expect(second).not.toBe(first);
+    expect(first.readyState).toBe(2);
+    expect(second.url).toContain("lastEventId=41");
   });
 });

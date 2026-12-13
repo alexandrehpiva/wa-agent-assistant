@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { t } from "../../web/src/i18n/pt-BR.js";
+import { VALID_GATE_CODE } from "../helpers/chat-fake-assistant.js";
 import {
   type FitProblem,
   horizontalOverflow,
@@ -720,6 +721,484 @@ async function pendingReferences(view: View, world: BrowserWorld): Promise<void>
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------------------------------------------
+
+const chatText = t.chat;
+const chatButton = (page: Page) => page.getByRole("button", { name: chatText.buttonLabel });
+const chatSheet = (page: Page) => page.locator(".chat-sheet");
+const chatBox = (page: Page) => page.getByRole("textbox", { name: chatText.inputLabel, exact: true });
+const inChat = (page: Page, name: string) => chatSheet(page).getByRole("button", { name, exact: true });
+
+/** Waits until `condition` holds (the fake assistant sees a call, the screen changes...). */
+async function until(what: string, condition: () => boolean | Promise<boolean>, timeoutMs = 8000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** A finger drag from `from` to `to` (CDP touch events, so the page gets real pointer events). */
+async function drag(view: View, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  const session = await view.page.context().newCDPSession(view.page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", point: { x: number; y: number } | null) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints: point === null ? [] : [point] });
+  await send("touchStart", from);
+  const steps = 8;
+  for (let step = 1; step <= steps; step += 1) {
+    await send("touchMove", {
+      x: from.x + ((to.x - from.x) * step) / steps,
+      y: from.y + ((to.y - from.y) * step) / steps,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 16));
+  }
+  await send("touchEnd", null);
+  await session.detach();
+}
+
+async function openChat(view: View): Promise<void> {
+  await press(view, chatButton(view.page));
+  await chatSheet(view.page).waitFor();
+  await view.page.getByText(chatText.status.ready, { exact: true }).waitFor();
+}
+
+async function chat(browser: Browser, world: BrowserWorld, phone: View): Promise<void> {
+  const fake = world.chat;
+  if (fake === null) throw new Error("the chat phase needs a world with a fake assistant");
+  const { page } = phone;
+  const approvalCopy = chatText.approval;
+  const gateCopy = chatText.gate;
+  const sent = () => fake.calls.filter((call) => call.method === "chatSend").length;
+  const called = (method: string) => fake.calls.filter((call) => call.method === method).length;
+  let turnCounter = 0;
+  const nextTurn = () => `turn-${++turnCounter}`;
+  const startTurn = () => {
+    const turnId = nextTurn();
+    fake.publish({ type: "turn.started", turnId });
+    fake.running = { turnId, text: "" };
+    return turnId;
+  };
+  const endTurn = (turnId: string) => {
+    fake.running = null;
+    fake.publish({ type: "turn.finished", turnId, durationMs: 1200 });
+  };
+
+  await scenario("chat: the button is 56 px, at the bottom right, and has no badge", phone, async () => {
+    await goHome(phone);
+    const button = chatButton(page);
+    await button.waitFor();
+    const box = await button.boundingBox();
+    must(box !== null && box.width >= 56 && box.height >= 56, `the button is ${box?.width} x ${box?.height}`);
+    const viewport = page.viewportSize();
+    must(
+      box !== null && viewport !== null && box.x + box.width <= viewport.width && box.y > viewport.height / 2,
+      "the button is not at the bottom right",
+    );
+    must((await button.locator(".chat-fab-badge").count()) === 0, "a badge shows with nothing waiting");
+    await audit(phone, "chat-button-home");
+  });
+
+  await scenario(
+    "chat: the button rises above the message box of a subject, never covering it",
+    phone,
+    async () => {
+      await page.goto(`${world.origin}/#/assunto/${world.ids.cozinha}`);
+      const field = page.getByRole("textbox", { name: t.composer.labelSubject("Reforma da cozinha") });
+      await field.waitFor();
+      const button = await chatButton(page).boundingBox();
+      const composerBox = await field.boundingBox();
+      must(button !== null && composerBox !== null, "missing boxes");
+      must(
+        (button?.y ?? 0) + (button?.height ?? 0) <= (composerBox?.y ?? 0) + 1,
+        `the button (bottom ${(button?.y ?? 0) + (button?.height ?? 0)}) covers the message box (top ${composerBox?.y})`,
+      );
+      await audit(phone, "chat-button-above-composer");
+    },
+  );
+
+  await scenario(
+    "chat: send, live text, a tool step, the final message and the announcement",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      must((await chatButton(page).count()) === 0, "the button stays while the chat is open");
+      must(
+        (await chatSheet(page).getAttribute("role")) === "dialog",
+        "on a phone the chat is a modal dialog",
+      );
+      await audit(phone, "chat-sheet-empty");
+      await chatBox(page).fill("Preciso de ajuda com o piso da cozinha");
+      await press(phone, inChat(page, chatText.send));
+      await until("the message to reach the assistant", () => sent() >= 1);
+      await chatSheet(page).getByText("Preciso de ajuda com o piso da cozinha").waitFor();
+
+      const turnId = startTurn();
+      fake.publish({
+        type: "tool.started",
+        turnId,
+        toolCallId: "tc-1",
+        tool: "pending_search",
+        label: "Buscando pendências",
+      });
+      await chatSheet(page).getByText(chatText.status.working, { exact: true }).waitFor();
+      await chatSheet(page).getByText("Buscando pendências").waitFor();
+      await inChat(page, chatText.stop).waitFor();
+      fake.delta(turnId, "Achei duas opções de piso.\n");
+      fake.delta(turnId, "Segunda linha do texto.");
+      const body = chatSheet(page).locator(".chat-body", { hasText: "Achei duas opções" });
+      await body.waitFor();
+      must(
+        (((await body.textContent()) ?? "").match(/\n/g) ?? []).length >= 1,
+        "the line break of the live text was lost",
+      );
+      await audit(phone, "chat-sheet-working");
+
+      fake.publish({ type: "tool.finished", turnId, toolCallId: "tc-1", ok: true, durationMs: 420 });
+      fake.say("Achei duas opções de piso.\nSegunda linha do texto.", { turnId });
+      endTurn(turnId);
+      await chatSheet(page).getByText(chatText.status.ready, { exact: true }).waitFor();
+      await inChat(page, chatText.send).waitFor();
+      const announced =
+        (await page.locator(".chat-sheet [role=status].sr-only", { hasText: "respondeu" }).textContent()) ??
+        "";
+      must(announced.includes("O assistente respondeu"), `the announcement was: ${announced}`);
+      await audit(phone, "chat-sheet-answered");
+    },
+  );
+
+  await scenario("chat: an approval waits at the top and the button decides it", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    const expiresAt = Date.now() + 600_000;
+    fake.approvals.set("ap-1", "pending");
+    const card = fake.say("", {
+      turnId: nextTurn(),
+      cards: [
+        {
+          kind: "approval",
+          approvalId: "ap-1",
+          summary: "Enviar o orçamento da bancada",
+          destination: "Ana",
+          expiresAt,
+          state: "pending",
+          via: null,
+        },
+      ],
+    });
+    fake.publish({
+      type: "approval.requested",
+      approvalId: "ap-1",
+      summary: "Enviar o orçamento da bancada",
+      destination: "Ana",
+      expiresAt,
+      messageId: card.id,
+    });
+    const tray = chatSheet(page).getByRole("region", { name: chatText.pendingTray });
+    await tray.getByText("Enviar o orçamento da bancada").waitFor();
+    must(
+      (await chatSheet(page).getByRole("button", { name: "Responder" }).count()) === 0,
+      "a card offers Responder",
+    );
+    await audit(phone, "chat-approval-tray");
+    await press(phone, tray.getByRole("button", { name: approvalCopy.approve, exact: true }));
+    await until("the decision to reach the assistant", () => fake.approvals.get("ap-1") === "approved");
+    await chatSheet(page)
+      .getByText(new RegExp(`${approvalCopy.approved}.*${approvalCopy.via("web")}`))
+      .waitFor();
+    await tray.waitFor({ state: "detached" });
+  });
+
+  await scenario("chat: the code of the authenticator, wrong then right, never kept", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    const expiresAt = Date.now() + 600_000;
+    const card = fake.say("", {
+      turnId: nextTurn(),
+      cards: [
+        {
+          kind: "gate",
+          gateId: "gate-1",
+          reason: "loosen_limit",
+          attemptsLeft: 3,
+          expiresAt,
+          state: "pending",
+        },
+      ],
+    });
+    fake.pendingGate = {
+      gateId: "gate-1",
+      reason: "loosen_limit",
+      attemptsLeft: 3,
+      expiresAt,
+      messageId: card.id,
+    };
+    fake.publish({
+      type: "gate.requested",
+      gateId: "gate-1",
+      reason: "loosen_limit",
+      attemptsLeft: 3,
+      expiresAt,
+    });
+    const field = chatSheet(page).getByLabel(gateCopy.label);
+    await field.waitFor();
+    must(
+      (await field.getAttribute("autocomplete")) === "one-time-code",
+      "the field is not a one-time-code field",
+    );
+    must((await field.getAttribute("inputmode")) === "numeric", "the field is not numeric");
+    must(
+      (await field.evaluate((element) => element.closest(".chat-composer") === null)) === true,
+      "the code field is inside the message box",
+    );
+    await audit(phone, "chat-gate-card");
+    await field.fill("111111");
+    await press(phone, chatSheet(page).getByRole("button", { name: gateCopy.submit, exact: true }));
+    await chatSheet(page).getByText(gateCopy.rejected).waitFor();
+    await chatSheet(page).getByText(gateCopy.attempts(2)).waitFor();
+    must((await field.inputValue()) === "", "the wrong code stayed in the field");
+    await field.fill(VALID_GATE_CODE);
+    await press(phone, chatSheet(page).getByRole("button", { name: gateCopy.submit, exact: true }));
+    await chatSheet(page).getByText(gateCopy.closed("accepted")).waitFor();
+    const stored = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+    must(
+      !stored.includes(VALID_GATE_CODE) && !stored.includes("111111"),
+      "a code was found in the browser storage",
+    );
+    must(!(await page.content()).includes(VALID_GATE_CODE), "the code is in the page");
+  });
+
+  await scenario("chat: Parar stops a running turn", phone, async () => {
+    await goHome(phone);
+    await openChat(phone);
+    const before = called("chatCancel");
+    startTurn();
+    await inChat(page, chatText.stop).waitFor();
+    await press(phone, inChat(page, chatText.stop));
+    await until("the cancel to reach the assistant", () => called("chatCancel") > before);
+    await inChat(page, chatText.send).waitFor();
+    await chatSheet(page)
+      .getByText(chatText.notices.turn_cancelled ?? "")
+      .waitFor();
+  });
+
+  await scenario(
+    "chat: pulling the header down closes the sheet and keeps the draft and the talk",
+    phone,
+    async () => {
+      await goHome(phone);
+      await openChat(phone);
+      await chatBox(page).fill("rascunho que precisa ficar");
+      const header = await chatSheet(page).locator(".chat-header").boundingBox();
+      must(header !== null, "no header");
+      const x = (header?.x ?? 0) + (header?.width ?? 0) / 2;
+      const y = (header?.y ?? 0) + (header?.height ?? 0) / 2;
+      await drag(phone, { x: x - 80, y }, { x: x - 80, y: y + 320 });
+      await chatSheet(page).waitFor({ state: "detached" });
+      await chatButton(page).waitFor();
+      must(
+        (await page.evaluate(() => document.activeElement?.hasAttribute("data-chat-fab") ?? false)) === true,
+        "focus did not return to the button",
+      );
+      await press(phone, chatButton(page));
+      await chatSheet(page).waitFor();
+      must((await chatBox(page).inputValue()) === "rascunho que precisa ficar", "the draft was lost");
+      await chatSheet(page).getByText("Preciso de ajuda com o piso da cozinha").waitFor();
+    },
+  );
+
+  await scenario(
+    "chat: the system back button closes the sheet and leaves the screen where it was",
+    phone,
+    async () => {
+      await page.goto(`${world.origin}/#/assunto/${world.ids.cozinha}`);
+      await page.getByRole("textbox", { name: t.composer.labelSubject("Reforma da cozinha") }).waitFor();
+      const url = page.url();
+      await openChat(phone);
+      await page.goBack();
+      await chatSheet(page).waitFor({ state: "detached" });
+      must(page.url() === url, `the address changed: ${page.url()}`);
+      await chatButton(page).waitFor();
+    },
+  );
+
+  await scenario(
+    "chat: scrolled up, news are counted in the button and the button goes to the end",
+    phone,
+    async () => {
+      for (let index = 1; index <= 12; index += 1) {
+        fake.say(`Registro ${index}: uma linha comprida o bastante para ocupar espaço na conversa.`, {
+          turnId: nextTurn(),
+        });
+      }
+      await goHome(phone);
+      await openChat(phone);
+      const list = chatSheet(page).locator(".chat-list");
+      await until("the list to sit at its end", async () =>
+        list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 8),
+      );
+      await list.evaluate(
+        (el) =>
+          new Promise<void>((resolve) => {
+            el.scrollTop = 0;
+            // The scroll event comes with the next frame: only then has the owner "left the end".
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
+      fake.say("Chegou uma nova enquanto você lia.", { turnId: nextTurn() });
+      const more = chatSheet(page).getByRole("button", {
+        name: /Ir para o fim da conversa: 1 mensagem nova/,
+      });
+      await more.waitFor();
+      must(((await more.textContent()) ?? "").includes("1 nova"), "the button does not say 1 nova");
+      await audit(phone, "chat-new-messages");
+      await press(phone, more);
+      await more.waitFor({ state: "detached" });
+      must(
+        await list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 8),
+        "the list did not go to the end",
+      );
+    },
+  );
+
+  await scenario("chat: the button pulses while a turn runs and rests when it ends", phone, async () => {
+    await goHome(phone);
+    await chatButton(page).waitFor();
+    const turnId = startTurn();
+    await page.locator(".chat-fab[data-running=true]").waitFor();
+    const animation = await chatButton(page).evaluate((el) => getComputedStyle(el).animationName);
+    must(animation !== "none", "the button does not pulse while a turn runs");
+    endTurn(turnId);
+    await page.locator(".chat-fab[data-running=true]").waitFor({ state: "detached" });
+  });
+
+  await scenario(
+    "chat: an approval that arrived while the chat was closed shows on the button",
+    phone,
+    async () => {
+      await goHome(phone);
+      await chatButton(page).waitFor();
+      const expiresAt = Date.now() + 600_000;
+      fake.approvals.set("ap-2", "pending");
+      const card = fake.say("", {
+        turnId: nextTurn(),
+        cards: [
+          {
+            kind: "approval",
+            approvalId: "ap-2",
+            summary: "Marcar a visita",
+            destination: null,
+            expiresAt,
+            state: "pending",
+            via: null,
+          },
+        ],
+      });
+      fake.publish({
+        type: "approval.requested",
+        approvalId: "ap-2",
+        summary: "Marcar a visita",
+        destination: null,
+        expiresAt,
+        messageId: card.id,
+      });
+      await chatButton(page).locator(".chat-fab-badge").waitFor();
+      await openChat(phone);
+      await chatSheet(page)
+        .getByRole("region", { name: chatText.pendingTray })
+        .getByText("Marcar a visita")
+        .waitFor();
+      await press(phone, chatSheet(page).getByRole("button", { name: approvalCopy.reject, exact: true }));
+      await until("the rejection", () => fake.approvals.get("ap-2") === "rejected");
+    },
+  );
+
+  // Reduced motion: the button does not pulse.
+  const calm = await newContext(browser, { viewport: PIXEL_7, touch: true, reducedMotion: true });
+  try {
+    const calmPage = await calm.newPage();
+    calmPage.setDefaultTimeout(10_000);
+    await calmPage.goto(world.loginUrl);
+    await calmPage.getByText("Projeto Atlas", { exact: true }).first().waitFor();
+    await chatButton(calmPage).waitFor();
+    const turnId = startTurn();
+    await calmPage.locator(".chat-fab[data-running=true]").waitFor();
+    check(
+      "chat: with reduced motion the running button does not pulse",
+      (await chatButton(calmPage).evaluate((el) => getComputedStyle(el).animationName)) === "none",
+    );
+    endTurn(turnId);
+  } catch (error) {
+    check("chat: reduced motion pass", false, error instanceof Error ? error.message : String(error));
+  } finally {
+    await calm.close();
+  }
+
+  // The same conversation in dark on the phone, and light and dark on a desktop.
+  for (const look of [
+    { tag: "pixel7-dark", viewport: PIXEL_7, touch: true, colorScheme: "dark" as const },
+    { tag: "desktop1280", viewport: DESKTOP, touch: false, colorScheme: "light" as const },
+    { tag: "desktop1280-dark", viewport: DESKTOP, touch: false, colorScheme: "dark" as const },
+  ]) {
+    const context = await newContext(browser, look);
+    try {
+      const lookPage = await context.newPage();
+      lookPage.setDefaultTimeout(10_000);
+      await lookPage.goto(world.loginUrl);
+      await lookPage.getByText("Projeto Atlas", { exact: true }).first().waitFor();
+      const view: View = { page: lookPage, tag: look.tag, touch: look.touch };
+      await audit(view, "chat-button-home");
+      await openChat(view);
+      await audit(view, "chat-open");
+      if (!look.touch) {
+        const side = await chatSheet(lookPage).boundingBox();
+        const workspace = await lookPage.locator(".workspace").boundingBox();
+        check(
+          `chat: ${look.tag} the side panel is 420 px and does not cover the list`,
+          side !== null &&
+            workspace !== null &&
+            Math.abs(side.width - 420) <= 1 &&
+            workspace.x + workspace.width <= side.x + 1,
+          `side ${JSON.stringify(side)} workspace ${JSON.stringify(workspace)}`,
+        );
+        await lookPage.keyboard.press("Escape");
+        await chatSheet(lookPage).waitFor({ state: "detached" });
+        const focusBack = () =>
+          lookPage.evaluate(() => document.activeElement?.hasAttribute("data-chat-fab") ?? false);
+        await until("focus to return to the button", focusBack, 2000).catch(() => undefined);
+        check(`chat: ${look.tag} Esc closes the panel and focus returns to the button`, await focusBack());
+      }
+    } catch (error) {
+      check(
+        `chat: ${look.tag}`,
+        false,
+        error instanceof Error ? error.message.split("\n")[0] : String(error),
+      );
+    } finally {
+      await context.close();
+    }
+  }
+
+  // The channel off: no button at all.
+  await scenario("chat: with the channel off there is no button and nothing breaks", phone, async () => {
+    fake.enabled = false;
+    try {
+      const asked = page.waitForResponse((response) => response.url().includes("/api/chat/state"));
+      await page.reload();
+      await asked;
+      await page.getByText("Projeto Atlas", { exact: true }).first().waitFor();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      must((await chatButton(page).count()) === 0, "the button shows with the channel off");
+      await audit(phone, "chat-off-home");
+    } finally {
+      fake.enabled = true;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Reduced motion
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -824,17 +1303,19 @@ async function main(): Promise<void> {
   const world = await startBrowserWorld();
   const browser = await launchBrowser();
   const contexts: BrowserContext[] = [];
+  let chatWorld: BrowserWorld | null = null;
   try {
     const open = async (
       viewport: { width: number; height: number },
       touch: boolean,
       tag: string,
+      loginUrl = world.loginUrl,
     ): Promise<View> => {
       const context = await newContext(browser, { viewport, touch });
       contexts.push(context);
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
-      await page.goto(world.loginUrl);
+      await page.goto(loginUrl);
       return { page, tag, touch };
     };
 
@@ -877,9 +1358,23 @@ async function main(): Promise<void> {
       await goHome(phone);
       await pendingReferences(phone, world);
     }
+    if (phase("chat")) {
+      // A panel whose assistant has no chat: no button, on any screen.
+      await goHome(phone);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      check(
+        "chat: without a chat channel the button is not there",
+        (await chatButton(phone.page).count()) === 0,
+      );
+      chatWorld = await startBrowserWorld({ chat: true });
+      const chatPhone = await open(PIXEL_7, true, "pixel7", chatWorld.loginUrl);
+      await goHome(chatPhone);
+      await chat(browser, chatWorld, chatPhone);
+    }
   } finally {
     for (const context of contexts) await context.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
+    await chatWorld?.stop();
     await world.stop();
   }
 

@@ -45,6 +45,8 @@ export interface ContextOptions {
   /** Phone: touch, mobile viewport, Android user agent. Desktop: mouse. */
   touch: boolean;
   reducedMotion?: boolean;
+  /** The colour scheme the page sees (default: light). */
+  colorScheme?: "light" | "dark";
 }
 
 export async function newContext(browser: Browser, options: ContextOptions): Promise<BrowserContext> {
@@ -55,6 +57,7 @@ export async function newContext(browser: Browser, options: ContextOptions): Pro
     hasTouch: options.touch,
     ...(options.touch ? { userAgent: ANDROID_USER_AGENT } : {}),
     reducedMotion: options.reducedMotion === true ? "reduce" : "no-preference",
+    colorScheme: options.colorScheme ?? "light",
     locale: "pt-BR",
   });
   // tsx compiles the page-side functions of audit.ts with a `__name` helper that does not exist in the page.

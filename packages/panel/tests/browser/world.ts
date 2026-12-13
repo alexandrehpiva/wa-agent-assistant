@@ -5,7 +5,9 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { realTimers } from "../../src/chat/index.js";
 import { listenLoopback } from "../../src/http/index.js";
+import { FakeChatAssistant } from "../helpers/chat-fake-assistant.js";
 import { createWorld } from "../helpers/organize-world.js";
 import { buildTestServer, OWNER_TOKEN, type TestServer } from "../helpers/server-http.js";
 import { openTestDatabase, type TestDatabase } from "../helpers/server-mongo.js";
@@ -19,6 +21,8 @@ export interface BrowserWorld {
   /** Address that logs the owner in (sets the cookie) and lands on the panel. */
   loginUrl: string;
   server: TestServer;
+  /** The fake assistant of the chat, when the world was started with one. */
+  chat: FakeChatAssistant | null;
   ids: {
     atlas: string;
     reformas: string;
@@ -35,15 +39,26 @@ export interface BrowserWorld {
   stop(): Promise<void>;
 }
 
+export interface BrowserWorldOptions {
+  /** Starts a fake assistant for the chat and connects the panel to it (without it the chat is off). */
+  chat?: boolean;
+}
+
 /** Folders, subjects, messages, a lock, a tombstone, changes by the assistant and one pending suggestion. */
-export async function startBrowserWorld(): Promise<BrowserWorld> {
+export async function startBrowserWorld(options: BrowserWorldOptions = {}): Promise<BrowserWorld> {
   if (!existsSync(join(WEB_ROOT, "index.html"))) {
     throw new Error(
       `The web UI is not built (${WEB_ROOT}). Run: pnpm --filter wa-agent-assistant-panel run build`,
     );
   }
   const database: TestDatabase = await openTestDatabase();
-  const server = await buildTestServer(database, { webRoot: WEB_ROOT });
+  const chat = options.chat === true ? await FakeChatAssistant.start({ pingMs: 5_000 }) : null;
+  const server = await buildTestServer(database, {
+    webRoot: WEB_ROOT,
+    ...(chat === null
+      ? {}
+      : { chatSocketPath: chat.socketPath, realHeartbeat: true, relayOptions: { timers: realTimers } }),
+  });
   const world = createWorld(server);
   const start = Date.now() - 2 * DAY_MS;
   server.setNow(start);
@@ -180,6 +195,7 @@ export async function startBrowserWorld(): Promise<BrowserWorld> {
     origin: server.origin,
     loginUrl: `${server.origin}/auth?token=${OWNER_TOKEN}`,
     server,
+    chat,
     ids: {
       atlas,
       reformas,
@@ -194,6 +210,7 @@ export async function startBrowserWorld(): Promise<BrowserWorld> {
     },
     stop: async () => {
       await server.app.close();
+      await chat?.close();
       await database.drop();
     },
   };

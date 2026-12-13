@@ -1,0 +1,171 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import type { ChatMessage, ChatSseData, ChatStateOutput } from "@wa-agent/contracts";
+import type { ReactNode } from "react";
+import { vi } from "vitest";
+import {
+  createFakeFetch,
+  FakeEventSource,
+  type FakeFetch,
+  json,
+  type RouteHandler,
+} from "../../test/fakes.js";
+import { renderApp } from "../../test/render-app.js";
+import { baseRoutes } from "../../test/routes.js";
+import { chatState, event, message, page } from "./chat-fixtures.js";
+
+/**
+ * A fake assistant behind the panel's chat routes, and the helpers that drive the screen against it. The routes answer
+ * like the real ones (the contract's shapes and error codes); the tests read what the browser sent from `sent`, `cancels`
+ * and so on, and push events to the page the way the panel's stream would.
+ */
+export interface FakeChat {
+  routes: Record<string, RouteHandler>;
+  state: ChatStateOutput;
+  messages: ChatMessage[];
+  sent: Array<Record<string, unknown>>;
+  decisions: Array<{ id: string; decision: unknown }>;
+  codes: string[];
+  cancels: number;
+  newConversations: number;
+  /** What `POST /api/chat/messages` answers; by default it stores the message as the assistant would. */
+  failSend: boolean;
+  decideAnswer: { status: number; code?: string; state?: string };
+  gateAnswer: {
+    status: number;
+    code?: string;
+    result?: "accepted" | "rejected";
+    attemptsLeft?: number;
+    details?: unknown;
+  };
+  /** `GET /api/chat/state` answers this error instead of the state (the channel is off, the assistant is down). */
+  stateError: { status: number; code: string } | null;
+  commands: Array<{ name: string; description: string }>;
+}
+
+export function createFakeChat(
+  initial: { state?: Partial<ChatStateOutput>; messages?: ChatMessage[] } = {},
+): FakeChat {
+  const chat: FakeChat = {
+    routes: baseRoutes(),
+    state: chatState(initial.state),
+    messages: initial.messages ?? [],
+    sent: [],
+    decisions: [],
+    codes: [],
+    cancels: 0,
+    newConversations: 0,
+    failSend: false,
+    decideAnswer: { status: 200, state: "approved" },
+    gateAnswer: { status: 200, result: "accepted", attemptsLeft: 3 },
+    stateError: null,
+    commands: [
+      { name: "new", description: "Começar uma conversa nova" },
+      { name: "cancel", description: "Parar o que está rodando" },
+    ],
+  };
+  const fail = (status: number, code: string, details: Record<string, unknown> = {}) =>
+    json({ error: { code, message: code, details } }, status);
+  chat.routes["GET /api/chat/state"] = () =>
+    chat.stateError ? fail(chat.stateError.status, chat.stateError.code) : json(chat.state);
+  chat.routes["GET /api/chat/messages"] = () => json(page(chat.messages));
+  chat.routes["GET /api/chat/commands"] = () => json({ commands: chat.commands });
+  chat.routes["POST /api/chat/messages"] = ({ body }) => {
+    chat.sent.push(body as Record<string, unknown>);
+    if (chat.failSend) return fail(503, "daemon_unavailable");
+    const input = body as { clientId: string; text: string; subjectId?: string };
+    const stored = message({
+      id: `m${chat.messages.length + 1}`,
+      seq: chat.messages.length + 1,
+      role: "owner",
+      text: input.text,
+      clientId: input.clientId,
+      subjectId: input.subjectId ?? null,
+    });
+    chat.messages.push(stored);
+    return json({ message: stored }, 202);
+  };
+  chat.routes["POST /api/chat/cancel"] = () => {
+    chat.cancels += 1;
+    return json({ cancelled: true });
+  };
+  chat.routes["POST /api/chat/new"] = () => {
+    chat.newConversations += 1;
+    return json({ rotatedAt: 1 });
+  };
+  chat.routes["POST /api/chat/approvals/:id/decision"] = ({ params, body }) => {
+    chat.decisions.push({ id: params.id ?? "", decision: (body as { decision: unknown }).decision });
+    if (chat.decideAnswer.status !== 200)
+      return fail(chat.decideAnswer.status, chat.decideAnswer.code ?? "internal");
+    return json({ state: chat.decideAnswer.state ?? "approved" });
+  };
+  chat.routes["POST /api/chat/gates/:id/code"] = ({ body }) => {
+    chat.codes.push((body as { code: string }).code);
+    const answer = chat.gateAnswer;
+    if (answer.status !== 200) {
+      return fail(
+        answer.status,
+        answer.code ?? "internal",
+        (answer.details as Record<string, unknown>) ?? {},
+      );
+    }
+    return json({ result: answer.result ?? "accepted", attemptsLeft: answer.attemptsLeft ?? 3 });
+  };
+  return chat;
+}
+
+export interface Page {
+  fake: FakeFetch;
+  chat: FakeChat;
+  user: ReturnType<typeof renderApp>["user"];
+  /** Opens the live stream (the panel then reads the chat) and waits for the floating button. */
+  openStream(): Promise<void>;
+  /** Pushes an event to the page as the panel's stream would. */
+  push(data: ChatSseData | Record<string, unknown>, id?: number): void;
+}
+
+/** Renders the panel against a fake chat. The stream is not open until `openStream` (the chat waits for it). */
+export function renderChat(chat: FakeChat, hash = "", beside?: ReactNode): Page {
+  const fake = createFakeFetch(chat.routes);
+  const { user } = renderApp(fake, hash, beside);
+  return {
+    fake,
+    chat,
+    user,
+    async openStream() {
+      act(() => FakeEventSource.last().open());
+      await screen.findByRole("button", { name: /Abrir o chat com o assistente/ });
+    },
+    push(data, id) {
+      const stored = (data as { id?: number }).id;
+      act(() =>
+        FakeEventSource.last().emitChat(data, id ?? (typeof stored === "number" ? stored : undefined)),
+      );
+    },
+  };
+}
+
+/** Opens the sheet from the floating button and waits for the conversation. */
+export async function openSheet(page: Page): Promise<void> {
+  await page.user.click(await screen.findByRole("button", { name: /Abrir o chat com o assistente/ }));
+  await screen.findByText("Pronto");
+}
+
+/** Makes the screen a phone (the chat is then a sheet and the system back button closes it). */
+export function pretendPhone(): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("max-width: 860px"),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+    onchange: null,
+  })) as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = original;
+  };
+}
+
+export { act, event, message, screen, vi, waitFor };

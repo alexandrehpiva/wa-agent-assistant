@@ -22,6 +22,7 @@ export type EventSourceFactory = (url: string) => EventSourceLike;
 
 const STREAM_URL = "/api/stream";
 const CHANGE_EVENT = "change";
+const CHAT_EVENT = "chat";
 const EVENT_SOURCE_CLOSED = 2;
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 15_000;
@@ -73,9 +74,13 @@ export function useLiveUpdates(
   createEventSource: EventSourceFactory,
   /** Called with every well-formed notice, after the affected queries were asked to refresh. */
   onChange?: (change: Change) => void,
+  /** Called with the raw data of every `chat` event, in order. */
+  onChat?: (raw: string) => void,
 ): LiveStatus {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onChatRef = useRef(onChat);
+  onChatRef.current = onChat;
   const [status, setStatus] = useState<LiveStatus>("connecting");
 
   useEffect(() => {
@@ -84,9 +89,13 @@ export function useLiveUpdates(
     let attempts = 0;
     let wasInterrupted = false;
     let disposed = false;
+    // The id of the last `chat` event read: a connection opened by hand (not by the browser's own retry) resumes from it.
+    let lastChatId: string | null = null;
 
     const connect = () => {
-      const current = createEventSource(STREAM_URL);
+      const current = createEventSource(
+        lastChatId === null ? STREAM_URL : `${STREAM_URL}?lastEventId=${encodeURIComponent(lastChatId)}`,
+      );
       source = current;
       current.addEventListener("open", () => {
         attempts = 0;
@@ -101,7 +110,14 @@ export function useLiveUpdates(
         cache.invalidate(matcherFor(change));
         if (change) onChangeRef.current?.(change);
       });
+      current.addEventListener(CHAT_EVENT, (event) => {
+        const frame = event as MessageEvent;
+        // A frame without an id (the panel's own connection notice) never moves the resume point.
+        if (typeof frame.lastEventId === "string" && frame.lastEventId !== "") lastChatId = frame.lastEventId;
+        if (typeof frame.data === "string") onChatRef.current?.(frame.data);
+      });
       current.addEventListener("error", () => {
+        if (current !== source) return;
         if (disposed) return;
         wasInterrupted = true;
         setStatus("reconnecting");
@@ -113,9 +129,27 @@ export function useLiveUpdates(
       });
     };
 
+    // A phone suspends the tab and may leave a connection that looks open and is dead: on return, open a new one that
+    // resumes from the last event read, and refresh what the `change` notices could have skipped meanwhile.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || disposed || source === null) return;
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      const previous = source;
+      source = null;
+      previous.close();
+      wasInterrupted = true;
+      attempts = 0;
+      connect();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     connect();
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisible);
       if (retryTimer !== null) clearTimeout(retryTimer);
       source?.close();
     };
