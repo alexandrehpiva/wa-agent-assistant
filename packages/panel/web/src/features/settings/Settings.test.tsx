@@ -440,22 +440,59 @@ describe("AC-O-68 the read only section", () => {
     const heading = await screen.findByRole("heading", { name: "Só leitura" });
     const section = heading.closest("section") as HTMLElement;
     for (const label of [
-      "Política de envio",
-      "Portão do autenticador",
+      "Quem pode enviar mensagens por você",
+      "Confirmação por código do autenticador",
       "Acesso ao terminal",
-      "Contas e fila de execução",
+      "Contas usadas",
       "Modo de permissão",
-      "Níveis de ferramentas",
-      "Canal web",
+      "Ajustes de confirmação por ferramenta",
+      "Canal pelo painel",
     ]) {
       expect(within(section).getByText(label)).toBeInTheDocument();
     }
-    expect(within(section).getByText("Ligado")).toBeInTheDocument();
-    expect(within(section).getByText("Desligado")).toBeInTheDocument();
+    expect(within(section).getByText("Só depois da sua confirmação")).toBeInTheDocument();
+    expect(within(section).getByText("2 contatos")).toBeInTheDocument();
+    expect(within(section).getByText("3 ajustes")).toBeInTheDocument();
+    expect(within(section).getByText("Ativo")).toBeInTheDocument();
+    expect(within(section).getAllByText("Desligado").length).toBeGreaterThan(0);
     expect(within(section).queryAllByRole("textbox")).toEqual([]);
     expect(within(section).queryAllByRole("checkbox")).toEqual([]);
     expect(within(section).queryAllByRole("button")).toEqual([]);
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+  });
+
+  it("Given internal keys and unknown values, When the section opens, Then none is printed and only product words show", async () => {
+    const routes = settingsRoutes(
+      settingsResponse({
+        readOnly: [
+          {
+            id: "send_policy",
+            value: "some_new_mode",
+            details: { dryRun: true, internalSwitch: "enabled", recipients: "someone@example.com" },
+          },
+          { id: "permission_mode", value: "bypassEverything" },
+          { id: "shell_access", value: "yes" },
+        ],
+      }),
+    );
+    renderApp(settingsFetch(routes), "#/configuracoes/read-only");
+
+    const heading = await screen.findByRole("heading", { name: "Só leitura" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(within(section).getByText("Quem pode enviar mensagens por você")).toBeInTheDocument();
+    expect(within(section).getByText("Modo de teste (nada é enviado de verdade)")).toBeInTheDocument();
+    for (const raw of [
+      "some_new_mode",
+      "internalSwitch",
+      "enabled",
+      "someone@example.com",
+      "bypassEverything",
+      "dryRun",
+      "send_policy",
+      "permission_mode",
+    ]) {
+      expect(section.textContent ?? "").not.toContain(raw);
+    }
   });
 
   it("Given an assistant that sent nothing for the section, Then it says so", async () => {

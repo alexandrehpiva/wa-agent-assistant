@@ -1030,3 +1030,25 @@ fieldset.segmented {
 .duty-figures dd [data-tone="warn"] {
   color: var(--attention);
 }
+
+/* Touch (a phone): every control of every screen is at least 44 px; the screen specific lists are in organization.css */
+@media (pointer: coarse) {
+  .btn,
+  .input,
+  .move-select,
+  .back-link,
+  .settings-section-link,
+  .segmented button {
+    min-height: 44px;
+  }
+
+  .switch,
+  .check {
+    min-height: 44px;
+  }
+
+  .gear-link {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -1,4 +1,13 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+/** The nearest ancestor that scrolls (the sidebar, the work area), or null when the page itself does. */
+function scrollParent(element: HTMLElement | null): HTMLElement | null {
+  for (let node = element?.parentElement ?? null; node; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll") return node;
+  }
+  return null;
+}
 
 export interface MenuItem {
   id: string;
@@ -19,9 +28,28 @@ interface Props {
  */
 export function ActionMenu({ label, items }: Props) {
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+
+  // At the end of a scrolling list the menu would be cut off or need a scroll: it opens upward when it does not fit.
+  useLayoutEffect(() => {
+    if (!open) {
+      setOpenUp(false);
+      return;
+    }
+    const menu = root.current?.querySelector<HTMLElement>('[role="menu"]');
+    const trigger = button.current;
+    if (!menu || !trigger) return;
+    const boundary = scrollParent(root.current)?.getBoundingClientRect();
+    const limitBottom = Math.min(boundary?.bottom ?? Number.POSITIVE_INFINITY, window.innerHeight);
+    const limitTop = Math.max(boundary?.top ?? 0, 0);
+    const height = menu.getBoundingClientRect().height;
+    const below = limitBottom - trigger.getBoundingClientRect().bottom;
+    const above = trigger.getBoundingClientRect().top - limitTop;
+    setOpenUp(height > below && above > below);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -83,7 +111,14 @@ export function ActionMenu({ label, items }: Props) {
         <span aria-hidden="true">⋯</span>
       </button>
       {open ? (
-        <div id={menuId} className="menu" role="menu" aria-label={label} onKeyDown={onMenuKeyDown}>
+        <div
+          id={menuId}
+          className="menu"
+          data-placement={openUp ? "up" : "down"}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKeyDown}
+        >
           {items.map((item) => (
             <button
               key={item.id}
