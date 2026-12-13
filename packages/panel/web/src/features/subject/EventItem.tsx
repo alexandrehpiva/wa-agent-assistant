@@ -20,6 +20,7 @@ export function EventItem({ event, moveTargets, onMove, onOpenView }: Props) {
   const [showMessage, setShowMessage] = useState(false);
   const messageId = useId();
   const canShowMessage = event.source.type === "whatsapp";
+  const linked = event.pending?.linkedOutgoingIds?.length ?? 0;
   const targets = moveTargets.filter((subject) => subject.id !== event.subjectId);
 
   return (
@@ -36,6 +37,7 @@ export function EventItem({ event, moveTargets, onMove, onOpenView }: Props) {
               {event.pending.status === "open" ? t.timeline.pendingOpen : t.timeline.pendingDone}
             </span>
           ) : null}
+          {linked > 0 ? <span className="badge pending-linked">{t.pending.linked(linked)}</span> : null}
         </header>
         <p className="event-summary">{event.summary}</p>
         <SessionChips sessions={event.sessions} />

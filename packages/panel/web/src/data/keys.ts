@@ -3,6 +3,9 @@ import type { EventFilter } from "../api/client.js";
 /** Scope of an events query: a subject id, or `none` for events outside any subject. */
 export const NO_SUBJECT_SCOPE = "none";
 
+/** Scope of an events query across every subject (no subject filter); it is never a subject id. */
+export const ALL_SUBJECTS_SCOPE = "all-subjects";
+
 export const queryKeys = {
   health: "health",
   duty: (weeks: number) => `duty:${weeks}`,

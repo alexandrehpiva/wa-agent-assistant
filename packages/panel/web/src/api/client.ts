@@ -30,8 +30,8 @@ import type {
 export type EventFilter = "all" | "pending_open" | "pending_done";
 
 export interface ListEventsParams {
-  /** A subject id, or `none` for events not placed in any subject. */
-  subjectId: string;
+  /** A subject id, or `none` for events not placed in any subject; left out, events of every subject. */
+  subjectId?: string;
   filter?: EventFilter;
   limit?: number;
   before?: number;
@@ -85,6 +85,8 @@ export type ProposalListState = ProposalState;
 export interface AskInput {
   text: string;
   subjectId: string | null;
+  /** Pending items the message references, by event id (up to five). The server reads their titles. */
+  pendingRefs?: ReadonlyArray<{ eventId: string }>;
 }
 
 export interface ApiClient {

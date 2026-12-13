@@ -27,6 +27,7 @@ function PendingRow({ event, onAction }: { event: PanelEvent; onAction: (event: 
   const pending = event.pending;
   if (!pending) return null;
   const isOpen = pending.status === "open";
+  const linked = pending.linkedOutgoingIds?.length ?? 0;
   return (
     <li className="pending-row" data-status={pending.status}>
       <div className="pending-text">
@@ -37,6 +38,7 @@ function PendingRow({ event, onAction }: { event: PanelEvent; onAction: (event: 
           ) : (
             <TimeStamp at={pending.doneAt} prefix={(relative) => doneLabel(relative, pending.doneBy)} />
           )}
+          {linked > 0 ? <span className="pending-linked">{` · ${t.pending.linked(linked)}`}</span> : null}
         </p>
       </div>
       <button
