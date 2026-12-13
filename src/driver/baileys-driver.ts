@@ -1100,7 +1100,12 @@ export class BaileysDriver implements WaDriver {
     const sent = await this.call("sendText", (sock) =>
       sock.sendMessage(
         jid,
-        { text, ...(opts?.mentions?.length ? { mentions: opts.mentions } : {}) },
+        {
+          text,
+          ...(opts?.mentions?.length ? { mentions: opts.mentions } : {}),
+          // `null` (not absent) tells the engine not to build a preview, so it never opens the link.
+          ...(opts?.noLinkPreview ? { linkPreview: null } : {}),
+        },
         { quoted: this.quotedFor(jid, opts?.quotedId), ...sendIdOption(opts) },
       ),
     );
