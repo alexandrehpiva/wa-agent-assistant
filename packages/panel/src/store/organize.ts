@@ -5,11 +5,13 @@ import { newId } from "./documents.js";
 import { createChangeStore } from "./organize-changes.js";
 import { createEventStore } from "./organize-events.js";
 import { createGroupStore } from "./organize-groups.js";
+import { AGENT_STEPS_GUARD, createGuardStore } from "./organize-guards.js";
 import { createSubjectStore } from "./organize-subjects.js";
 
 function dataOf(collections: Collections, session: Parameters<typeof createGroupStore>[1]): OrganizeData {
   return {
     newId,
+    guards: createGuardStore(collections, session),
     groups: createGroupStore(collections, session),
     subjects: createSubjectStore(collections, session),
     events: createEventStore(collections, session),
@@ -33,16 +35,31 @@ class PreviewAbort<T> extends Error {
 export function createOrganizeStore(client: MongoClient, db: Db): OrganizeStore {
   const collections = collectionsOf(db);
 
+  // The guard document must exist before concurrent transactions write it: two upserts that both create it would
+  // collide on the unique `_id`. Created once, outside any transaction; a failure is retried by the next call.
+  let guardsReady: Promise<unknown> | null = null;
+  const ensureGuards = (): Promise<unknown> => {
+    guardsReady ??= collections.guards
+      .updateOne({ _id: AGENT_STEPS_GUARD }, { $setOnInsert: { count: 0 } }, { upsert: true })
+      .catch((error: unknown) => {
+        guardsReady = null;
+        throw error;
+      });
+    return guardsReady;
+  };
+
   return {
     read: dataOf(collections, undefined),
 
-    transaction<T>(work: (data: OrganizeData) => Promise<T>): Promise<T> {
+    async transaction<T>(work: (data: OrganizeData) => Promise<T>): Promise<T> {
+      await ensureGuards();
       return client.withSession((session) =>
         session.withTransaction(() => work(dataOf(collections, session))),
       );
     },
 
     async preview<T>(work: (data: OrganizeData) => Promise<T>): Promise<T> {
+      await ensureGuards();
       try {
         await client.withSession((session) =>
           session.withTransaction(async () => {

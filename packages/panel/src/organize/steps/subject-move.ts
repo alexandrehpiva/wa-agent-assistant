@@ -22,10 +22,15 @@ export const subjectMove: StepHandler<StepInput<"subject_move">> = async (
     const destination = await requireGroup(data, target);
     assertActiveGroup(destination);
     assertUnlocked(context.actor, ChangeTargetKind.Group, destination);
+    // The decision rests on a folder this step does not write: a concurrent archive or lock must conflict (S-12, S-13).
+    await data.guards.touchGroup(destination.id);
   }
   if (subject.groupId !== null) {
     const origin = await data.groups.get(subject.groupId);
-    if (origin !== null) assertUnlocked(context.actor, ChangeTargetKind.Group, origin);
+    if (origin !== null) {
+      assertUnlocked(context.actor, ChangeTargetKind.Group, origin);
+      await data.guards.touchGroup(origin.id);
+    }
   }
   return writeSubject(context, {
     op: ChangeOp.SubjectMove,

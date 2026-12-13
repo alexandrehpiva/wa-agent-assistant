@@ -12,10 +12,14 @@ export const pendingRename: StepHandler<StepInput<"pending_rename">> = async (co
   if (event.pending === null) throw new ActionError("invalid_input", `event ${event.id} has no pending item`);
   if (event.subjectId !== null) {
     const subject = await data.subjects.get(event.subjectId);
-    if (subject !== null) assertUnlocked(context.actor, ChangeTargetKind.Subject, subject);
+    if (subject !== null) {
+      assertUnlocked(context.actor, ChangeTargetKind.Subject, subject);
+      // The decision rests on the lock of a subject this step does not write: a concurrent lock must conflict (S-06).
+      await data.guards.touchSubject(subject.id);
+    }
   }
   if (event.pending.title === input.title) throw noChange(ChangeTargetKind.Event, event.id);
-  await data.events.setPendingTitle(event.id, input.title);
+  await data.events.setPendingTitle(event.id, input.title, context.actor);
   const subjectIds = event.subjectId === null ? [] : [event.subjectId];
   await context.record({
     op: ChangeOp.PendingRename,

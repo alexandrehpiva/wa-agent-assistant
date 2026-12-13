@@ -62,10 +62,10 @@ export function createEventStore(collections: Collections, session: ClientSessio
       );
     },
 
-    async setPendingTitle(id, title) {
+    async setPendingTitle(id, title, by) {
       const result = await events.updateOne(
         { _id: id, pending: { $ne: null } },
-        { $set: { "pending.title": title } },
+        { $set: { "pending.title": title, "pending.titleBy": by } },
         options,
       );
       if (result.matchedCount === 0) throw new NotFoundError("pending item of event", id);

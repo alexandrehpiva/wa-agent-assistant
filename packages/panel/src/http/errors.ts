@@ -14,9 +14,17 @@ export function sendError(
   return reply.status(PANEL_ERROR_STATUS[code]).send(body);
 }
 
-/** Never echoes values the caller sent: only the path and the rule that failed. */
+/** The message of an issue that would repeat a name the caller sent (zod lists the unknown keys by name). */
+const UNKNOWN_FIELD_MESSAGE = "unknown field";
+
+/** Never echoes what the caller sent, names included: only the path of our own fields and the rule that failed. */
 function describeZod(error: ZodError): string {
-  return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ");
+  return error.issues
+    .map((issue) => {
+      const message = issue.code === "unrecognized_keys" ? UNKNOWN_FIELD_MESSAGE : issue.message;
+      return `${issue.path.join(".") || "input"}: ${message}`;
+    })
+    .join("; ");
 }
 
 export function registerErrorHandling(app: FastifyInstance): void {

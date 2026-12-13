@@ -33,6 +33,8 @@ export interface SubjectListQuery {
 /** What a step may set on a subject. The store sets `updatedAt` and adds 1 to `version`. */
 export interface SubjectPatch {
   title?: string;
+  /** Who wrote the title; set together with `title`. */
+  titleBy?: OrganizeActor;
   status?: string;
   state?: SubjectState;
   groupId?: string | null;
@@ -44,6 +46,8 @@ export interface SubjectPatch {
 
 export interface GroupPatch {
   title?: string;
+  /** Who wrote the title; set together with `title`. */
+  titleBy?: OrganizeActor;
   description?: string | null;
   color?: Group["color"];
   order?: number;
@@ -122,7 +126,8 @@ export interface EventStore {
   list(query: EventQuery): Promise<PanelEvent[]>;
   /** Sets `subjectId` and `movedFrom` of each event. */
   move(moves: readonly EventMove[]): Promise<void>;
-  setPendingTitle(id: string, title: string): Promise<void>;
+  /** Sets the title of the pending item and `titleBy`, the actor that wrote it. */
+  setPendingTitle(id: string, title: string, by: OrganizeActor): Promise<void>;
   /** Marks the pending item done (by and at recorded) or open again (both cleared). */
   setPendingStatus(id: string, status: PendingStatus, by: Actor, at: number): Promise<PanelEvent>;
   insert(event: NewEvent, at: number): Promise<PanelEvent>;
@@ -143,9 +148,29 @@ export interface ChangeStore {
   markUndone(id: string, by: string): Promise<void>;
 }
 
+/**
+ * Serialization points inside a transaction. MongoDB isolates transactions by snapshot, so two transactions that write
+ * DIFFERENT documents never conflict, even when each one decided from a document the other changed (write skew). A
+ * step that decides from a document it does not otherwise write calls `touchSubject` / `touchGroup` on it; the
+ * transaction that touched it then conflicts with any other writer of that document, and the database retries the
+ * loser, which reads the new state. A touch changes nothing the owner can see: no `version`, no `updatedAt`.
+ */
+export interface GuardStore {
+  /**
+   * Makes the transactions that count the hourly limit (S-09) run one at a time: each writes the same guard document,
+   * so a second one conflicts, is retried and counts again after the first committed.
+   */
+  serializeAgentSteps(): Promise<void>;
+  /** The step read this subject (lock, state, tombstones) to decide; it conflicts with every other writer of it. */
+  touchSubject(id: string): Promise<void>;
+  /** The step read this folder (lock, active) to decide; it conflicts with every other writer of it. */
+  touchGroup(id: string): Promise<void>;
+}
+
 export interface OrganizeData {
   /** A new id for a folder, subject or change; ids sort by creation time. */
   newId(): string;
+  guards: GuardStore;
   groups: GroupStore;
   subjects: SubjectStore;
   events: EventStore;

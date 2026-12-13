@@ -103,7 +103,14 @@ export async function agentPostEvent(
         pending:
           body.pendingTitle === undefined
             ? null
-            : { title: body.pendingTitle, status: "open", openedAt: at, doneAt: null, doneBy: null },
+            : {
+                title: body.pendingTitle,
+                titleBy: actor,
+                status: "open",
+                openedAt: at,
+                doneAt: null,
+                doneBy: null,
+              },
         source: { type: "agent" },
         viewId: null,
         createdBy: "agent",

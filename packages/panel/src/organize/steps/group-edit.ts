@@ -14,7 +14,10 @@ export const groupEdit: StepHandler<StepInput<"group_edit">> = async (context, i
   const current = group[input.field];
   if (current === input.value) throw noChange(ChangeTargetKind.Group, group.id);
   // `field` and `value` are tied by the input schema (title: string, order: integer, ...), so the patch is well typed.
-  await data.groups.update(group.id, { [input.field]: input.value } as GroupPatch, context.now());
+  const patch = { [input.field]: input.value } as GroupPatch;
+  // A title is text somebody wrote: say who (the readers treat text written by anyone but the owner as unverified).
+  if (input.field === "title") patch.titleBy = context.actor;
+  await data.groups.update(group.id, patch, context.now());
   await context.record({
     op: ChangeOp.GroupEdit,
     target: { kind: ChangeTargetKind.Group, id: group.id },

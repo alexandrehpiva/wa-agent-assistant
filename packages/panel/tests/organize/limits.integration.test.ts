@@ -153,7 +153,7 @@ describe("hourly limit (S-09, AC-O-18 without batches)", () => {
     expect(failure.code).toBe("rate_limited");
   });
 
-  it("Given no limits supplied, When actions are built, Then the registry default (60) applies", async () => {
+  it("Given no limits supplied, When the assistant applies steps, Then exactly the registry default (60) pass and the 61st is rate_limited", async () => {
     const defaults = createActions({
       repos: stack.repos,
       organize: stack.organize,
@@ -164,12 +164,24 @@ describe("hourly limit (S-09, AC-O-18 without batches)", () => {
     });
     const subject = await world.subject("Reforma");
 
-    const response = await defaults.organizeStep(
-      "subject_rename",
-      { subjectId: subject.id, title: "F1", reason: "ok" },
-      "assistant",
+    for (let step = 1; step <= 60; step += 1) {
+      const response = await defaults.organizeStep(
+        "subject_rename",
+        { subjectId: subject.id, title: `F${step}`, reason: "ok" },
+        "assistant",
+      );
+      expect(response.target.version).toBe(step + 1);
+    }
+    const failure = await failureOf(
+      defaults.organizeStep(
+        "subject_rename",
+        { subjectId: subject.id, title: "F61", reason: "ok" },
+        "assistant",
+      ),
     );
 
-    expect(response.target.version).toBe(2);
+    expect(failure.code).toBe("rate_limited");
+    expect(failure.details).toMatchObject({ limit: 60, windowSec: 3600 });
+    expect((await stack.actions.getSubject(subject.id)).title).toBe("F60");
   });
 });
