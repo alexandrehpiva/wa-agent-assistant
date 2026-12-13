@@ -4,7 +4,6 @@
  * message and hand it to the pipeline, read the history, report the state, forward a decision. The words the owner reads
  * (the notice of a refused request) come from the catalog; nothing here reads the words of a message.
  */
-import { randomUUID } from "node:crypto";
 import {
   CHAT_LIMITS,
   CHAT_STREAM,
