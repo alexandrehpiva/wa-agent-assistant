@@ -553,12 +553,6 @@
   font-size: var(--text-sm);
 }
 
-/* The neighbours are dimmed with softer colors, not with opacity: that would drop the text under the contrast floor. */
-.message-line[data-focus="false"] .message-text {
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-}
-
 .message-line[data-focus="true"] {
   padding: 8px 10px;
   border-left: 4px solid var(--accent);
@@ -603,6 +597,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-base);
+}
+
+/* The neighbours are dimmed with softer colors, not with opacity: that would drop the text under the contrast floor. */
+.message-line[data-focus="false"] .message-text {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
 }
 
 .message-text-empty {
