@@ -83,7 +83,12 @@ export function organizationServer({ subjects, groups = [] }: Init) {
         totals: { subjects: [], groups: [] },
       });
     },
-    "GET /api/changes": () => json({ changes: state.changes }),
+    "GET /api/changes": ({ url }) => {
+      const changeId = url.searchParams.get("changeId");
+      return json({
+        changes: changeId ? state.changes.filter((change) => change.id === changeId) : state.changes,
+      });
+    },
     "GET /api/changes/:id/undo-preview": ({ params }) =>
       json(state.undoPreviews[`change:${params.id}`] ?? { ok: true, blockedBy: [] }),
     "POST /api/organize/undo": ({ body }) => {

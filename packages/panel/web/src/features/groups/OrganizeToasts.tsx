@@ -12,8 +12,6 @@ import { useOrganize } from "./use-organize.js";
 
 type OrganizeNotice = Extract<Change, { type: "organize" }>;
 
-/** A notice that names a lone change finds it among the newest ones: the route has no filter by change id. */
-const RECENT_CHANGES = 20;
 const BATCH_CHANGES = 200;
 
 /** Resolving or reopening a pending item happens all day long; it is not a reorganization worth a notice. */
@@ -23,8 +21,8 @@ async function changesOfNotice(api: ApiClient, notice: OrganizeNotice): Promise<
   if (notice.batchId) {
     return api.listChanges({ batchId: notice.batchId, includeUndone: true, limit: BATCH_CHANGES });
   }
-  const recent = await api.listChanges({ includeUndone: true, limit: RECENT_CHANGES });
-  return recent.filter((change) => change.id === notice.changeId);
+  if (!notice.changeId) return [];
+  return api.listChanges({ changeId: notice.changeId, includeUndone: true, limit: 1 });
 }
 
 /**
