@@ -1,4 +1,116 @@
 {
+  "accountUsageEntrySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "label": {
+        "type": "string"
+      },
+      "fiveHourPercent": {
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "weeklyPercent": {
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "blocked": {
+        "type": "boolean"
+      },
+      "measuredAt": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["label", "fiveHourPercent", "weeklyPercent", "blocked", "measuredAt"]
+  },
+  "accountUsageInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "accountUsageOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "accounts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "fiveHourPercent": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "weeklyPercent": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "blocked": {
+              "type": "boolean"
+            },
+            "measuredAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["label", "fiveHourPercent", "weeklyPercent", "blocked", "measuredAt"]
+        }
+      }
+    },
+    "required": ["available", "accounts"]
+  },
   "actorSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "string",
@@ -79,6 +191,79 @@
     "required": ["summary"],
     "additionalProperties": false
   },
+  "agentTurnStatSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "turnId": {
+        "type": "string"
+      },
+      "at": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "channel": {
+        "type": "string"
+      },
+      "panelWriteCalls": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["turnId", "at", "channel", "panelWriteCalls"]
+  },
+  "agentTurnStatsInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "since": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "until": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["since", "until"],
+    "additionalProperties": false
+  },
+  "agentTurnStatsOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "turns": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "turnId": {
+              "type": "string"
+            },
+            "at": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "channel": {
+              "type": "string"
+            },
+            "panelWriteCalls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["turnId", "at", "channel", "panelWriteCalls"]
+        }
+      }
+    },
+    "required": ["turns"]
+  },
   "apiErrorSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -136,6 +321,301 @@
     },
     "required": ["text"],
     "additionalProperties": false
+  },
+  "assistantConfigCancelInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": ["confirmationId"],
+    "additionalProperties": false
+  },
+  "assistantConfigCancelOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "cancelled": {
+        "type": "boolean"
+      }
+    },
+    "required": ["cancelled"]
+  },
+  "assistantConfigConfirmInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "code": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": ["confirmationId", "code"],
+    "additionalProperties": false
+  },
+  "assistantConfigConfirmOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "applied": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "assistant.limits.runsPerHour",
+            "assistant.limits.dailyBudgetUsd",
+            "assistant.runner.maxBudgetUsdPerRun",
+            "assistant.limits.repliesPerMinute",
+            "assistant.limits.circuitBreakerFailures",
+            "assistant.runner.maxTurns",
+            "assistant.runner.wallClockSec",
+            "assistant.runner.idleSec",
+            "assistant.approvals.ttlSec",
+            "assistant.session.rotateAfterTurns",
+            "assistant.session.rotateAfterIdleHours",
+            "assistant.alerts.planUsagePercent",
+            "assistant.alerts.dailyTurns"
+          ]
+        }
+      }
+    },
+    "required": ["applied"]
+  },
+  "assistantConfigGetInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "assistantConfigGetOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "values": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["number", "null"]
+            },
+            "default": {
+              "type": ["number", "null"]
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "offAllowed": {
+              "type": "boolean"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "count",
+                "turns",
+                "steps",
+                "seconds",
+                "hours",
+                "usd",
+                "percent",
+                "per-hour",
+                "per-minute"
+              ]
+            },
+            "applies": {
+              "type": "string",
+              "enum": ["at-once", "next-reply", "next-card", "next-rotation"]
+            },
+            "rule": {
+              "type": "string",
+              "enum": ["raising-asks-code", "off-or-raise-asks-code", "neutral"]
+            },
+            "section": {
+              "type": "string",
+              "enum": ["limits", "conversation", "chat-and-files", "organization", "alerts"]
+            }
+          },
+          "required": ["value", "default", "min", "max", "offAllowed", "unit", "applies", "rule", "section"]
+        }
+      }
+    },
+    "required": ["version", "values"]
+  },
+  "assistantConfigProposeInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "expectedVersion": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "changes": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "enum": [
+            "assistant.limits.runsPerHour",
+            "assistant.limits.dailyBudgetUsd",
+            "assistant.runner.maxBudgetUsdPerRun",
+            "assistant.limits.repliesPerMinute",
+            "assistant.limits.circuitBreakerFailures",
+            "assistant.runner.maxTurns",
+            "assistant.runner.wallClockSec",
+            "assistant.runner.idleSec",
+            "assistant.approvals.ttlSec",
+            "assistant.session.rotateAfterTurns",
+            "assistant.session.rotateAfterIdleHours",
+            "assistant.alerts.planUsagePercent",
+            "assistant.alerts.dailyTurns"
+          ]
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "const": "off"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "required": ["expectedVersion", "changes"],
+    "additionalProperties": false
+  },
+  "assistantConfigProposeOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "applied": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "assistant.limits.runsPerHour",
+            "assistant.limits.dailyBudgetUsd",
+            "assistant.runner.maxBudgetUsdPerRun",
+            "assistant.limits.repliesPerMinute",
+            "assistant.limits.circuitBreakerFailures",
+            "assistant.runner.maxTurns",
+            "assistant.runner.wallClockSec",
+            "assistant.runner.idleSec",
+            "assistant.approvals.ttlSec",
+            "assistant.session.rotateAfterTurns",
+            "assistant.session.rotateAfterIdleHours",
+            "assistant.alerts.planUsagePercent",
+            "assistant.alerts.dailyTurns"
+          ]
+        }
+      },
+      "pending": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "confirmationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "loosening": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "assistant.limits.runsPerHour",
+                        "assistant.limits.dailyBudgetUsd",
+                        "assistant.runner.maxBudgetUsdPerRun",
+                        "assistant.limits.repliesPerMinute",
+                        "assistant.limits.circuitBreakerFailures",
+                        "assistant.runner.maxTurns",
+                        "assistant.runner.wallClockSec",
+                        "assistant.runner.idleSec",
+                        "assistant.approvals.ttlSec",
+                        "assistant.session.rotateAfterTurns",
+                        "assistant.session.rotateAfterIdleHours",
+                        "assistant.alerts.planUsagePercent",
+                        "assistant.alerts.dailyTurns"
+                      ]
+                    },
+                    "from": {
+                      "type": ["number", "null"]
+                    },
+                    "to": {
+                      "type": ["number", "null"]
+                    }
+                  },
+                  "required": ["key", "from", "to"]
+                }
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["confirmationId", "loosening", "expiresAt"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["applied", "pending"]
+  },
+  "assistantConfigVersionSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128
+  },
+  "assistantSettingKeySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "assistant.limits.runsPerHour",
+      "assistant.limits.dailyBudgetUsd",
+      "assistant.runner.maxBudgetUsdPerRun",
+      "assistant.limits.repliesPerMinute",
+      "assistant.limits.circuitBreakerFailures",
+      "assistant.runner.maxTurns",
+      "assistant.runner.wallClockSec",
+      "assistant.runner.idleSec",
+      "assistant.approvals.ttlSec",
+      "assistant.session.rotateAfterTurns",
+      "assistant.session.rotateAfterIdleHours",
+      "assistant.alerts.planUsagePercent",
+      "assistant.alerts.dailyTurns"
+    ]
   },
   "batchBodySchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8235,6 +8715,37 @@
     },
     "required": ["targetKind", "targetId"]
   },
+  "looseningSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "enum": [
+          "assistant.limits.runsPerHour",
+          "assistant.limits.dailyBudgetUsd",
+          "assistant.runner.maxBudgetUsdPerRun",
+          "assistant.limits.repliesPerMinute",
+          "assistant.limits.circuitBreakerFailures",
+          "assistant.runner.maxTurns",
+          "assistant.runner.wallClockSec",
+          "assistant.runner.idleSec",
+          "assistant.approvals.ttlSec",
+          "assistant.session.rotateAfterTurns",
+          "assistant.session.rotateAfterIdleHours",
+          "assistant.alerts.planUsagePercent",
+          "assistant.alerts.dailyTurns"
+        ]
+      },
+      "from": {
+        "type": ["number", "null"]
+      },
+      "to": {
+        "type": ["number", "null"]
+      }
+    },
+    "required": ["key", "from", "to"]
+  },
   "movedEventSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -9092,6 +9603,11 @@
     },
     "required": ["ok"]
   },
+  "panelSettingKeySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": ["panel.organizeStepsPerHour", "panel.undoToastSeconds"]
+  },
   "panelSubjectSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -9244,6 +9760,56 @@
       }
     },
     "required": ["id", "subjectId", "title", "format", "createdAt", "updatedAt"]
+  },
+  "pendingConfirmationSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "loosening": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "enum": [
+                "assistant.limits.runsPerHour",
+                "assistant.limits.dailyBudgetUsd",
+                "assistant.runner.maxBudgetUsdPerRun",
+                "assistant.limits.repliesPerMinute",
+                "assistant.limits.circuitBreakerFailures",
+                "assistant.runner.maxTurns",
+                "assistant.runner.wallClockSec",
+                "assistant.runner.idleSec",
+                "assistant.approvals.ttlSec",
+                "assistant.session.rotateAfterTurns",
+                "assistant.session.rotateAfterIdleHours",
+                "assistant.alerts.planUsagePercent",
+                "assistant.alerts.dailyTurns"
+              ]
+            },
+            "from": {
+              "type": ["number", "null"]
+            },
+            "to": {
+              "type": ["number", "null"]
+            }
+          },
+          "required": ["key", "from", "to"]
+        }
+      },
+      "expiresAt": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["confirmationId", "loosening", "expiresAt"]
   },
   "pendingSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -17924,6 +18490,37 @@
     },
     "required": ["limit", "windowSec", "retryAfterSec"]
   },
+  "readOnlySettingSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "enum": [
+          "send_policy",
+          "gate",
+          "shell_access",
+          "accounts_queue",
+          "permission_mode",
+          "tool_tiers",
+          "web_channel"
+        ]
+      },
+      "value": {
+        "type": ["string", "number", "boolean", "null"]
+      },
+      "details": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": ["string", "number", "boolean", "null"]
+        }
+      }
+    },
+    "required": ["id", "value"]
+  },
   "reasonSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "string",
@@ -18004,6 +18601,694 @@
     },
     "required": ["code", "name"],
     "additionalProperties": false
+  },
+  "settingChangeRecordSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "at": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "scope": {
+        "type": "string",
+        "enum": ["assistant", "panel"]
+      },
+      "key": {
+        "type": "string"
+      },
+      "from": {
+        "type": ["number", "null"]
+      },
+      "to": {
+        "type": ["number", "null"]
+      },
+      "confirmedWithCode": {
+        "type": "boolean"
+      }
+    },
+    "required": ["id", "at", "scope", "key", "from", "to", "confirmedWithCode"]
+  },
+  "settingChangeValueSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+      {
+        "type": "number"
+      },
+      {
+        "type": "string",
+        "const": "off"
+      },
+      {
+        "type": "null"
+      }
+    ]
+  },
+  "settingsAssistantPatchBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "expectedVersion": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "changes": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "enum": [
+            "assistant.limits.runsPerHour",
+            "assistant.limits.dailyBudgetUsd",
+            "assistant.runner.maxBudgetUsdPerRun",
+            "assistant.limits.repliesPerMinute",
+            "assistant.limits.circuitBreakerFailures",
+            "assistant.runner.maxTurns",
+            "assistant.runner.wallClockSec",
+            "assistant.runner.idleSec",
+            "assistant.approvals.ttlSec",
+            "assistant.session.rotateAfterTurns",
+            "assistant.session.rotateAfterIdleHours",
+            "assistant.alerts.planUsagePercent",
+            "assistant.alerts.dailyTurns"
+          ]
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "const": "off"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "required": ["expectedVersion", "changes"],
+    "additionalProperties": false
+  },
+  "settingsAssistantPatchResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "applied": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "assistant.limits.runsPerHour",
+            "assistant.limits.dailyBudgetUsd",
+            "assistant.runner.maxBudgetUsdPerRun",
+            "assistant.limits.repliesPerMinute",
+            "assistant.limits.circuitBreakerFailures",
+            "assistant.runner.maxTurns",
+            "assistant.runner.wallClockSec",
+            "assistant.runner.idleSec",
+            "assistant.approvals.ttlSec",
+            "assistant.session.rotateAfterTurns",
+            "assistant.session.rotateAfterIdleHours",
+            "assistant.alerts.planUsagePercent",
+            "assistant.alerts.dailyTurns"
+          ]
+        }
+      },
+      "pending": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "confirmationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "loosening": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "assistant.limits.runsPerHour",
+                        "assistant.limits.dailyBudgetUsd",
+                        "assistant.runner.maxBudgetUsdPerRun",
+                        "assistant.limits.repliesPerMinute",
+                        "assistant.limits.circuitBreakerFailures",
+                        "assistant.runner.maxTurns",
+                        "assistant.runner.wallClockSec",
+                        "assistant.runner.idleSec",
+                        "assistant.approvals.ttlSec",
+                        "assistant.session.rotateAfterTurns",
+                        "assistant.session.rotateAfterIdleHours",
+                        "assistant.alerts.planUsagePercent",
+                        "assistant.alerts.dailyTurns"
+                      ]
+                    },
+                    "from": {
+                      "type": ["number", "null"]
+                    },
+                    "to": {
+                      "type": ["number", "null"]
+                    }
+                  },
+                  "required": ["key", "from", "to"]
+                }
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["confirmationId", "loosening", "expiresAt"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["applied", "pending"]
+  },
+  "settingsCancelBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": ["confirmationId"],
+    "additionalProperties": false
+  },
+  "settingsCancelResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "cancelled": {
+        "type": "boolean"
+      }
+    },
+    "required": ["cancelled"]
+  },
+  "settingsConfirmBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "code": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": ["confirmationId", "code"],
+    "additionalProperties": false
+  },
+  "settingsConfirmResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "applied": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "assistant.limits.runsPerHour",
+            "assistant.limits.dailyBudgetUsd",
+            "assistant.runner.maxBudgetUsdPerRun",
+            "assistant.limits.repliesPerMinute",
+            "assistant.limits.circuitBreakerFailures",
+            "assistant.runner.maxTurns",
+            "assistant.runner.wallClockSec",
+            "assistant.runner.idleSec",
+            "assistant.approvals.ttlSec",
+            "assistant.session.rotateAfterTurns",
+            "assistant.session.rotateAfterIdleHours",
+            "assistant.alerts.planUsagePercent",
+            "assistant.alerts.dailyTurns"
+          ]
+        }
+      }
+    },
+    "required": ["applied"]
+  },
+  "settingsHistoryQuerySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "string",
+        "enum": ["assistant", "panel"]
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "before": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "additionalProperties": false
+  },
+  "settingsHistoryResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "at": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "scope": {
+              "type": "string",
+              "enum": ["assistant", "panel"]
+            },
+            "key": {
+              "type": "string"
+            },
+            "from": {
+              "type": ["number", "null"]
+            },
+            "to": {
+              "type": ["number", "null"]
+            },
+            "confirmedWithCode": {
+              "type": "boolean"
+            }
+          },
+          "required": ["id", "at", "scope", "key", "from", "to", "confirmedWithCode"]
+        }
+      }
+    },
+    "required": ["changes"]
+  },
+  "settingsPanelPatchBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "expectedVersion": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "changes": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "enum": ["panel.organizeStepsPerHour", "panel.undoToastSeconds"]
+        },
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string",
+              "const": "off"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "required": ["expectedVersion", "changes"],
+    "additionalProperties": false
+  },
+  "settingsPanelPatchResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "applied": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["panel.organizeStepsPerHour", "panel.undoToastSeconds"]
+        }
+      },
+      "version": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["applied", "version"]
+  },
+  "settingsResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "assistant": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": ["number", "null"]
+                },
+                "default": {
+                  "type": ["number", "null"]
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "offAllowed": {
+                  "type": "boolean"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "count",
+                    "turns",
+                    "steps",
+                    "seconds",
+                    "hours",
+                    "usd",
+                    "percent",
+                    "per-hour",
+                    "per-minute"
+                  ]
+                },
+                "applies": {
+                  "type": "string",
+                  "enum": ["at-once", "next-reply", "next-card", "next-rotation"]
+                },
+                "rule": {
+                  "type": "string",
+                  "enum": ["raising-asks-code", "off-or-raise-asks-code", "neutral"]
+                },
+                "section": {
+                  "type": "string",
+                  "enum": ["limits", "conversation", "chat-and-files", "organization", "alerts"]
+                }
+              },
+              "required": [
+                "value",
+                "default",
+                "min",
+                "max",
+                "offAllowed",
+                "unit",
+                "applies",
+                "rule",
+                "section"
+              ]
+            }
+          }
+        },
+        "required": ["version", "values"]
+      },
+      "panel": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": ["number", "null"]
+                },
+                "default": {
+                  "type": ["number", "null"]
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "offAllowed": {
+                  "type": "boolean"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "count",
+                    "turns",
+                    "steps",
+                    "seconds",
+                    "hours",
+                    "usd",
+                    "percent",
+                    "per-hour",
+                    "per-minute"
+                  ]
+                },
+                "applies": {
+                  "type": "string",
+                  "enum": ["at-once", "next-reply", "next-card", "next-rotation"]
+                },
+                "rule": {
+                  "type": "string",
+                  "enum": ["raising-asks-code", "off-or-raise-asks-code", "neutral"]
+                },
+                "section": {
+                  "type": "string",
+                  "enum": ["limits", "conversation", "chat-and-files", "organization", "alerts"]
+                }
+              },
+              "required": [
+                "value",
+                "default",
+                "min",
+                "max",
+                "offAllowed",
+                "unit",
+                "applies",
+                "rule",
+                "section"
+              ]
+            }
+          }
+        },
+        "required": ["version", "values"]
+      },
+      "readOnly": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "enum": [
+                "send_policy",
+                "gate",
+                "shell_access",
+                "accounts_queue",
+                "permission_mode",
+                "tool_tiers",
+                "web_channel"
+              ]
+            },
+            "value": {
+              "type": ["string", "number", "boolean", "null"]
+            },
+            "details": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": ["string", "number", "boolean", "null"]
+              }
+            }
+          },
+          "required": ["id", "value"]
+        }
+      },
+      "usage": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "fiveHourPercent": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "weeklyPercent": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "blocked": {
+                  "type": "boolean"
+                },
+                "measuredAt": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["label", "fiveHourPercent", "weeklyPercent", "blocked", "measuredAt"]
+            }
+          }
+        },
+        "required": ["accounts"]
+      }
+    },
+    "required": ["assistant", "panel", "readOnly"]
+  },
+  "settingStateSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "value": {
+        "type": ["number", "null"]
+      },
+      "default": {
+        "type": ["number", "null"]
+      },
+      "min": {
+        "type": "number"
+      },
+      "max": {
+        "type": "number"
+      },
+      "offAllowed": {
+        "type": "boolean"
+      },
+      "unit": {
+        "type": "string",
+        "enum": ["count", "turns", "steps", "seconds", "hours", "usd", "percent", "per-hour", "per-minute"]
+      },
+      "applies": {
+        "type": "string",
+        "enum": ["at-once", "next-reply", "next-card", "next-rotation"]
+      },
+      "rule": {
+        "type": "string",
+        "enum": ["raising-asks-code", "off-or-raise-asks-code", "neutral"]
+      },
+      "section": {
+        "type": "string",
+        "enum": ["limits", "conversation", "chat-and-files", "organization", "alerts"]
+      }
+    },
+    "required": ["value", "default", "min", "max", "offAllowed", "unit", "applies", "rule", "section"]
+  },
+  "settingStoredValueSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": ["number", "null"]
+  },
+  "settingValuesSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "propertyNames": {
+      "type": "string"
+    },
+    "additionalProperties": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": ["number", "null"]
+        },
+        "default": {
+          "type": ["number", "null"]
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "offAllowed": {
+          "type": "boolean"
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["count", "turns", "steps", "seconds", "hours", "usd", "percent", "per-hour", "per-minute"]
+        },
+        "applies": {
+          "type": "string",
+          "enum": ["at-once", "next-reply", "next-card", "next-rotation"]
+        },
+        "rule": {
+          "type": "string",
+          "enum": ["raising-asks-code", "off-or-raise-asks-code", "neutral"]
+        },
+        "section": {
+          "type": "string",
+          "enum": ["limits", "conversation", "chat-and-files", "organization", "alerts"]
+        }
+      },
+      "required": ["value", "default", "min", "max", "offAllowed", "unit", "applies", "rule", "section"]
+    }
   },
   "similarQuerySchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
