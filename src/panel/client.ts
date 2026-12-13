@@ -18,7 +18,6 @@ import {
   ERROR_DETAILS_SCHEMAS,
   type EventsMoveResponse,
   eventResponseSchema,
-  eventsResponseSchema,
   type FindSimilarToolInput,
   OrganizeActor,
   type OrganizeWriteResponse,
@@ -27,26 +26,19 @@ import {
   PanelErrorCode,
   type PanelEvent,
   type PanelEventFilter,
-  type PanelGroup,
-  type PanelSubject,
   type PanelSubjectState,
   type PanelView,
   type ProposeInput,
   panelChangesResponseSchema,
   panelErrorSchema,
-  panelGroupsResponseSchema,
   panelHealthSchema,
   proposalStaleDetailsSchema,
   RuleCode,
   type SimilarResponse,
   STEP_TOOLS,
   type StepName,
-  type SubjectDetail,
   type SubjectRedirectResponse,
   similarResponseSchema,
-  subjectDetailSchema,
-  subjectResponseSchema,
-  subjectsResponseSchema,
   type UndoBody,
   type UndoResponse,
   undoResponseSchema,
@@ -57,11 +49,21 @@ import { z } from "zod";
 import { type ActorKind, WaError } from "../core/types.js";
 import { t, tn } from "../i18n/index.js";
 import type { PanelEndpoint } from "./config.js";
+import {
+  type EventRead,
+  eventsReadSchema,
+  type GroupRead,
+  groupsReadSchema,
+  type SubjectDetailRead,
+  type SubjectRead,
+  subjectDetailReadSchema,
+  subjectReadResponseSchema,
+  subjectsReadSchema,
+} from "./read-schemas.js";
 
 export const PANEL_TIMEOUT_MS = 5000;
 /** Largest answer read from the panel (events and subjects are short summaries; views are never read back). */
 const MAX_RESPONSE_BYTES = 2_000_000;
-const MAX_PANEL_MESSAGE_CHARS = 300;
 
 type HttpMethod = "GET" | "POST" | "PUT";
 
@@ -101,8 +103,8 @@ export function panelActorHeader(
 
 /** Answer of `GET /api/events`: the events and, when the panel sends them, the subject and the followed tombstone. */
 export interface EventsListing {
-  events: PanelEvent[];
-  subject?: PanelSubject | undefined;
+  events: EventRead[];
+  subject?: SubjectRead | undefined;
   redirectedFrom?: string | undefined;
 }
 
@@ -149,33 +151,34 @@ export class PanelClient {
     groupId?: string;
     includeRedirects?: boolean;
     limit: number;
-  }): Promise<PanelSubject[]> {
-    return (await this.call("GET", "/api/subjects", subjectsResponseSchema, { query })).subjects;
+  }): Promise<SubjectRead[]> {
+    return (await this.call("GET", "/api/subjects", subjectsReadSchema, { query })).subjects;
   }
 
-  async getSubject(id: string): Promise<PanelSubject> {
-    return (await this.call("GET", `/api/subjects/${encodeURIComponent(id)}`, subjectResponseSchema)).subject;
+  async getSubject(id: string): Promise<SubjectRead> {
+    return (await this.call("GET", `/api/subjects/${encodeURIComponent(id)}`, subjectReadResponseSchema))
+      .subject;
   }
 
-  async getSubjectDetail(id: string): Promise<SubjectDetail> {
-    return this.call("GET", `/api/subjects/${encodeURIComponent(id)}/detail`, subjectDetailSchema);
+  async getSubjectDetail(id: string): Promise<SubjectDetailRead> {
+    return this.call("GET", `/api/subjects/${encodeURIComponent(id)}/detail`, subjectDetailReadSchema);
   }
 
   /** The events of a listing (what the panel block reads). */
-  async listEvents(query: EventsQuery): Promise<PanelEvent[]> {
+  async listEvents(query: EventsQuery): Promise<EventRead[]> {
     return (await this.readEvents(query)).events;
   }
 
   /** The whole answer of `GET /api/events`: the events, the subject and the tombstone that was followed, if any. */
   async readEvents(query: EventsQuery): Promise<EventsListing> {
     const { kinds, ...rest } = query;
-    return this.call("GET", "/api/events", eventsResponseSchema, {
+    return this.call("GET", "/api/events", eventsReadSchema, {
       query: { ...rest, ...(kinds ? { kinds: kinds.join(",") } : {}) },
     });
   }
 
-  async listGroups(query: { state?: string } = {}): Promise<PanelGroup[]> {
-    return (await this.call("GET", "/api/groups", panelGroupsResponseSchema, { query })).groups;
+  async listGroups(query: { state?: string } = {}): Promise<GroupRead[]> {
+    return (await this.call("GET", "/api/groups", groupsReadSchema, { query })).groups;
   }
 
   async compare(subjectIdA: string, subjectIdB: string): Promise<CompareResponse> {
@@ -297,26 +300,21 @@ export class PanelClient {
 
   /**
    * Panel error (`{ error: { code, message, details? } }`) as an assistant error. The codes of the organization rules
-   * get a text of their own in the owner's language and the panel's message is not copied (it could carry stored
-   * text); every other code keeps the panel's message, with the token scrubbed out. The structured `panelCode` and
-   * `details` go in the error details so the model decides by code.
+   * get a text of their own in the owner's language; every other code gets the catalog text of its code. The panel's
+   * message is never copied (it could carry stored text). The structured `panelCode` and `details` go in the error
+   * details so the model decides by code.
    */
   private failure(payload: unknown): WaError {
     const parsed = panelErrorSchema.safeParse(payload);
     if (!parsed.success) return new WaError("UNSUPPORTED", t("panel.errors.unexpected"));
-    const { code, message, details } = parsed.data.error;
+    const { code, details } = parsed.data.error;
     const typed = typedDetails(code, details);
-    const reason = explain(code, typed, details);
+    const reason = explain(code, typed, details) ?? genericReason(code);
     const stepIndex = typed?.stepIndex;
-    let shown: string;
-    if (reason === null) {
-      const text = message.replaceAll(this.endpoint.token, "[redacted]").slice(0, MAX_PANEL_MESSAGE_CHARS);
-      shown = t("panel.errors.said", { message: text });
-    } else if (typeof stepIndex === "number" && typeof typed?.tool === "string") {
-      shown = t("panelTools.errors.batchStep", { stepIndex, tool: typed.tool, reason });
-    } else {
-      shown = reason;
-    }
+    const shown =
+      typeof stepIndex === "number" && typeof typed?.tool === "string"
+        ? t("panelTools.errors.batchStep", { stepIndex, tool: typed.tool, reason })
+        : reason;
     return new WaError(ERROR_CODE_OF_PANEL[code] ?? "INTERNAL", shown, { panelCode: code, ...(typed ?? {}) });
   }
 }
@@ -352,7 +350,43 @@ function typedDetails(
   return parsed.success ? (parsed.data as Record<string, unknown>) : undefined;
 }
 
-/** Text for the codes of the organization rules, `null` when the code has none (the panel's message is used). */
+/** The catalog text of a code, used when the code has no detailed text or its details did not fit. */
+function genericReason(code: string): string {
+  switch (code) {
+    case PanelErrorCode.Unauthorized:
+      return t("panelTools.errors.generic.unauthorized");
+    case PanelErrorCode.Forbidden:
+      return t("panelTools.errors.generic.forbidden");
+    case PanelErrorCode.NotFound:
+      return t("panelTools.errors.generic.notFound");
+    case PanelErrorCode.InvalidInput:
+      return t("panelTools.errors.generic.invalidInput");
+    case PanelErrorCode.DaemonUnavailable:
+      return t("panelTools.errors.generic.daemonUnavailable");
+    case PanelErrorCode.Internal:
+      return t("panelTools.errors.generic.internal");
+    case PanelErrorCode.Locked:
+      return t("panelTools.errors.generic.locked");
+    case PanelErrorCode.VersionConflict:
+      return t("panelTools.errors.generic.versionConflict");
+    case PanelErrorCode.RuleViolation:
+      return t("panelTools.errors.generic.ruleViolation");
+    case PanelErrorCode.UndoBlocked:
+      return t("panelTools.errors.generic.undoBlocked");
+    case PanelErrorCode.RateLimited:
+      return t("panelTools.errors.generic.rateLimited");
+    case PanelErrorCode.ProposalStale:
+      return t("panelTools.errors.generic.proposalStale");
+    case PanelErrorCode.GateDenied:
+      return t("panelTools.errors.generic.gateDenied");
+    case PanelErrorCode.ConfirmationExpired:
+      return t("panelTools.errors.generic.confirmationExpired");
+    default:
+      return t("panelTools.errors.generic.unknown");
+  }
+}
+
+/** Text for the codes of the organization rules, `null` when the code has none (the generic text of the code is used). */
 function explain(
   code: string,
   typed: Record<string, unknown> | undefined,

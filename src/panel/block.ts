@@ -16,25 +16,20 @@
  *
  * Trust: text the owner wrote is plain; anything else (classifier summaries of other people's messages, text from
  * other sessions) is neutralized, stripped of angle brackets, cut short and marked as unverified. Which text is
- * trusted depends only on `createdBy`, never on the words. The block does NOT mark the turn as having seen unverified
+ * trusted depends only on who wrote the title last (`titleBy`, else `createdBy`), never on the words: a subject the
+ * owner created and the assistant renamed is marked, and so is the name of a folder the assistant or a session wrote.
+ * The block does NOT mark the turn as having seen unverified
  * context: in the real panel every subject and pending item is written by the classifier, so that mark would be set
  * on every turn and no directive could ever be saved. The block is read-only and labelled, and the defences that
  * guard directives (real owner message ids, tainting by tool) are untouched.
  */
 
-import {
-  PanelActor,
-  type PanelChangeView,
-  type PanelEvent,
-  PanelEventFilter,
-  type PanelGroup,
-  type PanelSubject,
-  PanelSubjectState,
-} from "@wa-agent/contracts";
+import { type PanelChangeView, PanelEventFilter, PanelSubjectState } from "@wa-agent/contracts";
 import { neutralize } from "../core/prompt-tags.js";
 import { t, tn } from "../i18n/index.js";
 import { PanelClient } from "./client.js";
 import { loadPanelEndpoint, type PanelEndpoint } from "./config.js";
+import { type EventRead, type GroupRead, ownerWroteTitle, type SubjectRead } from "./read-schemas.js";
 
 export const PANEL_BLOCK_TOTAL_CHARS = 1500;
 export const PANEL_BLOCK_TIMEOUT_MS = 1500;
@@ -109,8 +104,11 @@ function ago(at: number, now: number): string {
 
 const mark = (unverified: boolean): string => (unverified ? t("panel.block.unverifiedMark") : "");
 
-function subjectEntry(subject: PanelSubject, now: number, folders: ReadonlyMap<string, string>): Entry {
-  const unverified = subject.createdBy !== PanelActor.Owner;
+/** A folder name as the block shows it: neutralized and cut, and marked when the owner did not write it last. */
+type FolderNames = ReadonlyMap<string, string>;
+
+function subjectEntry(subject: SubjectRead, now: number, folders: FolderNames): Entry {
+  const unverified = !ownerWroteTitle(subject.createdBy, subject.titleBy);
   const folderName = subject.groupId === null ? undefined : folders.get(subject.groupId);
   return {
     unverified,
@@ -125,12 +123,14 @@ function subjectEntry(subject: PanelSubject, now: number, folders: ReadonlyMap<s
   };
 }
 
-function pendingEntry(event: PanelEvent, subjects: ReadonlyMap<string, PanelSubject>): Entry | null {
+function pendingEntry(event: EventRead, subjects: ReadonlyMap<string, SubjectRead>): Entry | null {
   if (!event.pending) return null;
-  const unverified = event.createdBy !== PanelActor.Owner;
+  const unverified = !ownerWroteTitle(event.createdBy, event.pending.titleBy);
   const subject = event.subjectId === null ? undefined : subjects.get(event.subjectId);
   const subjectPart = subject
-    ? ` | ${t("panel.block.subjectLabel")} ${oneLine(subject.title, TITLE_CHARS)}`
+    ? ` | ${t("panel.block.subjectLabel")} ${oneLine(subject.title, TITLE_CHARS)}${mark(
+        !ownerWroteTitle(subject.createdBy, subject.titleBy),
+      )}`
     : "";
   return {
     unverified,
@@ -164,7 +164,7 @@ function ownerChangeEntry(change: PanelChangeView, now: number): string {
 
 /** What the block adds to the subjects and pending items. Both are optional reads (see the header). */
 export interface PanelBlockExtras {
-  groups?: readonly PanelGroup[];
+  groups?: readonly GroupRead[];
   /** Organization changes of any actor; the block keeps the owner's of the last 24 hours. */
   changes?: readonly PanelChangeView[];
 }
@@ -176,13 +176,18 @@ export function buildUnavailableBlock(): PanelBlockResult {
 
 /** Pure rendering: the lists are already ordered; whatever does not fit is counted in an "and N more" line. */
 export function buildPanelBlock(
-  subjects: readonly PanelSubject[],
-  pendingEvents: readonly PanelEvent[],
+  subjects: readonly SubjectRead[],
+  pendingEvents: readonly EventRead[],
   now: number,
   extras: PanelBlockExtras = {},
 ): PanelBlockResult {
   const byId = new Map(subjects.map((s) => [s.id, s]));
-  const folders = new Map((extras.groups ?? []).map((g) => [g.id, oneLine(g.title, FOLDER_CHARS)]));
+  const folders = new Map(
+    (extras.groups ?? []).map((g) => [
+      g.id,
+      `${oneLine(g.title, FOLDER_CHARS)}${mark(!ownerWroteTitle(g.createdBy, g.titleBy))}`,
+    ]),
+  );
   const ownerChanges = (extras.changes ?? [])
     .filter((c) => c.actor === OWNER_ACTOR && c.at >= now - OWNER_CHANGES_WINDOW_MS && c.at <= now)
     .sort((a, b) => b.at - a.at)
@@ -236,9 +241,9 @@ export function buildPanelBlock(
 }
 
 interface PanelSnapshot {
-  subjects: PanelSubject[];
-  events: PanelEvent[];
-  groups: PanelGroup[];
+  subjects: SubjectRead[];
+  events: EventRead[];
+  groups: GroupRead[];
   changes: PanelChangeView[];
 }
 
@@ -277,7 +282,7 @@ export function createPanelBlockSource(
       const [subjects, events, groups, changes] = await Promise.all([
         client.listSubjects({ state: PanelSubjectState.Open, limit: FETCH_SUBJECTS }),
         client.listEvents({ filter: PanelEventFilter.PendingOpen, limit: FETCH_PENDINGS }),
-        client.listGroups().catch((): PanelGroup[] => []),
+        client.listGroups().catch((): GroupRead[] => []),
         client
           .listChanges({
             actor: OWNER_ACTOR,

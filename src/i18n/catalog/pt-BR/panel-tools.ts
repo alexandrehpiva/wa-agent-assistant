@@ -36,6 +36,35 @@ const ptBR: Shape<typeof en> = {
       "O limite do painel foi atingido ({limit} a cada {windowSec} segundos), então nada foi alterado. Tente de novo em {retryAfterSec} segundos ou diga ao dono o que você queria fazer.",
     proposalStale:
       "A proposta não combina mais com o estado atual do painel. details.preview mostra o que seria recusado agora.",
+    generic: {
+      unauthorized:
+        "O painel de assuntos não aceitou as credenciais deste assistente, então nada foi lido nem gravado. Não insista; avise o dono de que a conexão com o painel precisa ser refeita.",
+      forbidden:
+        "O painel de assuntos não permite esta chamada a você, então nada foi alterado. Não repita a mesma chamada; avise o dono se isso importar.",
+      notFound:
+        "O painel de assuntos não tem o que você citou (um assunto, pasta, evento ou mudança que não existe ou que você não enxerga). Leia a lista de novo para pegar os ids atuais.",
+      invalidInput:
+        "O painel de assuntos recusou a entrada, então nada foi alterado. Confira os campos pela descrição da ferramenta (mudança de organização exige um motivo) e corrija antes de tentar de novo.",
+      daemonUnavailable:
+        "O painel de assuntos não conseguiu falar com o assistente de que depende, então nada foi alterado. Não insista; tente mais tarde.",
+      internal:
+        "O painel de assuntos falhou do lado dele, então o resultado é desconhecido. Leia o estado atual antes de decidir se tenta de novo.",
+      locked:
+        "O alvo está travado pelo dono, então nada foi alterado. Não tente de novo: sugira a mudança com wa_panel_propose ou peça ao dono que destrave.",
+      versionConflict:
+        "O alvo mudou depois que você o leu, então nada foi alterado. Leia de novo e decida de novo.",
+      ruleViolation: "O painel recusou o passo por uma regra dele. Nada foi alterado.",
+      undoBlocked:
+        "Esta mudança ainda não pode ser desfeita porque uma mudança posterior mexe na mesma coisa. Desfaça aquela primeiro, ou faça uma mudança nova.",
+      rateLimited:
+        "Um limite do painel foi atingido, então nada foi alterado. Espere antes de tentar de novo, ou diga ao dono o que você queria fazer.",
+      proposalStale:
+        "A proposta não cabe mais no estado atual do painel. Leia a nova prévia antes de qualquer outra coisa.",
+      gateDenied: "O painel recusou a mudança porque a confirmação do dono não foi aceita.",
+      confirmationExpired: "A mudança retida expirou ou foi cancelada. Nada foi alterado.",
+      unknown:
+        "O painel de assuntos recusou a chamada com um código que este assistente não conhece. Nada foi alterado.",
+    },
     batchStep: "O passo {stepIndex} ({tool}) falhou, então nenhum passo do lote foi aplicado. {reason}",
   },
 };

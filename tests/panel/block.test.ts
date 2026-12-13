@@ -71,6 +71,7 @@ function groupRecord(over: Record<string, unknown> = {}): Record<string, unknown
     id: "grp_1",
     title: "Projeto Atlas",
     description: null,
+    createdBy: "owner",
     color: "blue",
     order: 0,
     state: "active",
@@ -225,6 +226,112 @@ describe("subjects panel block", () => {
         .every((line) => !line.includes("\n")),
     ).toBe(true);
     expect(block.text).toContain("[unverified]");
+  });
+});
+
+describe("subjects panel block: who wrote the title last", () => {
+  const lineOf = (text: string | undefined, id: string): string =>
+    (text ?? "").split("\n").find((line) => line.includes(id)) ?? "";
+
+  it("Given a subject the owner created and the assistant renamed, When the block is built, Then its title is marked as unverified", async () => {
+    serveOrganized({
+      subjects: [
+        subjectRecord({ id: "sub_mine", title: "Viagem da Ana", createdBy: "owner", lastActivityAt: NOW }),
+        subjectRecord({
+          id: "sub_renamed",
+          title: "Reforma da cozinha",
+          createdBy: "owner",
+          titleBy: "assistant",
+          lastActivityAt: NOW - 1,
+        }),
+        subjectRecord({
+          id: "sub_session",
+          title: "Chamados de produção",
+          createdBy: "owner",
+          titleBy: "session",
+          lastActivityAt: NOW - 2,
+        }),
+        subjectRecord({
+          id: "sub_back",
+          title: "Obra do escritório",
+          createdBy: "classifier",
+          titleBy: "owner",
+          lastActivityAt: NOW - 3,
+        }),
+      ],
+    });
+
+    const block = await source()({ now: NOW });
+
+    expect(lineOf(block?.text, "sub_mine")).not.toContain(t("panel.block.unverifiedMark"));
+    expect(lineOf(block?.text, "sub_renamed")).toContain(t("panel.block.unverifiedMark"));
+    expect(lineOf(block?.text, "sub_session")).toContain(t("panel.block.unverifiedMark"));
+    expect(lineOf(block?.text, "sub_back")).not.toContain(t("panel.block.unverifiedMark"));
+  });
+
+  it("Given a pending item the owner created and a session renamed, When the block is built, Then the line is marked, and so is a line that shows an unverified subject title", async () => {
+    serveOrganized({
+      subjects: [
+        subjectRecord({ id: "sub_1", title: "Reforma da cozinha", createdBy: "classifier" }),
+        subjectRecord({ id: "sub_2", title: "Viagem da Ana", createdBy: "owner" }),
+      ],
+      events: [
+        eventRecord({
+          id: "evt_renamed",
+          subjectId: "sub_2",
+          createdBy: "owner",
+          at: NOW - 1,
+          pending: {
+            title: "Reservar hotel",
+            status: "open",
+            openedAt: 1,
+            doneAt: null,
+            doneBy: null,
+            titleBy: "session",
+          },
+        }),
+        eventRecord({
+          id: "evt_clean",
+          subjectId: "sub_2",
+          createdBy: "owner",
+          at: NOW - 2,
+          pending: { title: "Comprar passagem", status: "open", openedAt: 1, doneAt: null, doneBy: null },
+        }),
+        eventRecord({ id: "evt_under_unverified", subjectId: "sub_1", createdBy: "owner", at: NOW - 3 }),
+      ],
+    });
+
+    const block = await source()({ now: NOW });
+
+    const mark = t("panel.block.unverifiedMark");
+    expect(lineOf(block?.text, "evt_renamed")).toContain(`Reservar hotel${mark}`);
+    expect(lineOf(block?.text, "evt_clean")).not.toContain(mark);
+    expect(lineOf(block?.text, "evt_under_unverified")).toMatch(/Reforma da cozinha \[unverified\]$/);
+  });
+
+  it("Given folders written by the owner, the assistant and a session, When the block is built, Then only the owner's names are unmarked", async () => {
+    serveOrganized({
+      subjects: [
+        subjectRecord({ id: "sub_a", groupId: "grp_a", createdBy: "owner", lastActivityAt: NOW }),
+        subjectRecord({ id: "sub_b", groupId: "grp_b", createdBy: "owner", lastActivityAt: NOW - 1 }),
+        subjectRecord({ id: "sub_c", groupId: "grp_c", createdBy: "owner", lastActivityAt: NOW - 2 }),
+        subjectRecord({ id: "sub_d", groupId: "grp_d", createdBy: "owner", lastActivityAt: NOW - 3 }),
+      ],
+      groups: [
+        groupRecord({ id: "grp_a", title: "Projeto Atlas" }),
+        groupRecord({ id: "grp_b", title: "Pasta do assistente", createdBy: "assistant" }),
+        groupRecord({ id: "grp_c", title: "Renomeada", createdBy: "owner", titleBy: "session" }),
+        groupRecord({ id: "grp_d", title: "Do dono de volta", createdBy: "session", titleBy: "owner" }),
+      ],
+    });
+
+    const block = await source()({ now: NOW });
+
+    const mark = t("panel.block.unverifiedMark");
+    expect(lineOf(block?.text, "sub_a")).toContain(`| folder Projeto Atlas |`);
+    expect(lineOf(block?.text, "sub_b")).toContain(`| folder Pasta do assistente${mark} |`);
+    expect(lineOf(block?.text, "sub_c")).toContain(`| folder Renomeada${mark} |`);
+    expect(lineOf(block?.text, "sub_d")).toContain(`| folder Do dono de volta |`);
   });
 });
 
