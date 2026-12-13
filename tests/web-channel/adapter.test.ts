@@ -231,9 +231,7 @@ describe("text deltas (AC-C-09 and AC-C-11, adapter side)", () => {
     adapter.onTurnEvent({ kind: "finished", turnId: "t1", durationMs: 5 });
     const late = collector();
     journal.subscribe(0, late.push);
-    expect(types(late.lines)).toEqual(
-      ["turn.started", "assistant.delta", "turn.finished"].filter((t) => t !== "assistant.delta").concat([]),
-    );
+    expect(types(late.lines)).toEqual(["turn.started", "turn.finished"]);
   });
 
   it("Given an offset inside the text already written, when the delta comes, then the tail is replaced as the clients do", () => {

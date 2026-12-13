@@ -34,3 +34,133 @@ export function collector(): { lines: ChatStreamLine[]; push: (line: ChatStreamL
   const lines: ChatStreamLine[] = [];
   return { lines, push: (line) => lines.push(line) };
 }
+
+// ---- a scripted pipeline port and the assembled channel -------------------------------------------------
+
+import type { ChatCommand } from "@wa-agent/contracts";
+import type {
+  ChatPipelineState,
+  ChatSubmitResult,
+  ChatTurnPort,
+  ChatTurnRequest,
+} from "../../src/core/channel-ports.js";
+import { WebChannelAdapter } from "../../src/web-channel/adapter.js";
+import { ChatJournal } from "../../src/web-channel/journal.js";
+import { WebChannelService } from "../../src/web-channel/service.js";
+import type { WebChannelLogger } from "../../src/web-channel/types.js";
+
+export const IDLE_STATE: ChatPipelineState = {
+  status: "ready",
+  turnId: null,
+  queuePosition: null,
+  resetAt: null,
+  contextPercent: null,
+  pendingApprovals: [],
+  pendingGate: null,
+};
+
+/** A `ChatTurnPort` that records every call and answers what the test scripted. */
+export class FakeTurns implements ChatTurnPort {
+  submitted: ChatTurnRequest[] = [];
+  calls: string[] = [];
+  submitResult: ChatSubmitResult | (() => ChatSubmitResult) = {
+    accepted: true,
+    turnId: "t1",
+    queuePosition: 0,
+  };
+  submitThrows: Error | null = null;
+  pipelineState: ChatPipelineState = IDLE_STATE;
+  summaryValue: { text: string; at: number; edited: boolean } | null = null;
+  cancelResult = { cancelled: true };
+  approvalError: Error | null = null;
+  gateError: Error | null = null;
+  gateCodes: string[] = [];
+  onNewConversation: () => void = () => undefined;
+  presence: { openTabs: number; at: number }[] = [];
+
+  submit(request: ChatTurnRequest): ChatSubmitResult {
+    this.calls.push("submit");
+    if (this.submitThrows) throw this.submitThrows;
+    this.submitted.push(request);
+    return typeof this.submitResult === "function" ? this.submitResult() : this.submitResult;
+  }
+  cancel() {
+    this.calls.push("cancel");
+    return this.cancelResult;
+  }
+  state(): ChatPipelineState {
+    this.calls.push("state");
+    return this.pipelineState;
+  }
+  commands(): readonly ChatCommand[] {
+    this.calls.push("commands");
+    return [{ name: "new", description: "Start from scratch" }];
+  }
+  async decideApproval(input: { approvalId: string; decision: "approve" | "reject" }) {
+    this.calls.push(`decideApproval:${input.approvalId}:${input.decision}`);
+    if (this.approvalError) throw this.approvalError;
+    return { state: input.decision === "approve" ? ("approved" as const) : ("rejected" as const) };
+  }
+  async submitGateCode(input: { gateId: string; code: string }) {
+    this.calls.push(`submitGateCode:${input.gateId}`);
+    this.gateCodes.push(input.code);
+    if (this.gateError) throw this.gateError;
+    return { result: "accepted" as const, attemptsLeft: 3 };
+  }
+  newConversation() {
+    this.calls.push("newConversation");
+    this.onNewConversation();
+    return { rotatedAt: 1_800_000_000_500 };
+  }
+  summary() {
+    this.calls.push("summary");
+    return this.summaryValue;
+  }
+  setSummary(text: string) {
+    this.calls.push("setSummary");
+    return { text, at: 1, edited: true };
+  }
+  clearSummary(): void {
+    this.calls.push("clearSummary");
+  }
+  setPresence(openTabs: number, at: number): void {
+    this.calls.push("setPresence");
+    this.presence.push({ openTabs, at });
+  }
+}
+
+export interface Assembled {
+  clock: FakeClock;
+  store: ReturnType<typeof openStore>;
+  journal: ChatJournal;
+  adapter: WebChannelAdapter;
+  service: WebChannelService;
+  turns: FakeTurns;
+  config: { enabled: boolean };
+  logged: { level: string; obj: object }[];
+}
+
+/** The module's own pieces, wired as the runtime wires them, over a real database. */
+export function assemble(options: { enabled?: boolean; dir?: string } = {}): Assembled {
+  const clock = new FakeClock();
+  const store = openStore(clock, options.dir);
+  const journal = new ChatJournal({ events: store.channelEvents, clock });
+  const logged: { level: string; obj: object }[] = [];
+  const logger: WebChannelLogger = {
+    warn: (obj) => logged.push({ level: "warn", obj: typeof obj === "string" ? { msg: obj } : obj }),
+    error: (obj) => logged.push({ level: "error", obj: typeof obj === "string" ? { msg: obj } : obj }),
+  };
+  const adapter = new WebChannelAdapter({ stores: store, journal, clock, logger });
+  const turns = new FakeTurns();
+  const config = { enabled: options.enabled ?? true };
+  const service = new WebChannelService({
+    stores: store,
+    turns,
+    adapter,
+    journal,
+    config: () => config,
+    clock,
+    logger,
+  });
+  return { clock, store, journal, adapter, service, turns, config, logged };
+}
