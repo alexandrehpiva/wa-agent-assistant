@@ -192,6 +192,30 @@ describe("RunQueue with groups (one turn at a time across conversations)", () =>
     expect(batches).toEqual([["wa:1"], ["web:1"], ["wa:2", "wa:3"]]);
   });
 
+  it("given a burst of one group split by an item of another, when the turn starts, then the burst is still one turn and the other item has its own", async () => {
+    const { clock, queue, batches, gates } = grouped();
+    queue.enqueue("wa:1");
+    clock.advance(1);
+    await flush();
+    queue.enqueue("wa:2");
+    queue.enqueue("web:1");
+    queue.enqueue("wa:3");
+
+    expect(queue.positionOf("wa:2")).toBe(1);
+    expect(queue.positionOf("wa:3")).toBe(1);
+    expect(queue.positionOf("web:1")).toBe(2);
+    expect(queue.positionIfEnqueued("wa")).toBe(1);
+    expect(queue.positionIfEnqueued("web")).toBe(2);
+    gates[0]?.release();
+    await flush();
+    gates[1]?.release();
+    await flush();
+    gates[2]?.release();
+    await flush();
+
+    expect(batches).toEqual([["wa:1"], ["wa:2", "wa:3"], ["web:1"]]);
+  });
+
   it("given a turn running, when an item of another group is enqueued, then positionOf counts the running turn and the turns ahead", async () => {
     const { clock, queue } = grouped();
     queue.enqueue("wa:1");

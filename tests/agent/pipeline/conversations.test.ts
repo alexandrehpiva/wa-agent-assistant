@@ -254,7 +254,7 @@ describe("the queue is shared, a turn is one conversation", () => {
     expect(h.runner.requests[1]?.sessionId).not.toBe(h.runner.requests[0]?.sessionId);
   });
 
-  it("Given requests of both channels waiting behind a running turn, when they run, then no turn mixes conversations and each keeps its own order", async () => {
+  it("Given requests of both channels waiting behind a running turn, when they run, then no turn mixes conversations, each keeps its own order and a conversation's burst stays one turn", async () => {
     const { h } = twoChannels();
     h.runner.hold = true;
     await h.send(fromWa(h, "wa first"));
@@ -264,17 +264,17 @@ describe("the queue is shared, a turn is one conversation", () => {
     await h.send(fromWa(h, "wa third"));
     await h.send(fromWeb(h, "web b"));
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       h.runner.finish();
       await flush();
       await h.drain();
     }
 
+    // The WhatsApp requests that arrived while a web one waited are still one turn, as before the chat existed.
     expect(h.runner.requests.map((r) => requestsOf(r.prompt))).toEqual([
       ["wa first"],
-      ["web a"],
+      ["web a", "web b"],
       ["wa second", "wa third"],
-      ["web b"],
     ]);
   });
 });
