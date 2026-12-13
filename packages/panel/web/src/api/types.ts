@@ -12,3 +12,17 @@ export type {
   Subject,
   View,
 } from "../../../src/contracts/domain.js";
+export type {
+  AccountUsageEntry,
+  AssistantConfigConfirmOutput,
+  AssistantConfigProposeInput,
+  AssistantConfigProposeOutput,
+  Loosening,
+  PendingConfirmation,
+  ReadOnlySetting,
+  SettingChangeRecord,
+  SettingChangeValue,
+  SettingState,
+  SettingsPanelPatchBody,
+  SettingsResponse,
+} from "../../../src/contracts/settings.js";

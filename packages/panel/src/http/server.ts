@@ -11,6 +11,7 @@ import { groupRoutes } from "./routes/groups.js";
 import { healthRoutes } from "./routes/health.js";
 import { organizeRoutes } from "./routes/organize.js";
 import { organizeReadRoutes } from "./routes/organize-reads.js";
+import { settingsRoutes } from "./routes/settings.js";
 import { DEFAULT_HEARTBEAT_MS, streamRoutes } from "./routes/stream.js";
 import { subjectRoutes } from "./routes/subjects.js";
 import { viewRoutes } from "./routes/views.js";
@@ -74,6 +75,7 @@ export async function buildServer(deps: HttpDeps): Promise<FastifyInstance> {
   agentRoutes(app, deps.actions);
   viewRoutes(app, deps.actions);
   frameRoutes(app, deps.actions);
+  settingsRoutes(app, deps.actions);
   streamRoutes(app, deps.bus, deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS);
   await registerWeb(app, deps.webRoot, { tailnet, ownerToken: deps.ownerToken });
   return app;

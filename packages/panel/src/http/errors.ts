@@ -8,7 +8,7 @@ export function sendError(
   reply: FastifyReply,
   code: ApiErrorCode,
   message: string,
-  details?: Record<string, unknown>,
+  details?: Readonly<Record<string, unknown>>,
 ): FastifyReply {
   const body: ApiError = { error: { code, message, ...(details === undefined ? {} : { details }) } };
   return reply.status(PANEL_ERROR_STATUS[code]).send(body);

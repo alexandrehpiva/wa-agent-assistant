@@ -1,11 +1,24 @@
 /** `DaemonPort` over the assistant daemon's unix socket (HTTP RPC, actor `cli`). Reads no file of the assistant. */
+
+import type { AssistantConfigProposeInput } from "@wa-agent/contracts";
 import type { SelfChatMessage } from "../contracts/domain.js";
-import type { AskResult, AssistantTopicHint, DaemonPort, DaemonStatus } from "../contracts/ports.js";
+import type {
+  AskResult,
+  AssistantConfigSnapshot,
+  AssistantTopicHint,
+  DaemonPort,
+  DaemonStatus,
+} from "../contracts/ports.js";
 import { describeRefusal } from "./ask-reasons.js";
 import { DaemonUnavailableError } from "./errors.js";
 import { collectAfter, ROUTED_PAGE_SIZE } from "./routed-self-chat.js";
 import { callRpc } from "./rpc-transport.js";
 import {
+  accountUsageSchema,
+  configCancelSchema,
+  configConfirmSchema,
+  configGetSchema,
+  configProposeSchema,
   contextSchema,
   newMessagesSchema,
   pageSchema,
@@ -186,5 +199,38 @@ export class SocketDaemonClient implements DaemonPort {
       reason: accepted ? null : describeRefusal(this.language, answer.decision.reason),
       runId: answer.runId,
     };
+  }
+
+  async assistantConfigGet(): Promise<AssistantConfigSnapshot> {
+    return parseWire(configGetSchema, await this.call("assistantConfigGet", {}), "assistantConfigGet");
+  }
+
+  async assistantConfigPropose(input: AssistantConfigProposeInput) {
+    return parseWire(
+      configProposeSchema,
+      await this.call("assistantConfigPropose", input),
+      "assistantConfigPropose",
+    );
+  }
+
+  /** The code is only in the request body of this one call: nothing here keeps, logs or returns it. */
+  async assistantConfigConfirm(input: { confirmationId: string; code: string }) {
+    return parseWire(
+      configConfirmSchema,
+      await this.call("assistantConfigConfirm", input),
+      "assistantConfigConfirm",
+    );
+  }
+
+  async assistantConfigCancel(input: { confirmationId: string }) {
+    return parseWire(
+      configCancelSchema,
+      await this.call("assistantConfigCancel", input),
+      "assistantConfigCancel",
+    );
+  }
+
+  async accountUsage() {
+    return parseWire(accountUsageSchema, await this.call("accountUsage", {}), "accountUsage");
   }
 }

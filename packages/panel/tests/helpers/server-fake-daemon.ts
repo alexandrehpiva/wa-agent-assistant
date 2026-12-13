@@ -1,5 +1,14 @@
+import type { AssistantConfigProposeInput } from "@wa-agent/contracts";
 import type { SelfChatMessage } from "../../src/contracts/domain.js";
-import type { AskResult, AssistantTopicHint, DaemonPort, DaemonStatus } from "../../src/contracts/ports.js";
+import type {
+  AskResult,
+  AssistantConfigSnapshot,
+  AssistantTopicHint,
+  DaemonPort,
+  DaemonStatus,
+} from "../../src/contracts/ports.js";
+import { DaemonUnavailableError, UnavailableReason } from "../../src/daemon/index.js";
+import { FakeAssistantConfig } from "./server-fake-assistant-config.js";
 
 export const SELF_CHAT = "5511900000000";
 
@@ -11,7 +20,13 @@ export class FakeDaemon implements DaemonPort {
   messages: SelfChatMessage[] = [];
   topics: AssistantTopicHint[] = [];
   readonly asked: string[] = [];
+  /** The assistant's configuration routes, with the rules of the contract. */
+  readonly config: FakeAssistantConfig;
   readonly contextCalls: { selfChat: string; messageId: string; before: number; after: number }[] = [];
+
+  constructor(now: () => number = Date.now) {
+    this.config = new FakeAssistantConfig(now);
+  }
 
   async status(): Promise<DaemonStatus> {
     return this.reachable
@@ -46,6 +61,31 @@ export class FakeDaemon implements DaemonPort {
     if (this.askThrows) throw new Error("socket closed");
     this.asked.push(text);
     return this.askResult;
+  }
+
+  async assistantConfigGet(): Promise<AssistantConfigSnapshot> {
+    if (!this.reachable) throw new DaemonUnavailableError(UnavailableReason.Closed, "socket closed");
+    return this.config.snapshot();
+  }
+
+  async assistantConfigPropose(input: AssistantConfigProposeInput) {
+    if (!this.reachable) throw new DaemonUnavailableError(UnavailableReason.Closed, "socket closed");
+    return this.config.propose(input);
+  }
+
+  async assistantConfigConfirm(input: { confirmationId: string; code: string }) {
+    if (!this.reachable) throw new DaemonUnavailableError(UnavailableReason.Closed, "socket closed");
+    return this.config.confirm(input);
+  }
+
+  async assistantConfigCancel(input: { confirmationId: string }) {
+    if (!this.reachable) throw new DaemonUnavailableError(UnavailableReason.Closed, "socket closed");
+    return this.config.cancel(input);
+  }
+
+  async accountUsage() {
+    if (!this.reachable) throw new DaemonUnavailableError(UnavailableReason.Closed, "socket closed");
+    return this.config.accountUsage();
   }
 }
 

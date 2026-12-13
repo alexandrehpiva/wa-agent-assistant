@@ -37,6 +37,8 @@ export const COLLECTIONS = {
   groups: "groups",
   changes: "changes",
   ingestState: "ingest_state",
+  settings: "settings",
+  settingsChanges: "settings_changes",
 } as const;
 
 export function newId(): string {

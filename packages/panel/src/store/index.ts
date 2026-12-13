@@ -5,6 +5,7 @@ import { createEventRepository } from "./events.js";
 import { ensureIndexes } from "./indexes.js";
 import { createIngestStateRepository } from "./ingest-state.js";
 import { createOutgoingRepository } from "./outgoing.js";
+import { createSettingsRepository } from "./settings.js";
 import { createSubjectRepository } from "./subjects.js";
 import { createViewRepository } from "./views.js";
 
@@ -31,5 +32,6 @@ export async function createMongoRepositories(
     views: createViewRepository(collections, now),
     outgoing: createOutgoingRepository(collections, now),
     ingest: createIngestStateRepository(collections),
+    settings: createSettingsRepository(collections, now),
   };
 }

@@ -18,6 +18,24 @@ export interface IngestStateDocument {
   backfilled: boolean;
 }
 
+/** The panel's own settings: one document, `_id: "panel"`. Entries are an array because keys are dotted paths. */
+export interface SettingsDocument {
+  _id: string;
+  version: number;
+  entries: { key: string; value: number | null }[];
+}
+
+/** A row of the settings history (`settings_changes`). */
+export interface SettingChangeDocument {
+  _id: string;
+  at: number;
+  scope: "assistant" | "panel";
+  key: string;
+  from: number | null;
+  to: number | null;
+  confirmedWithCode: boolean;
+}
+
 export interface Collections {
   subjects: Collection<SubjectDocument>;
   events: Collection<EventDocument>;
@@ -26,6 +44,8 @@ export interface Collections {
   groups: Collection<GroupDocument>;
   changes: Collection<ChangeDocument>;
   ingestState: Collection<IngestStateDocument>;
+  settings: Collection<SettingsDocument>;
+  settingsChanges: Collection<SettingChangeDocument>;
 }
 
 export function collectionsOf(db: Db): Collections {
@@ -37,5 +57,7 @@ export function collectionsOf(db: Db): Collections {
     groups: db.collection<GroupDocument>(COLLECTIONS.groups),
     changes: db.collection<ChangeDocument>(COLLECTIONS.changes),
     ingestState: db.collection<IngestStateDocument>(COLLECTIONS.ingestState),
+    settings: db.collection<SettingsDocument>(COLLECTIONS.settings),
+    settingsChanges: db.collection<SettingChangeDocument>(COLLECTIONS.settingsChanges),
   };
 }

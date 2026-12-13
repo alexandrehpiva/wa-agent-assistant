@@ -1,33 +1,7 @@
-/** Errors of the daemon client. Messages never carry message text, only structural facts. */
-
-export const UnavailableReason = {
-  SocketMissing: "socket_missing",
-  Refused: "refused",
-  Closed: "closed",
-  Timeout: "timeout",
-} as const;
-export type UnavailableReason = (typeof UnavailableReason)[keyof typeof UnavailableReason];
-
-/** The daemon could not be reached (no socket, connection refused or cut, no answer in time). */
-export class DaemonUnavailableError extends Error {
-  readonly reason: UnavailableReason;
-
-  constructor(reason: UnavailableReason, detail: string) {
-    super(`Daemon unavailable (${reason}): ${detail}`);
-    this.name = "DaemonUnavailableError";
-    this.reason = reason;
-  }
-}
-
-/** The daemon answered, but with an error envelope (or an answer the panel cannot read). */
-export class DaemonRpcError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(`Daemon error ${code}: ${message}`);
-    this.name = "DaemonRpcError";
-    this.code = code;
-  }
-}
-
-export { BAD_RESPONSE_CODE } from "@wa-agent/contracts";
+/** Errors of the daemon client: defined with the port in `contracts/`, re-exported here for the client's own files. */
+export {
+  BAD_RESPONSE_CODE,
+  DaemonRpcError,
+  DaemonUnavailableError,
+  UnavailableReason,
+} from "../contracts/daemon-errors.js";

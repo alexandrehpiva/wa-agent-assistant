@@ -39,6 +39,7 @@ function SubjectWorkspace({ id }: { id: string }) {
 }
 
 export function Workspace({ route }: { route: Route }) {
+  if (route.kind === "settings") return null;
   if (route.kind === "subject") return <SubjectWorkspace key={route.id} id={route.id} />;
   return (
     <>

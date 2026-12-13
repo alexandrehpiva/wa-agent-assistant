@@ -103,6 +103,26 @@ export class FakeDaemon implements DaemonPort {
   async askAssistant(): Promise<AskResult> {
     throw new Error("askAssistant is not used by the ingestion tests");
   }
+
+  async assistantConfigGet(): Promise<never> {
+    throw new Error("the configuration is not used by the ingestion tests");
+  }
+
+  async assistantConfigPropose(): Promise<never> {
+    throw new Error("the configuration is not used by the ingestion tests");
+  }
+
+  async assistantConfigConfirm(): Promise<never> {
+    throw new Error("the configuration is not used by the ingestion tests");
+  }
+
+  async assistantConfigCancel(): Promise<never> {
+    throw new Error("the configuration is not used by the ingestion tests");
+  }
+
+  async accountUsage(): Promise<never> {
+    throw new Error("the account usage is not used by the ingestion tests");
+  }
 }
 
 export class FakeClassifier implements ClassifierPort {

@@ -3,11 +3,12 @@ import { createApiClient } from "./api/client.js";
 import { ServicesProvider } from "./data/context.js";
 import { type EventSourceFactory, useLiveUpdates } from "./data/live.js";
 import { createQueryCache } from "./data/query-cache.js";
+import { SettingsArea } from "./features/settings/SettingsArea.js";
 import { StatusBar } from "./features/status/StatusBar.js";
 import { SubjectList } from "./features/subjects/SubjectList.js";
 import { Workspace } from "./features/Workspace.js";
 import { t } from "./i18n/pt-BR.js";
-import { useRoute } from "./routes.js";
+import { type Route, useRoute } from "./routes.js";
 
 export interface AppProps {
   fetchFn?: typeof fetch;
@@ -29,17 +30,28 @@ function SessionExpired() {
   );
 }
 
+function shellView(route: Route): "list" | "detail" {
+  if (route.kind === "settings") return route.section === null ? "list" : "detail";
+  return route.kind === "home" ? "list" : "detail";
+}
+
 function Shell() {
   const route = useRoute();
   return (
-    <div className="shell" data-view={route.kind === "home" ? "list" : "detail"}>
+    <div className="shell" data-view={shellView(route)}>
       <StatusBar />
-      <aside className="sidebar">
-        <SubjectList route={route} />
-      </aside>
-      <main className="workspace">
-        <Workspace route={route} />
-      </main>
+      {route.kind === "settings" ? (
+        <SettingsArea route={route} />
+      ) : (
+        <>
+          <aside className="sidebar">
+            <SubjectList route={route} />
+          </aside>
+          <main className="workspace">
+            <Workspace route={route} />
+          </main>
+        </>
+      )}
     </div>
   );
 }

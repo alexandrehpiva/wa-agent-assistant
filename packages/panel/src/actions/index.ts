@@ -1,9 +1,15 @@
 import type {
+  AssistantConfigConfirmOutput,
+  AssistantConfigProposeInput,
+  AssistantConfigProposeOutput,
   ChangesToolInput,
   CompareResponse,
   GroupPatchBody,
   GroupWriteResponse,
   OrganizeStepBody,
+  SettingChangeRecord,
+  SettingsPanelPatchBody,
+  SettingsResponse,
   SimilarResponse,
   SubjectDetail,
   SubjectPatchResponse,
@@ -35,6 +41,15 @@ import { messageOf } from "./messages.js";
 import { compare, listChanges, similar } from "./organize-reads.js";
 import { organizeStep } from "./organize-step.js";
 import { reopenPending, resolvePending } from "./pending.js";
+import {
+  cancelAssistantSettings,
+  confirmAssistantSettings,
+  getSettings,
+  patchAssistantSettings,
+  patchPanelSettings,
+  type SettingsHistoryQuery,
+  settingsHistory,
+} from "./settings.js";
 import { patchSubject, type SubjectPatchBody } from "./subject-patch.js";
 import { getSubject, getSubjectDetail, listSubjects, type SubjectsListQuery } from "./subjects.js";
 import { createView, getView, listViews, updateView, type ViewBody, type ViewUpdate } from "./views.js";
@@ -44,6 +59,7 @@ export type { ActionDeps } from "./context.js";
 export { ActionError } from "./errors.js";
 export type { EventsView } from "./events.js";
 export type { GroupCreateBody } from "./groups.js";
+export type { SettingsHistoryQuery } from "./settings.js";
 export type { SubjectPatchBody } from "./subject-patch.js";
 export type { SubjectsListQuery } from "./subjects.js";
 export type { ViewBody, ViewUpdate } from "./views.js";
@@ -85,6 +101,16 @@ export interface Actions {
     by: Extract<Actor, "owner" | "agent">,
   ): Promise<{ view: View; event: PanelEvent }>;
   updateView(id: string, patch: ViewUpdate): Promise<View>;
+  getSettings(): Promise<SettingsResponse>;
+  patchAssistantSettings(body: AssistantConfigProposeInput): Promise<AssistantConfigProposeOutput>;
+  /** The code goes to the assistant's gate and is not kept anywhere. */
+  confirmAssistantSettings(body: {
+    confirmationId: string;
+    code: string;
+  }): Promise<AssistantConfigConfirmOutput>;
+  cancelAssistantSettings(body: { confirmationId: string }): Promise<{ cancelled: boolean }>;
+  patchPanelSettings(body: SettingsPanelPatchBody): Promise<{ applied: string[]; version: number }>;
+  settingsHistory(query: SettingsHistoryQuery): Promise<{ changes: SettingChangeRecord[] }>;
 }
 
 export function createActions(deps: ActionDeps): Actions {
@@ -122,5 +148,11 @@ export function createActions(deps: ActionDeps): Actions {
     getView: (id) => getView(context, id),
     createView: (body, by) => createView(context, body, by),
     updateView: (id, patch) => updateView(context, id, patch),
+    getSettings: () => getSettings(context),
+    patchAssistantSettings: (body) => patchAssistantSettings(context, body),
+    confirmAssistantSettings: (body) => confirmAssistantSettings(context, body),
+    cancelAssistantSettings: (body) => cancelAssistantSettings(context, body),
+    patchPanelSettings: (body) => patchPanelSettings(context, body),
+    settingsHistory: (query) => settingsHistory(context, query),
   };
 }

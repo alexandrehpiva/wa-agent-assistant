@@ -7,9 +7,9 @@ import type { ApiErrorCode } from "./api.js";
  */
 export class ActionError extends Error {
   readonly code: ApiErrorCode;
-  readonly details: Record<string, unknown> | undefined;
+  readonly details: Readonly<Record<string, unknown>> | undefined;
 
-  constructor(code: ApiErrorCode, message: string, details?: Record<string, unknown>) {
+  constructor(code: ApiErrorCode, message: string, details?: Readonly<Record<string, unknown>>) {
     super(message);
     this.name = "ActionError";
     this.code = code;
