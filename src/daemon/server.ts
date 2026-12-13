@@ -23,6 +23,7 @@ import type {
   AssistantModuleDescriptor,
   HumanGate,
   ModuleAdminRoute,
+  ModuleBlobRoute,
   ModuleRpcRoute,
   ModuleStreamRoute,
   ModuleStreamSink,
@@ -264,6 +265,7 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
   const moduleRoutes = new Map<string, ModuleRpcRoute>();
   const adminRoutes = new Map<string, ModuleAdminRoute>();
   const streamRoutes = new Map<string, ModuleStreamRoute>();
+  const blobRoutes = new Map<string, ModuleBlobRoute>();
   for (const module of options.modules ?? []) {
     for (const [name, route] of Object.entries(module.rpcRoutes)) {
       if (isMethod(name) || moduleRoutes.has(name)) {
@@ -276,6 +278,12 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
         throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate stream route "${name}".`);
       }
       streamRoutes.set(name, route);
+    }
+    for (const [name, route] of Object.entries(module.blobRoutes ?? {})) {
+      if (blobRoutes.has(name) || streamRoutes.has(name)) {
+        throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate stream route "${name}".`);
+      }
+      blobRoutes.set(name, route);
     }
     for (const [name, route] of Object.entries(module.adminRoutes ?? {})) {
       if (adminRoutes.has(name) || name === "reload-config" || name === "shutdown") {
@@ -430,6 +438,77 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
     if (!res.writableEnded) res.end();
   }
 
+  /**
+   * `PUT /stream/<name>` (body streamed to the route, answer in the usual envelope) and `GET /stream/<name>/<id>` (bytes
+   * streamed back). The connection closes after a refusal that came before the body was read, so a client still sending
+   * is cut instead of being drained.
+   */
+  async function handleBlob(
+    route: ModuleBlobRoute,
+    id: string | null,
+    url: URL,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const { actor, runId } = identify(req, options.runTokens);
+    if (!route.actors.includes(actor)) {
+      throw new WaError("POLICY_DENIED", `${url.pathname} is not available to the "${actor}" actor.`, {
+        reason: "actor_not_allowed",
+      });
+    }
+    const controller = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    const request = {
+      query: url.searchParams,
+      id,
+      range: headerValue(req, "range") ?? null,
+      body: req as AsyncIterable<Uint8Array>,
+      actor,
+      runId,
+      signal: controller.signal,
+    };
+    if (req.method === "PUT") {
+      if (!route.put || id !== null)
+        throw new WaError("INVALID_INPUT", `Use PUT /stream/${url.pathname.split("/")[2]}.`);
+      let data: unknown;
+      try {
+        data = await runWithActor(actor, () => (route.put as NonNullable<typeof route.put>)(request), runId);
+      } catch (error) {
+        if (!req.complete) res.setHeader("connection", "close");
+        throw error;
+      }
+      send(res, 200, { ok: true, data: data ?? null });
+      return;
+    }
+    if (!route.get || id === null) throw new WaError("INVALID_INPUT", `Use GET ${url.pathname}.`);
+    const answer = await runWithActor(
+      actor,
+      () => (route.get as NonNullable<typeof route.get>)(request),
+      runId,
+    );
+    res.writeHead(answer.status, { ...answer.headers });
+    if (answer.body === null) {
+      res.end();
+      return;
+    }
+    try {
+      for await (const chunk of answer.body) {
+        if (res.destroyed) break;
+        if (!res.write(chunk)) await new Promise<void>((resolve) => res.once("drain", resolve));
+      }
+    } catch (error) {
+      log.error(
+        { err: error instanceof Error ? error.message : String(error), path: url.pathname },
+        "blob stream failed",
+      );
+      res.destroy();
+      return;
+    }
+    if (!res.writableEnded) res.end();
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The authenticator code typed in the terminal counts only for this call (async context, never logged).
     const header = req.headers["x-wa-gate-code"];
@@ -485,6 +564,21 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
       }
       const data = await runWithActor(actor, () => adminRoute.call({ actor, runId }), runId);
       send(res, 200, { ok: true, data: data ?? null });
+      return;
+    }
+    const blobMatch = /^\/stream\/([a-z0-9-]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    const blobRoute = blobMatch?.[1] ? blobRoutes.get(blobMatch[1]) : undefined;
+    if (blobRoute) {
+      if (req.method !== "PUT" && req.method !== "GET") {
+        throw new WaError("INVALID_INPUT", `Use PUT or GET on ${url.pathname}.`);
+      }
+      let id: string | null = null;
+      try {
+        id = blobMatch?.[2] ? decodeURIComponent(blobMatch[2]) : null;
+      } catch {
+        throw new WaError("INVALID_INPUT", "The id in the path is not valid.");
+      }
+      await handleBlob(blobRoute, id, url, req, res);
       return;
     }
     const streamMatch = /^\/stream\/([a-z0-9-]+)$/.exec(url.pathname);
