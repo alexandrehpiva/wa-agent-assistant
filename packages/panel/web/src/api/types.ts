@@ -1,10 +1,25 @@
+// Organization (folders, history, undo) comes straight from the shared contract: the panel's own `src/contracts`
+// re-exports have not caught up with it yet, and the web build already resolves this package to its source.
+export type {
+  BatchBody,
+  BatchResponse,
+  BlockedByEntry,
+  ChangeOp,
+  ChangeView,
+  GroupPatchBody,
+  GroupView,
+  PanelChange as Change,
+  PanelGroupColor,
+  SubjectPatchResponse,
+  UndoDone,
+  UndoPreview,
+} from "@wa-agent/contracts";
 export type {
   ApiErrorCode,
   AskResponse,
   HealthResponse,
   MessageView,
 } from "../../../src/contracts/api.js";
-export type { Change } from "../../../src/contracts/bus.js";
 export type {
   Outgoing,
   PanelEvent,

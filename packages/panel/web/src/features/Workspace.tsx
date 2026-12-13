@@ -2,9 +2,10 @@ import { ApiRequestError } from "../api/errors.js";
 import { useCache } from "../data/context.js";
 import { queryKeys } from "../data/keys.js";
 import { t } from "../i18n/pt-BR.js";
-import { HOME_HREF, type Route } from "../routes.js";
+import { HOME_HREF, type Route, subjectHref } from "../routes.js";
 import { ErrorNotice, LoadingLine } from "../ui/Notice.js";
 import { Composer } from "./composer/Composer.js";
+import { TombstoneNotice, useTombstoneRedirect } from "./groups/TombstoneNotice.js";
 import { SubjectPanel } from "./subject/SubjectPanel.js";
 import { useSubject } from "./subjects/use-subjects.js";
 
@@ -16,31 +17,35 @@ function BackLink() {
   );
 }
 
-function SubjectWorkspace({ id }: { id: string }) {
+function SubjectWorkspace({ id, from }: { id: string; from: string | undefined }) {
   const cache = useCache();
   const { data, error, loading } = useSubject(id);
+  const redirecting = useTombstoneRedirect(data, from);
   const missing = error instanceof ApiRequestError && error.code === "not_found";
   return (
     <>
       <div className="workspace-scroll">
         <BackLink />
-        {loading ? <LoadingLine label={t.workspace.loading} /> : null}
+        {from ? (
+          <TombstoneNotice fromId={from} onDismiss={() => window.location.replace(subjectHref(id))} />
+        ) : null}
+        {loading || redirecting ? <LoadingLine label={t.workspace.loading} /> : null}
         {error && !data ? (
           <ErrorNotice
             message={missing ? t.workspace.notFound : t.workspace.loadError}
             onRetry={missing ? undefined : () => cache.refetch(queryKeys.subject(id))}
           />
         ) : null}
-        {data ? <SubjectPanel key={id} subject={data} /> : null}
+        {data && !redirecting ? <SubjectPanel key={id} subject={data} /> : null}
       </div>
-      <Composer key={id} subject={data ? { id: data.id, title: data.title } : null} />
+      <Composer key={id} subject={data && !redirecting ? { id: data.id, title: data.title } : null} />
     </>
   );
 }
 
 export function Workspace({ route }: { route: Route }) {
   if (route.kind === "settings") return null;
-  if (route.kind === "subject") return <SubjectWorkspace key={route.id} id={route.id} />;
+  if (route.kind === "subject") return <SubjectWorkspace key={route.id} id={route.id} from={route.from} />;
   return (
     <>
       <div className="workspace-scroll">

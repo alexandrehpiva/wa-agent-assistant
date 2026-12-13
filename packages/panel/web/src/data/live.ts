@@ -1,7 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Change } from "../api/types.js";
 import type { LiveStatus } from "./context.js";
-import { isEventQuery, isSubjectDetail, isSubjectList, isViewList, queryKeys } from "./keys.js";
+import {
+  isEventQuery,
+  isOrganizationQuery,
+  isProposalQuery,
+  isSubjectDetail,
+  isSubjectList,
+  isViewList,
+  queryKeys,
+} from "./keys.js";
 import type { KeyMatcher, QueryCache } from "./query-cache.js";
 
 export interface EventSourceLike {
@@ -18,7 +26,9 @@ const EVENT_SOURCE_CLOSED = 2;
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 15_000;
 
-const CHANGE_TYPES = ["subject", "event", "view", "ingest"] as const;
+const CHANGE_TYPES = ["subject", "event", "view", "ingest", "group", "organize", "proposal"] as const;
+
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
 export function parseChange(raw: unknown): Change | null {
   if (typeof raw !== "string") return null;
@@ -29,8 +39,11 @@ export function parseChange(raw: unknown): Change | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const type = (value as { type?: unknown }).type;
-  return CHANGE_TYPES.some((known) => known === type) ? (value as Change) : null;
+  const notice = value as { type?: unknown; batchId?: unknown; changeId?: unknown };
+  if (!CHANGE_TYPES.some((known) => known === notice.type)) return null;
+  // An organize notice names exactly one of a batch or a change; without it there is nothing to show or undo.
+  if (notice.type === "organize" && isText(notice.batchId) === isText(notice.changeId)) return null;
+  return value as Change;
 }
 
 /** Which cached queries a change can affect. Unknown changes refresh everything on screen. */
@@ -47,14 +60,22 @@ export function matcherFor(change: Change | null): KeyMatcher {
       return (id) => id === queryKeys.health || isSubjectList(id) || isSubjectDetail(id) || isEventQuery(id);
     case "group":
     case "organize":
+      // A folder or organization write changes the folders, the counts on the rows, the histories and what undo does.
+      return isOrganizationQuery;
     case "proposal":
-      // Organization notices (panel v2): the screen of the folders refines these; until then everything refreshes.
-      return () => true;
+      return (id) => isProposalQuery(id);
   }
 }
 
 /** Keeps the live stream open and refreshes the affected queries on every `change` event. */
-export function useLiveUpdates(cache: QueryCache, createEventSource: EventSourceFactory): LiveStatus {
+export function useLiveUpdates(
+  cache: QueryCache,
+  createEventSource: EventSourceFactory,
+  /** Called with every well-formed notice, after the affected queries were asked to refresh. */
+  onChange?: (change: Change) => void,
+): LiveStatus {
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const [status, setStatus] = useState<LiveStatus>("connecting");
 
   useEffect(() => {
@@ -76,7 +97,9 @@ export function useLiveUpdates(cache: QueryCache, createEventSource: EventSource
         }
       });
       current.addEventListener(CHANGE_EVENT, (event) => {
-        cache.invalidate(matcherFor(parseChange((event as MessageEvent).data)));
+        const change = parseChange((event as MessageEvent).data);
+        cache.invalidate(matcherFor(change));
+        if (change) onChangeRef.current?.(change);
       });
       current.addEventListener("error", () => {
         if (disposed) return;

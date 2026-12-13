@@ -5,7 +5,7 @@ export const NETWORK_ERROR = "network" as const;
 export class ApiRequestError extends Error {
   readonly code: ApiErrorCode | typeof NETWORK_ERROR;
   readonly status: number;
-  /** Structural facts the server adds to some errors (attempts left, versions). */
+  /** What the server adds to the code (`rule`, `blockedBy`, `targetKind`...). Read it only after checking the code. */
   readonly details: Readonly<Record<string, unknown>>;
 
   constructor(

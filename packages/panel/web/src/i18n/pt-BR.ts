@@ -1,4 +1,15 @@
+import type { PanelGroupColor } from "@wa-agent/contracts";
 import type { EventKind } from "../../../src/contracts/domain.js";
+
+/**
+ * The word for the level above a subject. The screen says "Pasta"; the code says `group`. Every text of the
+ * organization block below takes the word from here, so changing the name later is a change to this one object.
+ * (The articles in those texts are feminine, like "pasta".)
+ */
+const folder = { one: "pasta", One: "Pasta", many: "pastas", Many: "Pastas" } as const;
+
+const quote = (title: string) => `“${title}”`;
+const countOf = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
 /** Every text the interface shows lives here (pt-BR). Components never hold literal copy. */
 export const t = {
@@ -376,5 +387,243 @@ export const t = {
         hint: "Quanto tempo o aviso com o botão de desfazer fica na tela.",
       },
     } as Record<string, { label: string; hint: string }>,
+  },
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Organização: pastas, mover, editar, travar, histórico e desfazer. A palavra da pasta vem de `folder` (acima).
+  // ---------------------------------------------------------------------------------------------------------------
+  organization: {
+    folderWord: folder.One,
+
+    list: {
+      newFolder: `Nova ${folder.one}`,
+      select: "Selecionar",
+      selectDone: "Concluir seleção",
+      showArchived: `Mostrar ${folder.many} arquivadas`,
+      outside: `Fora de ${folder.one}`,
+      foldersLoadError: `Não foi possível carregar as ${folder.many}.`,
+      subjectCount: (n: number) => countOf(n, "assunto", "assuntos"),
+      emptyFolder: `Nenhum assunto nesta ${folder.one}.`,
+      lockedBadge: "Travado",
+      folderLockedBadge: "Travada",
+      archivedBadge: "Arquivada",
+      selectSubject: (title: string) => `Selecionar ${title}`,
+      selectionLabel: "Assuntos selecionados",
+      selectedCount: (n: number) => (n === 1 ? "1 assunto selecionado" : `${n} assuntos selecionados`),
+      moveSelected: `Mover para a ${folder.one}`,
+      clearSelection: "Limpar seleção",
+      subjectActions: (title: string) => `Ações de ${title}`,
+      folderActions: (title: string) => `Ações da ${folder.one} ${title}`,
+    },
+
+    subjectMenu: {
+      move: `Mover para a ${folder.one}`,
+      edit: "Editar assunto",
+      lock: "Travar",
+      unlock: "Destravar",
+      close: "Encerrar",
+      reopen: "Reabrir",
+      history: "Histórico",
+      moreActions: "Mais ações do assunto",
+    },
+
+    folderMenu: {
+      edit: `Editar nome, descrição e cor`,
+      moveUp: "Subir na lista",
+      moveDown: "Descer na lista",
+      lock: "Travar",
+      unlock: "Destravar",
+      archive: "Arquivar",
+      reactivate: "Reativar",
+      history: "Histórico",
+    },
+
+    colors: {
+      slate: "Cinza",
+      blue: "Azul",
+      teal: "Verde-água",
+      green: "Verde",
+      amber: "Âmbar",
+      orange: "Laranja",
+      red: "Vermelho",
+      purple: "Roxo",
+    } satisfies Record<PanelGroupColor, string>,
+
+    move: {
+      title: `Mover para a ${folder.one}`,
+      one: (title: string) => `Mover ${quote(title)}`,
+      many: (n: number) => `Mover ${n} assuntos`,
+      choices: `${folder.Many} disponíveis`,
+      current: "Atual",
+      noFolders: `Ainda não há ${folder.many}. Crie a primeira abaixo.`,
+      newTitle: `Nome da nova ${folder.one}`,
+      createAndMove: "Criar e mover",
+      cancel: "Cancelar",
+    },
+
+    editSubject: {
+      title: "Editar assunto",
+      name: "Nome",
+      status: "Situação",
+      description: "Descrição",
+      save: "Salvar",
+      cancel: "Cancelar",
+    },
+
+    folderForm: {
+      createTitle: `Nova ${folder.one}`,
+      editTitle: `Editar ${folder.one}`,
+      name: "Nome",
+      description: "Descrição",
+      color: "Cor",
+      create: "Criar",
+      save: "Salvar",
+      cancel: "Cancelar",
+    },
+
+    archive: {
+      title: (title: string) => `Arquivar a ${folder.one} ${quote(title)}`,
+      emptyBody: `A ${folder.one} sai da lista. Você pode reativá-la depois.`,
+      withSubjects: (n: number) =>
+        `A ${folder.one} ainda tem ${countOf(n, "assunto", "assuntos")}. Para arquivar, ${n === 1 ? "ele fica" : "eles ficam"} fora de ${folder.one}.`,
+      confirm: "Arquivar",
+      confirmWithSubjects: "Tirar os assuntos e arquivar",
+      cancel: "Cancelar",
+    },
+
+    lockedNotice: {
+      subject: "Este assunto está travado: o assistente não pode alterá-lo, mas você pode.",
+      folder: `Esta ${folder.one} está travada: o assistente não pode alterá-la, mas você pode.`,
+      touched: "Você alterou algo que está travado para o assistente.",
+    },
+
+    header: {
+      folderLine: (title: string) => `${folder.One}: ${title}`,
+    },
+
+    history: {
+      subjectTitle: (title: string) => `Histórico de ${quote(title)}`,
+      folderTitle: (title: string) => `Histórico da ${folder.one} ${quote(title)}`,
+      close: "Fechar",
+      loading: "Carregando o histórico",
+      loadError: "Não foi possível carregar o histórico.",
+      empty: "Nada foi alterado aqui ainda.",
+      reason: (reason: string) => `Motivo: ${reason}`,
+      before: "Antes",
+      after: "Depois",
+      emptyValue: "vazio",
+      yes: "sim",
+      no: "não",
+      batch: "Parte de um lote: desfazer desfaz o lote inteiro.",
+      consequence: "Consequência de outra alteração; volta junto com ela.",
+      undone: "Desfeita",
+      undoneBadge: "Desfeita",
+      undoRow: "Desfazimento",
+      undo: "Desfazer",
+      undoBatch: "Desfazer o lote",
+      undoing: "Desfazendo",
+      checking: "Conferindo se dá para desfazer",
+      blockedTitle: "Ainda não dá para desfazer.",
+      blockedLead: "Antes, desfaça esta alteração posterior:",
+      blockedLeadMany: "Antes, desfaça estas alterações posteriores:",
+      blockedUnknown: "uma alteração mais recente",
+      goTo: "Ir para essa alteração",
+      loadMore: "Mostrar mais antigas",
+      fields: {
+        title: "Nome",
+        status: "Situação",
+        description: "Descrição",
+        groupId: folder.One,
+        color: "Cor",
+        order: "Posição",
+        locked: "Travado",
+        state: "Estado",
+        mergedInto: "Mesclado em",
+      },
+      stateValues: { open: "aberto", closed: "encerrado", merged: "mesclado", archived: "arquivado" },
+    },
+
+    actors: {
+      owner: "Você",
+      assistant: "O assistente",
+      session: "Uma sessão de trabalho",
+      classifier: "A organização automática",
+    },
+
+    changes: {
+      unnamedSubject: "um assunto",
+      unnamedFolder: `uma ${folder.one}`,
+      groupCreate: (title: string) => `criou a ${folder.one} ${quote(title)}`,
+      groupRename: (from: string, to: string) => `renomeou a ${folder.one} ${quote(from)} para ${quote(to)}`,
+      groupDescription: (title: string) => `mudou a descrição da ${folder.one} ${quote(title)}`,
+      groupColor: (title: string) => `mudou a cor da ${folder.one} ${quote(title)}`,
+      groupOrder: (title: string) => `mudou a posição da ${folder.one} ${quote(title)}`,
+      groupLock: (title: string) => `travou a ${folder.one} ${quote(title)}`,
+      groupUnlock: (title: string) => `destravou a ${folder.one} ${quote(title)}`,
+      groupArchive: (title: string) => `arquivou a ${folder.one} ${quote(title)}`,
+      groupReactivate: (title: string) => `reativou a ${folder.one} ${quote(title)}`,
+      subjectCreate: (title: string) => `criou o assunto ${quote(title)}`,
+      subjectRename: (from: string, to: string) => `renomeou o assunto ${quote(from)} para ${quote(to)}`,
+      subjectStatus: (title: string) => `atualizou a situação de ${quote(title)}`,
+      subjectDescription: (title: string) => `mudou a descrição de ${quote(title)}`,
+      subjectLock: (title: string) => `travou o assunto ${quote(title)}`,
+      subjectUnlock: (title: string) => `destravou o assunto ${quote(title)}`,
+      subjectIntoFolder: (subject: string, group: string) =>
+        `colocou ${quote(subject)} na ${folder.one} ${quote(group)}`,
+      subjectOutOfFolder: (subject: string) => `tirou ${quote(subject)} da ${folder.one}`,
+      subjectClose: (title: string) => `encerrou o assunto ${quote(title)}`,
+      subjectReopen: (title: string) => `reabriu o assunto ${quote(title)}`,
+      eventsMoveTo: (n: number, title: string) =>
+        `moveu ${countOf(n, "mensagem", "mensagens")} para ${quote(title)}`,
+      eventsMoveOut: (n: number) => `tirou ${countOf(n, "mensagem", "mensagens")} de qualquer assunto`,
+      pendingRename: "renomeou uma pendência",
+      pendingResolve: "resolveu uma pendência",
+      pendingReopen: "reabriu uma pendência",
+      sessionLink: (subject: string) => `ligou uma sessão a ${quote(subject)}`,
+      sessionUnlink: (subject: string) => `desligou uma sessão de ${quote(subject)}`,
+      merge: (from: string, to: string) => `mesclou ${quote(from)} em ${quote(to)}`,
+      mergeUnknown: "mesclou dois assuntos",
+      repoint: "atualizou o destino de um assunto mesclado",
+      undo: "desfez uma alteração",
+      several: (n: number) => `fez ${n} alterações`,
+      other: "fez uma alteração",
+    },
+
+    toast: {
+      sentence: (actor: string, what: string) => `${actor} ${what}`,
+      undo: "Desfazer",
+      undone: "Alteração desfeita.",
+      undoing: "Desfazendo",
+      regionLabel: "Avisos",
+      dismiss: "Fechar aviso",
+    },
+
+    tombstone: {
+      notice: (title: string | null) =>
+        title === null
+          ? "Este assunto foi mesclado em outro. Você está vendo o destino."
+          : `${quote(title)} foi mesclado neste assunto. Você está vendo o destino.`,
+      dismiss: "Entendi",
+    },
+
+    errors: {
+      generic: "Não foi possível salvar a alteração. Tente de novo.",
+      network: "Não foi possível falar com o painel. Tente de novo.",
+      notFound: "Isto não existe mais. A tela foi atualizada.",
+      forbidden: "Esta alteração não é permitida.",
+      locked: "Está travado: só você pode alterar. Destrave antes de pedir ao assistente.",
+      versionConflict: "Isto mudou enquanto você editava. A tela foi atualizada; confira e tente de novo.",
+      rateLimited: "Muitas alterações em pouco tempo. Tente de novo em instantes.",
+      invalidInput: "Confira os campos: algum valor não é aceito.",
+      groupNotEmpty: `A ${folder.one} ainda tem assuntos. Tire-os dela antes de arquivar.`,
+      groupArchived: `Esta ${folder.one} está arquivada. Reative-a para usá-la.`,
+      subjectNotLive: "Este assunto já foi mesclado ou arquivado e não pode mudar de situação.",
+      noChange: "Nada mudou: o valor já era esse.",
+      tombstoneNotEmpty: "O assunto ainda tem mensagens e não pode virar atalho.",
+      destinationInvalid: "O destino escolhido não serve para a mesclagem.",
+      rule: "Esta alteração não é permitida agora.",
+      undoBlocked: "Ainda não dá para desfazer: há uma alteração posterior que precisa voltar antes.",
+      undoOfUndo: "Um desfazimento não pode ser desfeito. Para refazer, repita a alteração.",
+    },
   },
 };

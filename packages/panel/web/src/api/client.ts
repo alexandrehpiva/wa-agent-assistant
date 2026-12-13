@@ -4,13 +4,22 @@ import type {
   AssistantConfigConfirmOutput,
   AssistantConfigProposeInput,
   AssistantConfigProposeOutput,
+  BatchBody,
+  BatchResponse,
+  ChangeView,
+  GroupPatchBody,
+  GroupView,
   HealthResponse,
   MessageView,
   PanelEvent,
+  PanelGroupColor,
   SettingChangeRecord,
   SettingsPanelPatchBody,
   SettingsResponse,
   Subject,
+  SubjectPatchResponse,
+  UndoDone,
+  UndoPreview,
   View,
 } from "./types.js";
 
@@ -29,6 +38,39 @@ export interface ListEventsParams {
 export interface SubjectPatchBody {
   title?: string;
   state?: "open" | "closed";
+  status?: string;
+  description?: string | null;
+  /** A folder id to move into it, `null` to take the subject out of its folder. */
+  groupId?: string | null;
+  locked?: boolean;
+  expectedVersion?: number;
+  reason?: string;
+}
+
+export type GroupListState = "active" | "archived";
+
+export interface GroupCreateBody {
+  title: string;
+  description?: string;
+  color?: PanelGroupColor;
+  reason?: string;
+}
+
+export interface GroupWriteResult {
+  group: GroupView;
+  change: ChangeView;
+}
+
+/** What identifies an undo: one change, or a whole batch (undone together). */
+export type UndoTarget = { changeId: string } | { batchId: string };
+
+export interface ChangesParams {
+  subjectId?: string;
+  groupId?: string;
+  batchId?: string;
+  limit?: number;
+  before?: number;
+  includeUndone?: boolean;
 }
 
 export interface AskInput {
@@ -40,7 +82,15 @@ export interface ApiClient {
   health(): Promise<HealthResponse>;
   listSubjects(state: "open" | "closed", limit: number): Promise<Subject[]>;
   getSubject(id: string): Promise<Subject>;
-  patchSubject(id: string, patch: SubjectPatchBody): Promise<Subject>;
+  patchSubject(id: string, patch: SubjectPatchBody): Promise<SubjectPatchResponse>;
+  listGroups(state: GroupListState): Promise<GroupView[]>;
+  createGroup(body: GroupCreateBody): Promise<GroupWriteResult>;
+  patchGroup(id: string, body: GroupPatchBody): Promise<GroupWriteResult>;
+  organizeBatch(body: BatchBody): Promise<BatchResponse>;
+  undo(target: UndoTarget): Promise<UndoDone>;
+  /** Whether an undo would be refused, and which later changes block it. */
+  previewUndo(target: UndoTarget): Promise<UndoPreview>;
+  listChanges(params: ChangesParams): Promise<ChangeView[]>;
   listEvents(params: ListEventsParams): Promise<PanelEvent[]>;
   resolveEvent(id: string): Promise<PanelEvent>;
   reopenEvent(id: string): Promise<PanelEvent>;
@@ -120,8 +170,25 @@ export function createApiClient(fetchFn: typeof fetch, onUnauthorized: () => voi
     listSubjects: async (state, limit) =>
       (await request<{ subjects: Subject[] }>("GET", `/api/subjects${query({ state, limit })}`)).subjects,
     getSubject: async (id) => (await request<{ subject: Subject }>("GET", subjectPath(id))).subject,
-    patchSubject: async (id, patch) =>
-      (await request<{ subject: Subject }>("PATCH", subjectPath(id), patch)).subject,
+    patchSubject: (id, patch) => request<SubjectPatchResponse>("PATCH", subjectPath(id), patch),
+    listGroups: async (state) =>
+      (await request<{ groups: GroupView[] }>("GET", `/api/groups${query({ state })}`)).groups,
+    createGroup: (body) => request<GroupWriteResult>("POST", "/api/groups", body),
+    patchGroup: (id, body) =>
+      request<GroupWriteResult>("PATCH", `/api/groups/${encodeURIComponent(id)}`, body),
+    organizeBatch: (body) => request<BatchResponse>("POST", "/api/organize/batch", body),
+    undo: (target) => request<UndoDone>("POST", "/api/organize/undo", target),
+    previewUndo: (target) =>
+      "changeId" in target
+        ? request<UndoPreview>("GET", `/api/changes/${encodeURIComponent(target.changeId)}/undo-preview`)
+        : request<UndoPreview>("POST", "/api/organize/undo", { ...target, dryRun: true }),
+    listChanges: async ({ includeUndone, ...rest }) =>
+      (
+        await request<{ changes: ChangeView[] }>(
+          "GET",
+          `/api/changes${query({ ...rest, includeUndone: includeUndone === undefined ? undefined : String(includeUndone) })}`,
+        )
+      ).changes,
     listEvents: async ({ subjectId, filter, limit, before, beforeId }) =>
       (
         await request<{ events: PanelEvent[] }>(

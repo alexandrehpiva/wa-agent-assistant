@@ -1,4 +1,4 @@
-import type { HealthResponse, PanelEvent, Subject, View } from "../api/types.js";
+import type { ChangeView, GroupView, HealthResponse, PanelEvent, Subject, View } from "../api/types.js";
 
 /** Test doubles for the browser boundaries (fetch and EventSource). They live only in tests. */
 
@@ -6,6 +6,8 @@ export interface FakeRequest {
   method: string;
   url: URL;
   body: unknown;
+  /** Values of the `:name` parts of a pattern route such as `PATCH /api/subjects/:id`. */
+  params: Record<string, string>;
 }
 
 export interface FakeReply {
@@ -23,6 +25,30 @@ export interface FakeFetch {
   count(route: string): number;
 }
 
+/** Finds the pattern route (`METHOD /path/:name/...`) that matches, with the values of its `:name` parts. */
+function matchPattern(
+  routes: Map<string, RouteHandler>,
+  method: string,
+  pathname: string,
+): { handler: RouteHandler; params: Record<string, string> } | null {
+  const parts = pathname.split("/");
+  for (const [key, handler] of routes) {
+    const [routeMethod, routePath] = key.split(" ");
+    if (routeMethod !== method || !routePath?.includes(":")) continue;
+    const pattern = routePath.split("/");
+    if (pattern.length !== parts.length) continue;
+    const params: Record<string, string> = {};
+    const fits = pattern.every((piece, index) => {
+      const actual = parts[index] ?? "";
+      if (!piece.startsWith(":")) return piece === actual;
+      params[piece.slice(1)] = decodeURIComponent(actual);
+      return true;
+    });
+    if (fits) return { handler, params };
+  }
+  return null;
+}
+
 export function createFakeFetch(initial: Record<string, RouteHandler>): FakeFetch {
   const routes = new Map(Object.entries(initial));
   const calls: FakeRequest[] = [];
@@ -31,9 +57,11 @@ export function createFakeFetch(initial: Record<string, RouteHandler>): FakeFetc
     const url = new URL(String(input), "http://panel.test");
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
-    const request = { method, url, body };
+    const exact = routes.get(`${method} ${url.pathname}`);
+    const pattern = exact ? null : matchPattern(routes, method, url.pathname);
+    const request = { method, url, body, params: pattern?.params ?? {} };
     calls.push(request);
-    const handler = routes.get(`${method} ${url.pathname}`);
+    const handler = exact ?? pattern?.handler;
     const reply = handler
       ? await handler(request)
       : { status: 404, json: { error: { code: "not_found", message: "not found" } } };
@@ -113,6 +141,46 @@ export function makeSubject(overrides: Partial<Subject> & Pick<Subject, "id" | "
     description: null,
     mergedInto: null,
     version: 1,
+    ...overrides,
+  };
+}
+
+export function makeGroup(overrides: Partial<GroupView> & Pick<GroupView, "id" | "title">): GroupView {
+  return {
+    description: null,
+    color: "slate",
+    order: 100,
+    state: "active",
+    locked: false,
+    createdBy: "owner",
+    createdAt: minutesAgo(900),
+    updatedAt: minutesAgo(900),
+    version: 1,
+    subjectCount: 0,
+    ...overrides,
+  };
+}
+
+export function makeChange(
+  overrides: Partial<ChangeView> & Pick<ChangeView, "id" | "op" | "target">,
+): ChangeView {
+  return {
+    actor: "owner",
+    reason: null,
+    fields: [],
+    before: {},
+    after: {},
+    subjectIds: [],
+    groupIds: [],
+    affectedEventIds: [],
+    affectedEventCount: 0,
+    batchId: null,
+    causedBy: null,
+    undoOf: null,
+    undoneBy: null,
+    proposalId: null,
+    at: minutesAgo(3),
+    undone: false,
     ...overrides,
   };
 }

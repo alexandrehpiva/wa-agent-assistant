@@ -9,6 +9,7 @@ export function baseRoutes(): Record<string, RouteHandler> {
     "GET /api/subjects": ({ url }) =>
       json({ subjects: url.searchParams.get("state") === "closed" ? [] : [contract, kitchen, trip] }),
     "GET /api/subjects/s-kitchen": () => json({ subject: kitchen }),
+    "GET /api/groups": () => json({ groups: [] }),
     "GET /api/events": () => json({ events: [] }),
     "GET /api/views": () => json({ views: [] }),
   };

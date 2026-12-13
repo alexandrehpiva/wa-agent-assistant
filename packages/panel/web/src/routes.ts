@@ -2,12 +2,19 @@ import { useSyncExternalStore } from "react";
 
 /** `section` is the id the screen knows (`limits`, `history`, ...); an unknown one shows nothing. */
 export type SettingsRoute = { kind: "settings"; section: string | null };
-export type Route = { kind: "home" } | { kind: "none" } | { kind: "subject"; id: string } | SettingsRoute;
+/** `from` is set when the owner was taken to this subject from a merged one (a link that now points elsewhere). */
+export type Route =
+  | { kind: "home" }
+  | { kind: "none" }
+  | { kind: "subject"; id: string; from?: string }
+  | SettingsRoute;
 
 const SUBJECT_PREFIX = "#/assunto/";
+const FROM_PARAM = "de";
 const UNPLACED_HASH = "#/sem-assunto";
 
-export const subjectHref = (id: string) => `${SUBJECT_PREFIX}${encodeURIComponent(id)}`;
+export const subjectHref = (id: string, from?: string) =>
+  `${SUBJECT_PREFIX}${encodeURIComponent(id)}${from ? `?${FROM_PARAM}=${encodeURIComponent(from)}` : ""}`;
 export const UNPLACED_HREF = UNPLACED_HASH;
 export const HOME_HREF = "#/";
 
@@ -22,7 +29,11 @@ export function parseRoute(hash: string): Route {
   }
   if (hash === UNPLACED_HASH) return { kind: "none" };
   if (hash.startsWith(SUBJECT_PREFIX) && hash.length > SUBJECT_PREFIX.length) {
-    return { kind: "subject", id: decodeURIComponent(hash.slice(SUBJECT_PREFIX.length)) };
+    const rest = hash.slice(SUBJECT_PREFIX.length);
+    const queryAt = rest.indexOf("?");
+    const id = decodeURIComponent(queryAt < 0 ? rest : rest.slice(0, queryAt));
+    const from = queryAt < 0 ? null : new URLSearchParams(rest.slice(queryAt + 1)).get(FROM_PARAM);
+    return from ? { kind: "subject", id, from } : { kind: "subject", id };
   }
   return { kind: "home" };
 }
