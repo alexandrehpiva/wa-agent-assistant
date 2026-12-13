@@ -134,7 +134,11 @@ class Relay implements ChatRelay {
 
   /* ---------- browsers ---------- */
 
-  async subscribe(lastEventId: number | null, sink: ChatRelaySink): Promise<ChatSubscription> {
+  async subscribe(resumeFrom: number | null, sink: ChatRelaySink): Promise<ChatSubscription> {
+    // A resume point past the newest event the assistant has is not one it ever sent (another journal, a damaged
+    // header): it is treated as no resume point, so the browser is not left deaf waiting for ids that never come.
+    const lastEventId =
+      resumeFrom !== null && this.lastId !== null && resumeFrom > this.lastId ? null : resumeFrom;
     const client: Client = { sink, sentUpTo: lastEventId ?? this.lastId ?? 0, buffer: null };
     this.clients.add(client);
     if (this.lastId === null && this.seedAfter === null) this.seedAfter = lastEventId;
@@ -179,7 +183,9 @@ class Relay implements ChatRelay {
 
   /** The browser is up to date when the ring (or the stream about to start) reaches back to what it last saw. */
   private covers(lastEventId: number): boolean {
-    if (this.lastId === null) return this.seedAfter === null || lastEventId >= this.seedAfter;
+    // Before the first look at the assistant the stream will start at the first resume point seen (`seedAfter`), so a
+    // browser is covered only when it resumes from there or later; with no seed nothing is known and the journal is read.
+    if (this.lastId === null) return this.seedAfter !== null && lastEventId >= this.seedAfter;
     if (lastEventId >= this.lastId) return true;
     const first = this.ring[0];
     return first !== undefined && first.id <= lastEventId + 1;
@@ -343,6 +349,10 @@ class Relay implements ChatRelay {
         this.lastId = after;
       } else {
         after = this.lastId;
+      }
+      // A browser that attached before the first look may carry a point the assistant never reached.
+      for (const client of this.clients) {
+        if (client.sentUpTo > state.lastEventId) client.sentUpTo = state.lastEventId;
       }
     } catch (error) {
       this.failed(reasonOf(error));

@@ -16,11 +16,18 @@ export interface StreamDeps {
 
 const DIGITS = /^\d+$/;
 
-/** The id the browser resumes from: the `Last-Event-ID` header wins over `?lastEventId=`; garbage counts as none. */
+/**
+ * The id the browser resumes from: the `Last-Event-ID` header wins over `?lastEventId=`; garbage counts as none. A
+ * header that is not a safe integer is garbage too (the query holds the same line), so a number no event can have never
+ * reaches the relay.
+ */
 function resumePoint(request: FastifyRequest, fromQuery: number | undefined): number | null {
   const header = request.headers["last-event-id"];
   const value = Array.isArray(header) ? header[0] : header;
-  if (value !== undefined && DIGITS.test(value)) return Number(value);
+  if (value !== undefined && DIGITS.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
   return fromQuery ?? null;
 }
 
