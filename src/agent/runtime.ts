@@ -60,7 +60,7 @@ import { buildTopicsBlockResult } from "./topics/block.js";
 import { bindTopics, unbindTopics } from "./topics/tool.js";
 import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
 import { HISTORY_MAX_AGE_MS } from "./trusted-history.js";
-import { FileAlertMemory, UsageAlerts } from "./usage-alerts.js";
+import { alertThresholdsOf, FileAlertMemory, UsageAlerts } from "./usage-alerts.js";
 import { createQueueUsageProbe } from "./usage-queue.js";
 import { UsageWaitResumer } from "./usage-wait.js";
 import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
@@ -392,10 +392,7 @@ class AgentRuntime implements AssistantRuntime {
 
     // Informational alerts (plan usage, replies of the day): said once, never block (see `usage-alerts.ts`).
     const usageAlerts = new UsageAlerts({
-      thresholds: () => ({
-        planUsagePercent: config.alerts.planUsagePercent,
-        dailyTurns: config.alerts.dailyTurns,
-      }),
+      thresholds: () => alertThresholdsOf(config),
       advisor: parts.accountAdvisor,
       runsSince: (since) => store.runs.countSince(since),
       clock: deps.clock,

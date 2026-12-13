@@ -61,8 +61,13 @@ export const GROUP_CARD_TOOLS: Readonly<Record<string, "chat" | "toChat">> = {
   wa_react: "chat",
 };
 
-/** Default request deadline: 60 min (`assistant.approvals.ttlMinutes`). */
-export const DEFAULT_TTL_MS = 3_600_000;
+/** Default request deadline: 10 min (`assistant.approvals.ttlSec`, which the Settings screen shows). */
+export const DEFAULT_TTL_MS = 600_000;
+
+/** The request deadline in ms of an approvals section: `ttlSec`, the key of the Settings screen. */
+export function approvalTtlMsOf(approvals: { readonly ttlSec: number }): number {
+  return approvals.ttlSec * 1000;
+}
 /** How long a late reply is still recognized after the request ended. */
 export const DEFAULT_LATE_REPLY_GRACE_MS = 1_800_000;
 
@@ -272,7 +277,8 @@ export interface ApprovalServiceOptions {
   audit?: (event: ApprovalAuditEvent) => void;
   /** Called when there are too many wrong codes (pauses the assistant). */
   pause?: (reason: string) => void;
-  ttlMs?: number;
+  /** Request deadline in ms, or a function read for every request (the setting can change while running). */
+  ttlMs?: number | (() => number);
   codeLength?: number;
   maxPendingPerRun?: number;
   maxPerHour?: number;
@@ -411,7 +417,7 @@ export class DefaultApprovalService implements ApprovalService {
   private wrongAttempts: number[] = [];
   private lockedUntil = 0;
   private readonly redactor: Redactor;
-  private readonly ttlMs: number;
+  private readonly ttlMsOf: () => number;
   private readonly codeLength: number;
   private readonly maxPendingPerRun: number;
   private readonly maxPerHour: number;
@@ -423,7 +429,8 @@ export class DefaultApprovalService implements ApprovalService {
 
   constructor(private readonly opts: ApprovalServiceOptions) {
     this.redactor = opts.redactor ?? defaultRedactor;
-    this.ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
+    const ttl = opts.ttlMs ?? DEFAULT_TTL_MS;
+    this.ttlMsOf = typeof ttl === "function" ? ttl : () => ttl;
     this.codeLength = opts.codeLength ?? 4;
     this.maxPendingPerRun = opts.maxPendingPerRun ?? 3;
     this.maxPerHour = opts.maxPerHour ?? 6;
@@ -613,6 +620,7 @@ export class DefaultApprovalService implements ApprovalService {
   ): Promise<ApprovalDecision> {
     const { clock, store, sender } = this.opts;
     const now = clock.now();
+    const ttlMs = this.ttlMsOf();
     this.prune(now);
 
     if (now < this.lockedUntil) {
@@ -644,7 +652,7 @@ export class DefaultApprovalService implements ApprovalService {
       summary: "",
       status: "pending",
       createdAt: now,
-      expiresAt: now + this.ttlMs,
+      expiresAt: now + ttlMs,
       decidedAt: null,
       requestMessageId: null,
       decidedByMessageId: null,
@@ -652,7 +660,7 @@ export class DefaultApprovalService implements ApprovalService {
     const decision = new Promise<ApprovalDecision>((resolve) => {
       const cancelTimer = clock.setTimer(
         () => this.settle(id, "expired", deny(APPROVAL_END_TEXT.expired)),
-        this.ttlMs,
+        ttlMs,
       );
       this.entries.set(id, {
         record,
@@ -695,7 +703,7 @@ export class DefaultApprovalService implements ApprovalService {
           })
         : summarized.text;
     record.summary = summaryText;
-    const ttlMin = Math.round(this.ttlMs / 60_000);
+    const ttlMin = Math.round(ttlMs / 60_000);
     const text = this.opts.ownerVoice
       ? this.humanCard(id, code, req, targets, tainted, summarized.redactions, launch)
       : t("approvalsFlow.approvalService.fallbackCard", { code, summary: summaryText, ttlMin });
