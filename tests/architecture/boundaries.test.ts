@@ -44,6 +44,9 @@ const ALLOWED: Record<string, readonly string[]> = {
   "owner-channel": ["core"],
   // The subjects panel adapter only talks HTTP to the optional panel; it needs the contracts and nothing else.
   panel: ["core"],
+  // The Settings routes only need the configuration types and the schema (`core`, `policy`); the human gate, the
+  // approved snapshot and the account manager reach them through ports that the daemon composes.
+  settings: ["core", "policy"],
 };
 
 /** Composition: unrestricted. */

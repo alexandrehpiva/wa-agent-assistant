@@ -44,6 +44,8 @@ export interface RunLimiterDeps {
   /** No account of the class can run now (`null` = one is free). */
   backends: { classBlock(taskClass: QueueTaskClass): ClassBlock | null };
   clock: Clock;
+  /** Called after each run ends, with its outcome recorded (the informational usage alerts look at the counts then). */
+  onRunEnded?: () => void;
 }
 
 /**
@@ -169,12 +171,14 @@ export class RunLimiter {
 
   recordSuccess(): void {
     if (this.deps.state.get().consecutiveFailures !== 0) this.deps.state.patch({ consecutiveFailures: 0 });
+    this.deps.onRunEnded?.();
   }
 
   /** Counts a failure; `tripped` = the circuit breaker was reached (the caller pauses and warns). */
   recordFailure(): { failures: number; tripped: boolean } {
     const failures = this.deps.state.get().consecutiveFailures + 1;
     this.deps.state.patch({ consecutiveFailures: failures });
+    this.deps.onRunEnded?.();
     return { failures, tripped: failures >= this.deps.config().circuitBreakerFailures };
   }
 }

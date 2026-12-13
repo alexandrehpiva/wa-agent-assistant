@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ASSISTANT_SETTING_KEYS } from "@wa-agent/contracts";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type {
   AgentStatus,
@@ -38,6 +39,7 @@ import {
   accountConfigDirs,
   assistantWorkspaceDir,
 } from "../policy/assistant-config-schema.js";
+import { setConfigPath } from "../policy/config-path.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
 import type { AccountAdvisor } from "./backends/account-advisor.js";
 import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/account-registry.js";
@@ -58,6 +60,7 @@ import { buildTopicsBlockResult } from "./topics/block.js";
 import { bindTopics, unbindTopics } from "./topics/tool.js";
 import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
 import { HISTORY_MAX_AGE_MS } from "./trusted-history.js";
+import { FileAlertMemory, UsageAlerts } from "./usage-alerts.js";
 import { createQueueUsageProbe } from "./usage-queue.js";
 import { UsageWaitResumer } from "./usage-wait.js";
 import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
@@ -201,6 +204,13 @@ class AgentRuntime implements AssistantRuntime {
     private readonly deps: AssistantRuntimeDeps<AssistantConfig>,
     private readonly parts: AssistantParts,
   ) {}
+
+  applyLiveSettings(values: Readonly<Record<string, number | null>>): void {
+    const registered = new Set<string>(ASSISTANT_SETTING_KEYS);
+    for (const [key, value] of Object.entries(values)) {
+      if (registered.has(key)) setConfigPath(this.deps.config, "assistant", key, value);
+    }
+  }
 
   async start(): Promise<void> {
     if (this.started) return;
@@ -380,7 +390,22 @@ class AgentRuntime implements AssistantRuntime {
     const audio = parts.createAudio?.(ctx);
     const runObserver = parts.createRunObserver?.(ctx);
 
+    // Informational alerts (plan usage, replies of the day): said once, never block (see `usage-alerts.ts`).
+    const usageAlerts = new UsageAlerts({
+      thresholds: () => ({
+        planUsagePercent: config.alerts.planUsagePercent,
+        dailyTurns: config.alerts.dailyTurns,
+      }),
+      advisor: parts.accountAdvisor,
+      runsSince: (since) => store.runs.countSince(since),
+      clock: deps.clock,
+      timeZone: () => config.timezone,
+      memory: new FileAlertMemory(deps.stateDir),
+      announce: (text) => this.pipeline?.announceOwner(text) ?? Promise.resolve(),
+      logger: log,
+    });
     const limiter = new RunLimiter({
+      onRunEnded: () => usageAlerts.afterRun(),
       config: () => config.limits,
       runs: store.runs,
       state: store.state,

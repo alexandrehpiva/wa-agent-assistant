@@ -609,6 +609,7 @@ export type GateAction =
   | "inbox.resend"
   | "inbox.open.update"
   | "assistant.groups.update"
+  | "assistant.settings.update"
   | "doctor.accept.update"
   | "group.browser.session"
   | "editor.quit.vscode"
@@ -1342,6 +1343,13 @@ export interface AssistantRuntime {
   start(): Promise<void>;
   /** Cancels runs, releases subscriptions and closes `agent.sqlite`. Idempotent. */
   stop(): Promise<void>;
+  /**
+   * Applies, to the running assistant, new values of the adjustable limits (key path to stored value, `null` = off),
+   * without a restart: what the assistant reads from its configuration on each use sees them from then on. Only the
+   * keys of the Settings registry are applied; anything else is ignored. Optional: a runtime without it keeps
+   * the values it started with until the next start.
+   */
+  applyLiveSettings?(values: Readonly<Record<string, number | null>>): void;
 }
 export type AssistantRuntimeFactory<TConfig = unknown> = (
   deps: AssistantRuntimeDeps<TConfig>,

@@ -28,6 +28,7 @@ import { panelModule } from "./panel/descriptor.js";
 import { routinesModule } from "./routines/descriptor.js";
 import { sessionsModule } from "./sessions/descriptor.js";
 import { notifyModule } from "./sessions/notify/module.js";
+import { settingsModule } from "./settings/module.js";
 import { ttsModule } from "./tts/module.js";
 import { unlockOwnerModule } from "./unlock/module.js";
 import { unlockModule } from "./unlock/unlock-tools.js";
@@ -60,6 +61,7 @@ export const ASSISTANT_MODULES = [
   mediaReadModule,
   routinesModule,
   panelModule,
+  settingsModule,
 ] as unknown as readonly AssistantModuleDescriptor<CliRegistrar>[];
 
 /** Modules that only contribute CLI/MCP and mount no routes in the daemon (kept out of `DAEMON_MODULES`). */

@@ -159,6 +159,9 @@ async function boot(
     ...extra,
     assistantParts: (base) => ({
       ...base,
+      // The real account manager (`cca`) of the machine running the tests must not be asked: its usage would turn
+      // into notices in the chat under test.
+      accountAdvisor: { read: () => null, refresh: async () => {} },
       createRunner: () => runner,
       createAudio: (ctx) =>
         new AudioPipeline({

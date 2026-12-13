@@ -515,6 +515,9 @@ export const KEY_CLASSIFICATION: Readonly<Record<string, Comparator>> = {
   "assistant.limits.dailyBudgetUsd": nullableCapRaiseIsLooser,
   "assistant.limits.repliesPerMinute": raiseIsLooser,
   "assistant.limits.circuitBreakerFailures": raiseIsLooser,
+  // Alerts only warn (they never block or release anything): neutral, in any direction.
+  "assistant.alerts.planUsagePercent": neutral,
+  "assistant.alerts.dailyTurns": neutral,
   "assistant.backends": backendsComparator,
   "assistant.reply.maxPartChars": neutral,
   "assistant.reply.maxParts": neutral,

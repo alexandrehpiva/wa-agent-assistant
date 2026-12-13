@@ -97,6 +97,7 @@ const ptBR: Shape<typeof en> = {
       shutDownDaemon: "desligar o daemon do wa",
       turnOnAssistant: "ligar o assistente",
       loosenAssistantConfig: "afrouxar a configuração do assistente",
+      changeAssistantLimits: "alterar os limites do assistente",
       applyLooserConfig: "aplicar uma configuração mais frouxa que a aprovada",
       changeWaPolicy: "mudar a política do wa",
       saveContactAlias: "salvar um apelido de contato",
