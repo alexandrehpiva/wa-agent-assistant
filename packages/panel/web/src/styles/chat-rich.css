@@ -33,6 +33,7 @@
 .chat-md ul,
 .chat-md ol {
   padding-left: 1.3em;
+  list-style: revert;
 }
 
 .chat-md li + li {
@@ -524,10 +525,18 @@ button.chat-quoted {
   font-weight: 600;
 }
 
+.chat-file-thumb {
+  display: block;
+}
+
 .chat-file-thumb img {
   display: block;
   max-width: 100%;
   max-height: 240px;
+  /* A very small picture still gives a thumbnail a finger can hit. */
+  min-width: 44px;
+  min-height: 44px;
+  object-fit: cover;
   border-radius: var(--radius-sm);
 }
 
@@ -665,9 +674,11 @@ button.chat-quoted {
   min-height: 44px;
 }
 
-.chat-files-tab[data-active="true"] {
+.chat-files-tab[data-active="true"],
+.chat-files-tab[data-active="true"]:hover:not(:disabled) {
   background: var(--accent);
   color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
 .chat-files-scroll {
