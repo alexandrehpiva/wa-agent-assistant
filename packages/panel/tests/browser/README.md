@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `chat` (default: all).                                                                                                |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat` (default: all).                                                                                     |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -65,6 +65,13 @@ and keeps the isolated panel up until Ctrl+C.
    "↓ N novas" and the button goes to the end; the button pulses while a turn runs and does not with reduced motion;
    the desktop side panel is 420 px, does not cover the list and Esc closes it. The states are swept like every other
    (44 px, contrast, fit) in light and dark.
+
+6. `install` (Pixel 7, a fresh context): the app is installable. Over `http://127.0.0.1`, which Chrome treats as a
+   secure context like the HTTPS of the tailnet, the check reads `Page.getInstallabilityErrors` through the DevTools
+   protocol and requires an empty list, reads the parsed manifest (`Page.getAppManifest`, no warning, standalone, three
+   icons), and requires the service worker to be active at the root scope, to control the page after a reload, to keep
+   no cache, and to leave `/api/` alone. Without a real HTTPS host this does not prove that the tailnet address passes
+   (the certificate is Tailscale's); it proves the files and headers satisfy the criteria.
 
 The last lines print how many targets and text blocks the sweeps looked at, so a sweep that sees nothing cannot pass
 unnoticed.
