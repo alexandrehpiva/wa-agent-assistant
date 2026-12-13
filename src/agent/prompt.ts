@@ -145,6 +145,8 @@ export interface TurnPromptInput {
   quotedBlock?: string;
   /** `<pending_question>` block: the question the last answer ended with. */
   pendingQuestionBlock?: string;
+  /** `<screen_subject>` and `<referenced_pending>`: what the owner had on the screen when he typed in the panel chat. */
+  webContextBlock?: string;
   now: number;
 }
 
@@ -199,6 +201,7 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   }
   if (input.quotedBlock) parts.push(input.quotedBlock);
   if (input.pendingQuestionBlock) parts.push(input.pendingQuestionBlock);
+  if (input.webContextBlock) parts.push(input.webContextBlock);
   for (const request of input.requests) {
     const attrs = [
       `via="${request.origin}"`,

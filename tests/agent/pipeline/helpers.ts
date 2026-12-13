@@ -62,6 +62,8 @@ export function candidate(over: Partial<InboundCandidate> = {}, now = 1_800_000_
 
 export type RunScript = Partial<ClaudeRunResult> & {
   events?: Parameters<NonNullable<ClaudeRunRequest["onEvent"]>>[0][];
+  /** Partial text the model "writes" before it ends, handed to `onTextDelta` when the request has one. */
+  textDeltas?: string[];
 };
 
 /**
@@ -93,6 +95,7 @@ export class TestRunner implements ClaudeRunner {
     this.requests.push(req);
     const script = this.script.shift() ?? {};
     for (const e of script.events ?? []) req.onEvent?.(e);
+    for (const text of script.textDeltas ?? []) req.onTextDelta?.(text);
     if (!this.hold) return Promise.resolve(this.build(req, script));
     return new Promise((resolve) => {
       const entry = { resolve, req };
@@ -105,7 +108,7 @@ export class TestRunner implements ClaudeRunner {
   }
 
   private build(req: ClaudeRunRequest, script: RunScript): ClaudeRunResult {
-    const { events: _events, ...rest } = script;
+    const { events: _events, textDeltas: _textDeltas, ...rest } = script;
     return {
       ok: true,
       text: "pong",

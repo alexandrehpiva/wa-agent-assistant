@@ -43,6 +43,11 @@ export class RunQueue<T> {
     return this.current !== null;
   }
 
+  /** The items waiting, oldest first (a copy: changing it changes nothing). */
+  waiting(): readonly T[] {
+    return [...this.pending];
+  }
+
   enqueue(item: T): EnqueueResult {
     if (this.disposed) return "full";
     if (this.pending.length >= this.options.maxQueue) return "full";
