@@ -2392,6 +2392,11 @@ export class AgentPipeline {
     this.sessions.reset(conversationId);
   }
 
+  /** Makes a channel known to the pipeline (the web adapter, once the channel is on). Returns what removes it. */
+  registerChannel(adapter: ChannelAdapter): () => void {
+    return this.channels.register(adapter);
+  }
+
   /** Turns ahead of a request of this conversation if it were queued now, counting the running turn (`turn.queued`). */
   queuePositionFor(conversationId: ConversationId): number {
     return this.queue.positionIfEnqueued(conversationId);

@@ -272,3 +272,28 @@ describe("the owner's words stay with their conversation", () => {
     expect(history).not.toContain("web first");
   });
 });
+
+describe("channels and conversations of a running pipeline", () => {
+  it("Given a channel registered after the pipeline was built, when a web turn runs, then the reply reaches it; after it is removed, it does not", async () => {
+    const h = createHarness();
+    const channel = new MemoryChannel();
+    const remove = h.pipeline.registerChannel(channel);
+
+    await turnOf(h, fromWeb(h, "first"));
+    remove();
+    await turnOf(h, fromWeb(h, "second"));
+
+    expect(channel.texts()).toEqual(["pong"]);
+    expect(h.reply.sent).toHaveLength(0);
+  });
+
+  it("Given only WhatsApp turns, when they run, then no web conversation row is written", async () => {
+    const { h } = twoChannels();
+
+    await turnOf(h, fromWa(h, "one"));
+    await turnOf(h, fromWa(h, "two"));
+    h.pipeline.newSession();
+
+    expect(h.store.conversations.get("web")).toBeNull();
+  });
+});
