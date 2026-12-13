@@ -33,7 +33,7 @@ import { sweepPendingAtBoot } from "../agent/approvals/restart-notice.js";
 import { createRevival, createSqliteRevivalStore } from "../agent/approvals/revival.js";
 import type { LaunchInfo } from "../agent/approvals/summary.js";
 import { createTierPolicy, TIER_TABLE, WA_TOOL_PREFIX } from "../agent/approvals/tiers.js";
-import { CcaCliAdvisor } from "../agent/backends/account-advisor.js";
+import { type AccountAdvisor, CcaCliAdvisor } from "../agent/backends/account-advisor.js";
 import {
   defaultAccountRegistryFiles,
   FileAccountIdentityProbe,
@@ -318,6 +318,8 @@ export interface AssistantComposition {
   approvals(): DefaultApprovalService | null;
   /** Marks an assistant run as tainted (server routes that return third-party data). */
   markRunTainted(runId: string): void;
+  /** The account manager's advice (plan usage per account); the Settings area reads it for `accountUsage`. */
+  accountAdvisor: AccountAdvisor;
 }
 
 async function isExecutable(path: string): Promise<boolean> {
@@ -3903,6 +3905,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     parts,
     approvals: () => approvals,
     markRunTainted: (runId) => pipelineOf?.()?.markRunTainted(runId),
+    accountAdvisor,
   };
 }
 

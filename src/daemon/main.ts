@@ -54,6 +54,8 @@ import {
 import type { Logger } from "../service/ports.js";
 import { type SecretScrubLedger, WaService } from "../service/wa-service.js";
 import type { ProcessProbe } from "../sessions/delegation-manager.js";
+import { bindSettings } from "../settings/module.js";
+import { SettingsService } from "../settings/service.js";
 import { SqliteStore } from "../store/sqlite-store.js";
 import type { ProcessKiller } from "../unlock/service.js";
 import { bindDaemonAdmin } from "./admin-module.js";
@@ -98,6 +100,7 @@ import { ReloadablePolicy } from "./reloadable-policy.js";
 import { RunTokenRegistry } from "./run-tokens.js";
 import { createDaemonServer } from "./server.js";
 import { type OpenSessionStore, openSessionStore } from "./session-store.js";
+import { createSettingsDeps } from "./settings-parts.js";
 import { VaultBridge } from "./vault-bridge.js";
 import { socketConnector, type VaultConnector } from "./vault-link.js";
 
@@ -805,6 +808,45 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       doctorAcceptedUpdate: (requested) => updateAcceptedWarnings(requested),
     });
 
+    // Settings area (owner only, through the panel): the limits are read, tightened or neutral changes applied at once,
+    // and a loosening held until the authenticator code is confirmed. The direction and the code come from the gate.
+    bindSettings(
+      new SettingsService(
+        createSettingsDeps({
+          paths,
+          now: () => systemClock.now(),
+          gate,
+          gateStatus: () => gateAuthenticator.terminalGateStatus?.() ?? Promise.resolve(null),
+          diffOptions: { defaultTierOf },
+          approved: () => approved ?? candidate,
+          serialized,
+          adopt: async (next) => {
+            assistantConfig = next.assistant;
+            await adopt(next);
+          },
+          runtime: () => assistant,
+          accountAdvisor: composition.accountAdvisor,
+          audit: (row) => {
+            try {
+              openStore.appendAudit({
+                at: systemClock.now(),
+                action: row.action,
+                chatJid: null,
+                actor: "cli",
+                outcome: "ok",
+                detail: row.detail,
+              });
+            } catch (error) {
+              logger.error(
+                { err: error instanceof Error ? error.message : String(error) },
+                "settings audit failed",
+              );
+            }
+          },
+        }),
+      ),
+    );
+
     if (assistantConfig.enabled) createAssistant();
     // Fixed modules (late-bound) plus the own descriptor of a custom factory (tests).
     const custom = (assistant as AssistantRuntime | null)?.module;
@@ -989,6 +1031,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         loopLag?.stop();
         // The assistant stops first: cancels runs and releases subscriptions before the service and the server exit.
         bindDaemonAdmin(null);
+        bindSettings(null);
         await stopAssistant();
         stopReaper();
         await host.stop().catch(() => undefined);
@@ -1005,6 +1048,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     clearInterval(watchdogTimer);
     loopLag?.stop();
     bindDaemonAdmin(null);
+    bindSettings(null);
     stopReaper();
     await (assistant as AssistantRuntime | null)?.stop().catch(() => undefined);
     await service?.stop().catch(() => undefined);

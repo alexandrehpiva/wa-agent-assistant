@@ -18,6 +18,7 @@ import panelTools from "./panel-tools.js";
 import personas from "./personas.js";
 import sessions from "./sessions.js";
 import sessionsNotify from "./sessions-notify.js";
+import settings from "./settings.js";
 import unlockSecrets from "./unlock-secrets.js";
 import voice from "./voice.js";
 import watch from "./watch.js";
@@ -48,5 +49,6 @@ export const ptBR = {
   misc,
   panel,
   panelTools,
+  settings,
   installOps,
 } as const;

@@ -93,6 +93,7 @@ Each directory under `src/` is a module. The first group is the product core, th
 | `browser`                                                                | Detection and setup of a local Chromium-family browser for browser-using features.                                                                                                                                                        |
 | `claude-continuity`, `cursor-sessions`, `editor-control`, `diary`, `ops` | Small feature modules: continue a Claude Code session, read editor sessions, quit an editor behind the human gate, a problem diary, a guarded daemon restart.                                                                             |
 | `panel`                                                                  | Optional subjects panel adapter: the 27 `wa_panel_*` tools to read subjects, folders and history, post notes and pending items, organize the panel in reversible steps, batches and proposals, and publish views. Fails closed if absent. |
+| `settings`                                                               | Settings area routes (owner only): read and change the adjustable limits, hold what loosens a limit for the authenticator code, plan usage of the accounts.                                                                               |
 | `modules.ts`                                                             | The single list of assistant modules ([Extension points](#extension-points)).                                                                                                                                                             |
 
 ## Allowed dependencies
@@ -104,6 +105,7 @@ The matrix below is `ALLOWED` in `tests/architecture/boundaries.test.ts`: a modu
 | `core`                                                                                                                                                                                | nothing                                                                                              |
 | `policy`, `store`, `driver`, `audio`, `browser`, `client`, `memory`, `secrets`, `diary`, `ops`, `claude-continuity`, `cursor-sessions`, `editor-control`, `routines`, `owner-channel` | `core`                                                                                               |
 | `panel`                                                                                                                                                                               | `core`                                                                                               |
+| `settings`                                                                                                                                                                            | `core`, `policy`                                                                                     |
 | `tts`                                                                                                                                                                                 | `core`, `audio`                                                                                      |
 | `service`                                                                                                                                                                             | `core`, `policy`                                                                                     |
 | `sessions`                                                                                                                                                                            | `core`, `policy`                                                                                     |
@@ -121,6 +123,8 @@ The matrix below is `ALLOWED` in `tests/architecture/boundaries.test.ts`: a modu
 flowchart BT
   core
   policy --> core
+  settings --> core
+  settings --> policy
   store --> core
   driver --> core
   service --> policy

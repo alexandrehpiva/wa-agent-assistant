@@ -97,6 +97,7 @@ export default {
       shutDownDaemon: "shut down the wa daemon",
       turnOnAssistant: "turn on the assistant",
       loosenAssistantConfig: "loosen the assistant configuration",
+      changeAssistantLimits: "change the assistant limits",
       applyLooserConfig: "apply a looser configuration than the approved one",
       changeWaPolicy: "change the wa policy",
       saveContactAlias: "save a contact alias",

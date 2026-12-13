@@ -106,6 +106,15 @@ export interface DeniedRequestMemory {
 export const BROWSER_SESSION_PATH = "group.browser.session";
 const AUTHENTICATOR_ONLY_PATHS: ReadonlySet<string> = new Set(["assistant.backends", BROWSER_SESSION_PATH]);
 
+/**
+ * Actions that only ever pass with the authenticator code, whatever `humanGate`, the actions table or the popup say.
+ * The Settings area (panel) puts the code on its own card, so its confirmation never falls back to a popup on the Mac
+ * or to a gate that was turned off.
+ */
+const AUTHENTICATOR_ONLY_ACTIONS: ReadonlySet<GateAction> = new Set<GateAction>([
+  "assistant.settings.update",
+]);
+
 /** The change (only the looser ones) includes a key that requires the authenticator code. */
 export function needsAuthenticatorCode(changes: readonly ConfigChange[]): boolean {
   return changes.some((change) => AUTHENTICATOR_ONLY_PATHS.has(change.path));
@@ -132,6 +141,11 @@ const HOUR_MS = 3_600_000;
 export interface GateAuthenticator {
   /** Checks the code typed in the terminal (same lockouts and replay protection as the chat code). */
   verifyTerminalCode(code: string): Promise<TerminalCodeOutcome>;
+  /**
+   * Attempts left before the code gate locks, and until when it is locked (epoch ms). `null` when it cannot be read.
+   * Optional: only the daemon composition provides it, for the Settings area to tell the owner how many tries remain.
+   */
+  terminalGateStatus?(): Promise<{ attemptsLeft: number; lockedUntil: number | null } | null>;
   /** Asks in the own chat and waits for the code. `busy` = another code request is already pending. */
   askOwner(
     request: GateOwnerAsk,
@@ -495,7 +509,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       throw denyError(action, t("approvalsFlow.humanGate.assistantCannotSatisfy"));
     }
     // A new account in the queue only with the authenticator code; `off` mode, the actions table and the popup do not apply.
-    if (needsAuthenticatorCode(changes)) {
+    if (needsAuthenticatorCode(changes) || AUTHENTICATOR_ONLY_ACTIONS.has(action)) {
       await viaAuthenticator(action, claimedActor, changes);
       return;
     }

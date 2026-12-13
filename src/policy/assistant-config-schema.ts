@@ -102,9 +102,22 @@ const session = z.strictObject({
 const limits = z.strictObject({
   runsPerHour: positiveInt.default(20),
   // null = no daily cap (subscription use: the dollar cost is notional). Removing the cap loosens: it asks for the code.
+  // A configuration WITHOUT the key keeps 5, so no existing installation loosens on its own; `wa install` writes
+  // `null` for a subscription login and `5` for an API-key login in a NEW configuration.
   dailyBudgetUsd: z.number().positive().nullable().default(5),
   repliesPerMinute: positiveInt.default(12),
   circuitBreakerFailures: positiveInt.default(3),
+});
+
+/**
+ * Informational alerts: they only warn the owner and never block, so they are neutral for the escalation gate.
+ * `null` turns the alert off. The ranges match the Settings registry of `@wa-agent/contracts`.
+ */
+const alerts = z.strictObject({
+  /** Plan usage (percent of the 5-hour or weekly window of an account) at which the owner is warned once. */
+  planUsagePercent: z.number().int().min(50).max(100).nullable().default(80),
+  /** Replies of the day at which the owner is warned once. */
+  dailyTurns: z.number().int().min(20).max(1_000).nullable().default(150),
 });
 
 /**
@@ -941,6 +954,7 @@ export const assistantConfigSchema = z.strictObject({
   runner: runner.prefault({}),
   session: session.prefault({}),
   limits: limits.prefault({}),
+  alerts: alerts.prefault({}),
   backends,
   reply: reply.prefault({}),
   approvals: approvals.prefault({}),

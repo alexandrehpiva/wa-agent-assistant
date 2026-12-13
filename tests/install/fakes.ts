@@ -32,11 +32,17 @@ export class FakeClaude implements ClaudeCliPort {
   registered: McpRegistration | null = null;
   versionText = "2.1.0 (Claude Code)";
   loggedIn = true;
+  /** What `claude auth status` reports as the login method (`claude.ai` = a subscription login). */
+  authMethod: string | null = null;
   async version(): Promise<string> {
     return this.versionText;
   }
-  async authStatus(): Promise<{ loggedIn: boolean; detail: string }> {
-    return { loggedIn: this.loggedIn, detail: this.loggedIn ? "logged in" : "not logged in" };
+  async authStatus(): Promise<{ loggedIn: boolean; detail: string; authMethod?: string | null }> {
+    return {
+      loggedIn: this.loggedIn,
+      detail: this.loggedIn ? "logged in" : "not logged in",
+      authMethod: this.authMethod,
+    };
   }
   async mcpGet(): Promise<McpRegistration | null> {
     return this.registered;

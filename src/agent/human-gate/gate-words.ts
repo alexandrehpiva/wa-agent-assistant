@@ -31,6 +31,7 @@ function actionWords(): Partial<Record<GateAction, string>> {
     "inbox.open.update": t("approvalsFlow.gateWords.actions.changeOpenSessionsList"),
     "doctor.accept.update": t("approvalsFlow.gateWords.actions.changeDoctorDecided"),
     "assistant.groups.update": t("approvalsFlow.gateWords.actions.changeGroupsReplied"),
+    "assistant.settings.update": t("approvalsFlow.gateWords.actions.changeAssistantLimits"),
     "group.browser.session": t("approvalsFlow.gateWords.actions.openBrowserWithCookies"),
     "editor.quit.vscode": t("approvalsFlow.gateWords.actions.quitVsCode"),
     "totp.setup": t("approvalsFlow.gateWords.actions.enrollAuthenticator"),

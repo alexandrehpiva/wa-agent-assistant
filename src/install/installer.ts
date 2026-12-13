@@ -12,7 +12,38 @@ import { desiredMcpRegistration, registerMcp, sameRegistration, unregisterMcp } 
 import { desiredPlist, plistHash, plistPathFor } from "./plist.js";
 import { DEFAULT_LABEL, type InstallEnv, MCP_SERVER_NAME } from "./ports.js";
 
+/**
+ * How Claude Code is billed, which decides the default of the daily dollar limit in a NEW configuration:
+ * - `subscription`: a flat monthly fee; the dollar figure per reply is only an estimate, so the limit is left off;
+ * - `api-key`: pay per use; the dollar figure is real money, so the limit is 5;
+ * - `unknown`: not determined with certainty; the installer asks (interactive) or writes nothing (not interactive), so
+ *   the schema's own default of 5 stays.
+ */
+export type LoginKind = "subscription" | "api-key" | "unknown";
+
+/** `authMethod` that `claude auth status` reports for a subscription login (the only method that is mapped). */
+export const SUBSCRIPTION_AUTH_METHOD = "claude.ai";
+
+/** Daily dollar limit to write for a login kind: `null` (off) for a subscription, 5 for an API key, nothing when unknown. */
+export function dailyBudgetFor(kind: LoginKind): number | null | undefined {
+  if (kind === "subscription") return null;
+  return kind === "api-key" ? 5 : undefined;
+}
+
+/**
+ * The login kind, from `claude auth status` (no secret is read: the output carries the method, not a credential).
+ * Only a logged-in `claude.ai` method is certain to be a subscription; every other output, a missing `claude` or a
+ * failed call is `unknown`, so the daily limit never turns off by a guess.
+ */
+export async function detectLoginKind(env: InstallEnv): Promise<LoginKind> {
+  if (!env.claude) return "unknown";
+  const auth = await env.claude.authStatus().catch(() => null);
+  return auth?.loggedIn && auth.authMethod === SUBSCRIPTION_AUTH_METHOD ? "subscription" : "unknown";
+}
+
 export interface InstallOptions {
+  /** Decided login kind (the CLI asks when it could not be detected); absent = detected here, `unknown` keeps 5. */
+  loginKind?: LoginKind;
   withAssistant: boolean;
   /** `false` = `--no-mcp`. */
   registerMcp: boolean;
@@ -127,8 +158,10 @@ export async function runInstall(env: InstallEnv, options: InstallOptions): Prom
   }
 
   // 2. state and configuration
+  const loginKind = options.loginKind ?? (await detectLoginKind(env));
   const boot = await bootstrapConfig(env, {
     withAssistant: options.withAssistant,
+    ...(dailyBudgetFor(loginKind) === undefined ? {} : { dailyBudgetUsd: dailyBudgetFor(loginKind) }),
     ...(options.language ? { language: options.language } : {}),
   });
   actions.push(...boot.actions);

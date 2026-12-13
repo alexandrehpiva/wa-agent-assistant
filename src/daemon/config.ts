@@ -207,6 +207,39 @@ export async function saveAssistantAcceptedWarnings(
   }));
 }
 
+/**
+ * Writes the given adjustable limits (dotted path under `assistant`, number or `null`) into the file, creating the
+ * section of a key when the file lacks it and preserving the rest. The change already went through the Settings
+ * service (and, for a loosening, the code gate); here it only validates the whole `assistant` key with the strict
+ * schema and writes atomically.
+ */
+export async function saveAssistantSettings(
+  paths: DaemonPaths,
+  values: Readonly<Record<string, number | null>>,
+): Promise<void> {
+  await saveAssistantPatch(paths, (current) => {
+    const next = structuredClone(current);
+    for (const [key, value] of Object.entries(values)) {
+      const parts = key.split(".").slice(1);
+      const last = parts.pop();
+      if (last === undefined) throw new Error(`"${key}" is not a path under assistant`);
+      let node: Record<string, unknown> = next;
+      for (const part of parts) {
+        const child = node[part];
+        if (isPlainObject(child)) {
+          node = child;
+        } else {
+          const created: Record<string, unknown> = {};
+          node[part] = created;
+          node = created;
+        }
+      }
+      node[last] = value;
+    }
+    return next;
+  });
+}
+
 async function saveAssistantPatch(
   paths: DaemonPaths,
   patch: (current: Record<string, unknown>) => Record<string, unknown>,
