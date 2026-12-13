@@ -330,12 +330,30 @@ printf '%s' "Which option do you prefer?" | wa notify --kind question --session 
 printf '%s' "Report attached." | wa notify --kind final_report --session <session-id> --attach ./report.pdf --text -
 # from a local tool that is not a Claude Code session
 printf '%s' "Switched to account 2." | wa notify --kind final_report --source my-tool --text -
+# a login link with a one-time token, shown unredacted and deleted after 120 s (see "Temporary secret link" below)
+printf '%s' "Panel ready: https://my-mac.tailnet-name.ts.net:10000/auth?once=<token>" | wa notify --kind secret_link --session <session-id> --ttl 120 --text -
 ```
 
 - `--kind` is `question` (you can answer from WhatsApp) or `final_report`. Text is read from stdin (`--text -`), never from an argument, so it does not appear in `ps`; it is treated as untrusted data with the same redaction and wrapping as other notices.
 - `--source <label>` identifies a local tool that is not a Claude Code session (`^[a-z0-9][a-z0-9._-]{0,39}$`). It is shown in the message header the way a session name is and is the rate-limit key. Only `final_report` is allowed with `--source`, and `--source` and `--session` are mutually exclusive. Exit codes: `0` accepted, `1` not sent (daemon unreachable, WhatsApp not connected, rate limit; the reason is on stderr), `2` usage error. How a tool detects that the assistant is ready, and the full contract, are in [INTEGRATIONS.md](INTEGRATIONS.md).
 - Attachments are checked (regular file, not a link, within `policy.maxMediaBytes`, not inside credential folders or the state directory except `outbox`), copied to the outbox, sent after the text and deleted; the audit keeps only kind and size.
-- Settings: `assistant.notify.enabled` (default `true`), `wake` (`relay_and_assistant` wakes an assistant run to relay the report, `relay` only forwards), `maxWakesPerHour` (10), `maxDepth` (2), `wakeFallbackSec` (120), `questionTtlHours` (24).
+- Settings: `assistant.notify.enabled` (default `true`), `wake` (`relay_and_assistant` wakes an assistant run to relay the report, `relay` only forwards), `maxWakesPerHour` (10), `maxDepth` (2), `wakeFallbackSec` (120), `questionTtlHours` (24), and the `secretLink` section below.
+
+### Temporary secret link (`--kind secret_link`)
+
+Every notice is redacted, and a login link whose token is a long random value (`https://<host>:10000/auth?once=<token>`) looks exactly like a secret, so it reached you cut off (`[redacted:...]`) and could not be opened. `--kind secret_link` is the one narrow exception: the link goes out **unredacted** and the daemon **deletes the message for everyone** after a short time.
+
+```bash
+printf '%s' "Panel ready: https://my-mac.tailnet-name.ts.net:10000/auth?once=<token>" \
+  | wa notify --kind secret_link --session <session-id> --ttl 120 --text -
+```
+
+- Only `--session <id>` of an ordinary session (the same channel as `question` and `final_report`). No `--source`, no `--attach`, no text as an argument. `--ttl` is in seconds: default 120, at most 600.
+- Every gate must pass, otherwise the **whole message is refused** with a clear reason on stderr (exit `1`, nothing sent; it never falls back to a redacted send nor to an unredacted one): the text holds one to three `http(s)` links, every link host is on `assistant.notify.secretLink.allowedHosts` (default `*.ts.net`, `127.0.0.1`, `localhost`, `100.64.0.0/10`), no link carries a user or password, and the whole text is at most 300 characters. The text around the links still goes through the normal redaction; if something there was masked, the command says how many spans.
+- The message goes to your own chat only, with no link preview (the engine would otherwise open the link, and spend a one-time token). After the ttl the daemon deletes it for everyone. The schedule is saved (message id, chat and expiry time only), so it survives a daemon restart; a failed deletion is retried for about 50 minutes, then the audit log gets a `secret_link_delete_failed` line with `final=true` and you get an ordinary message asking you to delete it by hand.
+- The text is **never written anywhere**: not in `db.sqlite` (the echo of the message is dropped before any write), not in the audit log, not in the notice history that feeds the context of your next reply (a fixed placeholder is stored instead), not in logs. The audit keeps session, link hosts, ttl and whether the deletion is scheduled or done.
+- Settings (`assistant.notify.secretLink`): `enabled` (`true`), `allowedHosts`, `defaultTtlSec` (120), `maxTtlSec` (600, at most 3600), `maxChars` (300), `perSessionPerHour` (10), `globalPerHour` (30). Adding a host, or raising any limit, needs your authenticator code like any loosening of the configuration.
+- Threat and limits: see [SECURITY-MODEL.md](SECURITY-MODEL.md#temporary-secret-link) and [ADR 0003](adr/0003-temporary-secret-link.md).
 - Reports relayed to your chat carry up to 3500 characters, then a visible cut marker.
 
 ## 12. Cursor Agent, transcript continuity and the editor

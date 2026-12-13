@@ -137,7 +137,7 @@ Every call carries an **actor**:
 | `assistant` | The assistant's child run                             | `x-wa-actor: assistant` **plus** a per-run secret in `x-wa-run-token`; a missing, wrong or revoked token is `POLICY_DENIED`, never a downgrade |
 | `session`   | A delegated session or a local tool using `wa notify` | A notify token (delegated); reaches only the notify route                                                                                      |
 
-`wa notify --source` and `wa notify --session` from the local CLI are not `session` calls: they go through the route `agentNotifyLocal` as actor `cli`. Only the delegated-token path is actor `session`.
+`wa notify --source`, `wa notify --session` and `wa notify --kind secret_link` from the local CLI are not `session` calls: they go through the routes `agentNotifyLocal` and `agentNotifySecretLink` as actor `cli`. Only the delegated-token path is actor `session`.
 
 **The actor header is a label, not authentication.** The daemon cannot verify who set it. Any process that can reach the socket (0600, in a 0700 directory, so only your OS user) can claim `cli`. What then stands in the way, on the actions it covers, is the [human gate](#human-approval-gate). The run token of `assistant` is the one real secret in this scheme.
 
@@ -188,6 +188,18 @@ Anyone who can message you can put text in front of your agent. The design assum
 - **Logs.** See [What is logged](#what-is-logged-and-what-never-is).
 
 The redactor is best effort: a secret made only of letters, or split by spaces, is not caught. What stops secrets from being _read_ in the first place is the layer before it: deny rules and the absence of file tools.
+
+### Temporary secret link
+
+Redaction masks a login link that carries a one-time token, so the owner could not open it. `wa notify --kind secret_link --session <id> [--ttl <s>] --text -` is the **only** path that sends the owner an unredacted text, and it is boxed in. The decision and the options considered are in [ADR 0003](adr/0003-temporary-secret-link.md).
+
+- **Who can call it.** The same channel `wa notify --session` already uses: the local CLI actor through the daemon socket (the route is `agentNotifySecretLink`, actor `cli` only; never MCP, never the assistant, never a delegated run token), for a session the daemon knows. No new unauthenticated path exists.
+- **Threat considered.** An agent misled by prompt injection that tries to use this channel to get a secret out. What stops it: (1) the **destination** is fixed to the owner's own chat by the transport (`WaService.sendSelfEphemeralText`, which has no recipient field and is not on `WaApi`, RPC or MCP); (2) the **content** must be one to three `http(s)` links on hosts of an allow list that defaults to the owner's tailnet and loopback (`*.ts.net`, `127.0.0.1`, `localhost`, `100.64.0.0/10`), with no user or password, at most 300 characters in all, and nothing else shaped like a URL scheme; a link on any other host refuses the **whole** message; (3) the **lifetime**: the message is deleted for everyone after the ttl (default 120 s, at most 600 s); (4) limits per session and in total per hour; (5) the text around the links still goes through the normal redaction.
+- **Never degraded in silence.** A refusal is explicit (a reason and a detail on stderr, exit 1, a `secret_link_denied` audit row). The path never falls back to a redacted send nor to an unredacted one.
+- **Never stored.** The text is not written to `messages` (the id enters the `ephemeral_secrets` ledger before the driver, and the echo, a redelivery or an edit event for that id is dropped before any write), nor to the audit log (session, link hosts, ttl, deletion state), nor to the notice history that feeds the context of the owner's next reply (a fixed placeholder is stored), nor to logs. The engine sends it with no link preview (it would open the link and spend a one-time token) and its in-memory copy is wiped right after the send. The ledger keeps only ids, times and state.
+- **Deletion survives a restart.** The schedule is the ledger; the new daemon re-arms every pending row at startup and again when WhatsApp reconnects, and deletes an overdue message at once. A failed deletion is retried with growing waits (about 50 minutes in all); when it gives up, the audit log gets `secret_link_delete_failed` (`final=true`) and the owner gets an ordinary message asking to delete it by hand.
+- **Changing it.** The settings are under `assistant.notify.secretLink`; adding a host, a longer ttl or a longer text is a loosening and needs the authenticator code.
+- **Residual risk.** For up to the ttl the link is readable in the owner's chat and on every linked device, and anyone who sees the screen in that time can use it; a one-time token that the owner opens is spent anyway. A short text of letters only next to the link is not caught by the pattern redactor (the 300 characters bound it). A deletion that fails for hours leaves the message until the owner deletes it, which is why the owner is told. The daemon's list of known secrets (run tokens) is checked inside the links, but no component fills that list today.
 
 ### Human approval gate
 
@@ -331,22 +343,23 @@ Every write attempt is audited whether it succeeds, is denied or is a dry run: a
 
 ### Limits and budgets
 
-| Limit                                                 | Default                                     | Where                                     |
-| ----------------------------------------------------- | ------------------------------------------- | ----------------------------------------- |
-| Sends per minute / hour / day / per chat per minute   | 6 / 60 / 300 / 3                            | `policy.rateLimits`                       |
-| Interactions (react, typing, mark read) per minute    | 30                                          | `policy.rateLimits`                       |
-| Jitter before each send                               | 800 to 3500 ms                              | `policy.rateLimits`                       |
-| Maximum media size                                    | 64 MiB                                      | `policy.maxMediaBytes`                    |
-| Draft lifetime                                        | 15 minutes                                  | fixed                                     |
-| Authenticator wrong codes before lockout              | 5, lockout 15 minutes                       | `src/secrets/totp-gate.ts`                |
-| Assistant runs per hour                               | 20                                          | `assistant.limits.runsPerHour`            |
-| Assistant daily budget                                | 5 (nominal USD), or none                    | `assistant.limits.dailyBudgetUsd`         |
-| Assistant replies per minute                          | 12                                          | `assistant.limits.repliesPerMinute`       |
-| Consecutive failures before the circuit breaker trips | 3                                           | `assistant.limits.circuitBreakerFailures` |
-| Reply part size / parts                               | 3000 characters / 6                         | reply sender                              |
-| Conversation rotation                                 | 40 turns or 12 idle hours                   | `assistant.session`                       |
-| Local-tool notices (`wa notify`)                      | per-source and global hourly caps, size cap | `src/sessions/notify/config.ts`           |
-| Gate dialogs                                          | 3 per 10 minutes                            | `src/agent/human-gate/human-gate.ts`      |
+| Limit                                                 | Default                                                               | Where                                     |
+| ----------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| Sends per minute / hour / day / per chat per minute   | 6 / 60 / 300 / 3                                                      | `policy.rateLimits`                       |
+| Interactions (react, typing, mark read) per minute    | 30                                                                    | `policy.rateLimits`                       |
+| Jitter before each send                               | 800 to 3500 ms                                                        | `policy.rateLimits`                       |
+| Maximum media size                                    | 64 MiB                                                                | `policy.maxMediaBytes`                    |
+| Draft lifetime                                        | 15 minutes                                                            | fixed                                     |
+| Authenticator wrong codes before lockout              | 5, lockout 15 minutes                                                 | `src/secrets/totp-gate.ts`                |
+| Assistant runs per hour                               | 20                                                                    | `assistant.limits.runsPerHour`            |
+| Assistant daily budget                                | 5 (nominal USD), or none                                              | `assistant.limits.dailyBudgetUsd`         |
+| Assistant replies per minute                          | 12                                                                    | `assistant.limits.repliesPerMinute`       |
+| Consecutive failures before the circuit breaker trips | 3                                                                     | `assistant.limits.circuitBreakerFailures` |
+| Reply part size / parts                               | 3000 characters / 6                                                   | reply sender                              |
+| Conversation rotation                                 | 40 turns or 12 idle hours                                             | `assistant.session`                       |
+| Local-tool notices (`wa notify`)                      | per-source and global hourly caps, size cap                           | `src/sessions/notify/config.ts`           |
+| Temporary secret links (`--kind secret_link`)         | 10 per session and 30 per hour, 300 characters, ttl 120 s (max 600 s) | `assistant.notify.secretLink`             |
+| Gate dialogs                                          | 3 per 10 minutes                                                      | `src/agent/human-gate/human-gate.ts`      |
 
 Defaults are in `src/policy/config-schema.ts` and `src/policy/assistant-config-schema.ts`; [CONFIGURATION.md](CONFIGURATION.md) is the reference.
 
@@ -401,6 +414,7 @@ Keychain writes use `security -i` reading the command from stdin so a secret nev
 | Authenticator codes, seeds, tokens, recovery key, database key         | The audit row: action, chat JID, actor, outcome, detail  |
 | Content of owner-channel or vault requests                             | Provider id, request kind, short code, outcome           |
 | The text of claimed code replies                                       | A fixed notice that a request closed                     |
+| The text of a temporary secret link                                    | Session, link hosts, ttl and deletion state              |
 
 `daemon.log` is a pino log (mode 0600, rotated at 5 MiB). Redaction works in two layers: pino path redaction for known sensitive fields and a scanner that masks JIDs and runs of eight or more digits in free text. Backups and `wa db` output carry only counts, sizes, SHA-256 digests and paths.
 
@@ -455,6 +469,7 @@ Please do not open a public issue for a security problem. Follow [SECURITY.md](.
 | Unlock grants and bypass record               | `src/unlock/`                                                                                                                    | `tests/unlock/`                                                                                                                        |
 | Inbox hook signing and spool                  | `src/inbox/envelope.ts`, `src/inbox/hook-cli.ts`, `src/inbox/spool-writer.ts`                                                    | `tests/inbox/inbox.test.ts`, `tests/inbox/rejected.test.ts`                                                                            |
 | Notify limits and redaction                   | `src/sessions/notify/service.ts`, `src/sessions/notify/config.ts`                                                                | `tests/sessions/notify/`                                                                                                               |
+| Temporary secret link                         | `src/sessions/notify/secret-link.ts`, `src/service/ephemeral-secret-reaper.ts`, `src/service/wa-service.ts`                      | `tests/sessions/notify/secret-link.test.ts`, `tests/service/ephemeral-secret*.test.ts`, `tests/integration/secret-link.test.ts`        |
 | MCP profiles                                  | `src/mcp/main.ts`, `src/mcp/tools.ts`                                                                                            | `tests/mcp/profiles.test.ts`                                                                                                           |
 | MCP HTTP token, Host and Origin checks        | `src/mcp/http.ts`, `src/mcp/http-token.ts`                                                                                       | `tests/mcp/http-token.test.ts`, `tests/mcp/transports.test.ts`                                                                         |
 | Single instance lock                          | `src/daemon/lock.ts`                                                                                                             | `tests/daemon/lock.test.ts`                                                                                                            |

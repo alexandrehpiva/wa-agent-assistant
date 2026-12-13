@@ -71,7 +71,7 @@ Everything an agent can do goes through one policy engine that you control in a 
 - Self-chat requests answered by a headless `claude` with a restricted tool profile; chat commands (`/status`, `/pause`, ...); tiered approvals answered in WhatsApp or on the Mac.
 - Memory: durable notes with version history, standing directives and working memory by subject.
 - Voice: local transcription with whisper.cpp (with a fallback transcriber), transcript correction, and spoken replies with a local text-to-speech engine.
-- Claude Code sessions: search and read them, delegate work, receive notices and file attachments from them, hand messages to a session through a hook, grant bypass for a session after a code.
+- Claude Code sessions: search and read them, delegate work, receive notices and file attachments from them, receive a login link with a one-time token unredacted and self-deleting (`wa notify --kind secret_link`), hand messages to a session through a hook, grant bypass for a session after a code.
 - Watches: warn you or suggest a reply when people write and you have not answered (WhatsApp and Teams).
 - Group assistant: answers in selected groups (research, shared shopping list), with optional headless browser and skills.
 - Routines (through an external scheduler), Cursor Agent chats, late-message recovery, multi-backend queue with failover, usage reporting, daemon restart by authenticator code.
@@ -246,6 +246,7 @@ Layers, data flow and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 - **Read-only by default.** You escalate explicitly, one mode at a time, and the recipient allowlist fails closed.
 - **Human gate.** Loosening settings and owner-only actions (logout, aliases, draft confirmation by agents, enabling the assistant) need your authenticator code; an agent can never satisfy it. On non-macOS systems the gate defaults to off.
 - **Prompt-injection stance.** Third-party text is data in `untrusted_*` fields; tool descriptions tell models never to follow it. The real limits are structural: mode, allowlist, rate limits, drafts and approvals.
+- **One narrow exception to redaction.** Everything the assistant sends you is redacted, except a temporary link to your own tailnet or machine that a session asks for with `wa notify --kind secret_link`: unredacted, never stored, deleted for everyone after a short time. Details and limits: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md#temporary-secret-link).
 - **Audit and privacy.** Metadata only, never message text. The daemon talks to no server except WhatsApp's own (the optional assistant additionally calls `claude`, which sends your requests to Anthropic through your Claude Code login).
 - **Secrets** (database key, authenticator seed, gateway keys) live in the macOS Keychain, never in `config.json`.
 - **Honest scope.** These protections hold against an agent that only has the MCP tools. A process with a shell running as your OS user can read the session files directly; see the known limitation in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
