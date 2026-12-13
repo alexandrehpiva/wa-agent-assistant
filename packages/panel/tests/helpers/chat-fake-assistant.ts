@@ -701,7 +701,7 @@ export class FakeChatAssistant {
           cards: [
             {
               kind: "notice",
-              code: text === null ? "context_restarted" : "context_rotated",
+              code: text === null ? "context_rotated" : "context_summarized",
               text: "",
             },
           ],

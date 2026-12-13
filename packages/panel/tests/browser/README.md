@@ -106,8 +106,7 @@ and keeps the isolated panel up until Ctrl+C.
    window shows the text as written by the assistant, edits (the assistant holds the new text, marked as edited),
    asks before deleting and then shows the empty state; a new rotation adds "Conversa resumida" or "Nova conversa"
    at the end, after the message that came between; on the desktop the search works from the keyboard and Esc closes
-   the summary window without closing the chat. The summary routes are the panel's real ones when they exist, and a
-   test-only translation to the fake assistant's socket (`chat-summary-routes.ts`) until then.
+   the summary window without closing the chat. The summary routes are the panel's real ones, talking to the fake assistant over its socket.
 
 8. `install` (Pixel 7, a fresh context): the app is installable. Over `http://127.0.0.1`, which Chrome treats as a
    secure context like the HTTPS of the tailnet, the check reads `Page.getInstallabilityErrors` through the DevTools

@@ -724,9 +724,19 @@ describe("chat state: pins, transcripts and a page around a quote", () => {
 
   it("Given a rotation event, Then the line keeps when it happened and whether a summary came with it", () => {
     const withSummary = apply(ready(), { ...event(9, { type: "context.rotated", summaryAt: 5 }), at: 700 });
-    expect(withSummary.quiet.at(-1)).toMatchObject({ kind: "rotated", at: 700, summaryAt: 5 });
+    expect(withSummary.quiet.at(-1)).toMatchObject({
+      kind: "rotated",
+      at: 700,
+      summaryAt: 5,
+      code: "context_summarized",
+    });
     const fresh = apply(ready(), { ...event(9, { type: "context.rotated", summaryAt: null }), at: 800 });
-    expect(fresh.quiet.at(-1)).toMatchObject({ kind: "rotated", at: 800, summaryAt: null });
+    expect(fresh.quiet.at(-1)).toMatchObject({
+      kind: "rotated",
+      at: 800,
+      summaryAt: null,
+      code: "context_rotated",
+    });
   });
 
   it("Given the state, Then the summary facts and the context use come from it", () => {

@@ -4,6 +4,7 @@ import {
   ChatEventType,
   type ChatGateState,
   type ChatMessage,
+  ChatNoticeCode,
   type ChatPin,
   type ChatReplyTo,
   type ChatSseData,
@@ -78,7 +79,10 @@ export interface QuietLine {
  * The notice codes of a stored system message that marks a restart of the session: a summary was carried over, or the
  * new session began without one. The words are the screen's own (`t.chat.rotated`).
  */
-export const ROTATION_CODES = { withSummary: "context_rotated", fresh: "context_restarted" } as const;
+export const ROTATION_CODES = {
+  withSummary: ChatNoticeCode.ContextSummarized,
+  fresh: ChatNoticeCode.ContextRotated,
+} as const;
 
 /** A stored rotation marker and the event of the same rotation are the same line when they are this close in time. */
 const ROTATION_MATCH_MS = 5000;
@@ -500,7 +504,14 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
       return endTurn(state, data.turnId, "failed", data.reason, data.at);
     }
     case ChatEventType.ContextRotated:
-      return addQuiet(state, "rotated", ROTATION_CODES.withSummary, "", data.at, data.summaryAt);
+      return addQuiet(
+        state,
+        "rotated",
+        data.summaryAt === null ? ROTATION_CODES.fresh : ROTATION_CODES.withSummary,
+        "",
+        data.at,
+        data.summaryAt,
+      );
     case ChatEventType.MessagePinned: {
       const target = state.messages.find((message) => message.id === data.messageId);
       if (!target) return state;
