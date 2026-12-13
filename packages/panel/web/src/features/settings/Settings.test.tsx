@@ -252,7 +252,7 @@ describe("the authenticator card", () => {
   it("Given a raise, When the owner saves, Then the card names the change in plain words and asks for the 6-digit code", async () => {
     const { card } = await hold();
 
-    expect(within(card).getByText('Você aumentou "Turnos por hora" de 20 para 40.')).toBeInTheDocument();
+    expect(within(card).getByText("Você aumentou “Turnos por hora” de 20 para 40.")).toBeInTheDocument();
     const input = within(card).getByLabelText("Código do autenticador, 6 dígitos");
     expect(input).toHaveAttribute("inputmode", "numeric");
     expect(input).toHaveAttribute("autocomplete", "one-time-code");
@@ -388,7 +388,7 @@ describe("the authenticator card", () => {
 
     const card = await screen.findByRole("form", { name: "Confirmar com o autenticador" });
     expect(
-      within(card).getByText('Você desligou "Limite diário em dólar" (estava em US$ 5).'),
+      within(card).getByText("Você desligou “Limite diário em dólar” (estava em US$ 5)."),
     ).toBeInTheDocument();
   });
 });

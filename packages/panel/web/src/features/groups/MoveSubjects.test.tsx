@@ -41,6 +41,21 @@ describe("moving subjects into folders", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("Given a subject in a folder, When the move dialog opens, Then the folder it is in is marked and cannot be chosen again", async () => {
+    const server = organizationServer({ subjects: allSubjects, groups: [atlas] });
+    const fake = createFakeFetch(server.routes);
+    const { user } = renderApp(fake);
+    const dialog = await openMoveDialog(user, "Chamados de produção");
+
+    const here = within(dialog).getByRole("button", { name: /Projeto Atlas/ });
+    await user.click(here);
+
+    expect(here).toBeDisabled();
+    expect(within(here).getByText("Atual")).toBeInTheDocument();
+    expect(fake.calls.some((c) => c.method === "PATCH")).toBe(false);
+    expect(dialog).toBeInTheDocument();
+  });
+
   it("Given a subject in a folder, When the owner chooses Fora de pasta, Then it is taken out of the folder", async () => {
     const server = organizationServer({ subjects: allSubjects, groups: [atlas] });
     const fake = createFakeFetch(server.routes);

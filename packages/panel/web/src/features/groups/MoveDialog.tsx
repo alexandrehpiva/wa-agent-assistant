@@ -60,7 +60,8 @@ export function MoveDialog({ subjects, onMoved, onClose }: Props) {
             <button
               type="button"
               className="choice"
-              disabled={organize.busy}
+              // Choosing where it already is would only answer "nothing changed": the choice is marked "Atual" and rests.
+              disabled={organize.busy || currentGroupId === null}
               onClick={() => void moveTo({ kind: "folder", groupId: null })}
             >
               <span className="choice-name">{t.organization.list.outside}</span>
@@ -73,7 +74,7 @@ export function MoveDialog({ subjects, onMoved, onClose }: Props) {
                 type="button"
                 className="choice"
                 data-color={group.color}
-                disabled={organize.busy}
+                disabled={organize.busy || currentGroupId === group.id}
                 onClick={() => void moveTo({ kind: "folder", groupId: group.id })}
               >
                 <span className="folder-dot" aria-hidden="true" />

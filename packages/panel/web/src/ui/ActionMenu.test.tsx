@@ -137,6 +137,23 @@ describe("action menu", () => {
       spy.mockRestore();
     });
 
+    it("Given notices covering the bottom of the screen, When a menu would fit only under them, Then it opens upward", async () => {
+      const spy = withRects({
+        trigger: { top: 500, bottom: 540 },
+        menu: { height: 120 },
+        sidebar: { top: 0, bottom: 900 },
+      });
+      vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
+      document.documentElement.style.setProperty("--toast-room", "300px");
+      const { user, button } = renderInScroller();
+
+      await user.click(button);
+
+      expect(screen.getByRole("menu")).toHaveAttribute("data-placement", "up");
+      document.documentElement.style.removeProperty("--toast-room");
+      spy.mockRestore();
+    });
+
     it("Given a button with room below, When the menu opens, Then it opens downward", async () => {
       const spy = withRects({
         trigger: { top: 100, bottom: 140 },
