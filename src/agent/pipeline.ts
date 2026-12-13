@@ -99,6 +99,7 @@ import type { ReplyRouter } from "./inbox/reply-router.js";
 import type { DefaultTriggerPolicy } from "./inbox/trigger-policy.js";
 import { runLangCommand } from "./lang-command.js";
 import { backendSwitchNotice, type RunLimiter, usageLimitNotice, usageWaitNotice } from "./limits.js";
+import { countPanelWriteCalls } from "./panel-duty.js";
 import { buildTurnPrompt, type ForwardedContext, personaVersionFor, type TurnRequest } from "./prompt.js";
 import { describeBackend } from "./providers/provider-description.js";
 import { RunQueue } from "./queue.js";
@@ -1717,6 +1718,8 @@ export class AgentPipeline {
       costUsd: result.costUsdDelta,
       failure: result.ok ? null : (result.failure ?? "spawn_error"),
       tainted: this.taintedRuns.has(record.runId),
+      // Duty measurement (ADR 0007): the panel write and control tools the turn called, whatever their outcome.
+      panelWriteCalls: countPanelWriteCalls(outcome.calls),
     });
     this.updateSession(result, answered);
 

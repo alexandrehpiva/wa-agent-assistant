@@ -37,6 +37,7 @@ import {
   buildAgentMigrations,
   ensureBackendStateTables,
   ensureBatch1Columns,
+  ensurePanelWriteCallsColumn,
   type ModuleMigration,
 } from "./migrations.js";
 
@@ -82,11 +83,28 @@ export type RunsStoreEx = AgentStore["runs"] & {
   }): void;
   /** Runs started at or after `since`, newest first. */
   listSince(since: number, limit: number): RunRecord[];
+  /**
+   * The turns that ended in `[since, until)`, oldest first, with no text: what the duty measurement reads. A turn is a
+   * run of the conversation that ended; the runs that are not turns of the owner's conversation (the transcription
+   * correction and the ephemeral replies to groups and cards) are left out.
+   */
+  turnStatsBetween(since: number, until: number): TurnStatRow[];
   /** Tools called by the run, in order. */
   toolsOf(runId: string): RunToolRow[];
   /** Reply parts (text or voice) the run sent to the own chat. */
   replyPartsOf(runId: string): number;
 };
+
+/** One turn for the duty measurement: ids and counts only. `channel` is the trigger kind of the run. */
+export interface TurnStatRow {
+  turnId: string;
+  at: number;
+  channel: string;
+  panelWriteCalls: number;
+}
+
+/** Trigger kinds that are not turns of the owner's conversation, so the duty measurement leaves them out. */
+const NON_TURN_TRIGGERS = ["transcript_fix", "group_reply", "card_reply"] as const;
 
 /** A row of `agent_run_tools` read back. */
 export interface RunToolRow {
@@ -353,6 +371,7 @@ function runFromRow(r: Row): RunRecord {
     failure: r.failure == null ? null : (String(r.failure) as RunRecord["failure"]),
     tainted: Number(r.tainted) === 1,
     delegatedSessionId: r.delegated_session_id == null ? null : String(r.delegated_session_id),
+    panelWriteCalls: r.panel_write_calls == null ? 0 : Number(r.panel_write_calls),
   };
 }
 
@@ -431,6 +450,7 @@ const RUN_COLUMNS: Record<keyof RunRecord, string> = {
   failure: "failure",
   tainted: "tainted",
   delegatedSessionId: "delegated_session_id",
+  panelWriteCalls: "panel_write_calls",
 };
 
 const APPROVAL_COLUMNS: Record<keyof ApprovalRecord, string> = {
@@ -530,6 +550,7 @@ export class SqliteAgentStore implements AgentStoreEx {
       runMigrations(this.db, buildAgentMigrations(options.extraMigrations, options.laterMigrations));
       // A column added to `batch1` after the step already ran on an existing database (the versioned migration does not rerun).
       ensureBatch1Columns(this.db);
+      ensurePanelWriteCallsColumn(this.db);
       this.restrictSidecarFiles();
       this.ensureMainSessions();
       this.ensureTrustedLog();
@@ -1189,6 +1210,23 @@ export class SqliteAgentStore implements AgentStoreEx {
             )
             .all(since, limit) as Row[]
         ).map(runFromRow),
+      turnStatsBetween: (since, until) =>
+        (
+          db
+            .prepare(
+              `SELECT run_id, COALESCE(ended_at, started_at) AS at, trigger_kind, panel_write_calls FROM agent_runs
+               WHERE COALESCE(ended_at, started_at) >= ? AND COALESCE(ended_at, started_at) < ? AND status != 'running'
+                 AND trigger_kind NOT IN (${NON_TURN_TRIGGERS.map(() => "?").join(", ")})
+               ORDER BY at, rowid`,
+            )
+            .all(since, until, ...NON_TURN_TRIGGERS) as Row[]
+        ).map((r) => ({
+          turnId: String(r.run_id),
+          // The moment the reply was posted (the end of the run), which is what the batch windows of the panel hold.
+          at: Number(r.at),
+          channel: String(r.trigger_kind),
+          panelWriteCalls: Number(r.panel_write_calls),
+        })),
       toolsOf: (runId) =>
         (
           db

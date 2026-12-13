@@ -4,6 +4,7 @@
  * `agent.sqlite` only exists after the runtime starts; without a runtime they fail closed. Every route declares
  * the accepted actors: anything that changes state or injects an event is the owner's only (`cli`).
  */
+import { agentTurnStatsInputSchema } from "@wa-agent/contracts";
 import { z } from "zod";
 import type { CliRegistrar } from "../cli/program.js";
 import type {
@@ -82,6 +83,8 @@ export function createAgentModule(resolve: () => AgentRuntimeApi): AssistantModu
     agentRuns: route(limitInput, HUMAN_ONLY, (i) => resolve().agentRuns(i)),
     agentTraces: route(tracesInput, HUMAN_ONLY, (i) => resolve().agentTraces(i)),
     agentApprovals: route(limitInput, HUMAN_ONLY, (i) => resolve().agentApprovals(i)),
+    /** The duty measurement the panel reads for its health screen: turns with no text. The owner's `cli` only. */
+    agentTurnStats: route(agentTurnStatsInputSchema, HUMAN_ONLY, (i) => resolve().agentTurnStats(i)),
   };
 
   const mcpTools: ModuleMcpTool[] = [
