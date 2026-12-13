@@ -298,6 +298,20 @@ describe("views, outgoing and ingest state", () => {
     expect((await repos.views.get(a.id))?.body).toBe("# a2");
   });
 
+  it("Given an outgoing message with references, When stored and listed, Then the references come back", async () => {
+    const created = await repos.outgoing.create({
+      subjectId: null,
+      text: "decida",
+      status: "accepted",
+      reason: null,
+      runId: null,
+      pendingRefs: [{ eventId: "e1", title: "Escolher a bancada" }],
+    });
+
+    expect(created.pendingRefs).toEqual([{ eventId: "e1", title: "Escolher a bancada" }]);
+    expect((await repos.outgoing.list(1))[0]?.pendingRefs).toEqual(created.pendingRefs);
+  });
+
   it("Given outgoing messages, When listed, Then the newest comes first", async () => {
     await repos.outgoing.create({
       subjectId: null,

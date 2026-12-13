@@ -92,5 +92,12 @@ export function createEventRepository(collections: Collections, now: () => numbe
     },
 
     countOpenPendings: (subjectId) => countOpenPendings(collections, subjectId),
+
+    async linkOutgoing(eventId, outgoingId) {
+      await events.updateOne(
+        { _id: eventId, pending: { $ne: null } },
+        { $addToSet: { "pending.linkedOutgoingIds": outgoingId } },
+      );
+    },
   };
 }

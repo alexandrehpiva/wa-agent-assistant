@@ -38,6 +38,7 @@ export type {
   HealthResponse,
   MessageView,
   PanelErrorCode as ApiErrorCode,
+  PendingRefInput,
 } from "@wa-agent/contracts";
 export {
   agentEventBodySchema,
@@ -53,6 +54,7 @@ export {
   groupsQuerySchema,
   organizeStepBodySchemas,
   PANEL_ERROR_CODES as API_ERROR_CODES,
+  pendingRefInputSchema,
   proposalApplyBodySchema,
   proposalsQuerySchema,
   proposeInputSchema,

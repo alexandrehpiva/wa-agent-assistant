@@ -37,7 +37,7 @@ export type ViewDocument = DocumentOf<View>;
 export type GroupDocument = DocumentOf<Group> & Touchable;
 export type ChangeDocument = DocumentOf<ChangeRecord>;
 export type ProposalDocument = DocumentOf<Proposal>;
-export type OutgoingDocument = DocumentOf<Outgoing>;
+export type OutgoingDocument = WithOptional<DocumentOf<Outgoing>, "pendingRefs">;
 
 export const COLLECTIONS = {
   subjects: "subjects",
@@ -79,6 +79,12 @@ export function groupFromDocument(document: GroupDocument): Group {
 export function eventFromDocument(document: EventDocument): PanelEvent {
   const { _id, ...rest } = document;
   return { id: _id, ...EVENT_DEFAULTS, ...rest };
+}
+
+/** An outgoing message as the contract defines it: one stored before `pendingRefs` reads as having none. */
+export function outgoingFromDocument(document: OutgoingDocument): Outgoing {
+  const { _id, ...rest } = document;
+  return { id: _id, pendingRefs: [], ...rest };
 }
 
 export function toDocument<T extends { id: string }>(value: T): DocumentOf<T> {

@@ -458,6 +458,79 @@ describe("assistant messages (AC-9)", () => {
   });
 });
 
+describe("assistant messages with pending references", () => {
+  it("Given an open pending, When the owner references it by id, Then the stored title comes from the panel and the event shows the link", async () => {
+    const subject = await createSubject("Reforma da cozinha", 100);
+    const event = await createEvent(subject.id, 200, true);
+
+    const response = await server.asOwner({
+      method: "POST",
+      url: "/api/assistant/messages",
+      payload: { text: "Decida", subjectId: subject.id, pendingRefs: [{ eventId: event.id }] },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const { outgoing } = response.json();
+    expect(outgoing.pendingRefs).toEqual([{ eventId: event.id, title: "Responder a Ana" }]);
+    const listed = await server.asOwner({ method: "GET", url: `/api/events?subjectId=${subject.id}` });
+    const linked = listed.json().events.find((e: PanelEvent) => e.id === event.id);
+    expect(linked.pending.linkedOutgoingIds).toEqual([outgoing.id]);
+  });
+
+  it("Given a title sent in the reference, When the owner asks, Then 400 and nothing is sent", async () => {
+    const subject = await createSubject("Reforma da cozinha", 100);
+    const event = await createEvent(subject.id, 200, true);
+
+    const response = await server.asOwner({
+      method: "POST",
+      url: "/api/assistant/messages",
+      payload: { text: "Decida", pendingRefs: [{ eventId: event.id, title: "Forjado" }] },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(server.daemon.asked).toEqual([]);
+  });
+
+  it("Given six references, When the owner asks, Then 400", async () => {
+    const pendingRefs = Array.from({ length: 6 }, (_, index) => ({ eventId: `e${index}` }));
+
+    const response = await server.asOwner({
+      method: "POST",
+      url: "/api/assistant/messages",
+      payload: { text: "Decida", pendingRefs },
+    });
+
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("Given a reference to a done pending, When the owner asks, Then 400 invalid_input and nothing is sent", async () => {
+    const subject = await createSubject("Reforma da cozinha", 100);
+    const event = await createEvent(subject.id, 200, true);
+    await server.actions.resolvePending(event.id, "owner");
+
+    const response = await server.asOwner({
+      method: "POST",
+      url: "/api/assistant/messages",
+      payload: { text: "Decida", pendingRefs: [{ eventId: event.id }] },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe("invalid_input");
+    expect(server.daemon.asked).toEqual([]);
+  });
+
+  it("Given a reference to an unknown event, When the owner asks, Then 404 not_found", async () => {
+    const response = await server.asOwner({
+      method: "POST",
+      url: "/api/assistant/messages",
+      payload: { text: "Decida", pendingRefs: [{ eventId: "ffffffffffffffffffffffff" }] },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json().error.code).toBe("not_found");
+  });
+});
+
 describe("views (AC-10)", () => {
   async function publish(format: "markdown" | "html", body: string) {
     const response = await server.asAgent({
