@@ -10,6 +10,7 @@ import { ChatProvider, useChatSheet } from "./features/chat/ChatProvider.js";
 import { OrganizeToasts } from "./features/groups/OrganizeToasts.js";
 import { NotificationWatcher } from "./features/notifications/NotificationWatcher.js";
 import { NotificationsProvider } from "./features/notifications/notifications-context.js";
+import { PushLinks } from "./features/notifications/PushLinks.js";
 import { ProposalNotices } from "./features/proposals/ProposalNotices.js";
 import { SettingsArea } from "./features/settings/SettingsArea.js";
 import { StatusBar } from "./features/status/StatusBar.js";
@@ -110,6 +111,7 @@ export function App({
         <ChatProvider>
           <Shell />
           <NotificationWatcher />
+          <PushLinks />
           {beside}
         </ChatProvider>
       </NotificationsProvider>

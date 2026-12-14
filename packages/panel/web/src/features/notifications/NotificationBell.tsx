@@ -9,6 +9,7 @@ import {
   useNotificationSettings,
 } from "./notifications-context.js";
 import { openNotification } from "./open-notification.js";
+import type { PushState } from "./push-controller.js";
 
 function BellIcon() {
   return (
@@ -22,6 +23,63 @@ function BellIcon() {
         d="M6 16V11a6 6 0 1 1 12 0v5l1.6 2H4.4L6 16Zm4 4a2 2 0 0 0 4 0"
       />
     </svg>
+  );
+}
+
+const PUSH_NOTES: Record<PushState | "checking", string> = {
+  checking: t.notifications.pushStates.checking,
+  off: t.notifications.pushStates.off,
+  on: t.notifications.pushStates.on,
+  denied: t.notifications.pushStates.denied,
+  unsupported: t.notifications.pushStates.unsupported,
+  insecure: t.notifications.pushStates.insecure,
+  "install-ios": t.notifications.pushStates.installIos,
+  error: t.notifications.pushStates.error,
+};
+
+/** The switch for notifications with the panel closed: off until the owner turns it on, from his own click. */
+function PushSwitch() {
+  const { push } = useNotificationServices();
+  const id = useId();
+  const [state, setState] = useState<PushState | "checking">("checking");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    void push.state().then((next) => {
+      if (current) setState(next);
+    });
+    return () => {
+      current = false;
+    };
+  }, [push]);
+
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    // The permission question must start in this click, so the call is made before anything else is awaited.
+    const next = await (on ? push.enable() : push.disable());
+    setState(next);
+    setBusy(false);
+  };
+
+  const unavailable = state === "unsupported" || state === "insecure" || state === "install-ios";
+  return (
+    <>
+      <label className="bell-check" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          checked={state === "on"}
+          disabled={busy || state === "checking" || unavailable || state === "denied"}
+          aria-describedby={`${id}-note`}
+          onChange={(event) => void toggle(event.target.checked)}
+        />
+        {t.notifications.push}
+      </label>
+      <p className="bell-note" id={`${id}-note`} role="status" data-state={state}>
+        {PUSH_NOTES[state]}
+      </p>
+    </>
   );
 }
 
@@ -80,6 +138,7 @@ function SettingsGroup() {
           {t.notifications.browserDenied}
         </p>
       ) : null}
+      <PushSwitch />
     </fieldset>
   );
 }

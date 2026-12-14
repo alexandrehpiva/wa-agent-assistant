@@ -7,20 +7,27 @@ import {
   type SettingsStore,
 } from "./notification-settings.js";
 import { createNotificationStore, type NotificationStore } from "./notification-store.js";
+import { createPushController, type PushController } from "./push-controller.js";
 
 interface Notifications {
   store: NotificationStore;
   settings: SettingsStore;
   alerter: Alerter;
+  push: PushController;
 }
 
 const NotificationsContext = createContext<Notifications | null>(null);
 
-/** Holds the list, the choices and the alerter of the bell for the whole panel. */
-export function NotificationsProvider({ children }: { children: ReactNode }) {
+/** Holds the list, the choices, the alerter and the Web Push controller of the bell for the whole panel. */
+export function NotificationsProvider({ children, push }: { children: ReactNode; push?: PushController }) {
   const value = useMemo<Notifications>(
-    () => ({ store: createNotificationStore(), settings: createSettingsStore(), alerter: createAlerter() }),
-    [],
+    () => ({
+      store: createNotificationStore(),
+      settings: createSettingsStore(),
+      alerter: createAlerter(),
+      push: push ?? createPushController(),
+    }),
+    [push],
   );
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }

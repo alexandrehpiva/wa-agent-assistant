@@ -182,6 +182,13 @@
   color: var(--danger);
 }
 
+/* The note of the push switch is information unless something is wrong. */
+.bell-note[data-state="off"],
+.bell-note[data-state="on"],
+.bell-note[data-state="checking"] {
+  color: var(--ink-soft);
+}
+
 .pending-row[data-flash="true"] {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

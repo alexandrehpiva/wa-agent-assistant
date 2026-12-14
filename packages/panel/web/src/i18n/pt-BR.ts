@@ -1241,6 +1241,20 @@ export const t = {
     vibration: "Vibrar (no celular)",
     browser: "Aviso do navegador, com a aba em segundo plano",
     browserDenied: "O navegador não deixou. Libere as notificações deste site nele para ligar.",
+    push: "Avisar com o painel fechado",
+    pushStates: {
+      checking: "Verificando este aparelho…",
+      off: "Desligado. Ligue para receber um aviso do sistema neste aparelho, mesmo com o painel fechado.",
+      on: "Ligado neste aparelho. Chega um aviso do sistema quando algo novo espera por você e o painel não está à frente.",
+      denied:
+        "O navegador bloqueou as notificações deste site. Libere-as nas configurações do site para ligar.",
+      unsupported: "Este navegador não sabe avisar com o painel fechado.",
+      insecure:
+        "Precisa do endereço seguro (https) do painel. Abra pelo endereço do Tailscale, não pelo endereço local.",
+      installIos:
+        "No iPhone, instale o painel na tela inicial (Compartilhar, depois Adicionar à Tela de Início) e abra por lá.",
+      error: "Não foi possível ligar agora. Tente de novo em instantes.",
+    },
     kinds: {
       message: "Nova mensagem do assistente",
       file: "Arquivo do assistente",
