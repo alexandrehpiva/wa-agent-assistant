@@ -35582,6 +35582,129 @@
     },
     "required": ["proposalId", "preview"]
   },
+  "pushKeyResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "publicKey": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": ["publicKey"]
+  },
+  "pushPayloadSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "v": {
+        "type": "number",
+        "const": 1
+      },
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "kind": {
+        "type": "string",
+        "enum": ["message", "file", "approval", "gate", "pending"]
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "body": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "url": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      }
+    },
+    "required": ["v", "id", "kind", "title", "body", "url"],
+    "additionalProperties": false
+  },
+  "pushPresenceBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "clientId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "visible": {
+        "type": "boolean"
+      }
+    },
+    "required": ["clientId", "visible"],
+    "additionalProperties": false
+  },
+  "pushSubscribeResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      },
+      "devices": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["ok", "devices"]
+  },
+  "pushSubscriptionBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "endpoint": {
+        "type": "string",
+        "maxLength": 2048
+      },
+      "keys": {
+        "type": "object",
+        "properties": {
+          "p256dh": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9_-]+={0,2}$"
+          },
+          "auth": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9_-]+={0,2}$"
+          }
+        },
+        "required": ["p256dh", "auth"],
+        "additionalProperties": false
+      }
+    },
+    "required": ["endpoint", "keys"],
+    "additionalProperties": false
+  },
+  "pushUnsubscribeBodySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "endpoint": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048
+      }
+    },
+    "required": ["endpoint"],
+    "additionalProperties": false
+  },
   "quotedTextSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

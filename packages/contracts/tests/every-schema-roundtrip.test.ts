@@ -120,6 +120,14 @@ const EXPLICIT: Record<string, Json[]> = {
   // `mergedInto` is set exactly when the state is merged.
   subjectSchema: [subject, { ...subject, state: "merged", mergedInto: "subject-2" }],
   subjectPatchResponseSchema: [{ subject, changes: [] }],
+  // Web Push: an https push service address and keys in base64url, which a generic sample cannot make up.
+  pushPresenceBodySchema: [{ clientId: "tab-1", visible: true }],
+  pushSubscriptionBodySchema: [
+    {
+      endpoint: "https://push.example.com/send/abc",
+      keys: { p256dh: "BP-0123456789abcdef", auth: "0123456789ab" },
+    },
+  ],
   // At least one field.
   subjectPatchSchema: [{ title: "New title" }, { title: "New title", state: "closed" }],
   viewUpdateSchema: [{ title: "New title" }, { title: "New title", body: "<p>x</p>" }],
