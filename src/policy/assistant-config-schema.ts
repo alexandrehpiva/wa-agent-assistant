@@ -73,7 +73,7 @@ const runner = z.strictObject({
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   fallbackModel: z.string().min(1).nullable().default(null),
   /** Turn cap for one assistant reply. 250 is only a brake against loops, not a usage limit. */
-  maxTurns: positiveInt.max(1_000).default(250),
+  maxTurns: positiveInt.max(2_000).default(250),
   /**
    * Cost cap (USD) for one reply (`--max-budget-usd`). `null` = no cap, the default: a subscription with a weekly
    * limit makes the dollar cost notional. Setting a number tightens; removing it loosens.
@@ -154,7 +154,7 @@ const alerts = z.strictObject({
   /** Plan usage (percent of the 5-hour or weekly window of an account) at which the owner is warned once. */
   planUsagePercent: z.number().int().min(50).max(100).nullable().default(80),
   /** Replies of the day at which the owner is warned once. */
-  dailyTurns: z.number().int().min(20).max(1_000).nullable().default(150),
+  dailyTurns: z.number().int().min(20).max(20_000).nullable().default(150),
 });
 
 /**

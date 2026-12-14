@@ -510,3 +510,38 @@ describe("assistant.notify.secretLink", () => {
     );
   });
 });
+
+describe("roomy ceilings of the adjustable limits", () => {
+  it("Given the new maximums, When parsing, Then each is accepted and one above is refused, and the defaults are unchanged", () => {
+    const ceilings: [string, string, number][] = [
+      ["limits", "runsPerHour", 2000],
+      ["limits", "repliesPerMinute", 600],
+      ["limits", "circuitBreakerFailures", 100],
+      ["runner", "wallClockSec", 7200],
+      ["runner", "idleSec", 1800],
+      ["runner", "maxTurns", 2000],
+      ["alerts", "dailyTurns", 20000],
+      ["trigger", "maxQueue", 100],
+      ["trigger", "maxRequestAgeSec", 86400],
+    ];
+    const rawAt = (section: string, key: string, value: number) => ({ [section]: { [key]: value } });
+
+    const ok = ceilings.every(([section, key, max]) => problemsOf(rawAt(section, key, max)) === "");
+    const refused = ["maxTurns", "dailyTurns"].map((key) => {
+      const [section, , max] = ceilings.find(([, name]) => name === key) ?? ["", "", 0];
+      return problemsOf(rawAt(section, key, max + 1));
+    });
+
+    expect(ok).toBe(true);
+    expect(refused.every((message) => message.length > 0)).toBe(true);
+    const defaults = parseAssistantConfig({});
+    expect(defaults.limits).toMatchObject({
+      runsPerHour: 20,
+      repliesPerMinute: 12,
+      circuitBreakerFailures: 3,
+    });
+    expect(defaults.runner).toMatchObject({ wallClockSec: 600, idleSec: 120, maxTurns: 250 });
+    expect(defaults.alerts.dailyTurns).toBe(150);
+    expect(defaults.trigger).toMatchObject({ maxQueue: 5, maxRequestAgeSec: 300 });
+  });
+});

@@ -208,6 +208,32 @@ Examples:
     webChannelStatus: "Show whether the panel chat is on",
     webChannelOn: "Panel chat is on.",
     webChannelOff: "Panel chat is off.",
+    settingSet:
+      "Change an assistant limit (the ones of the panel Settings screen); raising one asks the authenticator code",
+    settingKeyArg: "setting key, for example assistant.limits.runsPerHour",
+    settingValueArg: "a number, off (where allowed) or default",
+    settingHelpAfter: `
+Raising a limit asks the authenticator code: in the terminal, or, without a terminal, on WhatsApp (this
+command then waits up to 10 minutes). Lowering one, or a neutral change, asks nothing. The change applies in the
+running daemon.
+
+Examples:
+  $ wa agent set assistant.limits.runsPerHour 200
+  $ wa agent set assistant.alerts.dailyTurns off
+  $ wa agent set assistant.runner.wallClockSec default
+
+Keys (minimum - maximum):
+  {keys}`,
+    settingUnknownKey: 'Unknown assistant setting "{key}".',
+    settingValidKeys: "Valid settings: {keys}",
+    settingBadValue: 'The value "{value}" for {key} is not a number, off or default.',
+    settingCannotBeOff: "{key} cannot be turned off.",
+    settingOutOfRange: "The value for {key} must be from {min} to {max}.",
+    settingNoTerminal:
+      "No terminal: if this change raises a limit, the authenticator code is requested from the account owner on WhatsApp and this command waits for the answer (up to 10 minutes).\n",
+    settingOff: "off",
+    settingChanged: "Changed {key} from {from} to {to}. Applied to the running daemon.",
+    settingUnchanged: "{key} is already {value}; nothing changed.",
     agentDisable: "Turn the assistant off",
     disabled: "Assistant disabled.",
     approveDescription: "Approve a pending approval request (see wa agent approvals)",

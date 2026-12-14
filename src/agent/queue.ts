@@ -9,8 +9,11 @@ export interface RunQueueOptions<T> {
   clock: Clock;
   /** Wait, counted from the first idle item, to merge consecutive messages; 0 = start right away. */
   coalesceWindowMs: number;
-  /** Pending items beyond this cap are refused (the owner gets "busy"). */
-  maxQueue: number;
+  /**
+   * Pending items beyond this cap are refused (the owner gets "busy"). A function is read on every enqueue, so a
+   * change made from the Settings area or `wa agent set` applies at once.
+   */
+  maxQueue: number | (() => number);
   /**
    * Which group an item belongs to (the conversation, for the pipeline). A turn merges the waiting items of one group,
    * skipping those of other groups that arrived in between (so a message of another conversation does not split one
@@ -54,7 +57,8 @@ export class RunQueue<T> {
 
   enqueue(item: T): EnqueueResult {
     if (this.disposed) return "full";
-    if (this.pending.length >= this.options.maxQueue) return "full";
+    const cap = typeof this.options.maxQueue === "function" ? this.options.maxQueue() : this.options.maxQueue;
+    if (this.pending.length >= cap) return "full";
     this.pending.push(item);
     if (this.current === null && this.cancelTimer === null) this.schedule();
     return "queued";

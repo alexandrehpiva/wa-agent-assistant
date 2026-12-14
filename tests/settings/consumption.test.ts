@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { approvalTtlMsOf } from "../../src/agent/approvals/approval-service.js";
 import type { AdvisedAccount } from "../../src/agent/backends/account-advisor.js";
 import { BackendQueue } from "../../src/agent/backends/index.js";
+import { LoopGuard } from "../../src/agent/inbox/loop-guard.js";
 import type { AssistantParts } from "../../src/agent/index.js";
 import { createAssistantRuntimeFactory, RunLimiter, SqliteAgentStore } from "../../src/agent/index.js";
 import { SelfSendRateLimiter } from "../../src/agent/limits.js";
@@ -73,6 +74,35 @@ async function requestLimitsWith(key: string, value: number | null): Promise<unk
   await h.send(candidate());
   await h.drain();
   return h.runner.requests[0]?.limits;
+}
+
+/** Is the third message told "busy" once the key moved: one runs, one waits, and the next one arrives? */
+async function overflowIsRefusedWith(key: string, value: number | null): Promise<boolean> {
+  const h = createHarness();
+  applyLive(h.config, key, value);
+  h.runner.hold = true;
+  await h.send(candidate({ text: "running" }));
+  await h.drain();
+  await h.send(candidate({ text: "queued" }));
+  await h.send(candidate({ text: "one too many" }));
+  return h.reply.texts().join("\n").includes("I'm busy and the queue is full");
+}
+
+/** Does the guard of the inbox call a request from one hour ago stale once the key moved? */
+function staleAfterAnHourWith(key: string, value: number | null): unknown {
+  const config = parseAssistantConfig({});
+  const clock = new FakeClock();
+  const store = new SqliteAgentStore({ path: ":memory:", clock });
+  const guard = new LoopGuard({
+    selfJid: () => "5511900000000@s.whatsapp.net",
+    ledger: store.ledger,
+    replyPrefix: () => config.replyPrefix,
+    maxRequestAgeMs: () => config.trigger.maxRequestAgeSec * 1000,
+    isKnown: (chat, id) => store.inbox.has(chat, id),
+  });
+  applyLive(config, key, value);
+  const now = clock.now();
+  return guard.check(candidate({ chatJid: "5511900000000@s.whatsapp.net", timestamp: now - HOUR }, now), now);
 }
 
 /** After `turns` turns and `idleMs` of silence, does the next turn continue the same Claude session? */
@@ -299,6 +329,10 @@ const PROBES: Readonly<Record<string, Probe>> = {
   "assistant.runner.maxTurns": (value) => requestLimitsWith("assistant.runner.maxTurns", value),
   "assistant.runner.wallClockSec": (value) => requestLimitsWith("assistant.runner.wallClockSec", value),
   "assistant.runner.idleSec": (value) => requestLimitsWith("assistant.runner.idleSec", value),
+  // The queue and the guard read the live trigger settings at each request.
+  "assistant.trigger.maxQueue": (value) => overflowIsRefusedWith("assistant.trigger.maxQueue", value),
+  "assistant.trigger.maxRequestAgeSec": async (value) =>
+    staleAfterAnHourWith("assistant.trigger.maxRequestAgeSec", value),
   "assistant.approvals.ttlSec": async (value) => {
     const config = parseAssistantConfig({});
     applyLive(config, "assistant.approvals.ttlSec", value);

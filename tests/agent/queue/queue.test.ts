@@ -64,6 +64,23 @@ describe("RunQueue", () => {
     expect(queue.depth).toBe(2);
   });
 
+  it("given the limit given as a function, when it changes, then the next enqueue uses the new value", () => {
+    let limit = 1;
+    const queue = new RunQueue<string>({
+      clock: new FakeClock(),
+      coalesceWindowMs: 1500,
+      maxQueue: () => limit,
+      execute: () => new Promise<void>(() => undefined),
+    });
+
+    expect(queue.enqueue("a")).toBe("queued");
+    expect(queue.enqueue("b")).toBe("full");
+    limit = 3;
+
+    expect(queue.enqueue("b")).toBe("queued");
+    expect(queue.depth).toBe(2);
+  });
+
   it("given a run and pending items, when cancelAll, then the run is aborted and the pending are returned", async () => {
     const { clock, queue, gates } = fixture();
     queue.enqueue("a");

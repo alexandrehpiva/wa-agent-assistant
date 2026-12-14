@@ -839,6 +839,14 @@ export const t = {
         label: "Tempo sem andamento até parar",
         hint: "Se a resposta ficar parada por esse tempo, ela é interrompida.",
       },
+      "assistant.trigger.maxQueue": {
+        label: "Pedidos na fila",
+        hint: "Quantos pedidos podem esperar enquanto o assistente responde outro; acima disso ele avisa que está ocupado.",
+      },
+      "assistant.trigger.maxRequestAgeSec": {
+        label: "Validade de um pedido sem resposta",
+        hint: "Um pedido que ficou sem resposta por mais tempo que isso não é mais atendido.",
+      },
       "assistant.approvals.ttlSec": {
         label: "Validade do pedido de aprovação",
         hint: "Quanto tempo um pedido de aprovação espera por você.",

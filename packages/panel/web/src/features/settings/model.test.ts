@@ -97,7 +97,7 @@ describe("drafts", () => {
   it.each([
     ["an empty field", value(""), "not-a-number"],
     ["text", value("abc"), "not-a-number"],
-    ["above the range", value("121"), "out-of-range"],
+    ["above the range", value("2001"), "out-of-range"],
     ["below the range", value("0"), "out-of-range"],
     ["a fraction where only whole numbers fit", value("1.5"), "out-of-range"],
     ["off where it cannot be off", { kind: "off" } as Draft, "off-not-allowed"],
@@ -192,6 +192,6 @@ describe("how values read", () => {
     expect(formatValue(daily, null)).toBe("Desligado");
     expect(formatBare(runs, 20)).toBe("20");
     expect(formatBare(daily, 5)).toBe("US$ 5");
-    expect(formatRange(runs, viewOf(RUNS).state)).toBe("1 a 120 por hora");
+    expect(formatRange(runs, viewOf(RUNS).state)).toBe("1 a 2.000 por hora");
   });
 });

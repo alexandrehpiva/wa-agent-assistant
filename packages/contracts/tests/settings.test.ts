@@ -34,7 +34,7 @@ const SPEC: Record<
   "assistant.limits.runsPerHour": {
     default: 20,
     min: 1,
-    max: 120,
+    max: 2000,
     off: false,
     applies: "at-once",
     rule: "raising-asks-code",
@@ -58,7 +58,7 @@ const SPEC: Record<
   "assistant.limits.repliesPerMinute": {
     default: 12,
     min: 1,
-    max: 60,
+    max: 600,
     off: false,
     applies: "at-once",
     rule: "raising-asks-code",
@@ -66,7 +66,7 @@ const SPEC: Record<
   "assistant.limits.circuitBreakerFailures": {
     default: 3,
     min: 1,
-    max: 10,
+    max: 100,
     off: false,
     applies: "at-once",
     rule: "raising-asks-code",
@@ -74,7 +74,7 @@ const SPEC: Record<
   "assistant.runner.maxTurns": {
     default: 250,
     min: 10,
-    max: 1000,
+    max: 2000,
     off: false,
     applies: "next-reply",
     rule: "raising-asks-code",
@@ -82,7 +82,7 @@ const SPEC: Record<
   "assistant.runner.wallClockSec": {
     default: 600,
     min: 60,
-    max: 1800,
+    max: 7200,
     off: false,
     applies: "next-reply",
     rule: "raising-asks-code",
@@ -90,9 +90,25 @@ const SPEC: Record<
   "assistant.runner.idleSec": {
     default: 120,
     min: 30,
-    max: 600,
+    max: 1800,
     off: false,
     applies: "next-reply",
+    rule: "raising-asks-code",
+  },
+  "assistant.trigger.maxQueue": {
+    default: 5,
+    min: 1,
+    max: 100,
+    off: false,
+    applies: "at-once",
+    rule: "raising-asks-code",
+  },
+  "assistant.trigger.maxRequestAgeSec": {
+    default: 300,
+    min: 1,
+    max: 86_400,
+    off: false,
+    applies: "at-once",
     rule: "raising-asks-code",
   },
   "assistant.approvals.ttlSec": {
@@ -106,7 +122,7 @@ const SPEC: Record<
   "assistant.session.rotateAfterTurns": {
     default: 40,
     min: 5,
-    max: 200,
+    max: 1000,
     off: false,
     applies: "next-rotation",
     rule: "neutral",
@@ -114,7 +130,7 @@ const SPEC: Record<
   "assistant.session.rotateAfterIdleHours": {
     default: 12,
     min: 1,
-    max: 72,
+    max: 720,
     off: false,
     applies: "next-rotation",
     rule: "neutral",
@@ -130,7 +146,7 @@ const SPEC: Record<
   "assistant.alerts.dailyTurns": {
     default: 150,
     min: 20,
-    max: 1000,
+    max: 20000,
     off: true,
     applies: "at-once",
     rule: "neutral",
@@ -274,6 +290,25 @@ describe("settings registry", () => {
     // The chat keys are registered, except the web channel switch: the screen shows it read only.
     expect(settingEntry("assistant.webChannel.maxImageMb")).toBeDefined();
     expect(settingEntry("assistant.webChannel.enabled")).toBeUndefined();
+  });
+
+  it("Given the roomy ceilings, When a value at the new maximum or one above is checked, Then the maximum is accepted and one above is refused", () => {
+    const ceilings: Record<string, number> = {
+      "assistant.limits.runsPerHour": 2000,
+      "assistant.limits.repliesPerMinute": 600,
+      "assistant.limits.circuitBreakerFailures": 100,
+      "assistant.runner.maxTurns": 2000,
+      "assistant.runner.wallClockSec": 7200,
+      "assistant.runner.idleSec": 1800,
+      "assistant.alerts.dailyTurns": 20000,
+      "assistant.trigger.maxQueue": 100,
+      "assistant.trigger.maxRequestAgeSec": 86400,
+    };
+    for (const [key, max] of Object.entries(ceilings)) {
+      const entry = settingEntry(key) as SettingEntry;
+      expect(checkSettingValue(entry, max)).toBe("ok");
+      expect(checkSettingValue(entry, max + 1)).toBe("out-of-range");
+    }
   });
 
   it("Given the file quota and a switch, When values are checked, Then gigabytes take decimals and the switch takes 0 or 1 only", () => {

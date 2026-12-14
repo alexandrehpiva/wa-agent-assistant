@@ -5,6 +5,13 @@
  * `approve`/`deny` decide a pending T2 request locally (no WhatsApp code, but only the owner, through the CLI).
  */
 import { dirname, join } from "node:path";
+import {
+  ASSISTANT_SETTING_KEYS,
+  checkSettingValue,
+  SETTING_OFF,
+  type SettingChangeValue,
+  settingEntry,
+} from "@wa-agent/contracts";
 import type { Command } from "commander";
 import { type CliContext, UsageError } from "../cli/context.js";
 import { relativeTime, renderKeyValues, renderTable, stripControl } from "../cli/render.js";
@@ -529,6 +536,73 @@ function registerWebChannelCli(agent: Command, ctx: CliContext): void {
   });
 }
 
+/** Words that mean "back to the default" in `wa agent set`. */
+const SETTING_DEFAULT_WORDS: ReadonlySet<string> = new Set(["default", "padrao", "padrão"]);
+
+/** A number, `off` or `default` typed after the key of `wa agent set`. */
+function parseSettingValue(raw: string, key: string): SettingChangeValue {
+  const word = raw.trim().toLowerCase();
+  if (word === SETTING_OFF) return SETTING_OFF;
+  if (SETTING_DEFAULT_WORDS.has(word)) return null;
+  if (/^\d+(\.\d+)?$/.test(word)) return Number(word);
+  throw new UsageError(t("agentCli.cli.settingBadValue", { key, value: stripControl(raw) }));
+}
+
+const showSettingValue = (value: number | null): string =>
+  value === null ? t("agentCli.cli.settingOff") : String(value);
+
+/**
+ * `wa agent set <key> <value>`: changes one adjustable assistant key (the ones of the panel's Settings screen), with
+ * the same rules. Raising a limit asks for the authenticator code (in the terminal or, without a terminal, on WhatsApp).
+ */
+function registerSettingCli(agent: Command, ctx: CliContext): void {
+  const keys = ASSISTANT_SETTING_KEYS.map((key) => {
+    const entry = settingEntry(key);
+    return entry === undefined ? key : `${key} (${entry.min} - ${entry.max})`;
+  });
+  const command = agent
+    .command("set")
+    .description(t("agentCli.cli.settingSet"))
+    .argument("<key>", t("agentCli.cli.settingKeyArg"))
+    .argument("<value>", t("agentCli.cli.settingValueArg"));
+  command.addHelpText("after", t("agentCli.cli.settingHelpAfter", { keys: keys.join("\n  ") }));
+  ctx.action(command, async (call) => {
+    const [key = "", rawValue = ""] = call.args;
+    const entry = settingEntry(key);
+    if (entry === undefined || !ASSISTANT_SETTING_KEYS.includes(key)) {
+      throw new UsageError(
+        t("agentCli.cli.settingUnknownKey", { key: stripControl(key) }),
+        t("agentCli.cli.settingValidKeys", { keys: ASSISTANT_SETTING_KEYS.join(", ") }),
+      );
+    }
+    const value = parseSettingValue(rawValue, key);
+    const verdict = checkSettingValue(entry, value);
+    if (verdict === "off-not-allowed") throw new UsageError(t("agentCli.cli.settingCannotBeOff", { key }));
+    if (verdict === "out-of-range") {
+      throw new UsageError(t("agentCli.cli.settingOutOfRange", { key, min: entry.min, max: entry.max }));
+    }
+    // Without a terminal a loosening is asked on WhatsApp and this call waits for the owner's answer.
+    if (!(process.stdin.isTTY && process.stderr.isTTY)) {
+      process.stderr.write(t("agentCli.cli.settingNoTerminal"));
+    }
+    const out = await callRoute<{
+      key: string;
+      previous: number | null;
+      value: number | null;
+      changed: boolean;
+    }>(ctx, "agentSettingUpdate", { key, value });
+    await ctx.emit(call, out, () =>
+      out.changed
+        ? t("agentCli.cli.settingChanged", {
+            key: out.key,
+            from: showSettingValue(out.previous),
+            to: showSettingValue(out.value),
+          })
+        : t("agentCli.cli.settingUnchanged", { key: out.key, value: showSettingValue(out.value) }),
+    );
+  });
+}
+
 export function registerAgentCli(program: Command, ctx: CliContext): void {
   const agent = program.command("agent").description(t("agentCli.cli.agentDescription"));
   agent.addHelpText("after", t("agentCli.cli.agentHelpAfter"));
@@ -546,6 +620,7 @@ export function registerAgentCli(program: Command, ctx: CliContext): void {
   });
 
   registerWebChannelCli(agent, ctx);
+  registerSettingCli(agent, ctx);
 
   for (const [name, approve] of [
     ["approve", true],

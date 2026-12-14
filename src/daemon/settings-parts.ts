@@ -5,7 +5,12 @@
  * direction comes from `diffConfigs` and the code from the gate's own authenticator, with its attempt limits.
  */
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_SETTING_KEYS, settingEntry } from "@wa-agent/contracts";
+import {
+  ASSISTANT_SETTING_KEYS,
+  checkSettingValue,
+  type SettingChangeValue,
+  settingEntry,
+} from "@wa-agent/contracts";
 import type { AccountAdvisor } from "../agent/backends/account-advisor.js";
 import {
   type ConfigHumanGate,
@@ -23,7 +28,7 @@ import {
   type SettingsDeps,
   SettingsReason,
 } from "../settings/service.js";
-import { readStored } from "../settings/values.js";
+import { assistantEntries, readStored, resolveChange, withValues } from "../settings/values.js";
 import { saveAssistantSettings } from "./config.js";
 import type { DaemonPaths } from "./paths.js";
 
@@ -157,5 +162,64 @@ export function createSettingsDeps(options: SettingsPartsOptions): SettingsDeps 
         })),
       };
     },
+  };
+}
+
+/** What `wa agent set` reports: the key, where it was, where it is now, and whether anything changed. */
+export interface SettingUpdateResult {
+  key: string;
+  previous: number | null;
+  value: number | null;
+  changed: boolean;
+}
+
+/**
+ * Changes ONE adjustable key from a command (`wa agent set`), with the same rules as the Settings screen: the registry
+ * range, the strict schema of the assistant, the human gate's own table for what loosens (the authenticator code, asked
+ * on WhatsApp when the command has no terminal) and the same commit (write, adopt, apply live, audit). A change that
+ * tightens or is neutral needs no code.
+ */
+export function createSettingUpdater(
+  options: SettingsPartsOptions,
+): (key: string, raw: SettingChangeValue) => Promise<SettingUpdateResult> {
+  const deps = createSettingsDeps(options);
+  return async (key, raw) => {
+    const entry = assistantEntries().find((candidate) => candidate.key === key);
+    if (entry === undefined) {
+      throw new WaError("INVALID_INPUT", `"${key}" is not a setting that can be changed here.`, {
+        reason: SettingsReason.InvalidValue,
+        key,
+      });
+    }
+    const verdict = checkSettingValue(entry, raw);
+    if (verdict !== "ok") {
+      throw new WaError(
+        "INVALID_INPUT",
+        verdict === "off-not-allowed"
+          ? `"${key}" cannot be turned off.`
+          : `The value for "${key}" is outside ${entry.min} to ${entry.max}.`,
+        { reason: SettingsReason.InvalidValue, key, problem: verdict, min: entry.min, max: entry.max },
+      );
+    }
+    const base = options.approved();
+    const previous = readStored(base.assistant, entry);
+    const value = resolveChange(entry, raw);
+    if (previous === value) return { key, previous, value, changed: false };
+    const next = withValues(base.assistant, { [key]: value });
+    const loosens = deps.looserKeys(base.assistant, next).has(key);
+    // Waits for the owner's code when the change loosens (and a command without a terminal asks on WhatsApp).
+    await options.gate.requireForConfigChange(
+      "assistant.settings.update",
+      base,
+      { policy: base.policy, assistant: next },
+      "cli",
+    );
+    await deps.commit({
+      base,
+      next,
+      changes: [{ key, from: previous, to: value }],
+      confirmedWithCode: loosens,
+    });
+    return { key, previous, value, changed: true };
   };
 }

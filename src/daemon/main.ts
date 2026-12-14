@@ -8,6 +8,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chmod } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { SettingChangeValue } from "@wa-agent/contracts";
 import { bareToolName, TIER_TABLE } from "../agent/approvals/tiers.js";
 import { diffConfigs } from "../agent/human-gate/config-diff.js";
 import { publishGateDenial } from "../agent/human-gate/denial-feed.js";
@@ -101,7 +102,12 @@ import { ReloadablePolicy } from "./reloadable-policy.js";
 import { RunTokenRegistry } from "./run-tokens.js";
 import { createDaemonServer } from "./server.js";
 import { type OpenSessionStore, openSessionStore } from "./session-store.js";
-import { createSettingsDeps } from "./settings-parts.js";
+import {
+  createSettingsDeps,
+  createSettingUpdater,
+  type SettingsPartsOptions,
+  type SettingUpdateResult,
+} from "./settings-parts.js";
 import { VaultBridge } from "./vault-bridge.js";
 import { socketConnector, type VaultConnector } from "./vault-link.js";
 
@@ -762,6 +768,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       });
     };
 
+    // Bound after the settings parts exist (further down); the route only runs once the daemon is serving.
+    let settingUpdater: ((key: string, value: SettingChangeValue) => Promise<SettingUpdateResult>) | null =
+      null;
     bindDaemonAdmin({
       // The gate runs OUTSIDE the config queue: the WhatsApp request for a terminal-less command
       // waits up to 10 minutes and must not block reloads and other changes. After the yes, inside the queue, the
@@ -854,47 +863,49 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       inboxOpenUpdate: (requested) => updateOpenList(requested),
       groupsUpdate: (requested) => updateGroups(requested),
       webChannelUpdate: (enabled) => updateWebChannel(enabled),
+      settingUpdate: (key, value) => {
+        if (settingUpdater === null) throw new WaError("INTERNAL", "The settings area is not available.");
+        return settingUpdater(key, value);
+      },
       doctorAcceptedUpdate: (requested) => updateAcceptedWarnings(requested),
     });
 
     // Settings area (owner only, through the panel): the limits are read, tightened or neutral changes applied at once,
     // and a loosening held until the authenticator code is confirmed. The direction and the code come from the gate.
-    bindSettings(
-      new SettingsService(
-        createSettingsDeps({
-          paths,
-          now: () => systemClock.now(),
-          gate,
-          gateStatus: () => gateAuthenticator.terminalGateStatus?.() ?? Promise.resolve(null),
-          diffOptions: { defaultTierOf },
-          approved: () => approved ?? candidate,
-          serialized,
-          adopt: async (next) => {
-            assistantConfig = next.assistant;
-            await adopt(next);
-          },
-          runtime: () => assistant,
-          accountAdvisor: composition.accountAdvisor,
-          audit: (row) => {
-            try {
-              openStore.appendAudit({
-                at: systemClock.now(),
-                action: row.action,
-                chatJid: null,
-                actor: "cli",
-                outcome: "ok",
-                detail: row.detail,
-              });
-            } catch (error) {
-              logger.error(
-                { err: error instanceof Error ? error.message : String(error) },
-                "settings audit failed",
-              );
-            }
-          },
-        }),
-      ),
-    );
+    const settingsParts: SettingsPartsOptions = {
+      paths,
+      now: () => systemClock.now(),
+      gate,
+      gateStatus: () => gateAuthenticator.terminalGateStatus?.() ?? Promise.resolve(null),
+      diffOptions: { defaultTierOf },
+      approved: () => approved ?? candidate,
+      serialized,
+      adopt: async (next) => {
+        assistantConfig = next.assistant;
+        await adopt(next);
+      },
+      runtime: () => assistant,
+      accountAdvisor: composition.accountAdvisor,
+      audit: (row) => {
+        try {
+          openStore.appendAudit({
+            at: systemClock.now(),
+            action: row.action,
+            chatJid: null,
+            actor: "cli",
+            outcome: "ok",
+            detail: row.detail,
+          });
+        } catch (error) {
+          logger.error(
+            { err: error instanceof Error ? error.message : String(error) },
+            "settings audit failed",
+          );
+        }
+      },
+    };
+    bindSettings(new SettingsService(createSettingsDeps(settingsParts)));
+    settingUpdater = createSettingUpdater(settingsParts);
 
     if (assistantConfig.enabled) createAssistant();
     // Fixed modules (late-bound) plus the own descriptor of a custom factory (tests).

@@ -124,7 +124,7 @@ Every key is optional. Examples show only what is worth changing. See [ASSISTANT
 | `runner.command`                                    | `null`                                               | Path of `claude`; `null` resolves it at start.                                                                                                                                                                        |
 | `runner.model`                                      | `"sonnet"`                                           | Model alias. `runner.fallbackModel` defaults to `null`.                                                                                                                                                               |
 | `runner.effort`                                     | `"medium"`                                           | `low`, `medium`, `high`, `xhigh`, `max`.                                                                                                                                                                              |
-| `runner.maxTurns`                                   | `250`                                                | Up to 1000.                                                                                                                                                                                                           |
+| `runner.maxTurns`                                   | `250`                                                | Up to 2000.                                                                                                                                                                                                           |
 | `runner.maxBudgetUsdPerRun`                         | `null`                                               | USD cap per run; `null` = none.                                                                                                                                                                                       |
 | `runner.wallClockSec` / `idleSec`                   | `600` / `120`                                        | Kill after this long overall / without output.                                                                                                                                                                        |
 | `runner.permissionMode`                             | `"auto"`                                             | `auto` or `default`.                                                                                                                                                                                                  |
@@ -148,16 +148,29 @@ Every key is optional. Examples show only what is worth changing. See [ASSISTANT
 | `reply.maxPartChars` / `maxParts`                   | `3000` / `6`                                         | Reply splitting.                                                                                                                                                                                                      |
 | `reply.typingIndicator`                             | `true`                                               |                                                                                                                                                                                                                       |
 | `alerts.planUsagePercent`                           | `80`                                                 | One notice when an account's plan use reaches this percent (50 to 100), or `null` = off. Neutral: changing it never asks for the code.                                                                                |
-| `alerts.dailyTurns`                                 | `150`                                                | One notice when the owner's turns in a local day reach this number (20 to 1000), or `null` = off. Neutral.                                                                                                            |
+| `alerts.dailyTurns`                                 | `150`                                                | One notice when the owner's turns in a local day reach this number (20 to 20000), or `null` = off. Neutral.                                                                                                           |
 
 #### Changing the limits
 
-The adjustable limits (the registered keys, such as `limits.runsPerHour`, `limits.dailyBudgetUsd`, `alerts.*`) change in two ways, and both stay available:
+The adjustable limits (the registered keys, such as `limits.runsPerHour`, `limits.dailyBudgetUsd`, `trigger.maxQueue`, `alerts.*`) change in three ways, and all stay available:
 
 - Edit `config.json` and reload (`kill -HUP <pid>` or `wa daemon restart`). Tightening applies at once; loosening (raising a limit, turning a limit off) needs the authenticator code.
 - Use the Settings area (the panel, or any client of the owner-only routes `assistantConfigGet`, `assistantConfigPropose`, `assistantConfigConfirm`, `assistantConfigCancel`, `accountUsage`). A change that tightens or is neutral applies at once and takes effect without a restart. A change that loosens is held for 10 minutes until it is confirmed with the authenticator code; the code is never stored or logged, five wrong codes lock the gate like anywhere else, and the held change is dropped if the configuration changed meanwhile.
+- Use the command `wa agent set <key> <value>` (below), with the same ranges and the same code rule as the Settings area.
 
 `limits.runsPerHour` cannot be turned off. The assistant itself, a delegated session and an MCP client never change configuration.
+
+#### `wa agent set`
+
+```bash
+wa agent set assistant.limits.runsPerHour 200       # a number inside the range of the key
+wa agent set assistant.alerts.dailyTurns off        # off, only where the key can be turned off
+wa agent set assistant.runner.wallClockSec default  # back to the default
+```
+
+The key is the full path of a registered key (`wa agent set --help` lists them with their range). The value is checked against the registry range and the strict schema of the assistant, written to `config.json`, adopted as the approved configuration and applied to the running daemon without a restart, with an audit row. Lowering a limit, or changing a neutral key, needs no code. Raising a limit asks for the authenticator code: typed in the terminal or, when the command has no terminal, requested from you on WhatsApp (the command waits up to 10 minutes), with the same hourly cap on requests as `wa policy set`. Keys outside the registry (such as `runner.allowBash`) are refused.
+
+Current ceilings (the minimums did not change): `limits.runsPerHour` 2000, `limits.repliesPerMinute` 600, `limits.circuitBreakerFailures` 100, `runner.maxTurns` 2000, `runner.wallClockSec` 7200, `runner.idleSec` 1800, `trigger.maxQueue` 100, `trigger.maxRequestAgeSec` 86400, `alerts.dailyTurns` 20000, `session.rotateAfterTurns` 1000 and `session.rotateAfterIdleHours` 720. The defaults did not change.
 
 #### Read-only items
 

@@ -738,7 +738,7 @@ export class AgentPipeline {
     this.queue = new RunQueue<WorkItem>({
       clock: deps.clock,
       coalesceWindowMs: trigger.coalesceWindowMs,
-      maxQueue: trigger.maxQueue,
+      maxQueue: () => deps.config().trigger.maxQueue,
       // One turn at a time across channels, but a turn never mixes two conversations.
       groupOf: (item) => item.conversationId,
       execute: (batch, signal) => this.executeBatch(batch, signal),
