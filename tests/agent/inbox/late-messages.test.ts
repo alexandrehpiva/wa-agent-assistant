@@ -293,7 +293,7 @@ describe("who may relay the owner's words to a session", () => {
     expect(isOwnerRunTrigger("web_owner")).toBe(true);
   });
 
-  it("Given a panel chat turn with an attachment, a recording or a pending item (plain web), When relay is checked, Then it is still refused", () => {
+  it("Given a panel chat turn with a recording or anything else that stays plain web, When relay is checked, Then it is still refused", () => {
     expect(isOwnerRunTrigger("web")).toBe(false);
   });
 

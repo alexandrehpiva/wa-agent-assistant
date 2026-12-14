@@ -4400,8 +4400,9 @@ export function earlierOwnerWordsNote(
 /**
  * Runs whose origin is the owner's own speech: the request from the phone (verified as `fromMe` in the own chat), the
  * recovery turn for their messages that arrived late, and a panel chat turn made only of text the signed-in owner typed
- * there (`web_owner`, decided by the pipeline from the structure of the request). Only these may relay to sessions with
- * the owner's words. A panel turn with an attachment, a recording or a pending item stays `web` and is not the owner.
+ * there (`web_owner`, decided by the pipeline from the structure of the request; an attached file or a pending item does not
+ * change it). Only these may relay to sessions with the owner's words. A panel turn with a recording stays `web` and
+ * is not the owner.
  */
 export function isOwnerRunTrigger(trigger: RunTriggerKind): boolean {
   return trigger === "phone" || trigger === "late_recovery" || trigger === "web_owner";

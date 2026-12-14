@@ -565,12 +565,9 @@ describe("isTypedOwnerWebBatch", () => {
     expect(isTypedOwnerWebBatch([typed(), typed()] as never)).toBe(true);
   });
 
-  it.each([["a file", { files: [{ id: "f" }] }]])(
-    "Given %s in one request, When checked, Then the batch is not the owner's",
-    (_name, over) => {
-      expect(isTypedOwnerWebBatch([typed(), typed(over)] as never)).toBe(false);
-    },
-  );
+  it("Given a file the owner attached with the typed text, When checked, Then the typed words are still the owner's", () => {
+    expect(isTypedOwnerWebBatch([typed(), typed({ files: [{ id: "f" }] })] as never)).toBe(true);
+  });
 
   it("Given a quoted answer that read third-party text, When checked, Then the typed words are still the owner's", () => {
     expect(isTypedOwnerWebBatch([typed({ quotes: [{ role: "assistant", tainted: true }] })] as never)).toBe(

@@ -193,10 +193,10 @@ export interface WebTurnInput {
 }
 
 /**
- * Whether a whole batch of the panel chat is the owner's typed text and nothing else: every request is text (not a
- * recording) and carries no file. Only such a turn takes the `web_owner` trigger. A pending item or a quoted message
- * does not change that (the typed words are still the owner's); a dossier or a quoted answer that read third-party
- * text makes the run tainted instead.
+ * Whether a whole batch of the panel chat is the owner's typed text: every request is text (not a recording). Only such
+ * a turn takes the `web_owner` trigger. A file the owner attached, a pending item or a quoted message does not change
+ * that (the typed words are still the owner's, and what goes to a session is that stored text, never the model's);
+ * a dossier or a quoted answer that read third-party text makes the run tainted instead.
  */
 /** A request of the batch points at pending items: their dossiers hold third-party text. */
 export function webBatchHasDossiers(batch: readonly { web?: WebTurnInput }[]): boolean {
@@ -210,7 +210,7 @@ export function isTypedOwnerWebBatch(
     batch.length > 0 &&
     batch.every(({ candidate, web }) => {
       if (candidate.source !== "web" || candidate.kind !== "text" || candidate.media !== null) return false;
-      return web !== undefined && web.files.length === 0;
+      return web !== undefined;
     })
   );
 }

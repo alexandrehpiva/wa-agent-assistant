@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A panel chat message that carries an attached file or pasted image now counts as the owner's words like a typed-only message, so the assistant can leave a note in a session's box from it (it answered `not_owner_chat`). A recording still does not. What reaches the session is the stored typed text, never the model's.
 - Turning on the closed-panel notification failed on real browsers: they add `expirationTime` to the subscription and the panel refused it with a 400. The panel now accepts it and the page sends only the address and keys.
 - The closed-panel switch now says when the browser itself could not reach its push service (for example Brave with Google push messaging off) instead of the generic "try again" message.
 - The panel chat now lets the owner send messages while the assistant is working: Send appears beside Stop as soon as there is something to send, and the message waits in the queue (the server already queued it; only the panel blocked the send).
