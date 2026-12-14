@@ -64,11 +64,13 @@ export class WhatsAppAdapter implements ChannelAdapter {
     }
     const purpose = item.kind === "notice" ? "notice" : (item.purpose ?? "reply");
     const sourceMessageId = item.kind === "text" ? item.sourceMessageId : null;
+    const quotedMessageId = item.kind === "text" ? (item.replyTo?.messageId ?? null) : null;
     const sent = await this.deps.reply.reply({
       runId: item.turnId ?? null,
       text: item.text,
       purpose,
       ...(sourceMessageId ? { sourceMessageId } : {}),
+      ...(quotedMessageId ? { quotedMessageId } : {}),
     });
     return { messageId: null, parts: sent.parts, deliveredAt: this.deps.clock.now() };
   }

@@ -31,9 +31,9 @@ import type { OutboundInfo, OutboundSibling } from "./store.js";
 /** Maximum number of hops the walk follows. */
 export const QUOTE_CHAIN_MAX_DEPTH = 6;
 /** Total chain text in the prompt (sum of the hops). */
-export const QUOTE_CHAIN_MAX_CHARS = 40_000;
-/** Text of one hop. */
-export const QUOTE_HOP_MAX_CHARS = 20_000;
+export const QUOTE_CHAIN_MAX_CHARS = 24_000;
+/** Text of one hop that enters whole; a longer one enters as a reference, never cut. */
+export const QUOTE_HOP_MAX_CHARS = 8_000;
 /** Chain images that go to the model (the turn's own images count separately). */
 export const QUOTE_CHAIN_MAX_IMAGES = 3;
 /**
@@ -321,12 +321,10 @@ function authorText(author: HopAuthor): string {
   }
 }
 
+/** A short label (a file name) cut at `max` characters; message texts are never cut, they become references. */
 function clipHop(text: string, max: number): string {
-  const flat = neutralize(text).replace(/\s+\n/g, "\n").trim();
-  const chars = [...flat];
-  return chars.length > max
-    ? t("agentChat.quoteChain.clipCut", { text: chars.slice(0, max).join(""), more: chars.length - max })
-    : flat;
+  const chars = [...neutralize(text).replace(/\s+\n/g, "\n").trim()];
+  return chars.length > max ? `${chars.slice(0, max - 3).join("")}...` : chars.join("");
 }
 
 function safeId(id: string): string {
@@ -437,24 +435,27 @@ export function buildQuoteChainBlock(
     if (hop.kind === "document" && hop.fileName) lines.push(`  document: ${clipHop(hop.fileName, 120)}`);
     // Whole echo of a note that comes in the next hop with text: the words appear there, only once.
     const text = noteHasWords && !hop.split ? "" : (hop.text ?? "").trim();
-    if (text !== "" && budget > 0) {
-      const max = Math.min(QUOTE_HOP_MAX_CHARS, budget);
-      const shown = clipHop(text, max);
-      budget -= Math.min(text.length, max);
+    if (text !== "") {
+      const flat = neutralize(text).replace(/\s+\n/g, "\n").trim();
+      const size = [...flat].length;
       const what = hop.fromTranscript
         ? t("agentChat.quoteChain.whatTranscript")
         : hop.kind === "image" || hop.kind === "video" || hop.kind === "document"
           ? t("agentChat.quoteChain.whatCaption")
           : t("agentChat.quoteChain.whatText");
-      lines.push(`  ${what}: ${shown.replace(/\n/g, "\n    ")}`);
+      if (size <= Math.min(QUOTE_HOP_MAX_CHARS, budget)) {
+        budget -= size;
+        lines.push(`  ${what}: ${flat.replace(/\n/g, "\n    ")}`);
+      } else {
+        // Not cut: a model given a piece of a text tends to answer from the piece. The reference has no text at all.
+        lines.push(t("agentChat.quoteChain.textReference", { what, chars: size, id: safeId(hop.id) }));
+      }
     } else if (text === "" && (hop.kind === "voice" || hop.kind === "audio")) {
       lines.push(
         hop.mediaUnavailable
           ? t("agentChat.quoteChain.transcriptUnavailable")
           : t("agentChat.quoteChain.transcriptMissing", { id: safeId(hop.id) }),
       );
-    } else if (text !== "") {
-      lines.push(t("agentChat.quoteChain.textLeftOut"));
     }
   }
   if (chain.stop === "cycle") lines.push(t("agentChat.quoteChain.cycleStop"));

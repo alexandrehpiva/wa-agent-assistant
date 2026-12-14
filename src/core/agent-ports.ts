@@ -439,6 +439,8 @@ export interface ReplySender {
     purpose: LedgerPurpose;
     /** Owner message the output originated from (the echo carries the voice note); goes to the ledger on each part. */
     sourceMessageId?: string | null;
+    /** Owner message the first part of the reply quotes (WhatsApp's reply bubble); absent means no quote. */
+    quotedMessageId?: string | null;
   }): Promise<{ parts: number; redactions: number }>;
 }
 
@@ -451,7 +453,13 @@ export interface SelfChatSender {
    * `outcome` distinguishes a real send from `dry_run` (nothing left). Whoever needs delivery (an approval
    * request) treats `dry_run` as a failure; absent is equivalent to `sent`.
    */
-  sendSelfText(input: { text: string; messageId: string; purpose?: LedgerPurpose }): Promise<{
+  sendSelfText(input: {
+    text: string;
+    messageId: string;
+    purpose?: LedgerPurpose;
+    /** A message of the own chat to quote; one the daemon does not have is left out, never a reason not to send. */
+    quotedId?: string;
+  }): Promise<{
     id: string;
     timestamp: number;
     outcome?: "sent" | "dry_run";

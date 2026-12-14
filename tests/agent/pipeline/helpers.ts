@@ -139,6 +139,8 @@ export interface SentReply {
   text: string;
   purpose: LedgerPurpose;
   runId: string | null;
+  /** The owner message the reply quoted, when it did. */
+  quotedMessageId?: string;
 }
 
 /** Fake sender: pre-assigned id, ledger BEFORE the send (like the real one) and an optional echo handed back to the test. */
@@ -158,6 +160,7 @@ export class FakeReply implements ReplySender {
     runId: string | null;
     text: string;
     purpose: LedgerPurpose;
+    quotedMessageId?: string | null;
   }): Promise<{ parts: number; redactions: number }> {
     if (this.failNext) {
       this.failNext = false;
@@ -166,7 +169,13 @@ export class FakeReply implements ReplySender {
     this.n += 1;
     const id = `3EB0REPLY${this.n}`;
     this.ledger.register({ messageId: id, chatJid: SELF_JID, purpose: input.purpose, runId: input.runId });
-    this.sent.push({ id, text: `${this.prefix}${input.text}`, purpose: input.purpose, runId: input.runId });
+    this.sent.push({
+      id,
+      text: `${this.prefix}${input.text}`,
+      purpose: input.purpose,
+      runId: input.runId,
+      ...(input.quotedMessageId ? { quotedMessageId: input.quotedMessageId } : {}),
+    });
     return { parts: 1, redactions: 0 };
   }
 

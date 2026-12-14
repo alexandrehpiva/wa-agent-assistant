@@ -3,17 +3,25 @@
  * marked as previous assistant output; if the run that wrote it was tainted (or unknown), the text is marked as
  * untrusted. The target session comes from what the DAEMON recorded for that output, never from the text.
  */
-import { clipWithMarker } from "../../core/text.js";
 import { t } from "../../i18n/index.js";
 import { neutralize } from "../prompt.js";
-import { QUOTED_CHARS, type QuoteContext } from "./service.js";
+import type { QuoteContext } from "./service.js";
 
-/** How to read the rest of a clipped quote (reading counts as third-party content and taints the run). */
-export const quoteReadRest = (): string => t("agentChat.quote.readRest");
+/** The longest quoted text that enters the prompt whole; a longer one enters as a reference, never cut. */
+export const QUOTE_TEXT_MAX_CHARS = 8_000;
 
-function clip(text: string, max: number): string {
-  const flat = neutralize(text).replace(/\s+\n/g, "\n").trim();
-  return clipWithMarker(flat, max, quoteReadRest());
+/**
+ * The quoted text whole, or, when it is longer than the limit, a line that says it is NOT included with its size and
+ * the call that reads it. Not a piece of it: a model given a piece tends to answer from the piece and skip the lookup.
+ */
+function quotedText(quote: QuoteContext): string {
+  const flat = neutralize(quote.text).replace(/\s+\n/g, "\n").trim();
+  const size = [...flat].length;
+  if (size <= QUOTE_TEXT_MAX_CHARS) return `text: ${flat.replace(/\n/g, "\n  ")}`;
+  return t("agentChat.quote.textReference", {
+    chars: size,
+    id: quote.messageId.replace(/[^A-Za-z0-9_:.-]/g, ""),
+  });
 }
 
 export function buildQuotedBlock(quote: QuoteContext): string {
@@ -35,6 +43,6 @@ export function buildQuotedBlock(quote: QuoteContext): string {
   } else {
     lines.push(t("agentChat.quote.targetSessionNone"));
   }
-  lines.push(`text: ${clip(quote.text, QUOTED_CHARS).replace(/\n/g, "\n  ")}`, "</quoted_message>");
+  lines.push(quotedText(quote), "</quoted_message>");
   return lines.join("\n");
 }

@@ -934,6 +934,7 @@ export class WaService implements RpcTarget, AssistantHost {
     text: string;
     messageId: string;
     purpose?: LedgerPurpose;
+    quotedId?: string;
   }): Promise<{ id: string; timestamp: number; outcome?: "sent" | "dry_run" }> {
     // Last line of defense: all text for the owner leaves without robot emoji, French quotes, em dash or invisibles.
     input = { ...input, text: sanitizeOutboundText(input.text) };
@@ -968,7 +969,15 @@ export class WaService implements RpcTarget, AssistantHost {
         purpose: input.purpose ?? "reply",
       });
       const sent = await this.callDriver(() =>
-        this.driver.sendText(selfJid, input.text, { messageId: input.messageId }),
+        this.driver.sendText(selfJid, input.text, {
+          messageId: input.messageId,
+          // A quote the daemon cannot find is dropped: the reply still goes out.
+          ...(input.quotedId !== undefined &&
+          isSafeMessageId(input.quotedId) &&
+          this.store.getMessage(selfJid, input.quotedId)
+            ? { quotedId: input.quotedId }
+            : {}),
+        }),
       );
       if (!this.store.getMessage(selfJid, sent.id)) {
         this.store.upsertMessages([

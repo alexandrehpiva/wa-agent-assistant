@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- WhatsApp gets the same reference idea as the panel chat. A reply of the assistant quotes the owner's message it answers (WhatsApp's reply bubble, on the first part) when the owner wrote again while the turn worked; a reply right under his last message carries no quote, and a quote the daemon cannot find never stops the reply.
+- WhatsApp quoted text is no longer cut. A quoted message or a hop of the quote chain enters whole up to 8,000 characters (24,000 for the whole chain); a longer one enters as a line that says the text is NOT included, with its size and the `wa_read_message` call that reads it (in pages), never an excerpt.
 - Text being written in the panel no longer gets lost when the system closes the installed app in the background (battery saving on Android and iOS). The chat draft moved from session storage to local storage, written on every change, and the message box of each subject page now keeps its own draft the same way; both come back filled when the app opens and clear when the message is sent.
 - A panel chat message that quotes an earlier message now counts as the owner's typed words even when the quoted answer read third-party text (or came from a session's report); the run is tainted instead. Before, quoting such a message made the session box refuse the owner's request with `not_owner_chat`.
 - A panel chat message that points at pending items now counts as the owner's typed words too (the session box accepts it, and the run takes the `web_owner` trigger). The run is tainted, because the dossiers of those items hold third-party text. Files, recordings and quotes of tainted answers still do not count.

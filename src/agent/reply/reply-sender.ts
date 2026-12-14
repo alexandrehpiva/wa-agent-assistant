@@ -108,6 +108,8 @@ interface PendingReply {
   purpose: LedgerPurpose;
   /** Owner message the reply originated from (the echo carries the voice note); `null` otherwise. */
   sourceMessageId: string | null;
+  /** The owner message the first part quotes, or `null`. */
+  quotedId: string | null;
   parts: Part[];
   enqueuedAt: number;
   /** Already counted by the limiter (counted once per reply, not per part). */
@@ -246,10 +248,16 @@ export function createReplySender(deps: ReplySenderDeps): ReplySenderHandle {
         reply.registered = true;
       }
 
-      for (const part of reply.parts) {
+      for (const [index, part] of reply.parts.entries()) {
         if (part.sent) continue;
         try {
-          await deps.sender.sendSelfText({ text: part.text, messageId: part.id, purpose: reply.purpose });
+          await deps.sender.sendSelfText({
+            text: part.text,
+            messageId: part.id,
+            purpose: reply.purpose,
+            // Only the first part carries the quote: the rest follow it in the chat.
+            ...(index === 0 && reply.quotedId !== null ? { quotedId: reply.quotedId } : {}),
+          });
           part.sent = true;
         } catch {
           markPending(reply, deps.sender.selfJid() === null ? "not_connected" : "send_failed");
@@ -339,6 +347,7 @@ export function createReplySender(deps: ReplySenderDeps): ReplySenderHandle {
             q.purpose === input.purpose &&
             // Echoes of different voice notes never merge into one message: each echo points to its own note.
             q.sourceMessageId === (input.sourceMessageId ?? null) &&
+            q.quotedId === (input.quotedMessageId ?? null) &&
             now - q.enqueuedAt <= coalesceWindow,
         );
         if (target) {
@@ -360,6 +369,7 @@ export function createReplySender(deps: ReplySenderDeps): ReplySenderHandle {
         paced: false,
         purpose: input.purpose,
         sourceMessageId: input.sourceMessageId ?? null,
+        quotedId: input.quotedMessageId ?? null,
         parts: bodies.map((body) => ({ id: newMessageId(), text: `${prefix}${body}`, sent: false })),
         enqueuedAt: deps.clock.now(),
         counted: false,

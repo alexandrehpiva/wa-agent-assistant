@@ -71,3 +71,5 @@ What the owner chose enters whole while it fits (8,000 characters each, 24,000 t
 - `wa_chat_quote_chain` (`messageId`, optional `depth`, `limit`): the quotes of a message as references (id, author, time, size, trust, who cites it), never a text.
 
 Both return the trust mark of the message; reading one that is not clean taints the run. A reply of the assistant quotes the owner's message it answers when the conversation moved on during the turn.
+
+The same two rules hold on WhatsApp, with the tools it already had: a quoted text or a quote-chain hop above 8,000 characters (or past 24,000 for the chain) enters as a reference to read with `wa_read_message`, and a reply quotes the owner's message when he wrote again while the turn worked.

@@ -506,7 +506,11 @@ export interface IngestOptions {
 /** The history of a restarted conversation: the `<recent_history>` text and, next to a summary, the earlier messages. */
 type RestartHistory = HistoryBlock & { earlierText: string | null };
 
-type OutputTarget = Pick<IngestOptions, "capture" | "conversationId"> & { noticeCode?: string };
+type OutputTarget = Pick<IngestOptions, "capture" | "conversationId"> & {
+  noticeCode?: string;
+  /** The owner message a WhatsApp reply quotes (the reply bubble), when the conversation moved on during the turn. */
+  quoteMessageId?: string;
+};
 
 /** Internal options for preparing a late message (the item goes back to the caller instead of entering the queue). */
 interface PrepareOptions extends IngestOptions {
@@ -650,6 +654,8 @@ export class AgentPipeline {
   private readonly preparing = new Set<AbortController>();
   private readonly detached = new Set<Promise<unknown>>();
   private readonly taintedRuns = new Set<string>();
+  /** The `seq` of the newest WhatsApp message the owner sent that the pipeline claimed: a turn older than it moved on. */
+  private latestOwnerSeq = 0;
   private readonly pendingReplies = new Map<
     string,
     { text: string; askedAt: number; fromTaintedTurn: boolean }
@@ -770,6 +776,9 @@ export class AgentPipeline {
     const claimed = this.deps.store.inbox.begin(this.rowFor(candidate, now, "queued", null));
     if (!claimed) return this.ignored("duplicate");
     this.deps.store.inbox.setCursor(candidate.seq);
+    if (candidate.conversationId === ChannelId.WhatsApp) {
+      this.latestOwnerSeq = Math.max(this.latestOwnerSeq, candidate.seq);
+    }
 
     let release!: () => void;
     const done = new Promise<void>((resolve) => {
@@ -1497,12 +1506,24 @@ export class AgentPipeline {
     // The queue never mixes conversations in a batch, so the first item names the conversation of the turn.
     const conversationId = batch[0]?.conversationId ?? ChannelId.WhatsApp;
     const allLate = batch.every((item) => item.late === true);
+    // WhatsApp: when the owner wrote again while this turn worked, the reply quotes the message it answers, so he can
+    // tell which of his messages it is about. A reply that sits right under his last message needs no quote.
     const sink = (text: string, purpose: SpokenPurpose, runId: string | null, noticeCode?: string) => {
       // Fixed-text notice from the daemon itself: goes into the trusted history (never the model's reply).
       if (purpose === "notice") this.recordTrusted("daemon", text, null, conversationId);
       // The recovery reply goes out through the startup-notice queue, which retries if sending fails.
       if (allLate) return this.announce(text, purpose, runId);
-      return this.sayBatch(text, purpose, runId, captures, batch.length, conversationId, noticeCode);
+      return this.sayBatch(
+        text,
+        purpose,
+        runId,
+        captures,
+        batch.length,
+        conversationId,
+        noticeCode,
+        // Decided when the reply goes out, not when the turn starts: the owner may write in between.
+        purpose === "reply" ? this.quoteTargetOf(batch, conversationId) : undefined,
+      );
     };
     /** The run whose turn events are open, so the end of this function closes them. */
     let tracked: string | null = null;
@@ -3316,7 +3337,11 @@ export class AgentPipeline {
       return false;
     }
     try {
-      await channel.deliver(outboundText(text, purpose, turnId, sourceMessageId, to.noticeCode));
+      const item = outboundText(text, purpose, turnId, sourceMessageId, to.noticeCode);
+      if (item.kind === "text" && to.quoteMessageId) {
+        item.replyTo = { conversationId, messageId: to.quoteMessageId };
+      }
+      await channel.deliver(item);
       return true;
     } catch (error) {
       this.deps.logger.error({ err: errorMessage(error), purpose }, "could not reply to the owner");
@@ -3336,11 +3361,31 @@ export class AgentPipeline {
     size: number,
     conversationId: ConversationId,
     noticeCode?: string,
+    quoteMessageId?: string,
   ): Promise<void> {
     const present = captures.filter((c): c is string[] => c !== undefined);
     for (const capture of present) await this.say(text, purpose, runId, { capture });
     if (present.length === size) return;
-    await this.say(text, purpose, runId, { conversationId, ...(noticeCode ? { noticeCode } : {}) });
+    await this.say(text, purpose, runId, {
+      conversationId,
+      ...(noticeCode ? { noticeCode } : {}),
+      ...(quoteMessageId ? { quoteMessageId } : {}),
+    });
+  }
+
+  /**
+   * The message a WhatsApp reply of this batch quotes: the first one the batch answers, when the owner sent a newer
+   * one meanwhile. `undefined` for the panel chat (it decides by itself), a capture, a recovery batch or a reply that
+   * would sit right under his last message.
+   */
+  private quoteTargetOf(batch: readonly WorkItem[], conversationId: ConversationId): string | undefined {
+    if (conversationId !== ChannelId.WhatsApp) return undefined;
+    const first = batch[0];
+    if (first === undefined || first.capture !== undefined || batch.every((item) => item.late === true)) {
+      return undefined;
+    }
+    const newest = Math.max(...batch.map((item) => item.candidate.seq));
+    return this.latestOwnerSeq > newest ? first.candidate.messageId : undefined;
   }
 
   /** Where the replies of a queued request go. */
