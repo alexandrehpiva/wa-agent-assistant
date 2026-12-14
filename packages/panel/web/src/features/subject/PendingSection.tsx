@@ -73,7 +73,6 @@ function PendingRow({ event, subject, onOpen, onMarkDone, onReopen }: RowProps) 
                   chat.open({
                     subject: subject ?? undefined,
                     pendingRefs: [choiceOf(event, subject)],
-                    draft: t.pending.treatDraft,
                   })
                 }
                 aria-label={`${t.pending.treatInChat}: ${pending.title}`}

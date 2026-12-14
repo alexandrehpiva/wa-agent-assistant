@@ -829,7 +829,7 @@ async function pendingSheet(world: BrowserWorld, view: View): Promise<void> {
   );
 
   await scenario(
-    "pending sheet: Tratar no chat opens the chat with the chip, the draft and the context",
+    "pending sheet: Tratar no chat opens the chat with the chip and an empty box",
     view,
     async () => {
       await openSheet();
@@ -837,10 +837,8 @@ async function pendingSheet(world: BrowserWorld, view: View): Promise<void> {
       await chatSheet(page).waitFor();
       await sheet(page).waitFor({ state: "detached" });
       await page.getByRole("list", { name: t.composer.pendingChipsLabel }).getByText(title).waitFor();
-      must(
-        (await chatBox(page).inputValue()) === t.pending.treatDraft,
-        "the intent message is not in the box",
-      );
+      must((await chatBox(page).inputValue()) === "", "the box is not empty");
+      await chatBox(page).fill("Pode resolver?");
       await audit(view, "pending-treat-in-chat");
       const before = fake.calls.filter((call) => call.method === "chatSend").length;
       await press(view, inChat(page, chatText.send));

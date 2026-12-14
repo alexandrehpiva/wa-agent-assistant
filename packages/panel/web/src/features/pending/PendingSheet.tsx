@@ -199,7 +199,6 @@ export function PendingSheet({ event, subject, onClose, onMarkDone, onReopen }: 
     chat.open({
       subject: subject ?? undefined,
       pendingRefs: [choiceOf(event, subject)],
-      draft: t.pending.treatDraft,
     });
   }
 

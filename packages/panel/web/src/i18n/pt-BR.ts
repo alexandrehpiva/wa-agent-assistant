@@ -126,7 +126,6 @@ export const t = {
     empty: "Nada esperando por você neste assunto.",
     emptyUnplaced: "Nenhuma pendência fora de assunto.",
     treatInChat: "Tratar no chat",
-    treatDraft: "Quero resolver esta pendência.",
     markDone: "Marcar como feita",
     reopen: "Reabrir",
     openDetails: "Abrir a pendência",

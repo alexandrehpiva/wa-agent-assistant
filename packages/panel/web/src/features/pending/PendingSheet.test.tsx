@@ -137,7 +137,7 @@ describe("the sheet of a pending item", () => {
     expect(items[2]).toContain("Marceneiro confirmou o prazo.");
   });
 
-  it("Given the sheet is open, When the owner presses Tratar no chat, Then the chat opens with the item attached and the intent message ready", async () => {
+  it("Given the sheet is open, When the owner presses Tratar no chat, Then the chat opens with the item attached and the field empty", async () => {
     const { page, chat, sheet } = await openSheetOf();
 
     await page.user.click(within(sheet).getByRole("button", { name: "Tratar no chat" }));
@@ -145,13 +145,11 @@ describe("the sheet of a pending item", () => {
     expect(await screen.findByText("Assunto: Reforma da cozinha")).toBeInTheDocument();
     const chips = screen.getByRole("list", { name: "Pendências referenciadas" });
     expect(within(chips).getByText("Aprovar o orçamento")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Mensagem para o assistente" })).toHaveValue(
-      "Quero resolver esta pendência.",
-    );
+    expect(screen.getByRole("textbox", { name: "Mensagem para o assistente" })).toHaveValue("");
     expect(chat.sent).toHaveLength(0);
   });
 
-  it("Given a row of the list, When the owner presses Tratar no chat, Then the chat opens with the same chip and draft", async () => {
+  it("Given a row of the list, When the owner presses Tratar no chat, Then the chat opens with the same chip and the field empty", async () => {
     const page = renderChat(setup(), "#/assunto/s-kitchen");
     await page.openStream();
 
@@ -159,9 +157,7 @@ describe("the sheet of a pending item", () => {
 
     const chips = await screen.findByRole("list", { name: "Pendências referenciadas" });
     expect(within(chips).getByText("Aprovar o orçamento")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Mensagem para o assistente" })).toHaveValue(
-      "Quero resolver esta pendência.",
-    );
+    expect(screen.getByRole("textbox", { name: "Mensagem para o assistente" })).toHaveValue("");
   });
 
   it("Given the chat is off, When the sheet opens, Then it explains it and still lets the owner mark the item as done", async () => {
