@@ -271,7 +271,7 @@ const NO_TERMINAL_MESSAGES: Readonly<Record<NoTerminalRefusal, (words: string) =
 
 export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
   const timeoutSec = options.dialogTimeoutSec ?? DEFAULT_TIMEOUT_SEC;
-  const maxDialogs = options.maxDialogs ?? 3;
+  const maxDialogs = options.maxDialogs ?? 300;
   const windowMs = options.windowMs ?? 10 * 60_000;
   const lockoutMs = options.lockoutMs ?? 10 * 60_000;
   const noTerminalActions = new Set(options.noTerminalActions ?? NO_TERMINAL_WHATSAPP_ACTIONS);
