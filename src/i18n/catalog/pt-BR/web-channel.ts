@@ -49,6 +49,7 @@ const ptBR: Shape<typeof en> = {
       "wa_chat_send_file só funciona num turno do chat do painel. Para enviar um arquivo no WhatsApp, use as ferramentas do WhatsApp.",
     outsideOutbox:
       "O arquivo precisa ser um arquivo comum dentro da pasta de saída (caminho absoluto). Grave-o lá primeiro e chame esta ferramenta de novo.",
+    tooLargeForPanel: "arquivo grande demais para o painel, enviado ao WhatsApp",
     defaultName: "arquivo",
     quotaWarning:
       "O espaço de arquivos do chat está {percent}% cheio. Nada foi apagado; limpe os arquivos que você não usa mais antes que encha.",

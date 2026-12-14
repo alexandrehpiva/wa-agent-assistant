@@ -657,6 +657,39 @@ export class WebChannelService {
   }
 
   /**
+   * A copy, in the panel chat, of a file a session's notice already sent to the owner on WhatsApp (outside any panel
+   * turn). The file must be inside the outbox folder (the same check as `sendFile`); it is copied into the store by
+   * hash and shown as an assistant message with the caption that went to WhatsApp. A file above the panel's limit is
+   * not copied: the caption goes alone, with a short note that the file went to WhatsApp. The panel being off copies
+   * nothing. Other refusals throw, and the caller treats them as a failed copy (never a failed delivery).
+   */
+  async mirrorFile(input: {
+    path: string;
+    name: string;
+    caption: string | null;
+  }): Promise<"mirrored" | "too_large" | "skipped"> {
+    if (!this.config().enabled) return "skipped";
+    const { real, root } = await this.insideOutbox(input.path);
+    try {
+      const ref = await this.files.adopt(
+        { name: input.name, origin: "assistant", conversationId: WEB_CONVERSATION_ID, limits: this.limits() },
+        real,
+        root,
+      );
+      this.adapter.deliverFile(ref, input.caption?.trim() ? input.caption.trim() : null, null);
+      return "mirrored";
+    } catch (error) {
+      const reason =
+        error instanceof WaError ? (error.details as { reason?: string } | undefined)?.reason : null;
+      if (reason !== ChatReason.FileTooLarge) throw error;
+      const note = t("webChannel.files.tooLargeForPanel");
+      const text = input.caption?.trim() ? `${input.caption.trim()}\n${note}` : note;
+      await this.adapter.deliver({ kind: "text", text, replyTo: null, turnId: null, purpose: "reply" });
+      return "too_large";
+    }
+  }
+
+  /**
    * `wa_chat_get_message`: the whole text of one message of the panel chat, read in pages (`offset` and `limit` count
    * characters; `nextOffset` says where the next page starts, `null` when this one reaches the end). Nothing is ever
    * cut without saying so. The answer carries the trust mark of the message: an assistant message written by a turn

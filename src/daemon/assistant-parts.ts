@@ -1142,7 +1142,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               if (found && deps.host.sendSelfMedia) {
                 const sendMedia = deps.host.sendSelfMedia.bind(deps.host);
                 await deliverAttachments(
-                  { send: sendMedia, discard: attachmentStager.discard, log: (line) => logger.warn(line) },
+                  {
+                    send: sendMedia,
+                    discard: attachmentStager.discard,
+                    log: (line) => logger.warn(line),
+                    mirror: async (item) => {
+                      await webChannelRef?.service.mirrorFile(item);
+                    },
+                  },
                   found,
                   staged,
                 );

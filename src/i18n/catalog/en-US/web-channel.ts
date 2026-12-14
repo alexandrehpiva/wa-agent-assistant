@@ -48,6 +48,7 @@ export default {
       "wa_chat_send_file only works in a turn of the panel chat. To send a file on WhatsApp use the WhatsApp tools.",
     outsideOutbox:
       "The file must be a regular file inside the outbox folder (absolute path). Write it there first, then call this tool again.",
+    tooLargeForPanel: "file too large for the panel, sent to WhatsApp",
     defaultName: "file",
     quotaWarning:
       "The file space of the chat is {percent}% full. Nothing was deleted; clean up files you no longer need before it fills.",

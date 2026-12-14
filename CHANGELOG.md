@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Files a session sends with `wa notify --attach` now also appear in the panel chat, as an assistant message with the file and the same caption that went to WhatsApp. The copy is made after the WhatsApp send and a failure of it never affects the delivery. A file above the panel's size limit is not copied; the message carries the caption and a note that the file went to WhatsApp.
 - Pasting a picture or a document into the assistant's box attaches it, the same as the clip button (same upload, limits and chips); pasted text is untouched. The subject and pending chips above the box now have more room before the text field.
 - The panel's left list and the right chat can be resized by dragging their edge (or with the arrow keys; Home and a double click restore the default). The widths are kept in the browser and never go past what the screen leaves for the middle area.
 - When a message the owner quotes in the panel chat quotes others itself, those enter the prompt too, in a cascade: breadth first, up to three links from the owner's choice and at most 20 extra messages, never repeated. Each cascade item is marked `cascade_depth` and `cited_by` (the item numbers that quote it), the intro says they are background and not the owner's choice, and the same trust rules apply (a tainted one taints the run).
