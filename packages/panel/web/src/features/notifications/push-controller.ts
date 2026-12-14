@@ -117,8 +117,11 @@ export function createPushController(env: PushEnvironment = browserEnvironment()
     return response;
   };
 
-  const register = (subscription: PushSubscription) =>
-    call("POST", PUSH_ROUTES.subscribe.path, subscription.toJSON());
+  // `toJSON()` also carries `expirationTime`; the panel needs only the address and the keys.
+  const register = (subscription: PushSubscription) => {
+    const { endpoint, keys } = subscription.toJSON();
+    return call("POST", PUSH_ROUTES.subscribe.path, { endpoint, keys });
+  };
 
   async function current(): Promise<PushSubscription | null> {
     const registration = await env.registration();

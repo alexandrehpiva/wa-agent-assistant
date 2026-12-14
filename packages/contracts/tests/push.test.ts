@@ -84,4 +84,13 @@ describe("push payload", () => {
     expect(pushPayloadSchema.safeParse({ ...payload, extra: 1 }).success).toBe(false);
     expect(pushPayloadSchema.safeParse({ ...payload, body: "x".repeat(201) }).success).toBe(false);
   });
+
+  it("Given the JSON a browser makes with expirationTime null, Then it is accepted", () => {
+    const body = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/abc",
+      expirationTime: null,
+      keys: { p256dh: "BP-0123456789abcdef", auth: "0123456789ab" },
+    };
+    expect(pushSubscriptionBodySchema.safeParse(body).success).toBe(true);
+  });
 });

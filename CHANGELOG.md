@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Turning on the closed-panel notification failed on real browsers: they add `expirationTime` to the subscription and the panel refused it with a 400. The panel now accepts it and the page sends only the address and keys.
 - The closed-panel switch now says when the browser itself could not reach its push service (for example Brave with Google push messaging off) instead of the generic "try again" message.
 - The panel chat now lets the owner send messages while the assistant is working: Send appears beside Stop as soon as there is something to send, and the message waits in the queue (the server already queued it; only the panel blocked the send).
 - Pressing "Tratar no chat" on a pending item no longer pre-fills the chat field with a default sentence; the item is attached as a chip and the field stays empty (or keeps what the owner was already typing).

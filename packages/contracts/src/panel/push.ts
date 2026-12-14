@@ -50,6 +50,8 @@ export const pushSubscriptionBodySchema = z.strictObject({
     .string()
     .max(PUSH_LIMITS.endpointMaxChars)
     .refine(isPushEndpoint, "endpoint must be an https push service address"),
+  // Browsers add it to `toJSON()` (null, or when the subscription expires); it is accepted and not stored.
+  expirationTime: z.number().nullable().optional(),
   keys: z.strictObject({
     p256dh: z.string().min(16).max(PUSH_LIMITS.keyMaxChars).regex(base64Url),
     auth: z.string().min(8).max(PUSH_LIMITS.keyMaxChars).regex(base64Url),
