@@ -68,4 +68,24 @@ describe("composer", () => {
       subjectId: null,
     });
   });
+
+  it("Given text typed in the box of a subject, When the app is closed and opened again, Then the box comes back filled, and sending clears it", async () => {
+    window.localStorage.clear();
+    const routes = baseRoutes();
+    routes["POST /api/assistant/messages"] = () => json({ outgoing: outgoing("accepted", null), event: {} });
+    const first = renderApp(createFakeFetch(routes), "#/assunto/s-kitchen");
+    await first.user.type(
+      await screen.findByLabelText("Mensagem ao assistente sobre Reforma da cozinha"),
+      "texto pela metade",
+    );
+    first.unmount();
+
+    const second = renderApp(createFakeFetch(routes), "#/assunto/s-kitchen");
+    const box = await screen.findByLabelText("Mensagem ao assistente sobre Reforma da cozinha");
+    expect(box).toHaveValue("texto pela metade");
+
+    await second.user.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText("Enviada. O assistente recebeu o pedido.")).toBeInTheDocument();
+    expect(window.localStorage.getItem("wa-panel-composer-draft:s-kitchen")).toBeNull();
+  });
 });

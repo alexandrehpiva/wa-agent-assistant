@@ -6,4 +6,5 @@ afterEach(() => cleanup());
 afterEach(() => {
   window.location.hash = "";
   window.sessionStorage.clear();
+  window.localStorage.clear();
 });

@@ -176,7 +176,7 @@ describe("the sheet on a wide screen", () => {
     await page.user.click(screen.getByRole("button", { name: "Fechar o chat" }));
     await page.user.click(await screen.findByRole("button", { name: BUTTON }));
     expect(box()).toHaveValue("rascunho pela metade");
-    expect(window.sessionStorage.getItem("wa-panel-chat-draft")).toBe("rascunho pela metade");
+    expect(window.localStorage.getItem("wa-panel-chat-draft")).toBe("rascunho pela metade");
   });
 });
 

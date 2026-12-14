@@ -13,6 +13,7 @@ import { useApi, useCache } from "../../data/context.js";
 import { isEventQuery, isSubjectDetail, isSubjectList } from "../../data/keys.js";
 import { t } from "../../i18n/pt-BR.js";
 import { useChatSheet } from "../chat/ChatProvider.js";
+import { readComposerDraft, writeComposerDraft } from "../chat/draft-storage.js";
 import { SendIcon } from "../chat/icons.js";
 import { VoiceRecorder } from "../chat/VoiceRecorder.js";
 import { findHashTrigger, type HashTrigger, removeHashTrigger } from "./hash-trigger.js";
@@ -71,7 +72,19 @@ export function Composer({ subject }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const caretAfter = useRef<number | null>(null);
   const [voiceActive, setVoiceActive] = useState(false);
-  const [text, setText] = useState("");
+  // The draft is kept per subject in local storage, so it outlives the app being closed by the system in the background.
+  const draftSubject = subject?.id ?? null;
+  const [text, setTextState] = useState(() => readComposerDraft(draftSubject));
+  const draftOwner = useRef(draftSubject);
+  const setText = (next: string) => {
+    setTextState(next);
+    writeComposerDraft(draftOwner.current, next);
+  };
+  useEffect(() => {
+    if (draftOwner.current === draftSubject) return;
+    draftOwner.current = draftSubject;
+    setTextState(readComposerDraft(draftSubject));
+  }, [draftSubject]);
   // The box grows with the text, up to the style's cap; only then it scrolls.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the text is what changes the height
   useLayoutEffect(() => {

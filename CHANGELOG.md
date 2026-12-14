@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Text being written in the panel no longer gets lost when the system closes the installed app in the background (battery saving on Android and iOS). The chat draft moved from session storage to local storage, written on every change, and the message box of each subject page now keeps its own draft the same way; both come back filled when the app opens and clear when the message is sent.
 - A panel chat message that quotes an earlier message now counts as the owner's typed words even when the quoted answer read third-party text (or came from a session's report); the run is tainted instead. Before, quoting such a message made the session box refuse the owner's request with `not_owner_chat`.
 - A panel chat message that points at pending items now counts as the owner's typed words too (the session box accepts it, and the run takes the `web_owner` trigger). The run is tainted, because the dossiers of those items hold third-party text. Files, recordings and quotes of tainted answers still do not count.
 - The panel chat can quote up to 20 messages at once. The quote block above the message box lists one item per quote, each with its own close button; from the third item on it keeps the height of two and scrolls inside. Tapping a quote (in the block or inside a sent bubble) scrolls the history to the original and highlights it; a bubble that quotes several shows all of them.
