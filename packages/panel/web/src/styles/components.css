@@ -734,10 +734,35 @@
   align-items: flex-end;
 }
 
+.composer-row .chat-voice-note {
+  flex-basis: 100%;
+}
+
+.composer-row {
+  flex-wrap: wrap;
+}
+
+/* One line to start with, like the WhatsApp field: it grows with the text up to eight lines, then it scrolls. */
 .composer-input {
-  resize: vertical;
-  min-height: 52px;
-  max-height: 30vh;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  max-height: calc(1.45em * 8 + 20px);
+  padding: 10px 12px;
+  resize: none;
+  overflow-y: auto;
+  line-height: 1.45;
+}
+
+.composer-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
 }
 
 /* On a phone the message box must not eat the screen: a shorter box and tighter rows. */
@@ -748,12 +773,7 @@
   }
 
   .composer-input {
-    min-height: 44px;
-    max-height: 18vh;
-  }
-
-  .composer-voice {
-    margin-top: 4px;
+    max-height: 30vh;
   }
 }
 

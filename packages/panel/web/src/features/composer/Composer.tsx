@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -68,7 +69,16 @@ export function Composer({ subject }: Props) {
   const hashListId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const caretAfter = useRef<number | null>(null);
+  const [voiceActive, setVoiceActive] = useState(false);
   const [text, setText] = useState("");
+  // The box grows with the text, up to the style's cap; only then it scrolls.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text is what changes the height
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [text]);
   const [caret, setCaret] = useState(0);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [attach, setAttach] = useState(true);
@@ -210,47 +220,55 @@ export function Composer({ subject }: Props) {
             />
           </div>
         ) : null}
-        <div className="composer-row">
+        <div className="composer-row" data-voice={voiceActive ? "true" : undefined}>
           <textarea
             id={fieldId}
             ref={field}
             className="input composer-input"
-            rows={2}
+            rows={1}
             value={text}
             placeholder={t.composer.placeholder}
             onChange={onChange}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}
             disabled={sending}
+            hidden={voiceActive}
             aria-autocomplete={hashOpen ? "list" : undefined}
             aria-controls={listVisible ? hashListId : undefined}
             aria-activedescendant={
               listVisible && hashNav.active >= 0 ? pendingOptionId(hashListId, hashNav.active) : undefined
             }
           />
-          <button type="submit" className="btn btn-primary" disabled={sending || text.trim() === ""}>
-            {sending ? t.composer.sending : t.composer.send}
-          </button>
+          {chat.available ? (
+            <VoiceRecorder
+              disabled={sending}
+              onActiveChange={setVoiceActive}
+              onSend={(file, onProgress) =>
+                chat.sendVoiceNote(file, { subject: subjectId === null ? null : subject, onProgress })
+              }
+              afterSend={
+                <>
+                  <span>{t.chat.voice.sentToChat}</span>{" "}
+                  <button type="button" className="btn btn-quiet" onClick={() => chat.open()}>
+                    {t.chat.voice.openChat}
+                  </button>
+                </>
+              }
+            />
+          ) : null}
+          {voiceActive ? null : (
+            <button
+              type="submit"
+              className="btn btn-primary composer-send"
+              disabled={sending || text.trim() === ""}
+              aria-label={sending ? t.composer.sending : t.composer.send}
+              title={sending ? t.composer.sending : t.composer.send}
+            >
+              <SendIcon />
+            </button>
+          )}
         </div>
       </div>
-      {chat.available ? (
-        <div className="composer-voice">
-          <VoiceRecorder
-            disabled={sending}
-            onSend={(file, onProgress) =>
-              chat.sendVoiceNote(file, { subject: subjectId === null ? null : subject, onProgress })
-            }
-            afterSend={
-              <>
-                <span>{t.chat.voice.sentToChat}</span>{" "}
-                <button type="button" className="btn btn-quiet" onClick={() => chat.open()}>
-                  {t.chat.voice.openChat}
-                </button>
-              </>
-            }
-          />
-        </div>
-      ) : null}
       <div className="composer-foot">
         <div className="composer-tools">
           <PendingPicker
@@ -281,5 +299,13 @@ export function Composer({ subject }: Props) {
         {pendingRefs.announcement}
       </p>
     </form>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10.2 15 12 3.4 13.8Z" />
+    </svg>
   );
 }

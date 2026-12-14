@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The panel's message box (subject page) is one line to start with: the microphone sits in the same row as the box and Send is an icon button, like the WhatsApp field. The box grows with the text up to eight lines and only then scrolls.
+
 ### Added
 
 - The panel chat's `/` menu now offers the skills found in the configured folders (`webChannel.skillDirs`; empty = the `.claude/skills` folder of `sessions.workDir`) next to the assistant's commands, with an origin tag. It opens above the box over its whole width, also for a `/` that starts a later word, and searches the name (first) and the description, ignoring case and accents. The first option is selected and the list scrolls.
