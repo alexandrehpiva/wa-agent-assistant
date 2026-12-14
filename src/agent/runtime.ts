@@ -41,6 +41,7 @@ import {
   type AssistantConfig,
   accountConfigDirs,
   assistantWorkspaceDir,
+  sessionsWorkDir,
 } from "../policy/assistant-config-schema.js";
 import { setConfigPath } from "../policy/config-path.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
@@ -773,6 +774,10 @@ class AgentRuntime implements AssistantRuntime {
       files: chatFiles ?? null,
       clock: deps.clock,
       config: () => config,
+      skillDirs: () =>
+        config.webChannel.skillDirs.length > 0
+          ? config.webChannel.skillDirs
+          : [join(sessionsWorkDir(config, deps.stateDir), ".claude", "skills")],
     });
     webTurn = port;
     bindWebChannelHost({ turn: port, registerChannel: (adapter) => port.registerChannel(adapter) });

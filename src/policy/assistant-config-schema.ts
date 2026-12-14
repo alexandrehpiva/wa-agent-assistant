@@ -134,6 +134,11 @@ const webChannel = z.strictObject({
   fileQuotaGb: z.number().min(0.5).max(50).default(5),
   /** Percent of the quota at which one warning notice is raised. */
   fileWarnPercent: z.number().int().min(50).max(100).default(80),
+  /**
+   * Folders whose skills (`<folder>/<skill>/SKILL.md`) the chat offers after a `/`. Empty = the `.claude/skills` folder
+   * of the work folder of the sessions (`sessions.workDir`). Only names and descriptions are read, to fill the menu.
+   */
+  skillDirs: z.array(absolutePath).default([]),
 });
 
 const limits = z.strictObject({

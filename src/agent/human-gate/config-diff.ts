@@ -525,6 +525,8 @@ export const KEY_CLASSIFICATION: Readonly<Record<string, Comparator>> = {
   "assistant.webChannel.maxDocumentMb": raiseIsLooser,
   "assistant.webChannel.fileQuotaGb": neutral,
   "assistant.webChannel.fileWarnPercent": neutral,
+  // Only fills the `/` menu with names and descriptions; it gives the assistant no new reach.
+  "assistant.webChannel.skillDirs": neutral,
   "assistant.limits.runsPerHour": raiseIsLooser,
   "assistant.limits.dailyBudgetUsd": nullableCapRaiseIsLooser,
   "assistant.limits.repliesPerMinute": raiseIsLooser,

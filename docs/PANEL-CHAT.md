@@ -43,7 +43,7 @@ Editing `assistant.webChannel.enabled` in `config.json` by hand takes effect the
 
 ## Settings
 
-The related keys, with defaults and limits, are in [CONFIGURATION.md](CONFIGURATION.md): `webChannel.enabled`, `webChannel.approvalFallbackSec`, `webChannel.maxImageMb`, `webChannel.maxDocumentMb`, `webChannel.fileQuotaGb`, `webChannel.fileWarnPercent`. The Settings screen of the panel shows the switch but does not change it.
+The related keys, with defaults and limits, are in [CONFIGURATION.md](CONFIGURATION.md): `webChannel.enabled`, `webChannel.approvalFallbackSec`, `webChannel.maxImageMb`, `webChannel.maxDocumentMb`, `webChannel.fileQuotaGb`, `webChannel.fileWarnPercent`, `webChannel.skillDirs`. The Settings screen of the panel shows the switch but does not change it.
 
 ## When something is wrong
 

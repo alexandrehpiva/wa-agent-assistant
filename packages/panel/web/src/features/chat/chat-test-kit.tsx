@@ -49,7 +49,7 @@ export interface FakeChat {
   };
   /** `GET /api/chat/state` answers this error instead of the state (the channel is off, the assistant is down). */
   stateError: { status: number; code: string } | null;
-  commands: Array<{ name: string; description: string }>;
+  commands: Array<{ name: string; description: string; kind?: "command" | "skill"; origin?: string }>;
   /** What `GET /api/chat/messages?around=` answers, by message id (the page around a quote's original). */
   around: Record<string, ChatMessage[]>;
   /** Pins kept by the fake: `POST` and `DELETE /api/chat/messages/:id/pin` change them. */

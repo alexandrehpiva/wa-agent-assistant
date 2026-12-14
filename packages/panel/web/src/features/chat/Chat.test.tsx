@@ -694,12 +694,30 @@ describe("the subject, commands and pending items", () => {
     await page.user.type(box(), "/");
     const list = await screen.findByRole("listbox", { name: "Comandos do assistente" });
     expect(within(list).getAllByRole("option")).toHaveLength(2);
-    await page.user.type(box(), "ca");
+    await page.user.type(box(), "can");
     await waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(1));
     await page.user.keyboard("{Enter}");
     expect(box()).toHaveValue("/cancel ");
     expect(screen.queryByRole("listbox", { name: "Comandos do assistente" })).not.toBeInTheDocument();
     expect(page.fake.count("GET /api/chat/commands")).toBe(1);
+  });
+
+  it("Given a skill, Then the list shows its origin, and a word of its description finds it", async () => {
+    const chat = createFakeChat();
+    chat.commands = [
+      ...chat.commands,
+      { name: "rea", description: "Engenharia reversa de binários", kind: "skill", origin: "projeto" },
+    ] as typeof chat.commands;
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    await page.user.type(box(), "Quero usar /reversa");
+    const list = await screen.findByRole("listbox", { name: "Comandos do assistente" });
+    await waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(1));
+    expect(within(list).getByText("(projeto)")).toBeInTheDocument();
+    await page.user.keyboard("{Enter}");
+    expect(box()).toHaveValue("Quero usar /rea ");
   });
 
   it("Given Esc is pressed on the command list, Then only the list closes and the sheet stays", async () => {

@@ -150,6 +150,10 @@ export type ChatStateOutput = z.infer<typeof chatStateOutputSchema>;
 export const chatCommandSchema = z.object({
   name: z.string().min(1).max(64),
   description: z.string(),
+  /** Absent = a command of the assistant itself. */
+  kind: z.enum(["command", "skill"]).optional(),
+  /** Short label of where a skill comes from (shown next to it). */
+  origin: z.string().max(64).optional(),
 });
 export type ChatCommand = z.infer<typeof chatCommandSchema>;
 export const chatCommandsInputSchema = z.strictObject({});

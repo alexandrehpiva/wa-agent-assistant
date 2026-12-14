@@ -659,24 +659,69 @@
   width: auto;
 }
 
+/* The slash menu: over the whole width of the composer (the phone's whole width, a roomy box on a desktop), above the box. */
+.chat-composer .chat-command-pop {
+  left: 0;
+  right: 0;
+  width: auto;
+  max-height: min(60vh, 440px);
+  padding: 6px;
+  gap: 0;
+}
+
+.chat-command-list {
+  gap: 2px;
+}
+
 .chat-command {
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, auto) 1fr auto;
+  align-items: start;
+  gap: 2px 12px;
+  min-height: 44px;
 }
 
 .chat-command-name {
-  flex: none;
   font-family: var(--font-mono);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.chat-command-match {
   font-weight: 700;
 }
 
 .chat-command-description {
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
   color: var(--ink-soft);
   font-size: var(--text-sm);
 }
 
 .chat-command[data-active="true"] .chat-command-description {
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
   color: inherit;
+}
+
+.chat-command-origin {
+  color: var(--ink-faint);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .chat-command {
+    grid-template-columns: 1fr auto;
+  }
+
+  .chat-command-description {
+    grid-column: 1 / -1;
+  }
 }
 
 /* The global rule in base.css has no specificity, so every animation declared here is switched off by name. */

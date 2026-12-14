@@ -43,6 +43,7 @@ import { WaError } from "../../core/types.js";
 import { t } from "../../i18n/index.js";
 import { COMMAND_IDS, type CommandId } from "../../i18n/vocabulary.js";
 import type { AssistantConfig } from "../../policy/assistant-config-schema.js";
+import { cachedSkillCommands } from "./skill-commands.js";
 import type { WebTurnFile, WebTurnInput } from "./web-context.js";
 import type { GateCardEvent, WebGate } from "./web-gate.js";
 
@@ -82,6 +83,8 @@ export interface WebTurnDeps {
   files: FileStore | null;
   clock: Clock;
   config: () => Pick<AssistantConfig, "webChannel" | "trigger" | "continuity">;
+  /** Folders whose skills (`<dir>/<skill>/SKILL.md`) the chat offers after a `/`. Absent = none. */
+  skillDirs?: () => readonly string[];
 }
 
 type ApprovalWarnings = { thirdPartyContext?: true; delegatedSession?: true; strictRoute?: true };
@@ -140,7 +143,14 @@ export class WebTurn implements ChatTurnPort {
   private chain: Promise<void> = Promise.resolve();
   private cancelSweep: (() => void) | null = null;
 
-  constructor(private readonly deps: WebTurnDeps) {}
+  private readonly skills: () => readonly ChatCommand[];
+
+  constructor(private readonly deps: WebTurnDeps) {
+    const dirs = deps.skillDirs;
+    this.skills = dirs
+      ? cachedSkillCommands(dirs, t("agentRuntime.webTurn.skillOrigin"), () => deps.clock.now())
+      : () => [];
+  }
 
   // ---- the channel ---------------------------------------------------------------------------
 
@@ -335,10 +345,12 @@ export class WebTurn implements ChatTurnPort {
   }
 
   commands(): readonly ChatCommand[] {
-    return COMMAND_IDS.filter(isSuggested).map((id) => ({
+    const own = COMMAND_IDS.filter(isSuggested).map((id) => ({
       name: id,
       description: COMMAND_DESCRIPTIONS[id](),
     }));
+    const taken = new Set<string>(own.map((command) => command.name));
+    return [...own, ...this.skills().filter((skill) => !taken.has(skill.name))];
   }
 
   newConversation(): { rotatedAt: number } {

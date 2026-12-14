@@ -225,6 +225,7 @@ const ptBR: Shape<typeof en> = {
       accounts: "Conferindo as contas",
       generic: "Trabalhando em uma etapa",
     },
+    skillOrigin: "projeto",
     commands: {
       pause: "Para de responder até o assistente ser retomado",
       resume: "Retoma o assistente",

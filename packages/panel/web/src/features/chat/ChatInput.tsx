@@ -307,11 +307,12 @@ export function ChatInput() {
           </div>
         ) : null}
         {slashOpen ? (
-          <div className="pending-pop pending-pop-hash chat-pop">
+          <div className="pending-pop pending-pop-hash chat-pop chat-command-pop">
             <CommandList
               id={commandListId}
               options={commandMatches}
               active={commandNav.active}
+              term={slash?.term ?? ""}
               status={
                 commands.status === "ready" ? "ready" : commands.status === "error" ? "error" : "loading"
               }

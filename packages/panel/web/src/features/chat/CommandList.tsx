@@ -1,4 +1,5 @@
 import type { ChatCommand } from "@wa-agent/contracts";
+import { useEffect, useRef } from "react";
 import { t } from "../../i18n/pt-BR.js";
 
 export type CommandListStatus = "loading" | "error" | "ready";
@@ -10,6 +11,8 @@ interface Props {
   id: string;
   options: readonly ChatCommand[];
   active: number;
+  /** What follows the `/`, highlighted in the names. */
+  term?: string;
   status: CommandListStatus;
   onActivate: (index: number) => void;
   onPick: (command: ChatCommand) => void;
@@ -19,7 +22,13 @@ interface Props {
  * The commands the assistant understands, offered while the message starts with `/`. An ARIA listbox: the focus stays
  * in the message box, which points at the current option with `aria-activedescendant`.
  */
-export function CommandList({ id, options, active, status, onActivate, onPick }: Props) {
+export function CommandList({ id, options, active, term = "", status, onActivate, onPick }: Props) {
+  const list = useRef<HTMLDivElement>(null);
+  // The option reached with the arrow keys stays in view inside the scrolling list.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the active option and the list are what move the view
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [active, options]);
   if (status === "loading") {
     return (
       <p className="pending-list-note" role="status">
@@ -43,7 +52,13 @@ export function CommandList({ id, options, active, status, onActivate, onPick }:
   }
   return (
     <>
-      <div className="pending-list" id={id} role="listbox" aria-label={t.chat.commandsLabel}>
+      <div
+        className="pending-list chat-command-list"
+        ref={list}
+        id={id}
+        role="listbox"
+        aria-label={t.chat.commandsLabel}
+      >
         {options.map((command, index) => (
           <div
             key={command.name}
@@ -64,14 +79,33 @@ export function CommandList({ id, options, active, status, onActivate, onPick }:
               }
             }}
           >
-            <span className="chat-command-name">{`/${command.name}`}</span>
+            <span className="chat-command-name">
+              <span aria-hidden="true">/</span>
+              <Highlighted text={command.name} term={term} />
+            </span>
             <span className="chat-command-description">{command.description}</span>
+            {command.kind === "skill" && command.origin ? (
+              <span className="chat-command-origin">{`(${command.origin})`}</span>
+            ) : null}
           </div>
         ))}
       </div>
       <p className="sr-only" role="status">
         {t.chat.commandsFound(options.length)}
       </p>
+    </>
+  );
+}
+
+/** The text with the first occurrence of the term (accents and case aside) in bold. */
+function Highlighted({ text, term }: { text: string; term: string }) {
+  const at = term === "" ? -1 : text.toLowerCase().indexOf(term.toLowerCase());
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <strong className="chat-command-match">{text.slice(at, at + term.length)}</strong>
+      {text.slice(at + term.length)}
     </>
   );
 }

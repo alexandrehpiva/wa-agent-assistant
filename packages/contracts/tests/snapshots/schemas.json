@@ -8277,6 +8277,14 @@
       },
       "description": {
         "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": ["command", "skill"]
+      },
+      "origin": {
+        "type": "string",
+        "maxLength": 64
       }
     },
     "required": ["name", "description"]
@@ -8303,6 +8311,14 @@
             },
             "description": {
               "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["command", "skill"]
+            },
+            "origin": {
+              "type": "string",
+              "maxLength": 64
             }
           },
           "required": ["name", "description"]
@@ -8327,6 +8343,14 @@
             },
             "description": {
               "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["command", "skill"]
+            },
+            "origin": {
+              "type": "string",
+              "maxLength": 64
             }
           },
           "required": ["name", "description"]

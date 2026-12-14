@@ -221,6 +221,7 @@ export default {
       accounts: "Checking the accounts",
       generic: "Working on a step",
     },
+    skillOrigin: "project",
     commands: {
       pause: "Stops replying until the assistant is resumed",
       resume: "Resumes the assistant",
