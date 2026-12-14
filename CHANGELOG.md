@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The voice transcript fixer no longer turns one client's name into another's (for example Poché into Tamaí). The learned vocabulary could file one name's spellings as "heard as" of a similar-sounding name (and the fixer is told to prefer the listed spelling), so a single wrong correction fed the next ones. A spelling that sounds like another term of the vocabulary, or that is listed under two terms, is now dropped when the list is built and is not stored when learned; the fixer rules also say that the listed name of another client is never a recognition error.
 - The history of a pending item in the panel now shows the newest entry on top, as the note under it says; it was listed oldest first.
 
 ### Changed
