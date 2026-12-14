@@ -4,7 +4,7 @@
  */
 import type { PendingDossier } from "@wa-agent/contracts";
 import { describe, expect, it } from "vitest";
-import { InMemoryChannelRegistry } from "../../../src/agent/channels/index.js";
+import { InMemoryChannelRegistry, isTypedOwnerWebBatch } from "../../../src/agent/channels/index.js";
 import { createHarness, flush } from "./helpers.js";
 import { EventChannel, webInput, webRequest } from "./web-helpers.js";
 
@@ -356,5 +356,32 @@ describe("a quoted message of the chat", () => {
 
     expect(prompt.match(/<\/quoted_message>/g)).toHaveLength(1);
     expect(prompt.match(/<owner_request /g)).toHaveLength(1);
+  });
+});
+
+describe("isTypedOwnerWebBatch", () => {
+  const typed = (over: Record<string, unknown> = {}) => ({
+    candidate: { source: "web", kind: "text", media: null },
+    web: { turnId: "t", subjectId: null, quoted: null, pendingRefs: [], files: [] as unknown[], ...over },
+  });
+
+  it("Given only typed text, When checked, Then the batch is the owner's", () => {
+    expect(isTypedOwnerWebBatch([typed(), typed()] as never)).toBe(true);
+  });
+
+  it.each([
+    ["a file", { files: [{ id: "f" }] }],
+    ["a pending item", { pendingRefs: [{ eventId: "e" }] }],
+    ["a tainted assistant quote", { quoted: { role: "assistant", tainted: true } }],
+  ])("Given %s in one request, When checked, Then the batch is not the owner's", (_name, over) => {
+    expect(isTypedOwnerWebBatch([typed(), typed(over)] as never)).toBe(false);
+  });
+
+  it("Given a recording or a WhatsApp request or nothing, When checked, Then it is not the owner's web text", () => {
+    const voice = { ...typed(), candidate: { source: "web", kind: "voice", media: null } };
+    const phone = { ...typed(), candidate: { source: "phone", kind: "text", media: null } };
+    expect(isTypedOwnerWebBatch([voice] as never)).toBe(false);
+    expect(isTypedOwnerWebBatch([phone] as never)).toBe(false);
+    expect(isTypedOwnerWebBatch([])).toBe(false);
   });
 });

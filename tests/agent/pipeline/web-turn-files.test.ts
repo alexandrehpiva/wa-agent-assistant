@@ -115,6 +115,19 @@ describe("a photo in the chat", () => {
   });
 });
 
+describe("the trigger of a chat turn with files", () => {
+  it("Given a photo, When the turn runs, Then the run is plain web: an attached file is not the owner's typed text", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "it is a cat" });
+    const photo = await store(s, "cat.jpg", jpegBytes(400));
+
+    s.turn.submit(request({ text: "send this to the session", attachments: [photo] }));
+    await run(s);
+
+    expect(s.h.store.runs.list(1)[0]?.triggerKind).toBe("web");
+  });
+});
+
 describe("a document in the chat", () => {
   it("Given a PDF without any text, When the turn runs, Then the request says the files came alone, the file is listed and no image goes to the model", async () => {
     const s = setup();

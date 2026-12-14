@@ -70,6 +70,7 @@ import {
   recentOwnerVoiceGaps,
 } from "../agent/inbox/owner-messages.js";
 import { createReplyRouter, replyForMatch } from "../agent/inbox/reply-router.js";
+import { WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
 import { bindMessageReader } from "../agent/media-read/module.js";
 import { MessageReader, type MessageReaderPorts } from "../agent/media-read/reader.js";
 import { defaultRedactor } from "../agent/reply/redactor.js";
@@ -2260,7 +2261,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         }) => {
           const selfJid = deps.host.selfJid();
           if (!selfJid || messageIds.length === 0) return { ok: false, reason: "no_owner_proof" };
-          const all = messageIds.map((id) => store.getMessage(selfJid, id));
+          const all = messageIds.map((id) => ownerMessageById(agentStore, store, selfJid, id));
           if (all.some((m) => !m?.fromMe || m.forwarded)) return { ok: false, reason: "no_owner_proof" };
           // An image without a caption joined to the turn does not become text in the box (a note is text only); the
           // body is that of the messages with text or voice, and the model's context may describe the image.
@@ -2870,7 +2871,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             }
             const selfJid = deps.host.selfJid();
             const sourceId = agentStore.runs.get(runId)?.inboxIds[0] ?? "";
-            const source = selfJid && sourceId ? store.getMessage(selfJid, sourceId) : null;
+            const source =
+              selfJid && sourceId ? ownerMessageById(agentStore, store, selfJid, sourceId) : null;
             // Literal only if the body is the owner's whole message (after normalizing whitespace/quotes); otherwise it is a summary.
             const verbatim = isOwnerVerbatim(source?.text, text);
             const proof = buildOwnerOriginProof({
@@ -2997,7 +2999,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             if (!note) return { ok: false, reason: "not_found", message: MOVE_NOT_FOUND };
             const ownerIds = agentStore.runs.get(runId)?.inboxIds ?? [];
             const selfJid = deps.host.selfJid();
-            const source = selfJid && ownerIds[0] ? store.getMessage(selfJid, ownerIds[0]) : null;
+            const source =
+              selfJid && ownerIds[0] ? ownerMessageById(agentStore, store, selfJid, ownerIds[0]) : null;
             // The proof comes from the owner's CORRECTION MESSAGE (own chat, own account, not forwarded); the moved body is
             // the one in the envelope the daemon already signed, with no model text.
             if (!source?.fromMe || source.forwarded) return { ok: false, reason: "no_owner_proof" };
@@ -3111,10 +3114,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 const context = runId ? ctx.pipeline()?.runContext(runId) : null;
                 // Only a clean run from the owner's chat becomes the "requester" that the in-flight runs check ignores;
                 // a tainted run or one from another chat must not clear that record before being refused.
-                if (context && !context.tainted && context.trigger === "phone") requesterRunId = runId;
+                const ownerRun = context?.trigger === "phone" || context?.trigger === "web_owner";
+                if (context && !context.tainted && ownerRun) requesterRunId = runId;
                 return restart.request({
                   runTainted: context?.tainted ?? true,
-                  ownerSelfChat: context?.trigger === "phone",
+                  ownerSelfChat: ownerRun,
                 });
               },
             }
@@ -4380,16 +4384,37 @@ export function earlierOwnerWordsNote(
 }
 
 /**
- * Runs whose origin is the owner's own speech, verified as `fromMe` in the own chat: the request from the phone and the
- * recovery turn for their messages that arrived late. Only these may relay to sessions with the owner's words.
+ * Runs whose origin is the owner's own speech: the request from the phone (verified as `fromMe` in the own chat), the
+ * recovery turn for their messages that arrived late, and a panel chat turn made only of text the signed-in owner typed
+ * there (`web_owner`, decided by the pipeline from the structure of the request). Only these may relay to sessions with
+ * the owner's words. A panel turn with an attachment, a recording or a pending item stays `web` and is not the owner.
  */
 export function isOwnerRunTrigger(trigger: RunTriggerKind): boolean {
-  return trigger === "phone" || trigger === "late_recovery";
+  return trigger === "phone" || trigger === "late_recovery" || trigger === "web_owner";
+}
+
+/**
+ * An owner message by id: the own-chat message of the WhatsApp store, or else a message the owner typed in the panel
+ * chat (shaped like an own-chat message; `null` unless the chat store and the pipeline's inbox row both vouch for it).
+ */
+function ownerMessageById(
+  agentStore: Pick<AgentStoreEx, "inbox" | "channelMessages">,
+  messageStore: Pick<Store, "getMessage">,
+  selfJid: string,
+  id: string,
+): Message | null {
+  const own = messageStore.getMessage(selfJid, id);
+  if (own) return own;
+  return webOwnerMessageAsOwn(
+    agentStore.channelMessages.get(ChannelId.Web, id),
+    agentStore.inbox.get(WEB_INBOX_CHAT, id),
+    selfJid,
+  );
 }
 
 /** Daemon sources to verify an earlier owner message (nothing comes from the model). */
 function ownerMessageSources(
-  agentStore: Pick<AgentStoreEx, "inbox" | "ledger" | "voiceTranscripts">,
+  agentStore: Pick<AgentStoreEx, "inbox" | "ledger" | "voiceTranscripts" | "channelMessages">,
   messageStore: Pick<Store, "getMessage">,
   selfJid: string,
   now: number,
@@ -4399,8 +4424,8 @@ function ownerMessageSources(
     selfJid,
     now,
     maxAgeMs: clampTtlHours(ttlHours) * HOUR_MS,
-    message: (id) => messageStore.getMessage(selfJid, id),
-    inboxRow: (id) => agentStore.inbox.get(selfJid, id),
+    message: (id) => ownerMessageById(agentStore, messageStore, selfJid, id),
+    inboxRow: (id) => agentStore.inbox.get(selfJid, id) ?? agentStore.inbox.get(WEB_INBOX_CHAT, id),
     sentByDaemon: (id) => agentStore.ledger.has(selfJid, id),
     voiceText: (id) => agentStore.voiceTranscripts.get(selfJid, id)?.usedText ?? null,
     isLoneCode,

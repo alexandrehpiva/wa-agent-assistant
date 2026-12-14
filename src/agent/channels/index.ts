@@ -5,6 +5,7 @@ export { isVisibleTool, ToolFamily, toolFamilyOf, toolLabelOf } from "./tool-lab
 export {
   buildQuotedTextBlock,
   buildWebContextBlocks,
+  isTypedOwnerWebBatch,
   type WebContext,
   type WebContextBlocks,
   type WebTurnFile,

@@ -14,6 +14,7 @@ import type { Message } from "../../core/types.js";
 import { t } from "../../i18n/index.js";
 import { formatLocal } from "../daemon-state.js";
 import { neutralize } from "../prompt.js";
+import { isOwnerWebRow } from "./web-owner-messages.js";
 
 /** How many owner messages the `<owner_messages>` block shows (the most recent). */
 export const OWNER_MESSAGES_BLOCK_LIMIT = 8;
@@ -113,7 +114,7 @@ export function checkOwnerMessage(id: string, src: OwnerMessageSources): OwnerMe
   // Output of the assistant or the daemon (reply, echo, notice): never becomes owner speech, even if the id is passed.
   if (src.sentByDaemon(id)) return { ok: false, id, reason: "sent_by_assistant" };
   const row = src.inboxRow(id);
-  if (!row || !isOwnerRow(row)) return { ok: false, id, reason: "not_owner_request" };
+  if (!row || !(isOwnerRow(row) || isOwnerWebRow(row))) return { ok: false, id, reason: "not_owner_request" };
   if (src.now - message.timestamp > src.maxAgeMs) return { ok: false, id, reason: "too_old" };
   const late =
     row.status === "skipped_stale"
@@ -195,7 +196,8 @@ export function recentOwnerMessages(
 ): Extract<OwnerMessageCheck, { ok: true }>[] {
   const found: Extract<OwnerMessageCheck, { ok: true }>[] = [];
   for (const row of rows) {
-    if (row.chatJid !== src.selfJid || !isOwnerRow(row)) continue;
+    // The panel chat's typed messages are the owner's too (their `web` row, checked by `src.message`).
+    if (!((row.chatJid === src.selfJid && isOwnerRow(row)) || isOwnerWebRow(row))) continue;
     const check = checkOwnerMessage(row.messageId, src);
     if (check.ok) found.push(check);
     if (found.length >= limit) break;

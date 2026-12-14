@@ -85,6 +85,7 @@ import {
   buildWebContextBlocks,
   CaptureAdapter,
   InMemoryChannelRegistry,
+  isTypedOwnerWebBatch,
   isVisibleTool,
   NoticeCode,
   outboundText,
@@ -1692,7 +1693,9 @@ export class AgentPipeline {
           ? "simulated"
           : allLate
             ? "late_recovery"
-            : (batch[0]?.candidate.source ?? "phone"),
+            : isTypedOwnerWebBatch(batch)
+              ? "web_owner"
+              : (batch[0]?.candidate.source ?? "phone"),
         inboxIds,
         startedAt: now,
         endedAt: null,

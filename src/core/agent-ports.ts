@@ -1060,7 +1060,13 @@ export type RunTriggerKind =
    * Recovery turn for the owner's own messages that arrived late (daemon was down). They are his words, read as
    * `fromMe` of the own chat, so they count as authorized by the owner for passing on to sessions.
    */
-  | "late_recovery";
+  | "late_recovery"
+  /**
+   * A turn of the panel chat whose whole request is text the signed-in owner typed there: no attached file, no
+   * recording, no pending item with a third-party dossier, no quote of a tainted answer. It counts as the owner's own
+   * speech like `phone`. Any other turn of the panel chat keeps the plain `web` trigger and has no owner role.
+   */
+  | "web_owner";
 
 /** Row of `agent_runs`. */
 export interface RunRecord {

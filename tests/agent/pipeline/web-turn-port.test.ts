@@ -564,4 +564,59 @@ function databaseRows(db: { prepare(sql: string): { all(...p: unknown[]): unknow
   return tables.map((table) => db.prepare(`SELECT * FROM "${table.name}"`).all());
 }
 
+describe("the trigger of a panel chat turn", () => {
+  const triggerOf = (s: ReturnType<typeof setup>) => s.h.store.runs.list(1)[0]?.triggerKind;
+
+  it("Given the owner typed plain text, When the turn runs, Then the run is web_owner (the owner's own speech)", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "ok" });
+    webTurnOf(s).submit(request("tell the session to keep going", "m1"));
+    await settle(s);
+    expect(triggerOf(s)).toBe("web_owner");
+  });
+
+  it("Given the owner quoted a clean assistant answer or his own message, When the turn runs, Then it is still web_owner", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "ok" }, { text: "ok" });
+    const turn = webTurnOf(s);
+    const quote = (role: "owner" | "assistant", tainted: boolean) => ({
+      messageId: "q1",
+      role,
+      text: "earlier",
+      tainted,
+      files: [],
+    });
+    turn.submit(request("this one", "m1", { quoted: quote("assistant", false) }));
+    await settle(s);
+    expect(triggerOf(s)).toBe("web_owner");
+    turn.submit(request("and this", "m2", { quoted: quote("owner", false) }));
+    await settle(s);
+    expect(triggerOf(s)).toBe("web_owner");
+  });
+
+  it("Given the owner quoted an answer that read third-party text, When the turn runs, Then the run stays plain web", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "ok" });
+    webTurnOf(s).submit(
+      request("send that", "m1", {
+        quoted: { messageId: "q1", role: "assistant", text: "page text", tainted: true, files: [] },
+      }),
+    );
+    await settle(s);
+    expect(triggerOf(s)).toBe("web");
+  });
+
+  it("Given the owner pointed at a pending item (its dossier holds third-party text), When the turn runs, Then the run stays plain web", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "ok" });
+    webTurnOf(s).submit(
+      request("do this one", "m1", {
+        pendingRefs: [{ eventId: "evt_1", title: "Call the supplier", titleVerified: true }],
+      }),
+    );
+    await settle(s);
+    expect(triggerOf(s)).toBe("web");
+  });
+});
+
 // ---- helpers -----------------------------------------------------------------------------------

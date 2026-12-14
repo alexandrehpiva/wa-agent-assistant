@@ -70,6 +70,24 @@ export interface WebTurnInput {
   files: readonly WebTurnFile[];
 }
 
+/**
+ * Whether a whole batch of the panel chat is the owner's typed text and nothing else: every request is text (not a
+ * recording), carries no file, no pending item (their dossiers hold third-party text) and no quote of an answer that
+ * read third-party text. Only such a turn takes the `web_owner` trigger.
+ */
+export function isTypedOwnerWebBatch(
+  batch: readonly { candidate: { source: string; kind: string; media: unknown }; web?: WebTurnInput }[],
+): boolean {
+  return (
+    batch.length > 0 &&
+    batch.every(({ candidate, web }) => {
+      if (candidate.source !== "web" || candidate.kind !== "text" || candidate.media !== null) return false;
+      if (!web || web.files.length > 0 || web.pendingRefs.length > 0) return false;
+      return web.quoted === null || web.quoted.role === "owner" || !web.quoted.tainted;
+    })
+  );
+}
+
 /** A file attached to a chat request, resolved by the turn port from the file store. */
 export interface WebTurnFile {
   id: string;
