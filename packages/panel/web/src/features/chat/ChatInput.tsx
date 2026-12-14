@@ -1,6 +1,7 @@
 import type { ChatCommand } from "@wa-agent/contracts";
 import {
   type ChangeEvent,
+  type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
   useEffect,
@@ -190,6 +191,14 @@ export function ChatInput() {
     if (chosen.length > 0) attachments.add(chosen);
   }
 
+  /** Pasted files (a screenshot, a document copied in the file manager) are attached; pasted text goes in as usual. */
+  function onPasteFiles(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = [...event.clipboardData.files];
+    if (pasted.length === 0) return;
+    event.preventDefault();
+    attachments.add(pasted);
+  }
+
   function choosePending(choice: PendingChoice) {
     if (!refs.add(choice)) return;
     if (trigger) {
@@ -336,6 +345,7 @@ export function ChatInput() {
             placeholder={t.chat.placeholder}
             enterKeyHint={coarse ? "enter" : "send"}
             onChange={onChange}
+            onPaste={onPasteFiles}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}
             aria-autocomplete={hashVisible || commandsVisible ? "list" : undefined}

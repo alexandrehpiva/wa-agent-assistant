@@ -50,6 +50,23 @@ async function open(chat = createFakeChat()) {
 }
 
 describe("attaching files to a message (AC-C-29 to AC-C-31, screen side)", () => {
+  it("Given a file is pasted into the box, Then it is attached like a chosen one and the paste is not typed as text", async () => {
+    const page = await open();
+    const file = png("captura.png");
+    fireEvent.paste(box(), { clipboardData: { files: [file], getData: () => "" } });
+    expect(await screen.findByText("captura.png")).toBeInTheDocument();
+    expect(FakeXhr.last().sentFile?.name).toBe("captura.png");
+    expect(box()).toHaveValue("");
+    expect(page).toBeDefined();
+  });
+
+  it("Given only text is pasted, Then nothing is attached", async () => {
+    await open();
+    fireEvent.paste(box(), { clipboardData: { files: [], getData: () => "olá" } });
+    expect(document.querySelector("[data-attachment]")).toBeNull();
+    expect(screen.queryByText("Enviando 0%")).toBeNull();
+  });
+
   it("Given a file is chosen, Then a chip shows the upload going and the message can go once it is done", async () => {
     const chat = createFakeChat();
     const page = await open(chat);
