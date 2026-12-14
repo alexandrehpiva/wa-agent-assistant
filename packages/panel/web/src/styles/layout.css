@@ -160,8 +160,19 @@
   outline: none;
 }
 
+/* Sits in the grid just past the list, so it never covers the list's scrollbar. */
 .resize-handle[data-edge="sidebar"] {
-  right: -5px;
+  grid-area: main;
+  justify-self: start;
+  align-self: stretch;
+  position: relative;
+  top: auto;
+  bottom: auto;
+  width: 8px;
+}
+
+.resize-handle[data-edge="sidebar"]::after {
+  left: 0;
 }
 
 .resize-handle[data-edge="chat"] {

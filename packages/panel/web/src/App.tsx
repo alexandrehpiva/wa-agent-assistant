@@ -65,8 +65,8 @@ function Shell() {
         <>
           <aside className="sidebar">
             <SubjectList route={route} />
-            <ResizeHandle edge="sidebar" />
           </aside>
+          <ResizeHandle edge="sidebar" />
           <main className="workspace">
             <Workspace route={route} />
           </main>
