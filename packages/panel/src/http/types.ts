@@ -1,6 +1,7 @@
 import type { Actions, ChatActions } from "../actions/index.js";
 import type { ChangeBus } from "../contracts/bus.js";
 import type { ChatRelay, Timers } from "../contracts/chat.js";
+import type { PushPort } from "../contracts/push.js";
 
 export type Role = "owner" | "agent" | "link";
 
@@ -22,6 +23,8 @@ export interface HttpDeps {
   /** The chat: its use cases and the relay of the assistant's event stream. */
   chat: { actions: ChatActions; relay: ChatRelay };
   bus: ChangeBus;
+  /** Web Push: the device subscriptions and what decides a notification. */
+  push: PushPort;
   ownerToken: string;
   agentToken: string;
   /** Port the server listens on; the Host and Origin checks compare against it. */

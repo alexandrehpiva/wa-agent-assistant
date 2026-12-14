@@ -1,0 +1,390 @@
+/**
+ * Web Push decisions with no network and no browser: who is pushed what, and when it is held back. The transport is a
+ * fake that records what it is asked to send; the store lives in memory.
+ */
+import { type ChatEvent, ChatEventType, PUSH_LIMITS } from "@wa-agent/contracts";
+import { describe, expect, it } from "vitest";
+import type { PanelEvent } from "../../src/contracts/domain.js";
+import { createPushService, PUSH_MAX_AGE_MS } from "../../src/push/service.js";
+import {
+  FakePushTransport,
+  fakeSubscription,
+  fakeVapidStore,
+  MemoryPushStore,
+} from "../helpers/push-fakes.js";
+
+const NOW = 1_800_000_000_000;
+
+function world(options: { readEvent?: (id: string) => Promise<PanelEvent | null> } = {}) {
+  const transport = new FakePushTransport();
+  const store = new MemoryPushStore();
+  const logs: { fields: Record<string, unknown>; message: string }[] = [];
+  const clock = { now: NOW };
+  let wakes = 0;
+  const push = createPushService({
+    store,
+    transport,
+    vapid: fakeVapidStore,
+    readEvent: options.readEvent ?? (async () => null),
+    logger: {
+      warn: (fields, message) => logs.push({ fields, message }),
+      error: (fields, message) => logs.push({ fields, message }),
+    },
+    wake: () => {
+      wakes += 1;
+    },
+    now: () => clock.now,
+  });
+  return { push, transport, store, logs, clock, wakes: () => wakes };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function assistantMessage(
+  text: string,
+  overrides: { id?: string; at?: number; role?: string } = {},
+): ChatEvent {
+  const id = overrides.id ?? "m-1";
+  return {
+    type: ChatEventType.AssistantMessage,
+    id: 1,
+    at: overrides.at ?? NOW,
+    conversationId: "web",
+    turnId: "t-1",
+    message: {
+      id,
+      seq: 1,
+      role: overrides.role ?? "assistant",
+      text,
+      replyTo: null,
+      replyTos: [],
+      pinnedAt: null,
+      subjectId: null,
+      clientId: null,
+      turnId: "t-1",
+      cards: [],
+      attachments: [],
+      pendingRefs: [],
+      at: overrides.at ?? NOW,
+    },
+  } as unknown as ChatEvent;
+}
+
+function approval(approvalId = "ap-1"): ChatEvent {
+  return {
+    type: ChatEventType.ApprovalRequested,
+    id: 2,
+    at: NOW,
+    conversationId: "web",
+    approvalId,
+    summary: "Enviar o resumo ao cliente",
+    destination: null,
+    expiresAt: NOW + 600_000,
+    messageId: "m-9",
+  } as ChatEvent;
+}
+
+function pendingEvent(overrides: Partial<PanelEvent> = {}, status: "open" | "done" = "open"): PanelEvent {
+  return {
+    id: "ev-1",
+    subjectId: "sub-1",
+    kind: "note",
+    at: NOW,
+    summary: "resumo",
+    sessions: [],
+    pending: { title: "Revisar o contrato", status, openedAt: NOW - 1000, doneAt: null, doneBy: null },
+    source: { type: "agent" },
+    viewId: null,
+    movedFrom: null,
+    createdBy: "agent",
+    createdAt: NOW,
+    ...overrides,
+  } as PanelEvent;
+}
+
+describe("push service", () => {
+  it("Given a subscribed device and nobody looking, When the assistant answers, Then one short push goes out", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription("a"));
+
+    push.onChatEvent(assistantMessage("Pronto, **o relatório** está feito."));
+    await settle();
+
+    expect(transport.sent).toHaveLength(1);
+    const sent = transport.sent[0];
+    expect(sent?.endpoint).toBe(fakeSubscription("a").endpoint);
+    expect(sent?.payload).toMatchObject({
+      v: 1,
+      id: "msg:m-1",
+      kind: "message",
+      title: "Nova mensagem do assistente",
+      body: "Pronto, o relatório está feito.",
+      url: "/?push=chat%3Am-1&n=msg%3Am-1",
+    });
+    expect(sent?.options).toMatchObject({ urgency: "normal", ttlSeconds: 6 * 3600 });
+    expect(JSON.stringify(sent?.payload).length).toBeLessThan(1024);
+  });
+
+  it("Given a long answer, Then the body is the same one-line excerpt the bell shows", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(assistantMessage(`${"palavra ".repeat(80)}\n\nfim`));
+    await settle();
+    expect(transport.sent[0]?.payload.body).toHaveLength(141);
+    expect(transport.sent[0]?.payload.body.endsWith("…")).toBe(true);
+  });
+
+  it("Given a request for a yes, Then it is urgent, expires sooner and opens the chat at the message", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(approval());
+    await settle();
+    expect(transport.sent[0]?.options).toMatchObject({ urgency: "high", ttlSeconds: 3600 });
+    expect(transport.sent[0]?.payload).toMatchObject({
+      kind: "approval",
+      url: "/?push=chat%3Am-9&n=approval%3Aap-1",
+    });
+  });
+
+  it("Given a request for a code, Then the push opens the chat with no message and says nothing of the code", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent({
+      type: ChatEventType.GateRequested,
+      id: 3,
+      at: NOW,
+      conversationId: "web",
+      gateId: "g-1",
+      reason: "totp",
+      attemptsLeft: 3,
+      expiresAt: NOW + 1000,
+    } as ChatEvent);
+    await settle();
+    expect(transport.sent[0]?.payload).toMatchObject({
+      kind: "gate",
+      body: "Abra o chat para responder.",
+      url: "/?push=chat&n=gate%3Ag-1",
+    });
+  });
+
+  it("Given what the owner wrote himself, a delta or a progress event, Then nothing is pushed", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(assistantMessage("oi", { role: "owner" }));
+    push.onChatEvent({
+      type: ChatEventType.TurnStarted,
+      id: 4,
+      at: NOW,
+      conversationId: "web",
+      turnId: "t-1",
+    } as ChatEvent);
+    await settle();
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("Given a panel window in front, Then no push; once it leaves or lapses, the next one goes", async () => {
+    const { push, transport, clock } = world();
+    await push.subscribe(fakeSubscription());
+
+    push.reportPresence("tab-1", true);
+    push.onChatEvent(assistantMessage("um", { id: "m-1" }));
+    await settle();
+    expect(transport.sent).toHaveLength(0);
+
+    push.reportPresence("tab-1", false);
+    push.onChatEvent(assistantMessage("dois", { id: "m-2" }));
+    await settle();
+    expect(transport.sent).toHaveLength(1);
+
+    push.reportPresence("tab-2", true);
+    clock.now += PUSH_LIMITS.presenceTtlMs + 1;
+    push.onChatEvent(assistantMessage("três", { id: "m-3", at: clock.now }));
+    await settle();
+    expect(transport.sent).toHaveLength(2);
+  });
+
+  it("Given a window still reporting, Then it keeps the push silent for as long as it reports", async () => {
+    const { push, transport, clock } = world();
+    await push.subscribe(fakeSubscription());
+    push.reportPresence("tab-1", true);
+    clock.now += PUSH_LIMITS.presenceTtlMs - 1000;
+    push.reportPresence("tab-1", true);
+    clock.now += PUSH_LIMITS.presenceTtlMs - 1000;
+    push.onChatEvent(assistantMessage("x", { at: clock.now }));
+    await settle();
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("Given the same thing twice, Then it is pushed once (by the id the bell uses)", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(assistantMessage("igual"));
+    push.onChatEvent(assistantMessage("igual"));
+    await settle();
+    expect(transport.sent).toHaveLength(1);
+  });
+
+  it("Given something older than the freshness window, Then it is a replay and is not pushed", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(assistantMessage("velha", { at: NOW - PUSH_MAX_AGE_MS - 1 }));
+    await settle();
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("Given no device subscribed, Then nothing is sent and the relay is not asked to follow the assistant", async () => {
+    const { push, transport, wakes } = world();
+    push.onChatEvent(assistantMessage("sem ninguém"));
+    await settle();
+    expect(transport.sent).toHaveLength(0);
+    expect(push.hasSubscribers()).toBe(false);
+    expect(wakes()).toBe(0);
+  });
+
+  it("Given the first device subscribes, Then the relay is woken once; the last one leaving stops the following", async () => {
+    const { push, wakes } = world();
+    await push.subscribe(fakeSubscription("a"));
+    await push.subscribe(fakeSubscription("b"));
+    expect(wakes()).toBe(1);
+    expect(push.hasSubscribers()).toBe(true);
+    await push.unsubscribe(fakeSubscription("a").endpoint);
+    await push.unsubscribe(fakeSubscription("b").endpoint);
+    expect(push.hasSubscribers()).toBe(false);
+  });
+
+  it("Given a device the push service says is gone (410 or 404), Then it is removed and the others still get the push", async () => {
+    const { push, transport, store } = world();
+    await push.subscribe(fakeSubscription("alive"));
+    await push.subscribe(fakeSubscription("dead"));
+    await push.subscribe(fakeSubscription("missing"));
+    transport.failing.set(fakeSubscription("dead").endpoint, 410);
+    transport.failing.set(fakeSubscription("missing").endpoint, 404);
+
+    push.onChatEvent(assistantMessage("olá"));
+    await settle();
+
+    expect(transport.sent.map((sent) => sent.endpoint)).toEqual([fakeSubscription("alive").endpoint]);
+    expect([...store.rows.values()].map((row) => row.endpoint)).toEqual([fakeSubscription("alive").endpoint]);
+  });
+
+  it("Given a push service that fails otherwise, Then the device stays and the log holds only a status and a digest", async () => {
+    const { push, transport, store, logs } = world();
+    await push.subscribe(fakeSubscription("flaky"));
+    transport.failing.set(fakeSubscription("flaky").endpoint, 503);
+
+    push.onChatEvent(assistantMessage("olá"));
+    await settle();
+
+    expect(store.rows.size).toBe(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.fields).toMatchObject({ status: 503 });
+    const text = JSON.stringify(logs);
+    expect(text).not.toContain("push.example.com");
+    expect(text).not.toContain(fakeSubscription("flaky").keys.auth);
+  });
+
+  it("Given a network failure, Then it is logged with no status and does not throw", async () => {
+    const { push, transport, logs } = world();
+    await push.subscribe(fakeSubscription());
+    transport.failing.set(fakeSubscription().endpoint, null);
+    expect(() => push.onChatEvent(assistantMessage("olá"))).not.toThrow();
+    await settle();
+    expect(logs[0]?.fields).toMatchObject({ status: null });
+  });
+
+  it("Given a push service that never answers, Then the chat is not held back", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    let release: () => void = () => undefined;
+    transport.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = Date.now();
+    push.onChatEvent(assistantMessage("devagar"));
+    expect(Date.now() - started).toBeLessThan(50);
+    release();
+    await settle();
+    expect(transport.sent).toHaveLength(1);
+  });
+
+  it("Given more devices than the limit, Then the one seen least recently is dropped", async () => {
+    const { push, store, clock } = world();
+    for (let index = 0; index < PUSH_LIMITS.maxSubscriptions + 2; index += 1) {
+      clock.now += 1000;
+      await push.subscribe(fakeSubscription(`d${index}`));
+    }
+    expect(store.rows.size).toBe(PUSH_LIMITS.maxSubscriptions);
+    const endpoints = [...store.rows.values()].map((row) => row.endpoint);
+    expect(endpoints).not.toContain(fakeSubscription("d0").endpoint);
+    expect(endpoints).toContain(fakeSubscription(`d${PUSH_LIMITS.maxSubscriptions + 1}`).endpoint);
+  });
+
+  it("Given a subscribed device that subscribes again, Then it is one device, not two", async () => {
+    const { push, store } = world();
+    await push.subscribe(fakeSubscription("same"));
+    expect(await push.subscribe(fakeSubscription("same"))).toBe(1);
+    expect(store.rows.size).toBe(1);
+  });
+
+  describe("pending items", () => {
+    it("Given a new open pending item, When the bus announces the event, Then a push opens its subject page", async () => {
+      const { push, transport } = world({ readEvent: async () => pendingEvent() });
+      await push.subscribe(fakeSubscription());
+      push.onChange({ type: "event", eventId: "ev-1", subjectId: "sub-1" });
+      await settle();
+      expect(transport.sent[0]?.payload).toMatchObject({
+        id: "pending:ev-1",
+        kind: "pending",
+        title: "Nova pendência",
+        body: "Revisar o contrato",
+        url: "/?push=pending%3Aev-1%3Asub-1&n=pending%3Aev-1",
+      });
+    });
+
+    it("Given a pending item with no subject, Then the target keeps that", async () => {
+      const { push, transport } = world({ readEvent: async () => pendingEvent({ subjectId: null }) });
+      await push.subscribe(fakeSubscription());
+      push.onChange({ type: "event", eventId: "ev-1", subjectId: null });
+      await settle();
+      expect(transport.sent[0]?.payload.url).toBe("/?push=pending%3Aev-1%3A-&n=pending%3Aev-1");
+    });
+
+    it("Given a finished item, one the owner's own message made, or an old one, Then nothing is pushed", async () => {
+      for (const event of [
+        pendingEvent({}, "done"),
+        pendingEvent({ source: { type: "panel", outgoingId: "o-1" } }),
+        pendingEvent({
+          pending: {
+            title: "Antiga",
+            status: "open",
+            openedAt: NOW - PUSH_MAX_AGE_MS - 1,
+            doneAt: null,
+            doneBy: null,
+          },
+        }),
+        pendingEvent({ pending: null }),
+      ]) {
+        const { push, transport } = world({ readEvent: async () => event });
+        await push.subscribe(fakeSubscription());
+        push.onChange({ type: "event", eventId: "ev-1", subjectId: "sub-1" });
+        await settle();
+        expect(transport.sent).toHaveLength(0);
+      }
+    });
+
+    it("Given other changes of the bus or a read that fails, Then nothing is pushed and nothing throws", async () => {
+      const { push, transport, logs } = world({
+        readEvent: async () => {
+          throw new Error("database down");
+        },
+      });
+      await push.subscribe(fakeSubscription());
+      push.onChange({ type: "subject", subjectId: "s" });
+      push.onChange({ type: "ingest" });
+      expect(() => push.onChange({ type: "event", eventId: "ev-1", subjectId: null })).not.toThrow();
+      await settle();
+      expect(transport.sent).toHaveLength(0);
+      expect(logs).toHaveLength(1);
+    });
+  });
+});

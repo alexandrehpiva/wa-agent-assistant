@@ -28,7 +28,14 @@ import { createChangeBus } from "../../../packages/panel/src/contracts/bus.js";
 import type { ChatRelay } from "../../../packages/panel/src/contracts/chat.js";
 import { SocketChatClient, SocketDaemonClient } from "../../../packages/panel/src/daemon/index.js";
 import { buildServer, listenLoopback } from "../../../packages/panel/src/http/index.js";
+import { createPushService } from "../../../packages/panel/src/push/service.js";
 import { createMongoRepositories, createOrganizeStore } from "../../../packages/panel/src/store/index.js";
+import {
+  FakePushTransport,
+  fakeVapidStore,
+  MemoryPushStore,
+  silentLogger,
+} from "../../../packages/panel/tests/helpers/push-fakes.js";
 import { freePort } from "../../../packages/panel/tests/helpers/server-http.js";
 import type { TestDatabase } from "../../../packages/panel/tests/helpers/server-mongo.js";
 import { DaemonClient } from "../../../src/client/daemon-client.js";
@@ -313,6 +320,8 @@ export interface Panel {
   /** What the panel logged (the panel's own pino lines). */
   logs: string[];
   relay: ChatRelay;
+  /** Web Push of the panel over a fake transport: what it would have sent to the browsers' push services. */
+  pushTransport: FakePushTransport;
   stop(): Promise<void>;
 }
 
@@ -338,9 +347,27 @@ export async function startPanel(database: TestDatabase, socketPath: string, por
     language: "pt-BR",
     version: "0.0.0-e2e",
   });
-  const relay = createChatRelay({ daemon: chatDaemon, timers: realTimers });
+  const pushTransport = new FakePushTransport();
+  let relayToWake: ChatRelay | null = null;
+  const push = createPushService({
+    store: new MemoryPushStore(),
+    transport: pushTransport,
+    vapid: fakeVapidStore,
+    readEvent: (id) => repos.events.get(id),
+    logger: silentLogger,
+    wake: () => relayToWake?.wake(),
+  });
+  bus.subscribe((change) => push.onChange(change));
+  const relay = createChatRelay({
+    daemon: chatDaemon,
+    timers: realTimers,
+    keepAlive: () => push.hasSubscribers(),
+    observer: (event) => push.onChatEvent(event),
+  });
+  relayToWake = relay;
   const app = await buildServer({
     actions,
+    push,
     chat: {
       actions: createChatActions({ repos, organize, daemon, chat: chatDaemon, bus, language: "pt-BR" }),
       relay,
@@ -366,6 +393,7 @@ export async function startPanel(database: TestDatabase, socketPath: string, por
     cookie,
     logs,
     relay,
+    pushTransport,
     stop: async () => {
       if (stopped) return;
       stopped = true;

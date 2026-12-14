@@ -52,6 +52,10 @@ export interface ChatRelayOptions {
   /** Quiet time before a changed tab count is reported, and the period of the refresh (defaults 2 s and 30 s). */
   presenceDebounceMs?: number;
   presenceRefreshMs?: number;
+  /** True while something other than a browser needs the subscription (Web Push, with every browser closed). */
+  keepAlive?: () => boolean;
+  /** Told of every stored event, in order, once: the one place Web Push listens to the assistant. Must not throw. */
+  observer?: (event: ChatEvent) => void;
 }
 
 interface Client {
@@ -105,6 +109,8 @@ class Relay implements ChatRelay {
   private readonly journalWaitMs: number;
   private readonly presenceDebounceMs: number;
   private readonly presenceRefreshMs: number;
+  private readonly keepAlive: () => boolean;
+  private readonly observer: ((event: ChatEvent) => void) | null;
 
   private readonly clients = new Set<Client>();
   private ring: ChatEvent[] = [];
@@ -140,6 +146,8 @@ class Relay implements ChatRelay {
     this.journalWaitMs = options.journalWaitMs ?? DEFAULT_JOURNAL_WAIT_MS;
     this.presenceDebounceMs = options.presenceDebounceMs ?? CHAT_STREAM.presenceDebounceMs;
     this.presenceRefreshMs = options.presenceRefreshMs ?? CHAT_STREAM.presenceRefreshMs;
+    this.keepAlive = options.keepAlive ?? (() => false);
+    this.observer = options.observer ?? null;
   }
 
   /* ---------- browsers ---------- */
@@ -181,6 +189,10 @@ class Relay implements ChatRelay {
     } catch {
       // The assistant is not there yet or its web channel is off: the first browser starts the subscription.
     }
+  }
+
+  wake(): void {
+    this.ensureStream();
   }
 
   async close(): Promise<void> {
@@ -337,7 +349,7 @@ class Relay implements ChatRelay {
   /* ---------- the subscription to the assistant ---------- */
 
   private wanted(): boolean {
-    return !this.closed && (this.clients.size > 0 || this.pendingApprovals.size > 0);
+    return !this.closed && (this.clients.size > 0 || this.pendingApprovals.size > 0 || this.keepAlive());
   }
 
   private ensureStream(): void {
@@ -448,6 +460,11 @@ class Relay implements ChatRelay {
     if (this.ring.length > this.ringSize) this.ring.shift();
     this.track(event);
     this.broadcast({ kind: "event", event });
+    try {
+      this.observer?.(event);
+    } catch {
+      // What listens besides the browsers must never stop the chat.
+    }
     this.maybeStop();
   }
 

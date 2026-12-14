@@ -120,6 +120,8 @@ export interface ChatRelay {
   subscribe(lastEventId: number | null, sink: ChatRelaySink): Promise<ChatSubscription>;
   /** Looks at the assistant once at start: opens the stream when approvals are waiting. Never throws. */
   start(): Promise<void>;
+  /** Looks again at whether the subscription is wanted (Web Push needs it with no browser open). Never throws. */
+  wake(): void;
   /** Closes the subscription and every timer. */
   close(): Promise<void>;
 }

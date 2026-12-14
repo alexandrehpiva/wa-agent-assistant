@@ -3,7 +3,9 @@
  * cases and the HTTP server. The daemon client and the ingest are supplied by the caller (`ServeOptions`), so
  * this file does not depend on how they are built.
  */
+import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
+import pino from "pino";
 import { type Actions, createActions, createChatActions } from "../actions/index.js";
 import { createChatRelay, realTimers } from "../chat/index.js";
 import type { Config, PanelState } from "../config/index.js";
@@ -11,8 +13,17 @@ import { type ChangeBus, createChangeBus } from "../contracts/bus.js";
 import type { ChatDaemonPort, ChatRelay } from "../contracts/chat.js";
 import type { OrganizeLimits, OrganizeStore } from "../contracts/organize.js";
 import type { DaemonPort, Repositories } from "../contracts/ports.js";
+import type { PushPort, PushSubscriptionStore, PushTransport } from "../contracts/push.js";
 import { buildServer, listenLoopback } from "../http/index.js";
-import { connectMongo, createMongoRepositories, createOrganizeStore } from "../store/index.js";
+import { createPushService } from "../push/service.js";
+import { createWebPushTransport, generateVapidPair } from "../push/transport.js";
+import { createVapidKeyStore } from "../push/vapid-file.js";
+import {
+  connectMongo,
+  createMongoPushStore,
+  createMongoRepositories,
+  createOrganizeStore,
+} from "../store/index.js";
 import { packageVersion, webRootPath } from "./paths.js";
 
 export interface DaemonFactoryInput {
@@ -46,6 +57,12 @@ export interface AppDeps {
   /** The assistant's web channel: control calls and the event stream the chat relay follows. */
   chatDaemon: ChatDaemonPort;
   bus: ChangeBus;
+  /** The devices subscribed to Web Push. */
+  pushStore: PushSubscriptionStore;
+  /** Where the VAPID pair lives (`vapid.json` in the state directory); made on the first need. */
+  vapidPath: string;
+  /** Sends the pushes; the real one talks to the browsers' push services, a test gives a fake. */
+  pushTransport?: PushTransport;
   webRoot: string | null;
   version: string;
   logLevel: string;
@@ -56,6 +73,13 @@ export interface App {
   actions: Actions;
   /** The subscription to the assistant's chat stream shared by the open browsers. */
   relay: ChatRelay;
+  push: PushPort;
+}
+
+/** Who a push service may write to about the keys: the panel's own https address when it has one. */
+function vapidSubject(remoteHosts: readonly string[]): string {
+  const host = remoteHosts[0];
+  return host === undefined ? "mailto:wa-panel@example.com" : `https://${host}`;
 }
 
 /** Builds the use cases and the HTTP server over ready repositories and a daemon client. Does not listen. */
@@ -69,7 +93,32 @@ export async function createApp(deps: AppDeps): Promise<App> {
     language: deps.config.language,
     version: deps.version,
   });
-  const relay = createChatRelay({ daemon: deps.chatDaemon, timers: realTimers });
+  const vapid = createVapidKeyStore({
+    path: deps.vapidPath,
+    subject: vapidSubject(deps.config.remoteHosts),
+    generate: generateVapidPair,
+  });
+  const pushLog = pino({ name: "push" });
+  let relayToWake: ChatRelay | null = null;
+  const push = createPushService({
+    store: deps.pushStore,
+    transport: deps.pushTransport ?? createWebPushTransport(vapid),
+    vapid,
+    readEvent: (id) => deps.repos.events.get(id),
+    logger: {
+      warn: (fields, message) => pushLog.warn(fields, message),
+      error: (fields, message) => pushLog.error(fields, message),
+    },
+    wake: () => relayToWake?.wake(),
+  });
+  deps.bus.subscribe((change) => push.onChange(change));
+  const relay = createChatRelay({
+    daemon: deps.chatDaemon,
+    timers: realTimers,
+    keepAlive: () => push.hasSubscribers(),
+    observer: (event) => push.onChatEvent(event),
+  });
+  relayToWake = relay;
   const chatActions = createChatActions({
     repos: deps.repos,
     organize: deps.organize,
@@ -81,6 +130,7 @@ export async function createApp(deps: AppDeps): Promise<App> {
   const app = await buildServer({
     actions,
     chat: { actions: chatActions, relay },
+    push,
     timers: realTimers,
     bus: deps.bus,
     ownerToken: deps.ownerToken,
@@ -91,7 +141,7 @@ export async function createApp(deps: AppDeps): Promise<App> {
     webRoot: deps.webRoot,
     logLevel: deps.logLevel,
   });
-  return { app, actions, relay };
+  return { app, actions, relay, push };
 }
 
 export interface ServeOptions {
@@ -125,12 +175,13 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
   let ingest: RunningIngest | null = null;
   let app: FastifyInstance | null = null;
   let relay: ChatRelay | null = null;
+  let push: PushPort | null = null;
   try {
     const repos = await createMongoRepositories(connection.db);
     const bus = createChangeBus();
     const daemon = options.createDaemon({ socketPath: state.config.daemonSocket, config: state.config });
     const organize = createOrganizeStore(connection.client, connection.db);
-    ({ app, relay } = await createApp({
+    ({ app, relay, push } = await createApp({
       config: state.config,
       ownerToken: state.ownerToken,
       agentToken: state.agentToken,
@@ -141,11 +192,14 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       daemon,
       chatDaemon: options.createChatDaemon({ socketPath: state.config.daemonSocket, config: state.config }),
       bus,
+      pushStore: await createMongoPushStore(connection.db),
+      vapidPath: join(state.paths.dir, "vapid.json"),
       webRoot: options.webRoot === undefined ? webRootPath() : options.webRoot,
       version: packageVersion(),
       logLevel: options.logLevel ?? "info",
     }));
     await listenLoopback(app, state.config.port);
+    await push.start();
     await relay.start();
     ingest = (await options.startIngest?.({ repos, organize, daemon, bus, config: state.config })) ?? null;
   } catch (error) {

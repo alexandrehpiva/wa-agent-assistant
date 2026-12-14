@@ -16,6 +16,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   config: ["contracts"],
   daemon: ["contracts"],
   chat: ["contracts"],
+  push: ["contracts"],
   classifier: ["contracts"],
   ingest: ["contracts"],
   store: ["contracts"],

@@ -15,6 +15,7 @@ import { healthRoutes } from "./routes/health.js";
 import { organizeRoutes } from "./routes/organize.js";
 import { organizeReadRoutes } from "./routes/organize-reads.js";
 import { proposalRoutes } from "./routes/proposals.js";
+import { pushRoutes } from "./routes/push.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { DEFAULT_HEARTBEAT_MS, streamRoutes } from "./routes/stream.js";
 import { subjectRoutes } from "./routes/subjects.js";
@@ -86,6 +87,7 @@ export async function buildServer(deps: HttpDeps): Promise<FastifyInstance> {
   frameRoutes(app, deps.actions);
   settingsRoutes(app, deps.actions);
   chatRoutes(app, deps.chat.actions);
+  pushRoutes(app, deps.push);
   streamRoutes(app, {
     bus: deps.bus,
     relay: deps.chat.relay,

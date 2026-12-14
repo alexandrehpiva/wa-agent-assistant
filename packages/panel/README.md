@@ -48,7 +48,7 @@ wa-panel service status
 wa-panel service uninstall  # unload and remove the LaunchAgent; state and data are kept
 ```
 
-Settings live in `config.json` in the state directory: `port` (4310), `mongoPort` (27027), `daemonSocket`, `language` (`pt-BR` or `en`), and the `classifier` and `ingest` blocks. The server always listens on 127.0.0.1; there is no setting for that. `remoteHosts` (empty by default) is described below. `owner.token` signs the owner in, `agent.json` holds the URL and the token the assistant adapter uses. Both files are readable only by you.
+Settings live in `config.json` in the state directory: `port` (4310), `mongoPort` (27027), `daemonSocket`, `language` (`pt-BR` or `en`), and the `classifier` and `ingest` blocks. The server always listens on 127.0.0.1; there is no setting for that. `remoteHosts` (empty by default) is described below. `owner.token` signs the owner in, `agent.json` holds the URL and the token the assistant adapter uses, and `vapid.json` (made on the first Web Push use) holds the keys that sign pushes. These files are readable only by you.
 
 `wa-panel service install` needs the built CLI (`pnpm build`), because the service runs `dist/cli/main.js`. Logs go to `logs/` in the state directory.
 
@@ -89,7 +89,22 @@ The panel is an installable web app, so it opens full screen from the home scree
 
 What ships: `web/public/manifest.webmanifest` (name, start page and scope at the root, standalone display, dark theme colours), the icons `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` and `apple-touch-icon.png` (drawn by `scripts/generate-icons.mjs`; run `node scripts/generate-icons.mjs` after changing the design), and `web/public/sw.js`, registered by `web/src/pwa.ts` in the production build only.
 
-The service worker exists to make the page installable. It stores nothing and answers no request: no subject, message, file or API response is ever cached, and `/api/` (including the live stream) goes straight to the server. The server sends `sw.js` and the manifest with `Cache-Control: no-cache`, so a new version installs on the next visit, takes over the open pages and drops any cache an older version could have left. These static files need no sign-in; the entry page and the API keep theirs.
+The service worker exists to make the page installable (and to receive Web Push, below). It stores nothing and answers no request: no subject, message, file or API response is ever cached, and `/api/` (including the live stream) goes straight to the server. The server sends `sw.js` and the manifest with `Cache-Control: no-cache`, so a new version installs on the next visit, takes over the open pages and drops any cache an older version could have left. These static files need no sign-in; the entry page and the API keep theirs.
+
+## Notifications with the panel closed (Web Push)
+
+The bell notifies while the panel is open. To be told with the panel closed, turn on **Avisar com o painel fechado** in the bell's settings ("Ajustes dos avisos"): the browser asks for permission (only from that click), the device subscribes, and from then on the server sends a system notification (short title and description, the same text the bell shows) when something new waits for you and no panel window is in front of you: an answer or a file of the assistant, a request for a yes or a code, a new pending item. Tapping it opens the panel at the chat message or at the pending item, as the bell does. It is off until you turn it on, per device.
+
+What you need:
+
+- **HTTPS.** Web Push only works on a secure origin: use the `tailscale serve` address (see above), not `http://127.0.0.1:4310` from another device. On the computer that runs the panel, `localhost` counts as secure.
+- **Android (Chrome, Brave, Edge, Firefox):** the permission and the switch are enough. The panel does not need to be installed.
+- **iPhone and iPad (iOS 16.4 or later):** the panel must be installed on the home screen (Share, then Add to Home Screen) and opened from there; Safari tabs cannot receive pushes. The switch says so when it is not.
+- A browser that blocked notifications for the site: allow them in the site settings; the switch says when that is the case.
+
+How it works: the page (`web/src/features/notifications/push-controller.ts`) subscribes with the panel's public key and registers the subscription (`POST /api/push/subscriptions`); the service worker (`web/public/sw.js`) shows the push and opens the panel on a tap. The server (`src/push/`) follows the assistant's chat stream even with no browser open while at least one device is subscribed, and sends the push in the background (10 s limit; a failure only produces a log line with a status and a short digest). It holds the push back while a window reports that it is visible and focused (`POST /api/push/presence`, every 25 s, valid for 60 s), sends each item once (by the id the bell uses) and only while it is under 15 minutes old, with `urgency: high` and a 1 hour TTL for a request for a yes or a code and `normal` and 6 hours for the rest. A device the push service reports as gone (404, 410) is removed. At most 10 devices are kept; past that the one seen least recently goes.
+
+The routes are owner only, like the rest of the API; the endpoint must be an `https` address on port 443 that is not an IP or a local name, and its size and the keys' size are limited. The VAPID pair is made by the server the first time a device asks for the key and kept in `vapid.json` in the state directory (mode 0600, never logged); deleting it only makes every device subscribe again. Subscriptions are in the `push_subscriptions` collection. There is no new setting or environment variable. The library is [`web-push`](https://github.com/web-push-libs/web-push) 4.0.0 (MPL-2.0).
 
 ## Layout
 

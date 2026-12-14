@@ -4,9 +4,12 @@ import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fas
 import { createChatActions } from "../../src/actions/index.js";
 import { createChatRelay, realTimers } from "../../src/chat/index.js";
 import type { ChatDaemonPort, ChatRelay } from "../../src/contracts/chat.js";
+import type { PushPort } from "../../src/contracts/push.js";
 import { SocketChatClient } from "../../src/daemon/index.js";
 import { buildServer } from "../../src/http/index.js";
+import { createPushService } from "../../src/push/service.js";
 import { ManualTimers } from "./chat-manual-timers.js";
+import { FakePushTransport, fakeVapidStore, MemoryPushStore, silentLogger } from "./push-fakes.js";
 import { buildStack, type TestStack } from "./server-actions.js";
 import type { TestDatabase } from "./server-mongo.js";
 
@@ -18,6 +21,10 @@ export interface TestServer extends TestStack {
   /** The relay of the assistant's chat stream and the hand-driven clock it and the SSE heartbeat use. */
   chatRelay: ChatRelay;
   chatTimers: ManualTimers;
+  /** Web Push over a fake transport and an in-memory store; its relay hooks are wired as `runServe` does. */
+  push: PushPort;
+  pushTransport: FakePushTransport;
+  pushStore: MemoryPushStore;
   port: number;
   origin: string;
   /** Cookie header of a logged-in owner. */
@@ -58,6 +65,8 @@ export async function buildTestServer(
     realHeartbeat?: boolean;
     sseCeilingBytes?: number;
     relayOptions?: Partial<Parameters<typeof createChatRelay>[0]>;
+    /** The push service's clock (epoch ms); the fake assistant's events are dated in November 2023. */
+    pushNow?: () => number;
   } = {},
 ): Promise<TestServer> {
   const stack = await buildStack(database);
@@ -66,9 +75,30 @@ export async function buildTestServer(
   const chatDaemon =
     options.chatDaemon ??
     new SocketChatClient({ socketPath: options.chatSocketPath ?? "/tmp/no-chat-assistant/daemon.sock" });
-  const chatRelay = createChatRelay({ daemon: chatDaemon, timers: chatTimers, ...options.relayOptions });
+  const pushTransport = new FakePushTransport();
+  const pushStore = new MemoryPushStore();
+  let relayToWake: ChatRelay | null = null;
+  const push = createPushService({
+    store: pushStore,
+    transport: pushTransport,
+    vapid: fakeVapidStore,
+    readEvent: (id) => stack.repos.events.get(id),
+    logger: silentLogger,
+    wake: () => relayToWake?.wake(),
+    now: options.pushNow ?? (() => 1_700_000_000_000 + 60_000),
+  });
+  stack.bus.subscribe((change) => push.onChange(change));
+  const chatRelay = createChatRelay({
+    daemon: chatDaemon,
+    timers: chatTimers,
+    keepAlive: () => push.hasSubscribers(),
+    observer: (event) => push.onChatEvent(event),
+    ...options.relayOptions,
+  });
+  relayToWake = chatRelay;
   const app = await buildServer({
     actions: stack.actions,
+    push,
     chat: {
       actions: createChatActions({
         repos: stack.repos,
@@ -105,6 +135,9 @@ export async function buildTestServer(
     app,
     chatRelay,
     chatTimers,
+    push,
+    pushTransport,
+    pushStore,
     port,
     origin,
     ownerCookie,
