@@ -124,6 +124,19 @@ describe("the sheet of a pending item", () => {
     expect(sheet.querySelector(".pending-detail-text")?.textContent).toContain("não conferido");
   });
 
+  it("Given a history sent oldest first, When the sheet shows it, Then the newest entry is on top", async () => {
+    const { sheet } = await openSheetOf();
+
+    const items = Array.from(sheet.querySelectorAll(".pending-history > li")).map(
+      (li) => li.textContent ?? "",
+    );
+
+    expect(items).toHaveLength(3);
+    expect(items[0]).toContain("O detalhe foi alterado");
+    expect(items[1]).toContain("Pergunte o prazo");
+    expect(items[2]).toContain("Marceneiro confirmou o prazo.");
+  });
+
   it("Given the sheet is open, When the owner presses Tratar no chat, Then the chat opens with the item attached and the intent message ready", async () => {
     const { page, chat, sheet } = await openSheetOf();
 

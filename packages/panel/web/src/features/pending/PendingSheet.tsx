@@ -166,7 +166,8 @@ function Body({ context }: { context: PendingContext }) {
           <p className="pending-note">{sheet.historyEmpty}</p>
         ) : (
           <ol className="pending-history">
-            {context.history.map((entry) => (
+            {/* The server sends the history oldest first; the sheet shows the newest on top, as its note says. */}
+            {[...context.history].reverse().map((entry) => (
               <HistoryEntry key={`${entry.type}:${entry.id}`} entry={entry} />
             ))}
           </ol>

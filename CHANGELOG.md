@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The history of a pending item in the panel now shows the newest entry on top, as the note under it says; it was listed oldest first.
+
 ### Changed
 
 - WhatsApp gets the same reference idea as the panel chat. A reply of the assistant quotes the owner's message it answers (WhatsApp's reply bubble, on the first part) when the owner wrote again while the turn worked; a reply right under his last message carries no quote, and a quote the daemon cannot find never stops the reply.
