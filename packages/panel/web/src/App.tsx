@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createApiClient } from "./api/client.js";
 import { createChangeFeed } from "./data/change-feed.js";
 import { createChatBus } from "./data/chat-bus.js";
@@ -15,6 +15,7 @@ import { SubjectList } from "./features/subjects/SubjectList.js";
 import { Workspace } from "./features/Workspace.js";
 import { t } from "./i18n/pt-BR.js";
 import { type Route, useRoute } from "./routes.js";
+import { ResizeHandle, restoreWidths } from "./ui/ResizeHandle.js";
 
 export interface AppProps {
   fetchFn?: typeof fetch;
@@ -46,6 +47,7 @@ function shellView(route: Route): "list" | "detail" {
 }
 
 function Shell() {
+  useLayoutEffect(restoreWidths, []);
   const route = useRoute();
   const chat = useChatSheet();
   return (
@@ -63,6 +65,7 @@ function Shell() {
         <>
           <aside className="sidebar">
             <SubjectList route={route} />
+            <ResizeHandle edge="sidebar" />
           </aside>
           <main className="workspace">
             <Workspace route={route} />

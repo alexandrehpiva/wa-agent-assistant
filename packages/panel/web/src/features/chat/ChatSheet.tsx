@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { ActionMenu } from "../../ui/ActionMenu.js";
 import { Dialog, FOCUSABLE } from "../../ui/Dialog.js";
+import { ResizeHandle } from "../../ui/ResizeHandle.js";
 import { ApprovalCard, GateCard } from "./ChatCards.js";
 import { ChatInput } from "./ChatInput.js";
 import { useChatInternals } from "./chat-internals.js";
@@ -138,6 +139,7 @@ export function ChatSheet() {
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
+      {phone ? null : <ResizeHandle edge="chat" />}
       <header className="chat-header" {...dragProps}>
         {phone ? <span className="chat-grab" aria-hidden="true" /> : null}
         <h2 className="chat-title">{t.chat.title}</h2>

@@ -102,7 +102,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: 420px;
+  width: var(--chat-w, 420px);
   border-left: 1px solid var(--line);
   box-shadow: var(--shadow);
   animation: chat-side-in 0.18s ease-out;
@@ -110,7 +110,7 @@
 
 /* On a wide screen the panel makes room for the open chat, so the list and the screen stay in view. */
 .shell[data-chat="docked"] {
-  padding-right: 420px;
+  padding-right: var(--chat-w, 420px);
 }
 
 @keyframes chat-sheet-in {

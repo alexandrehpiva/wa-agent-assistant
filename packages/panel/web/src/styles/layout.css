@@ -1,7 +1,7 @@
 .shell {
   height: 100%;
   display: grid;
-  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w, 340px) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     "top top"
@@ -35,6 +35,7 @@
 }
 
 .sidebar {
+  position: relative;
   grid-area: side;
   min-height: 0;
   overflow-y: auto;
@@ -142,6 +143,50 @@
   }
 
   .topbar-status .status-hint {
+    display: none;
+  }
+}
+
+/* The draggable edge of a side column: a thin strip over the border, easy to grab with a finger or a mouse. */
+.resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  outline: none;
+}
+
+.resize-handle[data-edge="sidebar"] {
+  right: -5px;
+}
+
+.resize-handle[data-edge="chat"] {
+  left: -5px;
+}
+
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after,
+.resize-handle[data-active="true"]::after {
+  background: var(--accent, #4f7cff);
+}
+
+@media (max-width: 860px) {
+  .resize-handle {
     display: none;
   }
 }

@@ -285,6 +285,10 @@ export const t = {
   },
 
   // Chat com o assistente (botão, folha e conversa).
+  layout: {
+    resizeSidebar: "Ajustar a largura da lista de assuntos",
+    resizeChat: "Ajustar a largura do chat",
+  },
   chat: {
     buttonLabel: "Abrir o chat com o assistente",
     buttonWaiting: (n: number) => (n === 1 ? "1 pedido aguarda você" : `${n} pedidos aguardam você`),
