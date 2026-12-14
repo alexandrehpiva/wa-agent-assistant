@@ -18,7 +18,7 @@ import { FakeHumanPresence } from "../helpers/fake-human-presence.js";
 
 type OwnerAnswer = Awaited<ReturnType<GateAuthenticator["askOwner"]>>;
 
-function gateSetup(macDialog: boolean, answers: OwnerAnswer[] = []) {
+function gateSetup(macDialog: boolean, answers: OwnerAnswer[] = [], maxDialogs?: number) {
   const presence = new FakeHumanPresence().answer("approved");
   const codes: string[] = [];
   const asks: GateOwnerAsk[] = [];
@@ -40,6 +40,7 @@ function gateSetup(macDialog: boolean, answers: OwnerAnswer[] = []) {
     clock,
     getMode: () => "dialog",
     audit: () => undefined,
+    ...(maxDialogs === undefined ? {} : { maxDialogs }),
   });
   return { gate, presence, codes, asks, clock };
 }
@@ -149,16 +150,21 @@ describe("turning the panel chat on without a terminal (code asked on WhatsApp)"
     expect(asks).toHaveLength(0);
   });
 
-  it("Given three code requests in the hour, When a fourth comes, Then it is refused without asking until the hour passes", async () => {
-    const { gate, asks, clock } = gateSetup(true, ["timeout", "timeout", "timeout", "approved"]);
+  it("Given 300 code requests in the hour, When the 301st comes, Then it is refused without asking until the hour passes", async () => {
+    const limit = 300;
+    const { gate, asks, clock } = gateSetup(
+      true,
+      [...Array<OwnerAnswer>(limit).fill("timeout"), "approved"],
+      limit + 1,
+    );
 
-    for (let i = 0; i < 3; i += 1) await reasonOf(noTerminal(() => turnOn(gate)));
+    for (let i = 0; i < limit; i += 1) await reasonOf(noTerminal(() => turnOn(gate)));
     const limited = await reasonOf(noTerminal(() => turnOn(gate)));
     clock.advance(3_600_000);
     await noTerminal(() => turnOn(gate));
 
     expect(limited).toBe("gate_whatsapp_rate_limited");
-    expect(asks).toHaveLength(4);
+    expect(asks).toHaveLength(limit + 1);
   });
 
   it("Given a command without a terminal, When the chat is turned off, Then no code is asked", async () => {

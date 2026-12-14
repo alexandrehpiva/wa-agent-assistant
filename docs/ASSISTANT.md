@@ -180,7 +180,7 @@ wa totp unlock     # clear a lockout after too many wrong codes (run it yourself
 wa totp reset      # forget the enrolled authenticator
 ```
 
-The code is typed in the terminal (hidden input) when you run the `wa` command, or sent in your own chat when the daemon asks (the message says who asked, so you do not type it by reflex). A command run without a terminal (a coding agent, another program) can ask over WhatsApp for some actions, at most a few times per hour. At most 3 requests per 10 minutes are made; after that gated actions are denied for 10 minutes. A denied request is not asked again for 24 hours. `policy.humanGate` is `dialog` on macOS and `off` elsewhere; `policy.humanGateMacDialog: true` brings back a native macOS popup as the channel instead of the code. Another local program can ask you for a code over WhatsApp too, without the model seeing it: see [OWNER-CHANNEL.md](OWNER-CHANNEL.md).
+The code is typed in the terminal (hidden input) when you run the `wa` command, or sent in your own chat when the daemon asks (the message says who asked, so you do not type it by reflex). A command run without a terminal (a coding agent, another program) can ask over WhatsApp for some actions, at most 300 times per hour. At most 3 requests per 10 minutes are made; after that gated actions are denied for 10 minutes. A denied request is not asked again for 24 hours. `policy.humanGate` is `dialog` on macOS and `off` elsewhere; `policy.humanGateMacDialog: true` brings back a native macOS popup as the channel instead of the code. Another local program can ask you for a code over WhatsApp too, without the model seeing it: see [OWNER-CHANNEL.md](OWNER-CHANNEL.md).
 
 ## 7. Memory
 

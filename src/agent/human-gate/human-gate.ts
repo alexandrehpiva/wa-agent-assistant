@@ -136,7 +136,7 @@ export const NO_TERMINAL_WHATSAPP_ACTIONS: readonly GateAction[] = [
   "editor.quit.vscode",
   "group.browser.session",
 ];
-const DEFAULT_NO_TERMINAL_ASKS_PER_HOUR = 3;
+const DEFAULT_NO_TERMINAL_ASKS_PER_HOUR = 300;
 const HOUR_MS = 3_600_000;
 
 /** Authenticator app channel (the implementation lives in the daemon composition: Keychain, TotpGate and the owner's own chat). */
