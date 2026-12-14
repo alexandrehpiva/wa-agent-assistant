@@ -106,7 +106,7 @@ describe("owner messages typed in the panel chat, relayed by id", () => {
     expect(checkOwnerMessage("w1", src).ok).toBe(false);
   });
 
-  it("Given a message with an attachment or a pending item, When checked, Then it is not typed owner text", () => {
+  it("Given an attachment it is not typed owner text, but a pending item the owner pointed at still is", () => {
     const withFile = chat("f1", {
       attachments: [
         { id: "file1", name: "a.pdf", kind: "document", mime: "application/pdf", size: 10 },
@@ -117,7 +117,7 @@ describe("owner messages typed in the panel chat, relayed by id", () => {
     });
     const src = sources([withFile, withRef], [webRow("f1"), webRow("r1")]);
     expect(checkOwnerMessage("f1", src).ok).toBe(false);
-    expect(checkOwnerMessage("r1", src).ok).toBe(false);
+    expect(checkOwnerMessage("r1", src).ok).toBe(true);
   });
 
   it("Given a message older than the validity, When checked, Then it is refused as too old", () => {

@@ -95,6 +95,7 @@ import {
   type WebTurnFile,
   type WebTurnInput,
   WhatsAppAdapter,
+  webBatchHasDossiers,
 } from "./channels/index.js";
 import { type CommandActions, CommandRouter, type RetryOutcome } from "./commands.js";
 import {
@@ -1670,6 +1671,8 @@ export class AgentPipeline {
         media.chain?.tainted === true ||
         // A message of the chat that an earlier turn wrote after reading third-party text is data, like the chain above.
         webQuoted?.tainted === true ||
+        // The dossiers of the pending items the owner pointed at hold third-party text.
+        webBatchHasDossiers(batch) ||
         (session.resume && this.isSessionTainted(session.sessionId))
       ) {
         this.taintedRuns.add(runId);

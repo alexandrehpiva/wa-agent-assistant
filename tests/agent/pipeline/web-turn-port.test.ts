@@ -606,7 +606,7 @@ describe("the trigger of a panel chat turn", () => {
     expect(triggerOf(s)).toBe("web");
   });
 
-  it("Given the owner pointed at a pending item (its dossier holds third-party text), When the turn runs, Then the run stays plain web", async () => {
+  it("Given the owner pointed at a pending item (its dossier holds third-party text), When the turn runs, Then the typed words are the owner's and the run is tainted", async () => {
     const s = setup();
     s.h.runner.enqueue({ text: "ok" });
     webTurnOf(s).submit(
@@ -615,7 +615,8 @@ describe("the trigger of a panel chat turn", () => {
       }),
     );
     await settle(s);
-    expect(triggerOf(s)).toBe("web");
+    expect(triggerOf(s)).toBe("web_owner");
+    expect(s.h.store.runs.list(1)[0]?.tainted).toBe(true);
   });
 });
 

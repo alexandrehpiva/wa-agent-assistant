@@ -4,7 +4,11 @@
  */
 import type { PendingDossier } from "@wa-agent/contracts";
 import { describe, expect, it } from "vitest";
-import { InMemoryChannelRegistry, isTypedOwnerWebBatch } from "../../../src/agent/channels/index.js";
+import {
+  InMemoryChannelRegistry,
+  isTypedOwnerWebBatch,
+  webBatchHasDossiers,
+} from "../../../src/agent/channels/index.js";
 import { createHarness, flush } from "./helpers.js";
 import { EventChannel, webInput, webRequest } from "./web-helpers.js";
 
@@ -371,10 +375,16 @@ describe("isTypedOwnerWebBatch", () => {
 
   it.each([
     ["a file", { files: [{ id: "f" }] }],
-    ["a pending item", { pendingRefs: [{ eventId: "e" }] }],
     ["a tainted assistant quote", { quoted: { role: "assistant", tainted: true } }],
   ])("Given %s in one request, When checked, Then the batch is not the owner's", (_name, over) => {
     expect(isTypedOwnerWebBatch([typed(), typed(over)] as never)).toBe(false);
+  });
+
+  it("Given a pending item the owner pointed at, When checked, Then the typed words are still the owner's and the batch has dossiers", () => {
+    const batch = [typed({ pendingRefs: [{ eventId: "e" }] })] as never;
+    expect(isTypedOwnerWebBatch(batch)).toBe(true);
+    expect(webBatchHasDossiers(batch)).toBe(true);
+    expect(webBatchHasDossiers([typed()] as never)).toBe(false);
   });
 
   it("Given a recording or a WhatsApp request or nothing, When checked, Then it is not the owner's web text", () => {

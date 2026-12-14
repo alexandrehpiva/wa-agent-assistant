@@ -4,7 +4,7 @@
  * The chat of the panel keeps its messages in `channel_messages`, not in the WhatsApp store. A message counts as the
  * owner's speech only by structural facts of the daemon's own databases (nothing comes from the model): the chat
  * stored it with the `owner` role (the panel only stores that role for the signed-in owner's request), it has no
- * attachment and no pending item (a recording or a file is not typed text), and the pipeline admitted it as a request
+ * attachment (a recording or a file is not typed text; a pending item the owner pointed at does not change who wrote it), and the pipeline admitted it as a request
  * (`agent_inbox` row of the `web` conversation, never a skipped command or lone code).
  */
 import type { ChatMessage } from "@wa-agent/contracts";
@@ -32,7 +32,7 @@ export function isOwnerWebRow(row: InboxRow): boolean {
 
 /**
  * The stored panel message as an own-chat `Message` (the shape the relay already verifies), or `null` when it is not
- * typed owner text: another role, an attachment or a pending item, an empty text.
+ * typed owner text: another role, an attachment, an empty text.
  */
 export function webOwnerMessageAsOwn(
   chat: ChatMessage | null,
@@ -40,7 +40,7 @@ export function webOwnerMessageAsOwn(
   selfJid: string,
 ): Message | null {
   if (chat?.role !== "owner") return null;
-  if (chat.attachments.length > 0 || chat.pendingRefs.length > 0) return null;
+  if (chat.attachments.length > 0) return null;
   if (chat.text.trim() === "") return null;
   if (!row || row.messageId !== chat.id || !isOwnerWebRow(row)) return null;
   return {

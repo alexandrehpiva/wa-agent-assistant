@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A panel chat message that points at pending items now counts as the owner's typed words too (the session box accepts it, and the run takes the `web_owner` trigger). The run is tainted, because the dossiers of those items hold third-party text. Files, recordings and quotes of tainted answers still do not count.
 - The panel's message box (subject page) is one line to start with: the microphone sits in the same row as the box and Send is an icon button, like the WhatsApp field. The box grows with the text up to eight lines and only then scrolls.
 
 ### Added

@@ -10,6 +10,7 @@ export {
   type WebContextBlocks,
   type WebTurnFile,
   type WebTurnInput,
+  webBatchHasDossiers,
 } from "./web-context.js";
 export {
   type GateCardEvent,
