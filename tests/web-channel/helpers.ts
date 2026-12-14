@@ -129,6 +129,11 @@ export class FakeTurns implements ChatTurnPort {
     this.calls.push("setPresence");
     this.presence.push({ openTabs, at });
   }
+  /** The runs a quote tool marked as tainted. */
+  taintedRuns: string[] = [];
+  markRunTainted(runId: string): void {
+    this.taintedRuns.push(runId);
+  }
   /** The runs the test says belong to a turn of the chat, by run id. */
   webRuns = new Map<string, string>();
   webTurnOfRun(runId: string): { turnId: string } | null {

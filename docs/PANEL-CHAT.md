@@ -62,3 +62,12 @@ The end-to-end harness in `tests/e2e/chat/` boots the real assistant and the rea
 ## Quotes that quote
 
 A quoted message that quoted others brings them to the prompt as a cascade: link 2 is what the owner's messages quote, link 3 what those quote, nothing deeper, at most 20 extra messages, each once. Cascade items carry `cascade_depth` and `cited_by` in the `<quoted_messages>` block and are background, not the owner's choice.
+
+## Quotes in the prompt: whole or by reference, never cut
+
+What the owner chose enters whole while it fits (8,000 characters each, 24,000 together, the shortest first). A longer text and every cascade item enter as a `<quoted_message_ref>`: id, author, trust mark and size, no text and no excerpt. The assistant reads what it needs with two read-only tools, only in a turn of the chat:
+
+- `wa_chat_get_message` (`messageId`, optional `offset` and `limit`): the whole text in pages; `nextOffset` says where the next page starts and is `null` at the end.
+- `wa_chat_quote_chain` (`messageId`, optional `depth`, `limit`): the quotes of a message as references (id, author, time, size, trust, who cites it), never a text.
+
+Both return the trust mark of the message; reading one that is not clean taints the run. A reply of the assistant quotes the owner's message it answers when the conversation moved on during the turn.

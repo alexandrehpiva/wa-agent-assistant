@@ -66,6 +66,9 @@ interface RunningTurn {
   delivered: boolean;
 }
 
+/** Turns whose owner message is remembered for the default quote of a reply (a bounded memory, oldest out first). */
+const TURN_MESSAGE_MEMORY = 500;
+
 export class WebChannelAdapter implements ChannelAdapter {
   readonly id = "web" as const;
   readonly capabilities = WEB_CAPABILITIES;
@@ -82,6 +85,8 @@ export class WebChannelAdapter implements ChannelAdapter {
   private readonly seenTurns = new Set<string>();
   /** The message that holds the card of an approval or a gate, by `approval:<id>` or `gate:<id>`. */
   private readonly cardMessages = new Map<string, string>();
+  /** The owner's message each turn answers, and whether its replies quote it (decided at the first text of the turn). */
+  private readonly turnMessages = new Map<string, { messageId: string; quote: boolean | null }>();
   private rotatedEvents = 0;
 
   constructor(deps: WebChannelAdapterDeps) {
@@ -103,7 +108,7 @@ export class WebChannelAdapter implements ChannelAdapter {
         // The line that echoes a voice note is WhatsApp's way to show what was heard; the chat shows the transcript
         // under the audio (a later phase), so nothing is stored for it here.
         if (item.purpose === "transcript_echo") return this.receipt(null, 0);
-        const replyTo = item.replyTo ? this.replyTo(item.replyTo) : null;
+        const replyTo = item.replyTo ? this.replyTo(item.replyTo) : this.defaultReplyTo(item.turnId);
         const message = this.storeAssistantMessage({
           text: item.text,
           replyTo,
@@ -538,6 +543,41 @@ export class WebChannelAdapter implements ChannelAdapter {
       message,
     });
     return message;
+  }
+
+  /**
+   * The owner's message a turn answers, so `defaultReplyTo` can point at it. `service.send` registers it when the turn
+   * is accepted; the first registration of a turn wins (a turn that batches several requests answers the first).
+   */
+  noteTurnMessage(turnId: string, messageId: string): void {
+    if (this.turnMessages.has(turnId)) return;
+    this.turnMessages.set(turnId, { messageId, quote: null });
+    if (this.turnMessages.size > TURN_MESSAGE_MEMORY) {
+      const oldest = this.turnMessages.keys().next().value;
+      if (oldest !== undefined) this.turnMessages.delete(oldest);
+    }
+  }
+
+  /**
+   * A reply quotes the owner's message it answers when the conversation moved on while the assistant worked (another
+   * message came after it, from the owner or from the assistant), so the owner can tell which of his messages is being
+   * answered. When the owner's message is still the last one the reply sits right under it and needs no quote. The
+   * choice is made once per turn, at its first text, and kept for the rest of the turn.
+   */
+  private defaultReplyTo(turnId: string | null): ChatMessage["replyTo"] {
+    const turn = turnId === null ? undefined : this.turnMessages.get(turnId);
+    if (turn === undefined) return null;
+    if (turn.quote === null) {
+      // What this turn itself wrote (a card, an earlier part) does not count as the conversation moving on.
+      const before = this.messages
+        .page(WEB_CONVERSATION_ID, { limit: 20 })
+        .messages.filter((message) => message.turnId !== turnId)
+        .at(-1);
+      turn.quote = before !== undefined && before.id !== turn.messageId;
+    }
+    return turn.quote
+      ? this.replyTo({ conversationId: WEB_CONVERSATION_ID, messageId: turn.messageId })
+      : null;
   }
 
   private replyTo(ref: MessageRef): ChatMessage["replyTo"] {

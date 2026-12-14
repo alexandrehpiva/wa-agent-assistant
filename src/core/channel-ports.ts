@@ -285,4 +285,6 @@ export interface ChatTurnPort {
   setPresence(openTabs: number, at: number): void;
   /** The web turn a run answers while it runs (the file tool delivers into that turn), or `null` for any other run. */
   webTurnOfRun(runId: string): { turnId: string } | null;
+  /** Marks the run as one that read text it cannot vouch for (the quote tools do it for a message that is not clean). */
+  markRunTainted?(runId: string): void;
 }

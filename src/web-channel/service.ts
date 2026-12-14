@@ -76,6 +76,48 @@ export interface WebChannelServiceDeps {
   outboxDir: string;
 }
 
+/** How far to trust a message of the chat: the owner's own words, a clean assistant message, or data of unknown origin. */
+export type WebMessageTrust = "owner" | "clean" | "tainted";
+
+function trustOf(quoted: Pick<QuotedText, "role" | "tainted">): WebMessageTrust {
+  if (quoted.role === "owner") return "owner";
+  return quoted.tainted ? "tainted" : "clean";
+}
+
+/** What `wa_chat_get_message` returns. */
+export interface WebMessageRead {
+  messageId: string;
+  author: ChatMessage["role"];
+  at: number;
+  trust: WebMessageTrust;
+  trustNote: string;
+  totalChars: number;
+  offset: number;
+  returnedChars: number;
+  nextOffset: number | null;
+  text: string;
+  files: { id: string; name: string }[];
+  quotes: string[];
+}
+
+/** One reference of `wa_chat_quote_chain`: no text, only what is needed to decide whether to read it. */
+export interface WebQuoteChainItem {
+  messageId: string;
+  author: ChatMessage["role"];
+  at: number;
+  trust: WebMessageTrust;
+  chars: number;
+  files: number;
+  depth: number;
+  citedBy: string[];
+}
+
+export interface WebQuoteChain {
+  rootId: string;
+  items: WebQuoteChainItem[];
+  more: boolean;
+}
+
 /**
  * The ids a send quotes, in the order the owner chose: `replyToIds`, then the older single `replyToId` when it is not
  * already in the list (an id that appears twice counts once). More than `CHAT_LIMITS.quotesMax` is refused.
@@ -201,8 +243,9 @@ export class WebChannelService {
       });
       if (!result.accepted) {
         this.adapter.publishNotice(result.reason, refusalText(result.reason));
-      } else if (result.queuePosition >= 1) {
-        this.adapter.noteQueued(result.turnId, result.queuePosition);
+      } else {
+        this.adapter.noteTurnMessage(result.turnId, message.id);
+        if (result.queuePosition >= 1) this.adapter.noteQueued(result.turnId, result.queuePosition);
       }
     } catch (error) {
       // The message is stored and shown; the owner is told it did not start and can send it again as a new message.
@@ -611,6 +654,121 @@ export class WebChannelService {
     const caption = input.caption?.trim() ? input.caption.trim() : null;
     this.adapter.deliverFile(ref, caption, turn.turnId);
     return { fileId: ref.id };
+  }
+
+  /**
+   * `wa_chat_get_message`: the whole text of one message of the panel chat, read in pages (`offset` and `limit` count
+   * characters; `nextOffset` says where the next page starts, `null` when this one reaches the end). Nothing is ever
+   * cut without saying so. The answer carries the trust mark of the message: an assistant message written by a turn
+   * that read third-party text is data, and reading it taints the run like any other third-party read.
+   */
+  async readMessage(
+    runId: string | null,
+    input: { messageId: string; offset?: number | undefined; limit?: number | undefined },
+  ): Promise<WebMessageRead> {
+    this.assertEnabled();
+    const turn = this.assertChatTurn(runId);
+    const message = this.stores.channelMessages.get(WEB_CONVERSATION_ID, input.messageId);
+    const quoted =
+      message === null
+        ? null
+        : await this.adapter.quoteOf({ conversationId: WEB_CONVERSATION_ID, messageId: message.id });
+    if (message === null || quoted === null) {
+      throw new WaError("NOT_FOUND", t("webChannel.tools.notFound"), { reason: "message_not_found" });
+    }
+    const chars = [...quoted.text];
+    const offset = Math.min(input.offset ?? 0, chars.length);
+    const limit = input.limit ?? CHAT_LIMITS.readMessagePageDefault;
+    const page = chars.slice(offset, offset + limit);
+    const next = offset + page.length;
+    const trust = trustOf(quoted);
+    if (trust === "tainted") this.turns.markRunTainted?.(turn.runId);
+    return {
+      messageId: message.id,
+      author: message.role,
+      at: message.at,
+      trust,
+      trustNote: t(`webChannel.tools.trust.${trust}`),
+      totalChars: chars.length,
+      offset,
+      returnedChars: page.length,
+      nextOffset: next < chars.length ? next : null,
+      text: page.join(""),
+      files: quoted.files,
+      quotes: message.replyTos.map((reply) => reply.id),
+    };
+  }
+
+  /**
+   * `wa_chat_quote_chain`: the messages a message quotes, then the ones those quote, breadth first, up to `depth` links
+   * (at most `CHAT_LIMITS.quoteDepthMax`) and `limit` messages. It lists references only (id, author, time, size, trust,
+   * who cites it): never a text, so a long chain costs the assistant almost nothing until it reads a message.
+   */
+  async quoteChain(
+    runId: string | null,
+    input: { messageId: string; depth?: number | undefined; limit?: number | undefined },
+  ): Promise<WebQuoteChain> {
+    this.assertEnabled();
+    this.assertChatTurn(runId);
+    const root = this.stores.channelMessages.get(WEB_CONVERSATION_ID, input.messageId);
+    if (root === null) {
+      throw new WaError("NOT_FOUND", t("webChannel.tools.notFound"), { reason: "message_not_found" });
+    }
+    const depthMax = Math.min(input.depth ?? CHAT_LIMITS.quoteDepthMax, CHAT_LIMITS.quoteDepthMax);
+    const limit = Math.min(input.limit ?? CHAT_LIMITS.quoteCascadeMax, CHAT_LIMITS.quoteCascadeMax);
+    const seen = new Map<string, WebQuoteChainItem>();
+    let level: ChatMessage[] = [root];
+    let truncated = false;
+    for (let depth = 1; depth <= depthMax && level.length > 0; depth += 1) {
+      const next: ChatMessage[] = [];
+      for (const parent of level) {
+        for (const cited of parent.replyTos) {
+          const known = seen.get(cited.id);
+          if (known !== undefined) {
+            if (!known.citedBy.includes(parent.id)) known.citedBy.push(parent.id);
+            continue;
+          }
+          if (seen.size >= limit) {
+            truncated = true;
+            continue;
+          }
+          const found = this.stores.channelMessages.get(WEB_CONVERSATION_ID, cited.id);
+          const quoted =
+            found === null
+              ? null
+              : await this.adapter.quoteOf({ conversationId: WEB_CONVERSATION_ID, messageId: found.id });
+          if (found === null || quoted === null) continue;
+          seen.set(found.id, {
+            messageId: found.id,
+            author: found.role,
+            at: found.at,
+            trust: trustOf(quoted),
+            chars: [...quoted.text].length,
+            files: quoted.files.length,
+            depth,
+            citedBy: [parent.id],
+          });
+          next.push(found);
+        }
+      }
+      level = next;
+    }
+    const lastDepth = Math.max(0, ...[...seen.values()].map((item) => item.depth));
+    return {
+      rootId: root.id,
+      items: [...seen.values()],
+      // More links exist below the last depth shown, or the list hit the limit: ask again with other arguments.
+      more: truncated || (lastDepth === depthMax && level.some((message) => message.replyTos.length > 0)),
+    };
+  }
+
+  /** The web turn that a run answers, or a refusal: the quote tools only work inside a turn of the chat. */
+  private assertChatTurn(runId: string | null): { turnId: string; runId: string } {
+    const turn = runId === null ? null : this.turns.webTurnOfRun(runId);
+    if (turn === null || runId === null) {
+      throw new WaError("POLICY_DENIED", t("webChannel.tools.notWeb"), { reason: "not_web_turn" });
+    }
+    return { turnId: turn.turnId, runId };
   }
 
   /**

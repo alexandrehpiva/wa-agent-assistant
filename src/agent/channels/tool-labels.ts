@@ -97,6 +97,8 @@ const WA_PREFIX_FAMILY: readonly (readonly [prefix: string, family: ToolFamily])
   ["wa_editor_quit_", ToolFamily.ProtectedAction],
   ["wa_speak", ToolFamily.Audio],
   ["wa_chat_send_file", ToolFamily.SendFile],
+  ["wa_chat_get_message", ToolFamily.ReadChats],
+  ["wa_chat_quote_chain", ToolFamily.ReadChats],
   ["wa_transcribe_audio", ToolFamily.Audio],
   ["wa_list_", ToolFamily.ReadChats],
   ["wa_get_", ToolFamily.ReadChats],

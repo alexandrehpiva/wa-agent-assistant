@@ -783,3 +783,128 @@ describe("the event stream (AC-C-11)", () => {
     await s.done;
   });
 });
+
+describe("quote tools: wa_chat_get_message and wa_chat_quote_chain", () => {
+  async function chain(a: Assembled) {
+    const base = ownerMessage(a, { text: "the original" });
+    const middle = await a.service.send(send({ clientId: "m", text: "middle", replyToId: base.id }));
+    const top = await a.service.send(send({ clientId: "top", text: "top", replyToId: middle.message.id }));
+    a.turns.webRuns.set("run1", "turn-1");
+    return { base, middle: middle.message, top: top.message };
+  }
+
+  it("Given a message, when read, then the whole text comes with author, time, trust mark and no cut", async () => {
+    const a = assemble();
+    const { base } = await chain(a);
+    const read = await a.service.readMessage("run1", { messageId: base.id });
+    expect(read).toMatchObject({
+      messageId: base.id,
+      author: "owner",
+      trust: "owner",
+      text: "the original",
+      totalChars: 12,
+      offset: 0,
+      returnedChars: 12,
+      nextOffset: null,
+    });
+    expect(a.turns.taintedRuns).toEqual([]);
+  });
+
+  it("Given a text longer than the page, when read page by page, then the pages join back into the whole text and the last has no nextOffset", async () => {
+    const a = assemble();
+    const long = ownerMessage(a, { text: "abcdefghij".repeat(10) });
+    a.turns.webRuns.set("run1", "turn-1");
+    const parts: string[] = [];
+    let offset: number | null = 0;
+    while (offset !== null) {
+      const page = await a.service.readMessage("run1", { messageId: long.id, offset, limit: 30 });
+      parts.push(page.text);
+      offset = page.nextOffset;
+    }
+    expect(parts.map((part) => part.length)).toEqual([30, 30, 30, 10]);
+    expect(parts.join("")).toBe("abcdefghij".repeat(10));
+  });
+
+  it("Given a message of the assistant from a turn that read third-party text, when read, then it is marked untrusted and the run becomes tainted", async () => {
+    const a = assemble();
+    const note = a.store.channelMessages.insert("web", {
+      role: "assistant",
+      text: "from a page",
+      replyTo: null,
+      subjectId: null,
+      clientId: null,
+      turnId: null,
+      cards: [],
+      attachments: [],
+      pendingRefs: [],
+      at: 2,
+    }).message;
+    a.turns.webRuns.set("run1", "turn-1");
+    const read = await a.service.readMessage("run1", { messageId: note.id });
+    expect(read.trust).toBe("tainted");
+    expect(read.trustNote).toMatch(/untrusted data/);
+    expect(a.turns.taintedRuns).toEqual(["run1"]);
+  });
+
+  it("Given a message that does not exist or a run that is not the chat's, when read, then it is refused", async () => {
+    const a = assemble();
+    const { base } = await chain(a);
+    expect((await refusal(a.service.readMessage("run1", { messageId: "ghost" }))).details).toMatchObject({
+      reason: "message_not_found",
+    });
+    expect(
+      (await refusal(a.service.readMessage("whatsapp-run", { messageId: base.id }))).details,
+    ).toMatchObject({
+      reason: "not_web_turn",
+    });
+    expect((await refusal(a.service.quoteChain(null, { messageId: base.id }))).details).toMatchObject({
+      reason: "not_web_turn",
+    });
+  });
+
+  it("Given a chain of quotes, when listed, then each item is a reference with size and who cites it, and no item has a text", async () => {
+    const a = assemble();
+    const { base, middle, top } = await chain(a);
+    const result = await a.service.quoteChain("run1", { messageId: top.id });
+    expect(result.items).toEqual([
+      expect.objectContaining({ messageId: middle.id, depth: 1, citedBy: [top.id], chars: 6 }),
+      expect.objectContaining({ messageId: base.id, depth: 2, citedBy: [middle.id], chars: 12 }),
+    ]);
+    expect(JSON.stringify(result)).not.toContain("the original");
+    expect(result.more).toBe(false);
+  });
+
+  it("Given depth 1, when listed, then only the direct quotes come and more says there is another link", async () => {
+    const a = assemble();
+    const { middle, top } = await chain(a);
+    const result = await a.service.quoteChain("run1", { messageId: top.id, depth: 1 });
+    expect(result.items.map((item) => item.messageId)).toEqual([middle.id]);
+    expect(result.more).toBe(true);
+  });
+});
+
+describe("the reply quotes the owner's message when the conversation moved on", () => {
+  const deliver = (a: Assembled, turnId: string, text: string) =>
+    a.adapter.deliver({ kind: "text", text, replyTo: null, turnId, purpose: "reply" });
+
+  it("Given the owner's message is still the last one, when the assistant answers, then the reply does not quote it", async () => {
+    const a = assemble();
+    const sent = await a.service.send(send({ clientId: "one", text: "first" }));
+    await deliver(a, "t1", "answer");
+    const reply = a.service.history({}).messages.at(-1);
+    expect(reply?.role).toBe("assistant");
+    expect(reply?.replyTo).toBeNull();
+    expect(sent.message.id).toBeDefined();
+  });
+
+  it("Given another message came after it, when the assistant answers, then the reply quotes the owner's message and every part of the turn does too", async () => {
+    const a = assemble();
+    const first = await a.service.send(send({ clientId: "one", text: "first" }));
+    a.turns.submitResult = { accepted: true, turnId: "t2", queuePosition: 1 };
+    await a.service.send(send({ clientId: "two", text: "second" }));
+    await deliver(a, "t1", "answer one");
+    await deliver(a, "t1", "more of answer one");
+    const replies = a.service.history({}).messages.filter((message) => message.role === "assistant");
+    expect(replies.map((reply) => reply.replyTo?.id)).toEqual([first.message.id, first.message.id]);
+  });
+});

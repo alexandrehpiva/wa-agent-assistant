@@ -8,7 +8,7 @@ describe("instruction pack (spec 1.8)", () => {
   it("Given the pack, when read in each language, then it covers Markdown, length, subject, pending items, approvals and the panel duty", () => {
     for (const locale of ["en-US", "pt-BR"] as const) {
       const { text } = withLocale(locale, () => webChannelInstructions({ outboxDir: OUTBOX }));
-      expect(text.split("\n")).toHaveLength(8);
+      expect(text.split("\n")).toHaveLength(9);
       expect(text, locale).toMatch(/Markdown/);
       expect(text, locale).toContain("wa_panel_*");
     }
@@ -21,6 +21,16 @@ describe("instruction pack (spec 1.8)", () => {
     expect(a.hash).toBe(b.hash);
     expect(a.hash).not.toBe(c.hash);
     expect(a.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("Given the pack, when read, then it teaches the quote tools and that a reference holds no text", () => {
+    for (const locale of ["en-US", "pt-BR"] as const) {
+      const { text } = withLocale(locale, () => webChannelInstructions({ outboxDir: OUTBOX }));
+      expect(text, locale).toContain("wa_chat_get_message");
+      expect(text, locale).toContain("wa_chat_quote_chain");
+      expect(text, locale).toContain("quoted_message_ref");
+      expect(text, locale).toContain("nextOffset");
+    }
   });
 
   it("Given the pack, when read, then it names the file tool and the outbox folder the assistant delivers from", () => {

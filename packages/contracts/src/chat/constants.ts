@@ -37,6 +37,9 @@ export const CHAT_LIMITS = {
   /** How many links a cascade of quotes is followed (the owner's choice is link 1) and how many messages it may add. */
   quoteDepthMax: 3,
   quoteCascadeMax: 20,
+  /** Characters of one page of `wa_chat_get_message`: default and ceiling (the page says where the next one starts). */
+  readMessagePageDefault: 20_000,
+  readMessagePageMax: 40_000,
   /** Characters of the excerpt stored with a quote. */
   replyExcerptMax: 300,
   /** Messages per history page: default and ceiling. */

@@ -62,6 +62,8 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
    */
   wa_read_message: T0,
   wa_chat_send_file: T0,
+  wa_chat_get_message: T0,
+  wa_chat_quote_chain: T0,
   // `wa_wait_for_messages` blocks the run: it stays out of T0.
   wa_wait_for_messages: T2,
 

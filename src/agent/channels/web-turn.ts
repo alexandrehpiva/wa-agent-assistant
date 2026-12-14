@@ -66,6 +66,7 @@ export interface WebTurnPipeline {
   queueDepth(): number;
   webQueue(): { running: string | null; waiting: { turnId: string; position: number }[] };
   webTurnOfRun(runId: string): { conversationId: ConversationId; turnId: string } | null;
+  markRunTainted?(runId: string): void;
   usageWaitUntil(): number | null;
   isPaused(): boolean;
   cancelConversation(conversationId: ConversationId): { cancelledRun: boolean; dropped: number };
@@ -272,6 +273,10 @@ export class WebTurn implements ChatTurnPort {
   webTurnOfRun(runId: string): { turnId: string } | null {
     const turn = this.deps.pipeline.webTurnOfRun(runId);
     return turn !== null && turn.conversationId === WEB ? { turnId: turn.turnId } : null;
+  }
+
+  markRunTainted(runId: string): void {
+    this.deps.pipeline.markRunTainted?.(runId);
   }
 
   private remember(messageId: string, result: ChatSubmitResult): ChatSubmitResult {

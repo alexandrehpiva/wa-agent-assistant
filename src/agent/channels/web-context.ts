@@ -7,7 +7,6 @@
 import type { ChatSendPendingRef, FileRef, PendingDossier, QuotedText } from "@wa-agent/contracts";
 import { clipWithMarker } from "../../core/text.js";
 import { t, tn } from "../../i18n/index.js";
-import { QUOTED_CHARS } from "../conversation/service.js";
 import { neutralize } from "../prompt.js";
 
 /** How long a file name or a pending title may be in the prompt. */
@@ -28,9 +27,10 @@ function oneLine(text: string, max: number): string {
 }
 
 /**
- * The `<quoted_message>` block for a message of the panel chat. An assistant message carries the trust mark of the turn
- * that wrote it (`tainted`: that turn read third-party text); an owner message enters as the owner's own text. A quoted
- * file carries its name and id so the assistant can open it again.
+ * The `<quoted_message>` block for a message of the panel chat that enters whole. An assistant message carries the trust
+ * mark of the turn that wrote it (`tainted`: that turn read third-party text); an owner message enters as the owner's
+ * own text. A quoted file carries its name and id so the assistant can open it again. A text is never cut: one that does
+ * not fit enters as a reference (`buildQuotedRefBlock`) instead.
  */
 export function buildQuotedTextBlock(quoted: QuotedText): string {
   const fromOwner = quoted.role === "owner";
@@ -43,12 +43,7 @@ export function buildQuotedTextBlock(quoted: QuotedText): string {
     ? t("agentRuntime.webTurn.quote.sourceOwner")
     : t("agentRuntime.webTurn.quote.sourceAssistant");
   const flat = neutralize(quoted.text).replace(/\s+\n/g, "\n").trim();
-  const lines = [
-    "<quoted_message>",
-    intro,
-    source,
-    `text: ${clipWithMarker(flat, QUOTED_CHARS, t("agentRuntime.webTurn.quote.readRest")).replace(/\n/g, "\n  ")}`,
-  ];
+  const lines = ["<quoted_message>", intro, source, `text: ${flat.replace(/\n/g, "\n  ")}`];
   if (quoted.files.length > 0) {
     const list = quoted.files.map((file) => `${oneLine(file.name, LABEL_CHARS)} (${file.id})`).join("; ");
     lines.push(t("agentRuntime.webTurn.quote.files", { list }));
@@ -57,8 +52,9 @@ export function buildQuotedTextBlock(quoted: QuotedText): string {
   return lines.join("\n");
 }
 
-/** What all the quoted texts of one request may take in the prompt, shared among the items (each one is also capped at `QUOTED_CHARS`). */
-export const QUOTED_TOTAL_CHARS = 60_000;
+/** The longest text that enters the prompt whole, and what all the whole texts of one request may take together. */
+export const WEB_QUOTE_ITEM_CHARS = 8_000;
+export const WEB_QUOTE_TOTAL_CHARS = 24_000;
 
 /** Whether a quoted message is an answer of the assistant whose turn read third-party text (or whose origin is unknown). */
 export function isTaintedQuote(quoted: QuotedText): boolean {
@@ -66,61 +62,102 @@ export function isTaintedQuote(quoted: QuotedText): boolean {
 }
 
 /**
- * How many characters of text each item may take: no item above `QUOTED_CHARS`, the total not above `QUOTED_TOTAL_CHARS`,
- * and a short item gives what it does not use to the long ones (water filling), so every quote keeps a share.
+ * Which quotes enter the prompt whole, in the same order as `lengths`. Only what the owner chose can (`cascade` false),
+ * and only up to `WEB_QUOTE_ITEM_CHARS` each and `WEB_QUOTE_TOTAL_CHARS` together, the shortest first so the most items
+ * stay readable. Everything else enters as a reference: no text, not even an excerpt, because a model that is given a
+ * piece of a text tends to answer from the piece and skip the lookup.
  */
-export function quoteAllowances(lengths: readonly number[]): number[] {
-  const allowances = lengths.map(() => 0);
-  let budget = QUOTED_TOTAL_CHARS;
-  let open = lengths.map((length, index) => ({ length: Math.min(length, QUOTED_CHARS), index }));
-  open.sort((a, b) => a.length - b.length);
-  while (open.length > 0) {
-    const share = Math.floor(budget / open.length);
-    const [first, ...rest] = open;
-    if (first && first.length <= share) {
-      allowances[first.index] = first.length;
-      budget -= first.length;
-      open = rest;
-      continue;
-    }
-    for (const item of open) allowances[item.index] = share;
-    break;
+export function planQuoteInclusion(items: readonly { chars: number; cascade: boolean }[]): boolean[] {
+  const whole = items.map(() => false);
+  let budget = WEB_QUOTE_TOTAL_CHARS;
+  const order = items
+    .map((item, index) => ({ ...item, index }))
+    .filter((item) => !item.cascade && item.chars <= WEB_QUOTE_ITEM_CHARS)
+    .sort((a, b) => a.chars - b.chars || a.index - b.index);
+  for (const item of order) {
+    if (item.chars > budget) break;
+    whole[item.index] = true;
+    budget -= item.chars;
   }
-  return allowances;
+  return whole;
 }
 
 /**
- * The block for the quotes of a request: nothing for none, the `<quoted_message>` block for one, and for several a
- * `<quoted_messages>` block with every item numbered in the order the owner chose, its author, its trust mark, its full
- * text and its files. No item is left out: when the total does not fit, the long texts are shortened (each with the
- * marker that says how to read the rest) and a closing line says how many were shortened and which.
+ * The reference that stands for a quoted message whose text is not in the prompt: its number, id, author and trust
+ * mark, its size, who cites it and the exact call that reads it. No text of the message, so there is nothing to
+ * answer from without reading it.
+ */
+function buildQuotedRefBlock(
+  quote: QuotedText,
+  index: number,
+  numberOf: ReadonlyMap<string, number>,
+): string {
+  const fromOwner = quote.role === "owner";
+  const attrs = [
+    `n="${index + 1}"`,
+    `message_id="${quote.messageId}"`,
+    `author="${fromOwner ? "owner" : "assistant"}"`,
+    `chars="${[...quote.text].length}"`,
+  ];
+  if (quote.depth !== undefined) {
+    const citedBy = (quote.citedBy ?? [])
+      .map((id) => numberOf.get(id))
+      .filter((n): n is number => n !== undefined)
+      .join(",");
+    attrs.push(`cascade_depth="${quote.depth}"`, `cited_by="${citedBy}"`);
+  }
+  const lines = [
+    `<quoted_message_ref ${attrs.join(" ")}>`,
+    fromOwner
+      ? t("agentRuntime.webTurn.quote.trustOwner")
+      : quote.tainted
+        ? t("agentRuntime.webTurn.quote.trustTainted")
+        : t("agentRuntime.webTurn.quote.trustClean"),
+    t("agentRuntime.webTurn.quote.refNotIncluded", { id: quote.messageId }),
+  ];
+  if (quote.files.length > 0) {
+    const list = quote.files.map((file) => `${oneLine(file.name, LABEL_CHARS)} (${file.id})`).join("; ");
+    lines.push(t("agentRuntime.webTurn.quote.files", { list }));
+  }
+  lines.push("</quoted_message_ref>");
+  return lines.join("\n");
+}
+
+/**
+ * The block for the quotes of a request: nothing for none, the `<quoted_message>` block for one that fits whole, and
+ * otherwise a `<quoted_messages>` block with every item numbered in the order the owner chose, each one either whole
+ * (`<quoted_message>`: author, trust mark, full text, files) or a reference (`<quoted_message_ref>`). No text is ever cut:
+ * what does not fit, and everything the owner did not choose himself (the cascade), enters as a reference that names the
+ * tool that reads it, so the prompt stays small however long the chain of quotes grows.
  */
 export function buildQuotedTextBlocks(quotes: readonly QuotedText[]): string | null {
   const [only, ...others] = quotes;
   if (only === undefined) return null;
-  if (others.length === 0) return buildQuotedTextBlock(only);
   const flats = quotes.map((quote) => neutralize(quote.text).replace(/\s+\n/g, "\n").trim());
-  const allowances = quoteAllowances(flats.map((flat) => [...flat].length));
-  const shortened: number[] = [];
+  const whole = planQuoteInclusion(
+    quotes.map((quote, index) => ({
+      chars: [...(flats[index] ?? "")].length,
+      cascade: quote.depth !== undefined,
+    })),
+  );
+  if (others.length === 0 && whole[0] === true) return buildQuotedTextBlock(only);
   const numberOf = new Map(quotes.map((quote, index) => [quote.messageId, index + 1]));
   const cascade = quotes.filter((quote) => quote.depth !== undefined).length;
+  const references = whole.filter((isWhole) => !isWhole).length;
   const lines = [
     "<quoted_messages>",
     t("agentRuntime.webTurn.quote.multiIntro", { count: quotes.length - cascade }),
   ];
   if (cascade > 0) lines.push(t("agentRuntime.webTurn.quote.cascadeIntro", { count: cascade }));
+  if (references > 0) lines.push(t("agentRuntime.webTurn.quote.refIntro", { count: references }));
   quotes.forEach((quote, index) => {
-    const flat = flats[index] ?? "";
-    const allowance = allowances[index] ?? 0;
-    if ([...flat].length > allowance) shortened.push(index + 1);
+    if (whole[index] !== true) {
+      lines.push(buildQuotedRefBlock(quote, index, numberOf));
+      return;
+    }
     const fromOwner = quote.role === "owner";
     lines.push(
-      quote.depth === undefined
-        ? `<quoted_message n="${index + 1}">`
-        : `<quoted_message n="${index + 1}" cascade_depth="${quote.depth}" cited_by="${(quote.citedBy ?? [])
-            .map((id) => numberOf.get(id))
-            .filter((n): n is number => n !== undefined)
-            .join(",")}">`,
+      `<quoted_message n="${index + 1}" message_id="${quote.messageId}">`,
       fromOwner
         ? t("agentRuntime.webTurn.quote.sourceOwner")
         : t("agentRuntime.webTurn.quote.sourceAssistant"),
@@ -129,7 +166,7 @@ export function buildQuotedTextBlocks(quotes: readonly QuotedText[]): string | n
         : quote.tainted
           ? t("agentRuntime.webTurn.quote.trustTainted")
           : t("agentRuntime.webTurn.quote.trustClean"),
-      `text: ${clipWithMarker(flat, allowance, t("agentRuntime.webTurn.quote.readRest")).replace(/\n/g, "\n  ")}`,
+      `text: ${(flats[index] ?? "").replace(/\n/g, "\n  ")}`,
     );
     if (quote.files.length > 0) {
       const list = quote.files.map((file) => `${oneLine(file.name, LABEL_CHARS)} (${file.id})`).join("; ");
@@ -137,11 +174,6 @@ export function buildQuotedTextBlocks(quotes: readonly QuotedText[]): string | n
     }
     lines.push("</quoted_message>");
   });
-  if (shortened.length > 0) {
-    lines.push(
-      t("agentRuntime.webTurn.quote.shortened", { count: shortened.length, items: shortened.join(", ") }),
-    );
-  }
   lines.push("</quoted_messages>");
   return lines.join("\n");
 }
