@@ -34,6 +34,7 @@ const PUSH_NOTES: Record<PushState | "checking", string> = {
   unsupported: t.notifications.pushStates.unsupported,
   insecure: t.notifications.pushStates.insecure,
   "install-ios": t.notifications.pushStates.installIos,
+  "push-service": t.notifications.pushStates.pushService,
   error: t.notifications.pushStates.error,
 };
 

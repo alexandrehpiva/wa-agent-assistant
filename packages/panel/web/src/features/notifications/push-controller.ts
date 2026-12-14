@@ -20,7 +20,9 @@ export type PushState =
   | "insecure"
   /** iPhone and iPad only push to a web app installed on the home screen. */
   | "install-ios"
-  /** The last try failed (the panel did not answer, the push service refused). */
+  /** The browser could not reach its push service (for example Brave with Google push messaging off). */
+  | "push-service"
+  /** The last try failed (the panel did not answer, the panel refused). */
   | "error";
 
 export interface PushController {
@@ -158,10 +160,17 @@ export function createPushController(env: PushEnvironment = browserEnvironment()
           await subscription.unsubscribe();
           subscription = null;
         }
-        subscription ??= await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: key,
-        });
+        if (subscription === null) {
+          try {
+            subscription = await registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: key,
+            });
+          } catch {
+            // The browser itself failed to get a subscription from its push service: nothing reached the panel.
+            return "push-service";
+          }
+        }
         try {
           await register(subscription);
         } catch (error) {

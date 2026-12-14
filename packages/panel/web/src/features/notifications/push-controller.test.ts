@@ -167,6 +167,13 @@ describe("push controller", () => {
     expect(created.unsubscribe).toHaveBeenCalled();
   });
 
+  it("Given the browser cannot subscribe with its push service, Then the state says so and nothing reaches the panel", async () => {
+    const { controller, pushManager, calls } = world();
+    pushManager.subscribe.mockRejectedValueOnce(new DOMException("push service error", "AbortError"));
+    expect(await controller.enable()).toBe("push-service");
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
+  });
+
   it("Given a subscription made for another key, Then it is replaced by one for the current key", async () => {
     const stale = fakeSubscription(new Uint8Array([1, 2, 3]));
     const { controller, pushManager } = world({}, stale);

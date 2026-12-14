@@ -1253,6 +1253,8 @@ export const t = {
         "Precisa do endereço seguro (https) do painel. Abra pelo endereço do Tailscale, não pelo endereço local.",
       installIos:
         "No iPhone, instale o painel na tela inicial (Compartilhar, depois Adicionar à Tela de Início) e abra por lá.",
+      pushService:
+        'O navegador não conseguiu falar com o serviço de avisos dele. No Brave, ligue "Usar o serviço de mensagens push do Google" em Configurações, Privacidade e segurança; em outros, confira se o Google Play Services está ativo e se há internet.',
       error: "Não foi possível ligar agora. Tente de novo em instantes.",
     },
     kinds: {
