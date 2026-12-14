@@ -251,7 +251,7 @@ export const t = {
   composer: {
     labelGeneral: "Mensagem ao assistente",
     labelSubject: (title: string) => `Mensagem ao assistente sobre ${title}`,
-    placeholder: "Escreva o que quer pedir ou responder",
+    placeholder: "Pedir ou responder",
     attach: "Ligar ao assunto aberto",
     send: "Enviar",
     sending: "Enviando",
@@ -310,7 +310,7 @@ export const t = {
     stop: "Parar",
     stopping: "Parando",
     stopFailed: "Não foi possível parar agora. Tente de novo.",
-    hint: "Digite / para ver os comandos e # para citar uma pendência.",
+    hint: "/ comandos · # pendência",
     hintKeys: "Ctrl ou Cmd + Enter envia.",
     commandsLabel: "Comandos do assistente",
     commandsLoading: "Carregando os comandos",

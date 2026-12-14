@@ -13,6 +13,7 @@ import { useApi, useCache } from "../../data/context.js";
 import { isEventQuery, isSubjectDetail, isSubjectList } from "../../data/keys.js";
 import { t } from "../../i18n/pt-BR.js";
 import { useChatSheet } from "../chat/ChatProvider.js";
+import { SendIcon } from "../chat/icons.js";
 import { VoiceRecorder } from "../chat/VoiceRecorder.js";
 import { findHashTrigger, type HashTrigger, removeHashTrigger } from "./hash-trigger.js";
 import { PendingChips } from "./PendingChips.js";
@@ -299,13 +300,5 @@ export function Composer({ subject }: Props) {
         {pendingRefs.announcement}
       </p>
     </form>
-  );
-}
-
-function SendIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-      <path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10.2 15 12 3.4 13.8Z" />
-    </svg>
   );
 }

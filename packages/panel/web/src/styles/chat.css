@@ -630,11 +630,29 @@
   line-height: 1.45;
 }
 
-.chat-send,
-.chat-stop {
+.chat-round {
   flex: none;
-  min-width: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.chat-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.chat-tools .pending-picker {
+  flex: none;
 }
 
 .chat-stop {
@@ -646,8 +664,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  margin-top: 6px;
+  gap: 0 4px;
+  margin-top: 2px;
 }
 
 .chat-hint {

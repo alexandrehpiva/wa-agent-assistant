@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
+import { HashIcon } from "../chat/icons.js";
 import { PendingList, pendingOptionId } from "./PendingList.js";
 import {
   filterChoices,
@@ -21,6 +22,8 @@ interface Props {
   onPick: (choice: PendingChoice) => void;
   /** Told when the list opens or closes, so the data is fetched only once it is wanted. */
   onOpenChange?: (open: boolean) => void;
+  /** Shows an icon instead of the word (the name stays for screen readers and as a tooltip). */
+  iconOnly?: boolean;
 }
 
 /**
@@ -28,7 +31,15 @@ interface Props {
  * items. Type to filter, Up and Down to move, Enter to choose, Escape to close; the focus goes back to the button.
  * The focus stays in the search field while the list is open, so a screen reader hears each option as it is reached.
  */
-export function PendingPicker({ source, chosen, showSubjects, disabled, onPick, onOpenChange }: Props) {
+export function PendingPicker({
+  source,
+  chosen,
+  showSubjects,
+  disabled,
+  onPick,
+  onOpenChange,
+  iconOnly = false,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -85,7 +96,9 @@ export function PendingPicker({ source, chosen, showSubjects, disabled, onPick, 
       <button
         type="button"
         ref={button}
-        className="btn pending-picker-button"
+        className={iconOnly ? "btn btn-quiet chat-icon-button" : "btn pending-picker-button"}
+        aria-label={iconOnly ? t.composer.pendingButton : undefined}
+        title={iconOnly ? t.composer.pendingButton : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
@@ -98,7 +111,7 @@ export function PendingPicker({ source, chosen, showSubjects, disabled, onPick, 
           }
         }}
       >
-        {t.composer.pendingButton}
+        {iconOnly ? <HashIcon /> : t.composer.pendingButton}
       </button>
       {open ? (
         <div className="pending-pop">

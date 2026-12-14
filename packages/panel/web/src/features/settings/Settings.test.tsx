@@ -58,7 +58,7 @@ describe("one setting", () => {
     expect(field).toHaveValue("20");
     expect(within(row).getByText("Agora: 20 por hora")).toBeInTheDocument();
     expect(within(row).getByText("Padrão: 20 por hora")).toBeInTheDocument();
-    expect(within(row).getByText("Faixa: 1 a 2.000 por hora")).toBeInTheDocument();
+    expect(within(row).getByText("Faixa: 1 a 10.000 por hora")).toBeInTheDocument();
     expect(within(row).getByText("aumentar pede o código")).toBeInTheDocument();
     expect(within(row).getByText("Vale na hora")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Voltar ao padrão: Turnos por hora" })).toBeDisabled();
@@ -80,9 +80,9 @@ describe("one setting", () => {
     const field = await screen.findByRole("textbox", { name: "Turnos por hora: novo valor" });
 
     await user.clear(field);
-    await user.type(field, "2500");
+    await user.type(field, "10500");
 
-    expect(await screen.findByText("Use um valor de 1 a 2.000 por hora.")).toBeInTheDocument();
+    expect(await screen.findByText("Use um valor de 1 a 10.000 por hora.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
   });
 

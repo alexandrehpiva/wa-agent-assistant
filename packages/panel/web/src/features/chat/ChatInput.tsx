@@ -28,6 +28,7 @@ import { AttachmentChips } from "./AttachmentChips.js";
 import { CommandList, commandOptionId } from "./CommandList.js";
 import { useChatInternals } from "./chat-internals.js";
 import { isTurnRunning } from "./chat-state.js";
+import { CameraIcon, PaperclipIcon, SendIcon, StopIcon } from "./icons.js";
 import { QuoteBar } from "./QuoteBar.js";
 import { applyCommand, filterCommands, findSlashTrigger } from "./slash-trigger.js";
 import { useCoarsePointer } from "./use-media.js";
@@ -354,15 +355,23 @@ export function ChatInput() {
           {voiceActive ? null : running ? (
             <button
               type="button"
-              className="btn chat-stop"
+              className="btn chat-stop chat-round"
               disabled={controller.stopping}
+              aria-label={controller.stopping ? t.chat.stopping : t.chat.stop}
+              title={controller.stopping ? t.chat.stopping : t.chat.stop}
               onClick={() => void controller.stop()}
             >
-              {controller.stopping ? t.chat.stopping : t.chat.stop}
+              <StopIcon />
             </button>
           ) : (
-            <button type="submit" className="btn btn-primary chat-send" disabled={!canSend}>
-              {t.chat.send}
+            <button
+              type="submit"
+              className="btn btn-primary chat-send chat-round"
+              disabled={!canSend}
+              aria-label={t.chat.send}
+              title={t.chat.send}
+            >
+              <SendIcon />
             </button>
           )}
         </div>
@@ -375,6 +384,7 @@ export function ChatInput() {
           disabled={refs.full}
           onPick={choosePending}
           onOpenChange={setPickerOpen}
+          iconOnly
         />
         <input
           ref={files}
@@ -389,11 +399,13 @@ export function ChatInput() {
         />
         <button
           type="button"
-          className="btn btn-quiet chat-tool-button"
+          className="btn btn-quiet chat-icon-button"
           disabled={attachments.full}
+          aria-label={t.chat.attach.button}
+          title={t.chat.attach.button}
           onClick={() => files.current?.click()}
         >
-          {t.chat.attach.button}
+          <PaperclipIcon />
         </button>
         {coarse ? (
           <>
@@ -410,11 +422,13 @@ export function ChatInput() {
             />
             <button
               type="button"
-              className="btn btn-quiet chat-tool-button"
+              className="btn btn-quiet chat-icon-button"
               disabled={attachments.full}
+              aria-label={t.chat.attach.camera}
+              title={t.chat.attach.camera}
               onClick={() => camera.current?.click()}
             >
-              {t.chat.attach.camera}
+              <CameraIcon />
             </button>
           </>
         ) : null}
