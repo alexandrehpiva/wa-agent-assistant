@@ -57,8 +57,7 @@ type CommandsState = { status: "idle" | "loading" | "error" } | { status: "ready
 
 /**
  * The message box of the chat. It grows to six lines, keeps what is written while the sheet is closed, offers the
- * assistant's commands after a `/`, offers the open pending items after a `#` or from the button, and turns its send
- * button into Stop while a turn runs.
+ * assistant's commands after a `/`, offers the open pending items after a `#` or from the button, and adds a Stop button beside Send while a turn runs (a message sent meanwhile waits in the queue).
  */
 export function ChatInput() {
   const api = useApi();
@@ -168,7 +167,7 @@ export function ChatInput() {
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (running || !canSend) return;
+    if (!canSend) return;
     const text = draft.trim();
     controller.send({
       text,
@@ -362,27 +361,33 @@ export function ChatInput() {
               return result;
             }}
           />
-          {voiceActive ? null : running ? (
-            <button
-              type="button"
-              className="btn chat-stop chat-round"
-              disabled={controller.stopping}
-              aria-label={controller.stopping ? t.chat.stopping : t.chat.stop}
-              title={controller.stopping ? t.chat.stopping : t.chat.stop}
-              onClick={() => void controller.stop()}
-            >
-              <StopIcon />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className="btn btn-primary chat-send chat-round"
-              disabled={!canSend}
-              aria-label={t.chat.send}
-              title={t.chat.send}
-            >
-              <SendIcon />
-            </button>
+          {voiceActive ? null : (
+            <>
+              {running ? (
+                <button
+                  type="button"
+                  className="btn chat-stop chat-round"
+                  disabled={controller.stopping}
+                  aria-label={controller.stopping ? t.chat.stopping : t.chat.stop}
+                  title={controller.stopping ? t.chat.stopping : t.chat.stop}
+                  onClick={() => void controller.stop()}
+                >
+                  <StopIcon />
+                </button>
+              ) : null}
+              {/* While a turn runs, Send only appears with something to send: the server queues the message. */}
+              {!running || canSend ? (
+                <button
+                  type="submit"
+                  className="btn btn-primary chat-send chat-round"
+                  disabled={!canSend}
+                  aria-label={t.chat.send}
+                  title={t.chat.send}
+                >
+                  <SendIcon />
+                </button>
+              ) : null}
+            </>
           )}
         </div>
       </div>

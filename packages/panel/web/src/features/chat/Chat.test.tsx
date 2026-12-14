@@ -354,6 +354,22 @@ describe("tools", () => {
 });
 
 describe("stop", () => {
+  it("Given a turn runs and a text is typed, Then Enviar appears beside Parar and the message is sent while it works", async () => {
+    const chat = createFakeChat();
+    const page = renderChat(chat);
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    await openSheet(page);
+    page.push(event(1, { type: "turn.started", turnId: "t1" }));
+    await screen.findByRole("button", { name: "Parar" });
+    await page.user.type(inSheet().getByRole("textbox"), "mais uma coisa");
+    const send = await inSheet().findByRole("button", { name: "Enviar" });
+    expect(inSheet().getByRole("button", { name: "Parar" })).toBeInTheDocument();
+    await page.user.click(send);
+    await waitFor(() => expect(chat.sent.length).toBeGreaterThan(0));
+    expect(chat.sent[chat.sent.length - 1]?.text).toBe("mais uma coisa");
+  });
+
   it("Given a turn runs, Then Enviar is Parar and pressing it cancels like /cancel; the turn ends with the event", async () => {
     const chat = createFakeChat();
     const page = renderChat(chat);
