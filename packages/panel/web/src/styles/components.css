@@ -375,9 +375,10 @@
 
 .pending-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 8px 14px;
   padding: 12px 14px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -393,7 +394,8 @@
 }
 
 .pending-text {
-  flex: 1;
+  /* Wraps the actions under the title on a narrow screen instead of squeezing the title into a thin column. */
+  flex: 1 1 16rem;
   min-width: 0;
   min-height: 44px;
   display: flex;
@@ -411,10 +413,18 @@
 
 .pending-actions {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+@media (max-width: 520px) {
+  .pending-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
 }
 
 .pending-done-button {
@@ -728,6 +738,23 @@
   resize: vertical;
   min-height: 52px;
   max-height: 30vh;
+}
+
+/* On a phone the message box must not eat the screen: a shorter box and tighter rows. */
+@media (max-width: 520px) {
+  .composer {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .composer-input {
+    min-height: 44px;
+    max-height: 18vh;
+  }
+
+  .composer-voice {
+    margin-top: 4px;
+  }
 }
 
 .composer-field {
