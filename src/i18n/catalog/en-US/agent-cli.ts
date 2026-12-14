@@ -200,7 +200,10 @@ Examples:
     enabledFailed: "Assistant enabled, but it failed to start (see wa logs).",
     webChannelDescription:
       "Turn the panel chat (web channel) on or off (turning it on asks the authenticator code)",
-    webChannelEnable: "Turn the panel chat on (asks the authenticator code)",
+    webChannelEnable:
+      "Turn the panel chat on (asks the authenticator code, in the terminal or, without a terminal, on WhatsApp)",
+    webChannelNoTerminal:
+      "No terminal: the authenticator code is requested from the account owner on WhatsApp and this command waits for the answer (up to 10 minutes).\n",
     webChannelDisable: "Turn the panel chat off",
     webChannelStatus: "Show whether the panel chat is on",
     webChannelOn: "Panel chat is on.",

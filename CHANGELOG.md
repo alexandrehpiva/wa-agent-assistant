@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `wa agent web-channel enable` can now be done without a terminal: the authenticator code is requested from the owner on WhatsApp (same mechanism and limits as `wa policy set`) and the command waits up to 10 minutes. The terminal prompt is unchanged and the code is still required.
 - The approval validity (`assistant.approvals.ttlSec`, shown on the Settings screen) is now the deadline the approval service and the permission tool use, read for every request. Its default stays 60 minutes (3600 s), which is what the service always used; before, the screen read a key the service ignored. A file that has only `ttlMinutes` keeps its deadline. The Settings range is 1 to 120 minutes.
 - A title is trusted as the owner's text only when the owner wrote it last (`titleBy`, else `createdBy`): a subject the owner created and the assistant renamed, and a folder name written by the assistant or a session, are now marked as unverified in the panel tools and in the block of every turn.
 - The panel tools never copy the panel's error message to the model: every refusal gets the catalog text of its code (en-US and pt-BR), with the structured code and details beside it.

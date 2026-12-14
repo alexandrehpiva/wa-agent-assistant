@@ -59,6 +59,7 @@ function pathWords(): Readonly<Record<string, string>> {
   return {
     "assistant.sessions.delegatedMode": t("approvalsFlow.gateWords.paths.sessionsMode"),
     "assistant.enabled": t("approvalsFlow.gateWords.paths.assistant"),
+    "assistant.webChannel.enabled": t("approvalsFlow.gateWords.paths.webChannel"),
     "assistant.restart.enabled": t("approvalsFlow.gateWords.paths.restartViaWhatsapp"),
     "assistant.inbox.enabled": t("approvalsFlow.gateWords.paths.sessionsInbox"),
     "assistant.groups": t("approvalsFlow.gateWords.paths.groups"),

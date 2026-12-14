@@ -130,6 +130,7 @@ const ptBR: Shape<typeof en> = {
     paths: {
       sessionsMode: "o modo das sessões",
       assistant: "o assistente",
+      webChannel: "o chat do painel (canal web) do assistente",
       restartViaWhatsapp: "o reinício pelo WhatsApp",
       sessionsInbox: "a caixa de entrada das sessões",
       groups: "os grupos em que o assistente responde",

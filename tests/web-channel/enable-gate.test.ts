@@ -16,7 +16,9 @@ import { defaultPolicyConfig } from "../../src/policy/config-schema.js";
 import { FakeClock } from "../helpers/fake-clock.js";
 import { FakeHumanPresence } from "../helpers/fake-human-presence.js";
 
-function gateSetup(macDialog: boolean) {
+type OwnerAnswer = Awaited<ReturnType<GateAuthenticator["askOwner"]>>;
+
+function gateSetup(macDialog: boolean, answers: OwnerAnswer[] = []) {
   const presence = new FakeHumanPresence().answer("approved");
   const codes: string[] = [];
   const asks: GateOwnerAsk[] = [];
@@ -27,18 +29,19 @@ function gateSetup(macDialog: boolean) {
     },
     askOwner: async (request) => {
       asks.push(request);
-      return "approved";
+      return answers.shift() ?? "approved";
     },
   };
+  const clock = new FakeClock();
   const gate = createHumanGate({
     presence,
     authenticator,
     macDialog: () => macDialog,
-    clock: new FakeClock(),
+    clock,
     getMode: () => "dialog",
     audit: () => undefined,
   });
-  return { gate, presence, codes };
+  return { gate, presence, codes, asks, clock };
 }
 
 function configs(from: boolean, to: boolean): { before: EffectiveConfig; after: EffectiveConfig } {
@@ -83,6 +86,88 @@ describe("the gate for turning the panel chat on", () => {
 
     expect(codes).toEqual([]);
     expect(presence.requests).toHaveLength(0);
+  });
+});
+
+const noTerminal = <T>(fn: () => Promise<T>): Promise<T> => runWithGateCode(null, fn, { noTerminal: true });
+const reasonOf = (promise: Promise<unknown>): Promise<string | undefined> =>
+  promise.then(
+    () => undefined,
+    (e: unknown) => (e as { details?: { reason?: string } }).details?.reason,
+  );
+const turnOn = (gate: ReturnType<typeof gateSetup>["gate"]) => {
+  const { before, after } = configs(false, true);
+  return gate.requireForConfigChange("assistant.webChannel.update", before, after, "cli");
+};
+
+describe("turning the panel chat on without a terminal (code asked on WhatsApp)", () => {
+  it("Given a command without a terminal, When the owner sends the right code, Then the chat is turned on after one ask that states the change and no terminal code is used", async () => {
+    const { gate, asks, codes, presence } = gateSetup(true, ["approved"]);
+
+    const diff = await noTerminal(() => turnOn(gate));
+
+    expect(diff.requiresGate).toBe(true);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]?.action).toBe("assistant.webChannel.update");
+    expect(asks[0]?.words).toBe("change the panel chat (web channel) of the assistant from off to on");
+    expect(codes).toEqual([]);
+    expect(presence.requests).toHaveLength(0);
+  });
+
+  it("Given a command without a terminal, When the code is wrong, expired or the gate is locked, Then the chat is not turned on and nothing is remembered as approved", async () => {
+    for (const [answer, reason] of [
+      ["denied", "gate_whatsapp_denied"],
+      ["timeout", "gate_whatsapp_timeout"],
+      ["locked", "gate_whatsapp_locked"],
+      ["unavailable", "gate_whatsapp_unavailable"],
+    ] as const) {
+      const { gate, asks } = gateSetup(true, [answer]);
+
+      const outcome = await reasonOf(noTerminal(() => turnOn(gate)));
+
+      expect(outcome).toBe(reason);
+      expect(asks).toHaveLength(1);
+    }
+  });
+
+  it("Given a terminal, When the right code is typed, Then it passes as before without asking on WhatsApp", async () => {
+    const { gate, codes, asks } = gateSetup(true);
+    const { before, after } = configs(false, true);
+
+    await runWithGateCode("123456", () =>
+      gate.requireForConfigChange("assistant.webChannel.update", before, after, "cli"),
+    );
+
+    expect(codes).toEqual(["123456"]);
+    expect(asks).toHaveLength(0);
+  });
+
+  it("Given a call that asked for neither a code nor WhatsApp, When the chat is turned on, Then it still requires the terminal code", async () => {
+    const { gate, asks } = gateSetup(true);
+
+    expect(await reasonOf(turnOn(gate))).toBe("gate_code_required");
+    expect(asks).toHaveLength(0);
+  });
+
+  it("Given three code requests in the hour, When a fourth comes, Then it is refused without asking until the hour passes", async () => {
+    const { gate, asks, clock } = gateSetup(true, ["timeout", "timeout", "timeout", "approved"]);
+
+    for (let i = 0; i < 3; i += 1) await reasonOf(noTerminal(() => turnOn(gate)));
+    const limited = await reasonOf(noTerminal(() => turnOn(gate)));
+    clock.advance(3_600_000);
+    await noTerminal(() => turnOn(gate));
+
+    expect(limited).toBe("gate_whatsapp_rate_limited");
+    expect(asks).toHaveLength(4);
+  });
+
+  it("Given a command without a terminal, When the chat is turned off, Then no code is asked", async () => {
+    const { gate, asks } = gateSetup(true);
+    const { before, after } = configs(true, false);
+
+    await noTerminal(() => gate.requireForConfigChange("assistant.webChannel.update", before, after, "cli"));
+
+    expect(asks).toHaveLength(0);
   });
 });
 

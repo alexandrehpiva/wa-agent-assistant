@@ -513,6 +513,10 @@ function registerWebChannelCli(agent: Command, ctx: CliContext): void {
         .command(name)
         .description(enabled ? t("agentCli.cli.webChannelEnable") : t("agentCli.cli.webChannelDisable")),
       async (call) => {
+        // Enabling without a terminal: the daemon asks the owner for the code on WhatsApp and this call waits.
+        if (enabled && !(process.stdin.isTTY && process.stderr.isTTY)) {
+          process.stderr.write(t("agentCli.cli.webChannelNoTerminal"));
+        }
         const out = await callRoute<{ enabled: boolean }>(ctx, "agentWebChannelUpdate", { enabled });
         await ctx.emit(call, out, () => show(out.enabled));
       },

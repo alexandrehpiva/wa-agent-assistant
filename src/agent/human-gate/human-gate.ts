@@ -132,6 +132,7 @@ export const NO_TERMINAL_WHATSAPP_ACTIONS: readonly GateAction[] = [
   "policy.update",
   "inbox.open.update",
   "assistant.groups.update",
+  "assistant.webChannel.update",
   "editor.quit.vscode",
   "group.browser.session",
 ];

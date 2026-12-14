@@ -12,7 +12,7 @@ Enabling the chat loosens what can reach the assistant, so it needs the authenti
 wa agent web-channel enable
 ```
 
-The command asks for the 6-digit code at a hidden prompt. When the code is right it writes the setting, restarts the assistant (a few seconds; a turn in progress is cut) and answers `enabled`. Without a terminal (a script, a Claude Code session) it refuses and tells you to run it in one.
+The command asks for the 6-digit code at a hidden prompt. When the code is right it writes the setting, restarts the assistant (a few seconds; a turn in progress is cut) and answers `enabled`. Without a terminal (a script, a Claude Code session) the code is requested from you on WhatsApp instead: your own chat receives the request, stating that the panel chat will be turned on and that it came from a command without a terminal, and the command waits up to 10 minutes for the code. The same rules as `wa policy set` apply: one pending code request at a time, at most three such requests per hour, and a request you deny or let expire is not asked again for 24 hours. A wrong or expired code changes nothing. The terminal path is unchanged.
 
 Check the state at any time:
 
@@ -45,12 +45,12 @@ The related keys, with defaults and limits, are in [CONFIGURATION.md](CONFIGURAT
 
 ## When something is wrong
 
-| What you see                                                     | Likely cause                           | What to do                                                              |
-| ---------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------- |
-| The chat screen says it is unavailable                           | The chat is off                        | `wa agent web-channel enable`                                           |
-| The chat says it has no connection to the assistant              | The assistant is stopped or restarting | `wa status`, then wait for the restart; the screen reconnects by itself |
-| `enable` refuses and mentions a terminal                         | The command ran without a terminal     | Run it in a terminal window                                             |
-| A card was answered on WhatsApp and the chat still shows it open | The tab is offline                     | The card updates when the tab reconnects                                |
+| What you see                                                       | Likely cause                                                | What to do                                                              |
+| ------------------------------------------------------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The chat screen says it is unavailable                             | The chat is off                                             | `wa agent web-channel enable`                                           |
+| The chat says it has no connection to the assistant                | The assistant is stopped or restarting                      | `wa status`, then wait for the restart; the screen reconnects by itself |
+| `enable` was refused for too many code requests or a recent denial | Too many WhatsApp code requests, or you denied the same one | Wait, or run it in a terminal window                                    |
+| A card was answered on WhatsApp and the chat still shows it open   | The tab is offline                                          | The card updates when the tab reconnects                                |
 
 ## Testing it
 

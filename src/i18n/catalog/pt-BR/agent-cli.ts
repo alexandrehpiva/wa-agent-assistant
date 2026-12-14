@@ -206,7 +206,10 @@ Exemplos:
     enabledFailed: "Assistente ligado, mas não conseguiu iniciar (veja wa logs).",
     webChannelDescription:
       "Liga ou desliga o chat do painel (canal web); ligar pede o código do autenticador",
-    webChannelEnable: "Liga o chat do painel (pede o código do autenticador)",
+    webChannelEnable:
+      "Liga o chat do painel (pede o código do autenticador, no terminal ou, sem terminal, pelo WhatsApp)",
+    webChannelNoTerminal:
+      "Sem terminal: o código do autenticador é pedido ao dono no WhatsApp e este comando espera a resposta (até 10 minutos).\n",
     webChannelDisable: "Desliga o chat do painel",
     webChannelStatus: "Mostra se o chat do painel está ligado",
     webChannelOn: "Chat do painel ligado.",

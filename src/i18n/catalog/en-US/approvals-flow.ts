@@ -130,6 +130,7 @@ export default {
     paths: {
       sessionsMode: "the sessions mode",
       assistant: "the assistant",
+      webChannel: "the panel chat (web channel) of the assistant",
       restartViaWhatsapp: "restart via WhatsApp",
       sessionsInbox: "the sessions inbox",
       groups: "the groups the assistant replies in",
