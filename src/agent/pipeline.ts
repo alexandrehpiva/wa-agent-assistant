@@ -1138,6 +1138,8 @@ export class AgentPipeline {
       return { status: "failed", messageId: null };
     }
     const replied = await this.say(text, "reply", runId);
+    // What a session's notice made the assistant say reaches the panel chat too.
+    if (replied && request.kind === "notify_wake") await this.mirrorToPanel(text);
     return { status: replied ? "replied" : "failed", messageId: null };
   }
 
@@ -2790,6 +2792,23 @@ export class AgentPipeline {
   /** The adapter of a channel, when one is registered (the panel chat's composition registers through the host port). */
   channelFor(id: ConversationId): ChannelAdapter | null {
     return this.channels.get(id);
+  }
+
+  /**
+   * A copy, in the panel chat, of something that already went to the owner on WhatsApp outside any panel turn (a
+   * session's report, the answer of a notice wake). Added next to the WhatsApp delivery, never instead of it; a panel
+   * that is off or a failed copy changes nothing.
+   */
+  async mirrorToPanel(text: string): Promise<boolean> {
+    const channel = this.channels.get(ChannelId.Web);
+    if (channel === null || text.trim() === "") return false;
+    try {
+      await channel.deliver(outboundText(text, "reply", null));
+      return true;
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "could not copy a message to the panel chat");
+      return false;
+    }
   }
 
   /** Items waiting in the shared queue (the running turn is not counted). */

@@ -1046,6 +1046,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             : event.ownerText;
         try {
           await hostSend(body);
+          void ctx.pipeline()?.mirrorToPanel(body);
           return true;
         } catch {
           return false;
@@ -1091,7 +1092,13 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       });
       const ingest = createSessionIngest({
         store: notifyStore,
-        relay: { send: hostSend },
+        relay: {
+          send: async (text) => {
+            const sent = await hostSend(text);
+            void ctx.pipeline()?.mirrorToPanel(text);
+            return sent;
+          },
+        },
         wake,
         clock: deps.clock,
         observer: {

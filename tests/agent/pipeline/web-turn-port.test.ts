@@ -52,6 +52,17 @@ describe("ChatTurnPort.submit", () => {
     });
   });
 
+  it("Given a session report that went to WhatsApp, When it is copied to the panel, Then the chat gets it as an assistant message, and without a panel nothing happens", async () => {
+    const s = setup();
+    expect(await s.h.pipeline.mirrorToPanel("A sessão terminou: tudo certo")).toBe(false);
+    webTurnOf(s).registerChannel(s.web);
+    expect(await s.h.pipeline.mirrorToPanel("A sessão terminou: tudo certo")).toBe(true);
+    expect(s.web.items.find((item) => item.kind === "text")).toMatchObject({
+      text: "A sessão terminou: tudo certo",
+    });
+    expect(await s.h.pipeline.mirrorToPanel("  ")).toBe(false);
+  });
+
   it("Given the same messageId twice, when the owner submits again, then it is the same turn and the model ran once", async () => {
     const s = setup();
     s.h.runner.enqueue({ text: "once" }, { text: "twice" });
