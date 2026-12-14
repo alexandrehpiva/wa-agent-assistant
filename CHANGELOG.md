@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The assistant no longer sends a message prepared for another person before the owner has seen it: when asked to prepare, gather or write something for an outside contact, it shows the exact message (the whole sequence, with the attachments that go with it) and waits for a clear yes; if an attachment cannot be sent it says so first instead of sending the text alone.
 - A panel chat message that carries an attached file or pasted image now counts as the owner's words like a typed-only message, so the assistant can leave a note in a session's box from it (it answered `not_owner_chat`). A recording still does not. What reaches the session is the stored typed text, never the model's.
 - Turning on the closed-panel notification failed on real browsers: they add `expirationTime` to the subscription and the panel refused it with a 400. The panel now accepts it and the page sends only the address and keys.
 - The closed-panel switch now says when the browser itself could not reach its push service (for example Brave with Google push messaging off) instead of the generic "try again" message.

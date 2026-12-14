@@ -202,7 +202,7 @@ describe("rotation of the session when the duty text changes (AC-O-59)", () => {
    * the text updates the fingerprint and bumps `PERSONA_VERSION` in the same commit.
    */
   const RECORDED = {
-    personaVersion: 36,
+    personaVersion: 37,
     sha256: "bc7a4a7e0dd687c4629b53bbff8e3cf5f622dfc9ff4071f2e9b4d866e5af0327",
   };
 
