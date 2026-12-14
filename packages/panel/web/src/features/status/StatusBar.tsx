@@ -6,6 +6,7 @@ import { useQuery } from "../../data/use-query.js";
 import { t } from "../../i18n/pt-BR.js";
 import { formatRelative } from "../../i18n/time.js";
 import { HEALTH_HREF, SETTINGS_HREF, useRoute } from "../../routes.js";
+import { NotificationBell } from "../notifications/NotificationBell.js";
 import { ProposalsLink } from "../proposals/ProposalsLink.js";
 
 const HEALTH_POLL_MS = 30_000;
@@ -83,6 +84,7 @@ export function StatusBar() {
           <span className="status-dot" aria-hidden="true" />
           {LIVE_TEXT[live]}
         </span>
+        <NotificationBell />
         <a
           className="gear-link"
           href={SETTINGS_HREF}

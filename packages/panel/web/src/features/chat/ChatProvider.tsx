@@ -50,6 +50,8 @@ export interface ChatSheetApi {
   /** On a wide screen the open chat is a side panel and the panel makes room for it. */
   docked: boolean;
   open(options?: ChatOpenOptions): void;
+  /** Opens the chat and scrolls it to a message, highlighting it (a notification of the bell leads here). */
+  openAt(messageId: string | null): void;
   close(): void;
   /** Puts a text in the message box, asking first when a different text is already there. */
   replaceDraft(text: string): void;
@@ -69,6 +71,7 @@ const CLOSED: ChatSheetApi = {
   modal: false,
   docked: false,
   open: () => undefined,
+  openAt: () => undefined,
   close: () => undefined,
   replaceDraft: () => undefined,
   sendVoiceNote: () => Promise.resolve({ ok: false, code: "failed" }),
@@ -303,6 +306,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [replaceDraft],
   );
 
+  const openAt = useCallback(
+    (messageId: string | null) => {
+      open();
+      // After the sheet is on screen, so the list it scrolls is there.
+      if (messageId !== null) setTimeout(() => void goTo(messageId), 0);
+    },
+    [open, goTo],
+  );
+
   const removeContext = useCallback(() => {
     setDismissedSubject(explicitSubject?.id ?? routeSubjectId);
     setExplicitSubject(null);
@@ -320,11 +332,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       modal: isOpen && phone,
       docked: isOpen && !phone,
       open,
+      openAt,
       close,
       replaceDraft,
       sendVoiceNote,
     }),
-    [available, isOpen, phone, open, close, replaceDraft, sendVoiceNote],
+    [available, isOpen, phone, open, openAt, close, replaceDraft, sendVoiceNote],
   );
 
   const internals: ChatInternals = {

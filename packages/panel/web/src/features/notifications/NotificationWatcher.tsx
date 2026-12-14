@@ -1,0 +1,93 @@
+import { chatSseDataSchema } from "@wa-agent/contracts";
+import { useEffect, useRef } from "react";
+import { useChatBus } from "../../data/context.js";
+import { ALL_SUBJECTS_SCOPE } from "../../data/keys.js";
+import { useRoute } from "../../routes.js";
+import { useChatSheet } from "../chat/ChatProvider.js";
+import { usePendingEvents } from "../subject/use-events.js";
+import { useNotificationServices } from "./notifications-context.js";
+import { openNotification } from "./open-notification.js";
+import { type Candidate, candidateOfChatEvent, candidateOfPending, settledIdOf } from "./sources.js";
+
+const looking = (): boolean => document.visibilityState === "visible" && document.hasFocus();
+
+/**
+ * Turns what the panel already receives into notifications: the `chat` events of the live stream (answers, files and
+ * requests for a yes or a code, which includes what a work session reports through the assistant) and the open pending
+ * items (read again whenever the stream says an event changed). It adds no source of its own. What the owner is looking
+ * at right now (the tab in front, the chat open, or the subject page of the item) is listed as read and makes no
+ * sound; the rest is listed as unread and gets the alerts he chose. It renders nothing.
+ */
+export function NotificationWatcher() {
+  const bus = useChatBus();
+  const chat = useChatSheet();
+  const route = useRoute();
+  const { store, settings, alerter } = useNotificationServices();
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
+  const routeRef = useRef(route);
+  routeRef.current = route;
+
+  const deliver = (candidate: Candidate, seenByOwner: boolean) => {
+    if (!store.add(candidate, { read: seenByOwner })) return;
+    if (seenByOwner) return;
+    const choices = settings.get();
+    if (choices.sound) alerter.playSound();
+    if (choices.vibration) alerter.vibrate();
+    if (choices.browser && !looking()) {
+      alerter.showBrowser({
+        title: candidate.title,
+        body: candidate.body,
+        tag: candidate.id,
+        onClick: () => openNotification(candidate, store, chatRef.current),
+      });
+    }
+  };
+  const deliverRef = useRef(deliver);
+  deliverRef.current = deliver;
+
+  useEffect(
+    () =>
+      bus.subscribe((raw) => {
+        let value: unknown;
+        try {
+          value = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        const parsed = chatSseDataSchema.safeParse(value);
+        if (!parsed.success) return;
+        const settled = settledIdOf(parsed.data);
+        if (settled !== null) store.markRead(settled);
+        const candidate = candidateOfChatEvent(parsed.data);
+        if (candidate === null) return;
+        deliverRef.current(candidate, looking() && chatRef.current.isOpen);
+      }),
+    [bus, store],
+  );
+
+  const pending = usePendingEvents(ALL_SUBJECTS_SCOPE, "pending_open");
+  const known = useRef<Set<string> | null>(null);
+  const events = pending.data?.events;
+  useEffect(() => {
+    if (!events) return;
+    // The first reading is the starting point: what was already open when the screen opened is not news.
+    const first = known.current === null;
+    const before = known.current ?? new Set<string>();
+    known.current = before;
+    for (const event of events) {
+      if (before.has(event.id)) continue;
+      before.add(event.id);
+      if (first) continue;
+      const candidate = candidateOfPending(event, Date.now());
+      if (candidate === null) continue;
+      const here =
+        candidate.target.kind === "pending" &&
+        routeRef.current.kind === "subject" &&
+        routeRef.current.id === candidate.target.subjectId;
+      deliverRef.current(candidate, looking() && here);
+    }
+  }, [events]);
+
+  return null;
+}

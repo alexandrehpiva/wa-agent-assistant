@@ -1224,6 +1224,35 @@ export const t = {
   // ---------------------------------------------------------------------------------------------------------------
   // Sugestões do assistente: reorganizações que esperam o seu aplicar.
   // ---------------------------------------------------------------------------------------------------------------
+  notifications: {
+    bell: "Notificações",
+    bellUnread: (n: number) => (n === 1 ? "Notificações, 1 não lida" : `Notificações, ${n} não lidas`),
+    arrived: (title: string) => `Nova notificação: ${title}`,
+    panelLabel: "Lista de notificações",
+    heading: "Notificações",
+    close: "Fechar as notificações",
+    empty: "Nenhuma notificação por enquanto.",
+    markAllRead: "Marcar todas como lidas",
+    unreadMark: "Não lida",
+    open: (title: string) => `Abrir: ${title}`,
+    settingsToggle: "Ajustes dos avisos",
+    settingsHeading: "Como avisar",
+    sound: "Tocar um som",
+    vibration: "Vibrar (no celular)",
+    browser: "Aviso do navegador, com a aba em segundo plano",
+    browserDenied: "O navegador não deixou. Libere as notificações deste site nele para ligar.",
+    kinds: {
+      message: "Nova mensagem do assistente",
+      file: "Arquivo do assistente",
+      approval: "O assistente espera sua aprovação",
+      gate: "O assistente pede seu código",
+      pending: "Nova pendência",
+    },
+    fileBody: "O assistente enviou um arquivo.",
+    gateBody: "Abra o chat para responder.",
+    approvalFallback: "Um pedido aguarda a sua decisão.",
+  },
+
   proposals: {
     linkLabel: "Sugestões",
     linkCount: (n: number) => `Sugestões do assistente esperando você: ${n}`,

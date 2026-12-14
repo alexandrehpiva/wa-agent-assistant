@@ -45,7 +45,7 @@ function PendingRow({ event, subject, onOpen, onMarkDone, onReopen }: RowProps) 
   const isOpen = pending.status === "open";
   const linked = pending.linkedOutgoingIds?.length ?? 0;
   return (
-    <li className="pending-row" data-status={pending.status}>
+    <li className="pending-row" data-status={pending.status} data-pending-id={event.id}>
       <button
         type="button"
         className="pending-text"

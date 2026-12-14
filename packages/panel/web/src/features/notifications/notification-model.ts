@@ -1,0 +1,94 @@
+/** What the bell lists: one line per thing that waits for the owner, with where a click goes. */
+export type NotificationKind = "message" | "file" | "approval" | "gate" | "pending";
+
+export type NotificationTarget =
+  /** The chat, at a message when one is known. */
+  | { kind: "chat"; messageId: string | null }
+  /** A pending item, on the page of its subject (`null` = not placed in any subject yet). */
+  | { kind: "pending"; eventId: string; subjectId: string | null };
+
+export interface AppNotification {
+  /** Stable per source (`msg:<id>`, `approval:<id>`, `pending:<id>`): the same one never enters twice. */
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  at: number;
+  read: boolean;
+  target: NotificationTarget;
+}
+
+export interface NotificationState {
+  /** Newest first. */
+  items: readonly AppNotification[];
+  unread: number;
+}
+
+/** The list keeps this many; the oldest go first. */
+export const NOTIFICATIONS_MAX = 100;
+/** Ids already seen are remembered beyond the list, so an old event replayed after a reload does not come back. */
+export const SEEN_MAX = 400;
+const EXCERPT_CHARS = 140;
+
+/** One line of plain text: the markdown marks and the line breaks of a message are dropped. */
+export function excerptOf(text: string): string {
+  const flat = text
+    .replace(/[*_`#>~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return flat.length <= EXCERPT_CHARS ? flat : `${flat.slice(0, EXCERPT_CHARS)}…`;
+}
+
+export const countUnread = (items: readonly AppNotification[]): number =>
+  items.reduce((total, item) => total + (item.read ? 0 : 1), 0);
+
+const isTarget = (value: unknown): value is NotificationTarget => {
+  if (typeof value !== "object" || value === null) return false;
+  const target = value as Record<string, unknown>;
+  if (target.kind === "chat") return target.messageId === null || typeof target.messageId === "string";
+  return (
+    target.kind === "pending" &&
+    typeof target.eventId === "string" &&
+    (target.subjectId === null || typeof target.subjectId === "string")
+  );
+};
+
+const KINDS: readonly string[] = ["message", "file", "approval", "gate", "pending"];
+
+const isNotification = (value: unknown): value is AppNotification => {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === "string" &&
+    typeof item.kind === "string" &&
+    KINDS.includes(item.kind) &&
+    typeof item.title === "string" &&
+    typeof item.body === "string" &&
+    typeof item.at === "number" &&
+    typeof item.read === "boolean" &&
+    isTarget(item.target)
+  );
+};
+
+export interface Persisted {
+  items: AppNotification[];
+  seen: string[];
+}
+
+/** Reads what was stored; anything that does not fit is dropped (a corrupt value starts an empty list). */
+export function parsePersisted(raw: string | null): Persisted {
+  if (raw === null) return { items: [], seen: [] };
+  try {
+    const value = JSON.parse(raw) as { items?: unknown; seen?: unknown };
+    const items = Array.isArray(value.items) ? value.items.filter(isNotification) : [];
+    const seen = Array.isArray(value.seen)
+      ? value.seen.filter((id): id is string => typeof id === "string")
+      : [];
+    return {
+      items: items.slice(0, NOTIFICATIONS_MAX),
+      seen: [...new Set([...seen, ...items.map((item) => item.id)])].slice(-SEEN_MAX),
+    };
+  } catch {
+    return { items: [], seen: [] };
+  }
+}

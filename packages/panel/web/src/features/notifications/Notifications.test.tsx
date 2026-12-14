@@ -1,0 +1,401 @@
+import { fireEvent, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeEventSource, json, makeEvent } from "../../test/fakes.js";
+import {
+  act,
+  createFakeChat,
+  event,
+  message,
+  openSheet,
+  renderChat,
+  screen,
+  vi,
+  waitFor,
+} from "../chat/chat-test-kit.js";
+
+/** The oscillators started, by frequency: a chime is two notes. */
+const started: number[] = [];
+
+class FakeAudio {
+  state = "running";
+  currentTime = 0;
+  destination = {};
+  resume = vi.fn(() => Promise.resolve());
+  createGain() {
+    return {
+      gain: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+    };
+  }
+  createOscillator() {
+    const note = { type: "", frequency: { value: 0 }, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
+    note.start = vi.fn(() => started.push(note.frequency.value));
+    return note;
+  }
+}
+
+const vibrate = vi.fn(() => true);
+
+beforeEach(() => {
+  started.length = 0;
+  vibrate.mockClear();
+  vi.stubGlobal("AudioContext", FakeAudio);
+  Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, "vibrate");
+});
+
+const answer = (id: number, text: string, extra: Partial<Parameters<typeof message>[0]> = {}) =>
+  event(id, {
+    type: "assistant.message",
+    turnId: `t${id}`,
+    message: message({ id: `m${id}`, seq: id, text, ...extra }),
+  });
+
+async function ready(chat = createFakeChat({ messages: [] })) {
+  const page = renderChat(chat);
+  await screen.findByText("Reforma da cozinha");
+  await page.openStream();
+  // The first touch unlocks the sound, as it would for the owner.
+  fireEvent.pointerDown(document.body);
+  return page;
+}
+
+const bell = () => screen.getByRole("button", { name: /^Notificações/ });
+const lookingAtThePage = () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+};
+const hiddenTab = () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
+};
+
+describe("the bell", () => {
+  it("Given the chat is closed, When the assistant answers, Then the bell counts it, lists title, description and time, and chimes and vibrates", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "O orçamento do marceneiro chegou."));
+
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+    expect(started).toEqual([880, 1175]);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+
+    await page.user.click(bell());
+    const panel = screen.getByRole("dialog", { name: "Lista de notificações" });
+    expect(within(panel).getByText("Nova mensagem do assistente")).toBeTruthy();
+    expect(within(panel).getByText("O orçamento do marceneiro chegou.")).toBeTruthy();
+    expect(panel.querySelector("time")).not.toBeNull();
+  });
+
+  it("Given a message the owner wrote, When it comes on the stream, Then nothing is listed and nothing sounds", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "Comprar o puxador", { role: "owner", clientId: "c1" }));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(started).toEqual([]);
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it("Given the same event arrives again (the stream resumed), Then it is listed once and sounds once", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "Primeira vez"));
+    page.push(answer(5, "Primeira vez"));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+    expect(started).toHaveLength(2);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given the page is reloaded, When the same event comes again, Then it does not sound again", async () => {
+    hiddenTab();
+    const first = await ready();
+    first.push(answer(5, "Mensagem antiga"));
+    started.length = 0;
+    vibrate.mockClear();
+    document.body.innerHTML = "";
+    const second = await ready();
+    second.push(answer(5, "Mensagem antiga"));
+    expect(started).toEqual([]);
+    expect(vibrate).not.toHaveBeenCalled();
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+  });
+
+  it("Given the chat is open and the tab is in front, When the assistant answers, Then it is listed as read and makes no sound", async () => {
+    lookingAtThePage();
+    const page = await ready();
+    await openSheet(page);
+    page.push(answer(5, "Você já está vendo isto"));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(started).toEqual([]);
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it("Given the tab is in front but the chat is closed, When the assistant answers, Then it sounds", async () => {
+    lookingAtThePage();
+    const page = await ready();
+    page.push(answer(5, "Chegou aqui"));
+    expect(started).toEqual([880, 1175]);
+  });
+
+  it("Given the owner has not touched the page yet, When something arrives, Then it is listed and no sound is attempted", async () => {
+    hiddenTab();
+    const page = renderChat(createFakeChat({ messages: [] }));
+    await screen.findByText("Reforma da cozinha");
+    await page.openStream();
+    page.push(answer(5, "Antes do primeiro toque"));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+    expect(started).toEqual([]);
+  });
+
+  it("Given a file from the assistant without text, Then the notification says it is a file", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(
+      answer(6, "", {
+        attachments: [
+          {
+            id: "f1",
+            hash: null,
+            name: "orcamento.pdf",
+            mime: "application/pdf",
+            size: 10,
+            kind: "document",
+            origin: "assistant",
+            available: true,
+          },
+        ],
+      }),
+    );
+    await page.user.click(bell());
+    expect(screen.getByText("Arquivo do assistente")).toBeTruthy();
+    expect(screen.getByText(/orcamento\.pdf/)).toBeTruthy();
+  });
+
+  it("Given an approval is requested, Then it is listed, and when it is decided elsewhere it is marked read", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(
+      event(7, {
+        type: "approval.requested",
+        approvalId: "ap1",
+        summary: "Enviar a proposta ao cliente",
+        destination: null,
+        expiresAt: 1_800_000_000_000,
+        messageId: "m7",
+      } as never),
+    );
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+    page.push(
+      event(8, { type: "approval.resolved", approvalId: "ap1", decision: "approved", via: "web" } as never),
+    );
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+  });
+});
+
+describe("opening a notification", () => {
+  it("Given a notification of a message, When it is clicked, Then the chat opens at that message and it is marked read", async () => {
+    hiddenTab();
+    const chat = createFakeChat({
+      messages: [message({ id: "m5", seq: 5, text: "Resposta do marceneiro" })],
+    });
+    const page = await ready(chat);
+    page.push(answer(6, "Outra resposta"));
+    await page.user.click(bell());
+    await page.user.click(
+      screen.getByRole("button", { name: /Abrir: Nova mensagem do assistente\. Outra resposta/ }),
+    );
+
+    await screen.findByText("Pronto");
+    await waitFor(() => expect(document.querySelector('[data-message-id="m6"]')).not.toBeNull());
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(screen.queryByRole("dialog", { name: "Lista de notificações" })).toBeNull();
+  });
+
+  it("Given a message that is not loaded, When its notification is clicked, Then the page around it is fetched", async () => {
+    hiddenTab();
+    const old = message({ id: "m1", seq: 1, text: "Mensagem lá atrás" });
+    const chat = createFakeChat({ messages: [message({ id: "m9", seq: 9, text: "Recente" })] });
+    chat.around.m1 = [old];
+    const page = await ready(chat);
+    page.push(answer(1, "Mensagem lá atrás"));
+    await page.user.click(bell());
+    await page.user.click(screen.getByRole("button", { name: /Abrir: Nova mensagem do assistente/ }));
+    await waitFor(() => expect(document.querySelector('[data-message-id="m1"]')).not.toBeNull());
+  });
+
+  it("Given a notification of a pending item, When it is clicked, Then the subject page opens and the item is shown and marked read", async () => {
+    hiddenTab();
+    const chat = createFakeChat({ messages: [] });
+    let open = [] as ReturnType<typeof makeEvent>[];
+    chat.routes["GET /api/events"] = ({ url }) =>
+      json({ events: url.searchParams.get("filter") === "pending_open" ? open : [] });
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/events")).toBeGreaterThan(0));
+
+    open = [
+      makeEvent({
+        id: "e-new",
+        summary: "Cobrar o marceneiro",
+        pending: {
+          title: "Cobrar o marceneiro",
+          status: "open",
+          openedAt: Date.now(),
+          doneAt: null,
+          doneBy: null,
+        },
+      }),
+    ];
+    act(() => FakeEventSource.last().emitChange({ type: "event", eventId: "e-new", subjectId: "s-kitchen" }));
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+    expect(started).toEqual([880, 1175]);
+
+    await page.user.click(bell());
+    await page.user.click(screen.getByRole("button", { name: /Abrir: Nova pendência/ }));
+    expect(window.location.hash).toBe("#/assunto/s-kitchen");
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    await waitFor(() => expect(document.querySelector('[data-pending-id="e-new"]')).not.toBeNull());
+  });
+
+  it("Given pending items that were open when the screen opened, Then they are not announced", async () => {
+    hiddenTab();
+    const chat = createFakeChat({ messages: [] });
+    chat.routes["GET /api/events"] = ({ url }) =>
+      json({
+        events:
+          url.searchParams.get("filter") === "pending_open"
+            ? [
+                makeEvent({
+                  id: "e-old",
+                  summary: "Já existia",
+                  pending: { title: "Já existia", status: "open", openedAt: 1, doneAt: null, doneBy: null },
+                }),
+              ]
+            : [],
+      });
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/events")).toBeGreaterThan(0));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(started).toEqual([]);
+  });
+});
+
+describe("the list", () => {
+  it("Given unread notifications, When mark all is pressed, Then none is unread and the button is off", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "Um"));
+    page.push(answer(6, "Dois"));
+    await page.user.click(bell());
+    await page.user.click(screen.getByRole("button", { name: "Marcar todas como lidas" }));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(
+      (screen.getByRole("button", { name: "Marcar todas como lidas" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("Given the list is open, When Esc is pressed, Then it closes and the focus returns to the bell", async () => {
+    const page = await ready();
+    await page.user.click(bell());
+    expect(screen.getByRole("dialog", { name: "Lista de notificações" })).toBeTruthy();
+    await page.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Lista de notificações" })).toBeNull();
+    expect(document.activeElement).toBe(bell());
+  });
+
+  it("Given nothing arrived, Then the list says so", async () => {
+    const page = await ready();
+    await page.user.click(bell());
+    expect(screen.getByText("Nenhuma notificação por enquanto.")).toBeTruthy();
+  });
+});
+
+describe("the settings", () => {
+  const openSettings = async (page: Awaited<ReturnType<typeof ready>>) => {
+    await page.user.click(bell());
+    await page.user.click(screen.getByRole("button", { name: "Ajustes dos avisos" }));
+  };
+
+  it("Given a fresh browser, Then sound and vibration are on and the browser notice is off", async () => {
+    vi.stubGlobal("Notification", Object.assign(vi.fn(), { permission: "default" }));
+    const page = await ready();
+    await openSettings(page);
+    expect((screen.getByLabelText("Tocar um som") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/Vibrar/) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/Aviso do navegador/) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("Given sound is turned off, When something arrives, Then it vibrates but does not chime, and the choice is kept", async () => {
+    hiddenTab();
+    const page = await ready();
+    await openSettings(page);
+    await page.user.click(screen.getByLabelText("Tocar um som"));
+    page.push(answer(5, "Sem som"));
+    expect(started).toEqual([]);
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(window.localStorage.getItem("wa-panel-notification-settings") ?? "{}")).toMatchObject({
+      sound: false,
+      vibration: true,
+      browser: false,
+    });
+  });
+
+  it("Given vibration is turned off, When something arrives, Then it chimes but does not vibrate", async () => {
+    hiddenTab();
+    const page = await ready();
+    await openSettings(page);
+    await page.user.click(screen.getByLabelText(/Vibrar/));
+    page.push(answer(5, "Sem vibrar"));
+    expect(started).toHaveLength(2);
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it("Given the browser notice is off, Then the permission is never asked", async () => {
+    const request = vi.fn(() => Promise.resolve("granted"));
+    vi.stubGlobal(
+      "Notification",
+      Object.assign(vi.fn(), { permission: "default", requestPermission: request }),
+    );
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "Sem pedir permissão"));
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("Given the owner turns the browser notice on, Then the permission is asked and the notice shows when the tab is in the background", async () => {
+    const shown = vi.fn(() => ({ close: vi.fn(), onclick: null }));
+    const request = vi.fn(() => Promise.resolve("granted"));
+    vi.stubGlobal(
+      "Notification",
+      Object.assign(shown, { permission: "default", requestPermission: request }),
+    );
+    hiddenTab();
+    const page = await ready();
+    await openSettings(page);
+    await page.user.click(screen.getByLabelText(/Aviso do navegador/));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText(/Aviso do navegador/) as HTMLInputElement).checked).toBe(true);
+
+    Object.assign(shown, { permission: "granted" });
+    page.push(answer(5, "Veja isto"));
+    expect(shown).toHaveBeenCalledWith("Nova mensagem do assistente", { body: "Veja isto", tag: "msg:m5" });
+  });
+
+  it("Given the browser refuses the permission, Then the option stays off and says why", async () => {
+    vi.stubGlobal(
+      "Notification",
+      Object.assign(vi.fn(), {
+        permission: "default",
+        requestPermission: vi.fn(() => Promise.resolve("denied")),
+      }),
+    );
+    const page = await ready();
+    await openSettings(page);
+    await page.user.click(screen.getByLabelText(/Aviso do navegador/));
+    expect((screen.getByLabelText(/Aviso do navegador/) as HTMLInputElement).checked).toBe(false);
+    expect(await screen.findByText(/O navegador não deixou/)).toBeTruthy();
+  });
+});

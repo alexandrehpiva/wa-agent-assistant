@@ -1,0 +1,218 @@
+/* The bell of the top bar and its list of notifications. Colors and sizes come from the tokens. */
+
+.bell {
+  position: relative;
+}
+
+.bell-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.bell-button:hover,
+.bell-button[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.bell-badge {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--attention);
+  color: var(--accent-ink);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.bell-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+
+.bell-panel:focus {
+  outline: none;
+}
+
+.bell-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.bell-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.bell-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.bell-row + .bell-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.bell-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bell-row[data-unread="true"] .bell-item {
+  background: var(--accent-soft);
+}
+
+.bell-item:hover {
+  background: var(--surface-2);
+}
+
+.bell-item-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.bell-row:not([data-unread]) .bell-item-title {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.bell-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--attention);
+}
+
+.bell-item-body {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.bell-item-time {
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+}
+
+.bell-empty {
+  margin: 0;
+  padding: 20px 12px;
+  color: var(--ink-faint);
+  text-align: center;
+}
+
+.bell-foot {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.bell-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.bell-settings legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.bell-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bell-note {
+  margin: 0;
+  color: var(--danger);
+}
+
+.pending-row[data-flash="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* A phone: the list opens as a strip under the top bar, as wide as the screen. */
+@media (max-width: 640px) {
+  .bell {
+    position: static;
+  }
+
+  .bell-panel {
+    position: fixed;
+    top: var(--bell-top, 56px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100dvh - var(--bell-top, 56px) - 16px);
+  }
+}
+
+@media (pointer: coarse) {
+  .bell-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .bell-item,
+  .bell-check,
+  .bell-panel .btn {
+    min-height: 44px;
+  }
+}
