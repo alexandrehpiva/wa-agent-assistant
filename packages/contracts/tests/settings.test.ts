@@ -34,7 +34,7 @@ const SPEC: Record<
   "assistant.limits.runsPerHour": {
     default: 20,
     min: 1,
-    max: 2000,
+    max: 10000,
     off: false,
     applies: "at-once",
     rule: "raising-asks-code",
@@ -294,7 +294,7 @@ describe("settings registry", () => {
 
   it("Given the roomy ceilings, When a value at the new maximum or one above is checked, Then the maximum is accepted and one above is refused", () => {
     const ceilings: Record<string, number> = {
-      "assistant.limits.runsPerHour": 2000,
+      "assistant.limits.runsPerHour": 10000,
       "assistant.limits.repliesPerMinute": 600,
       "assistant.limits.circuitBreakerFailures": 100,
       "assistant.runner.maxTurns": 2000,

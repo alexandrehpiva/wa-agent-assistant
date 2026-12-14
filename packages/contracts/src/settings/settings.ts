@@ -118,7 +118,7 @@ export const SETTINGS_REGISTRY: readonly SettingEntry[] = [
     section: SettingSection.Limits,
     unit: SettingUnit.PerHour,
     min: 1,
-    max: 2000,
+    max: 10000,
     default: 20,
     offAllowed: false,
     applies: SettingApplies.AtOnce,

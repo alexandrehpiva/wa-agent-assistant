@@ -103,16 +103,16 @@ describe("wa agent set: raising a limit asks for the authenticator code", () => 
     expect(fileLimits(d).runsPerHour).toBeUndefined();
   });
 
-  it("Given the right code, When turns per hour is raised to the new ceiling of 2000, Then it is applied and audited as confirmed with code", async () => {
+  it("Given the right code, When turns per hour is raised to the new ceiling of 10000, Then it is applied and audited as confirmed with code", async () => {
     d = await bootSettingsDaemon();
 
-    const out = await setKey(withCode(d), RUNS, 2000);
+    const out = await setKey(withCode(d), RUNS, 10000);
 
-    expect(out).toEqual({ key: RUNS, previous: 20, value: 2000, changed: true });
-    expect(fileLimits(d).runsPerHour).toBe(2000);
-    expect(d.live.at(-1)?.[RUNS]).toBe(2000);
+    expect(out).toEqual({ key: RUNS, previous: 20, value: 10000, changed: true });
+    expect(fileLimits(d).runsPerHour).toBe(10000);
+    expect(d.live.at(-1)?.[RUNS]).toBe(10000);
     const row = d.store.listAudit(20).find((entry) => entry.action === "settings_change");
-    expect(row?.detail).toBe(`key=${RUNS} from=20 to=2000 code=true`);
+    expect(row?.detail).toBe(`key=${RUNS} from=20 to=10000 code=true`);
   });
 
   it("Given the queue size that now lives in the registry, When it is raised to 100 with the code, Then it is written under trigger", async () => {
@@ -129,7 +129,7 @@ describe("wa agent set: what is refused", () => {
   it("Given a value above the ceiling, When it is set even with the code, Then it is refused as invalid and nothing changes", async () => {
     d = await bootSettingsDaemon();
 
-    const error = await rejection(setKey(withCode(d), RUNS, 2001));
+    const error = await rejection(setKey(withCode(d), RUNS, 10001));
 
     expect(error.code).toBe("INVALID_INPUT");
     expect(fileLimits(d).runsPerHour).toBeUndefined();

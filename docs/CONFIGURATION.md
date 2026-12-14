@@ -170,7 +170,7 @@ wa agent set assistant.runner.wallClockSec default  # back to the default
 
 The key is the full path of a registered key (`wa agent set --help` lists them with their range). The value is checked against the registry range and the strict schema of the assistant, written to `config.json`, adopted as the approved configuration and applied to the running daemon without a restart, with an audit row. Lowering a limit, or changing a neutral key, needs no code. Raising a limit asks for the authenticator code: typed in the terminal or, when the command has no terminal, requested from you on WhatsApp (the command waits up to 10 minutes), with the same hourly cap on requests as `wa policy set`. Keys outside the registry (such as `runner.allowBash`) are refused.
 
-Current ceilings (the minimums did not change): `limits.runsPerHour` 2000, `limits.repliesPerMinute` 600, `limits.circuitBreakerFailures` 100, `runner.maxTurns` 2000, `runner.wallClockSec` 7200, `runner.idleSec` 1800, `trigger.maxQueue` 100, `trigger.maxRequestAgeSec` 86400, `alerts.dailyTurns` 20000, `session.rotateAfterTurns` 1000 and `session.rotateAfterIdleHours` 720. The defaults did not change.
+Current ceilings (the minimums did not change): `limits.runsPerHour` 10000, `limits.repliesPerMinute` 600, `limits.circuitBreakerFailures` 100, `runner.maxTurns` 2000, `runner.wallClockSec` 7200, `runner.idleSec` 1800, `trigger.maxQueue` 100, `trigger.maxRequestAgeSec` 86400, `alerts.dailyTurns` 20000, `session.rotateAfterTurns` 1000 and `session.rotateAfterIdleHours` 720. The defaults did not change.
 
 #### Read-only items
 

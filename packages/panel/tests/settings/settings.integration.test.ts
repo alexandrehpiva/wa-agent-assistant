@@ -91,7 +91,7 @@ describe("reading the settings", () => {
       value: 20,
       default: 20,
       min: 1,
-      max: 2000,
+      max: 10000,
       unit: "per-hour",
       applies: "at-once",
       rule: "raising-asks-code",

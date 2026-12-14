@@ -59,7 +59,7 @@ describe("wa agent set", () => {
   it("Given an unknown key, a value above the ceiling, a word that is not a number or off on a key that cannot be off, When run, Then it fails before calling the daemon", async () => {
     const cases: string[][] = [
       ["assistant.runner.allowBash", "1"],
-      [KEY, "2001"],
+      [KEY, "10001"],
       [KEY, "0"],
       [KEY, "many"],
       [KEY, "off"],
