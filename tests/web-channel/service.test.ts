@@ -325,6 +325,40 @@ describe("quotes (AC-C-47, AC-C-48)", () => {
     expect(legacy.message.replyTos.map((quote) => quote.id)).toEqual([one.id]);
   });
 
+  it("Given a quoted message that itself quoted another, when sending, then the other one follows in the prompt as a cascade item cited by the first", async () => {
+    const a = assemble();
+    const base = ownerMessage(a, { text: "the original" });
+    const middle = await a.service.send(send({ clientId: "m", text: "middle", replyToId: base.id }));
+    await a.service.send(send({ clientId: "top", text: "top", replyToId: middle.message.id }));
+    const quotes = a.turns.submitted.at(-1)?.quotes ?? [];
+    expect(quotes.map((quote) => quote.messageId)).toEqual([middle.message.id, base.id]);
+    expect(quotes[0]?.depth).toBeUndefined();
+    expect(quotes[1]).toMatchObject({ depth: 2, citedBy: [middle.message.id] });
+  });
+
+  it("Given the owner chooses both a message and the one it quotes, when sending, then nothing is repeated and the chosen one stays a choice", async () => {
+    const a = assemble();
+    const base = ownerMessage(a, { text: "the original" });
+    const middle = await a.service.send(send({ clientId: "m", text: "middle", replyToId: base.id }));
+    await a.service.send(send({ clientId: "top", text: "top", replyToIds: [middle.message.id, base.id] }));
+    const quotes = a.turns.submitted.at(-1)?.quotes ?? [];
+    expect(quotes.map((quote) => quote.messageId)).toEqual([middle.message.id, base.id]);
+    expect(quotes.every((quote) => quote.depth === undefined)).toBe(true);
+  });
+
+  it("Given a chain of five messages, when sending, then the cascade stops at the third link", async () => {
+    const a = assemble();
+    let last = ownerMessage(a, { text: "m0" }).id;
+    for (let index = 1; index <= 4; index += 1) {
+      const sent = await a.service.send(send({ clientId: `c${index}`, text: `m${index}`, replyToId: last }));
+      last = sent.message.id;
+    }
+    await a.service.send(send({ clientId: "top", text: "top", replyToId: last }));
+    const quotes = a.turns.submitted.at(-1)?.quotes ?? [];
+    expect(quotes.map((quote) => quote.text)).toEqual(["m4", "m3", "m2"]);
+    expect(quotes.map((quote) => quote.depth)).toEqual([undefined, 2, 3]);
+  });
+
   it("Given exactly 20 quotes, when sending, then it is accepted; given 21, then it is refused and nothing is stored", async () => {
     const a = assemble();
     const ids = Array.from(

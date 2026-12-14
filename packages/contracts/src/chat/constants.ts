@@ -34,6 +34,9 @@ export const CHAT_LIMITS = {
   pendingRefsMax: 5,
   /** Messages one message may quote at once. */
   quotesMax: 20,
+  /** How many links a cascade of quotes is followed (the owner's choice is link 1) and how many messages it may add. */
+  quoteDepthMax: 3,
+  quoteCascadeMax: 20,
   /** Characters of the excerpt stored with a quote. */
   replyExcerptMax: 300,
   /** Messages per history page: default and ceiling. */

@@ -102,14 +102,25 @@ export function buildQuotedTextBlocks(quotes: readonly QuotedText[]): string | n
   const flats = quotes.map((quote) => neutralize(quote.text).replace(/\s+\n/g, "\n").trim());
   const allowances = quoteAllowances(flats.map((flat) => [...flat].length));
   const shortened: number[] = [];
-  const lines = ["<quoted_messages>", t("agentRuntime.webTurn.quote.multiIntro", { count: quotes.length })];
+  const numberOf = new Map(quotes.map((quote, index) => [quote.messageId, index + 1]));
+  const cascade = quotes.filter((quote) => quote.depth !== undefined).length;
+  const lines = [
+    "<quoted_messages>",
+    t("agentRuntime.webTurn.quote.multiIntro", { count: quotes.length - cascade }),
+  ];
+  if (cascade > 0) lines.push(t("agentRuntime.webTurn.quote.cascadeIntro", { count: cascade }));
   quotes.forEach((quote, index) => {
     const flat = flats[index] ?? "";
     const allowance = allowances[index] ?? 0;
     if ([...flat].length > allowance) shortened.push(index + 1);
     const fromOwner = quote.role === "owner";
     lines.push(
-      `<quoted_message n="${index + 1}">`,
+      quote.depth === undefined
+        ? `<quoted_message n="${index + 1}">`
+        : `<quoted_message n="${index + 1}" cascade_depth="${quote.depth}" cited_by="${(quote.citedBy ?? [])
+            .map((id) => numberOf.get(id))
+            .filter((n): n is number => n !== undefined)
+            .join(",")}">`,
       fromOwner
         ? t("agentRuntime.webTurn.quote.sourceOwner")
         : t("agentRuntime.webTurn.quote.sourceAssistant"),

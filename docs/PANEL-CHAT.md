@@ -58,3 +58,7 @@ The related keys, with defaults and limits, are in [CONFIGURATION.md](CONFIGURAT
 ## Testing it
 
 The end-to-end harness in `tests/e2e/chat/` boots the real assistant and the real panel with a fake `claude`. It runs with `pnpm test` (it needs the test database of the panel). See its README.
+
+## Quotes that quote
+
+A quoted message that quoted others brings them to the prompt as a cascade: link 2 is what the owner's messages quote, link 3 what those quote, nothing deeper, at most 20 extra messages, each once. Cascade items carry `cascade_depth` and `cited_by` in the `<quoted_messages>` block and are background, not the owner's choice.

@@ -35619,6 +35619,19 @@
           },
           "required": ["id", "name"]
         }
+      },
+      "citedBy": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "depth": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 9007199254740991
       }
     },
     "required": ["messageId", "role", "text", "tainted", "files"]

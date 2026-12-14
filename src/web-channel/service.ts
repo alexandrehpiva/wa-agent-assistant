@@ -239,7 +239,47 @@ export class WebChannelService {
       const quoted = await this.adapter.quoteOf({ conversationId: WEB_CONVERSATION_ID, messageId: found.id });
       if (quoted !== null) quotes.push(quoted);
     }
+    quotes.push(...(await this.cascadeOf(quotes)));
     return { replyTos, quotes };
+  }
+
+  /**
+   * The messages that the quoted ones quote in turn, breadth first: link 2 is what the owner's messages quote, link 3
+   * what those quote, no further (`CHAT_LIMITS.quoteDepthMax`), at most `CHAT_LIMITS.quoteCascadeMax` messages in all. A
+   * message already in the prompt is never added again: it only gains the extra message that cites it (`citedBy`). One
+   * that cannot be read is skipped.
+   */
+  private async cascadeOf(chosen: readonly QuotedText[]): Promise<QuotedText[]> {
+    const seen = new Map<string, QuotedText>(chosen.map((quote) => [quote.messageId, quote]));
+    const added: QuotedText[] = [];
+    let level: readonly QuotedText[] = chosen;
+    for (let depth = 2; depth <= CHAT_LIMITS.quoteDepthMax && level.length > 0; depth += 1) {
+      const next: QuotedText[] = [];
+      for (const parent of level) {
+        const message = this.stores.channelMessages.get(WEB_CONVERSATION_ID, parent.messageId);
+        for (const cited of message?.replyTos ?? []) {
+          const known = seen.get(cited.id);
+          if (known !== undefined) {
+            if (known.depth !== undefined && !known.citedBy?.includes(parent.messageId)) {
+              known.citedBy = [...(known.citedBy ?? []), parent.messageId];
+            }
+            continue;
+          }
+          if (added.length >= CHAT_LIMITS.quoteCascadeMax) continue;
+          const quoted = await this.adapter.quoteOf({
+            conversationId: WEB_CONVERSATION_ID,
+            messageId: cited.id,
+          });
+          if (quoted === null) continue;
+          const entry: QuotedText = { ...quoted, citedBy: [parent.messageId], depth };
+          seen.set(entry.messageId, entry);
+          added.push(entry);
+          next.push(entry);
+        }
+      }
+      level = next;
+    }
+    return added;
   }
 
   /**

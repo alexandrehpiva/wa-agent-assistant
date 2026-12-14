@@ -113,6 +113,13 @@ export const quotedTextSchema = z.object({
   text: z.string(),
   tainted: z.boolean(),
   files: z.array(z.object({ id: chatIdSchema, name: z.string().min(1).max(CHAT_LIMITS.fileNameMax) })),
+  /**
+   * Set on a message the owner did not quote himself but that a quoted message quotes in turn (a cascade): the ids of
+   * the messages in the prompt that quote it, and how many links away from the owner's choice it is (2 = quoted by
+   * a message he chose). Absent on what the owner chose.
+   */
+  citedBy: z.array(chatIdSchema).optional(),
+  depth: z.number().int().min(2).optional(),
 });
 export type QuotedText = z.infer<typeof quotedTextSchema>;
 
