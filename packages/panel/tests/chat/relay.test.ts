@@ -91,6 +91,7 @@ function assistantMessage(seq: number, text: string, turnId: string): ChatMessag
     role: "assistant",
     text,
     replyTo: null,
+    replyTos: [],
     pinnedAt: null,
     subjectId: null,
     clientId: null,

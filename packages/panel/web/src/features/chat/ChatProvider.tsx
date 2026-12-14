@@ -25,7 +25,7 @@ import {
 } from "./chat-internals.js";
 import { isTurnRunning } from "./chat-state.js";
 import { readDraft, writeDraft } from "./draft-storage.js";
-import type { Quote } from "./message-actions.js";
+import { QUOTES_MAX, type Quote } from "./message-actions.js";
 import { uploadErrorKey, useAttachments } from "./use-attachments.js";
 import { useChatController } from "./use-chat-controller.js";
 import { usePhone } from "./use-media.js";
@@ -114,7 +114,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [explicitSubject, setExplicitSubject] = useState<{ id: string; title: string } | null>(null);
   const [dismissedSubject, setDismissedSubject] = useState<string | null>(null);
   const attachments = useAttachments();
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quotes, setQuotes] = useState<readonly Quote[]>([]);
+  const [quoteFlash, setQuoteFlash] = useState<JumpRequest | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [jump, setJump] = useState<JumpRequest | null>(null);
@@ -182,13 +183,31 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [notify],
   );
 
+  const addQuote = useCallback(
+    (quote: Quote): "added" | "duplicate" | "full" => {
+      if (quotes.some((known) => known.id === quote.id)) {
+        setQuoteFlash((previous) => ({ id: quote.id, nonce: (previous?.nonce ?? 0) + 1 }));
+        return "duplicate";
+      }
+      if (quotes.length >= QUOTES_MAX) {
+        notify(t.chat.quote.limit(QUOTES_MAX));
+        return "full";
+      }
+      setQuotes([...quotes, quote]);
+      return "added";
+    },
+    [quotes, notify],
+  );
+  const removeQuote = useCallback((id: string) => setQuotes((all) => all.filter((one) => one.id !== id)), []);
+  const clearQuotes = useCallback(() => setQuotes([]), []);
+
   const sendVoice = useCallback(
     async (
       file: File,
       options: {
         subject: { id: string; title: string } | null;
         onProgress: (fraction: number) => void;
-        replyTo: Quote | null;
+        replyTos: readonly Quote[];
       },
     ): Promise<VoiceSendResult> => {
       try {
@@ -200,8 +219,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           text: "",
           subject: options.subject,
           pendingRefs: [],
-          replyTo:
-            options.replyTo === null ? null : { id: options.replyTo.id, excerpt: options.replyTo.excerpt },
+          replyTos: options.replyTos.map(({ id, excerpt }) => ({ id, excerpt })),
           attachments: [uploaded],
         });
         return { ok: true };
@@ -291,7 +309,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [explicitSubject, routeSubjectId]);
 
   const sendVoiceNote = useCallback<ChatSheetApi["sendVoiceNote"]>(
-    (file, options) => sendVoice(file, { ...options, replyTo: null }),
+    (file, options) => sendVoice(file, { ...options, replyTos: [] }),
     [sendVoice],
   );
 
@@ -321,8 +339,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     refs,
     close,
     attachments,
-    quote,
-    setQuote,
+    quotes,
+    addQuote,
+    removeQuote,
+    clearQuotes,
+    quoteFlash,
     focusInput,
     toast,
     notify,
@@ -330,7 +351,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     goTo,
     missingOriginals,
     sendVoice: (file, options) =>
-      sendVoice(file, { subject: contextSubject, onProgress: options.onProgress, replyTo: options.replyTo }),
+      sendVoice(file, {
+        subject: contextSubject,
+        onProgress: options.onProgress,
+        replyTos: options.replyTos,
+      }),
   };
 
   // If the chat goes away while it is open (the channel was turned off), the sheet goes with it.

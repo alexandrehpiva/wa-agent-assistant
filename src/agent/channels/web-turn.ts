@@ -227,7 +227,7 @@ export class WebTurn implements ChatTurnPort {
       web: {
         turnId,
         subjectId: request.subjectId,
-        quoted: request.quoted,
+        quotes: request.quotes,
         pendingRefs: request.pendingRefs,
         files: attached.files,
       },

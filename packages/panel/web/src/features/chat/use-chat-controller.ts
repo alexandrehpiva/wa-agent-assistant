@@ -35,8 +35,8 @@ export interface SendInput {
   text: string;
   subject: { id: string; title: string } | null;
   pendingRefs: ReadonlyArray<{ eventId: string; title: string }>;
-  /** The message being answered, with the excerpt the bubble shows until the assistant confirms. */
-  replyTo?: ChatReplyTo | null;
+  /** The messages being answered, in order, with the excerpts the bubble shows until the assistant confirms. */
+  replyTos?: readonly ChatReplyTo[];
   /** Files already uploaded; the text may be empty when there are some. */
   attachments?: readonly FileRef[];
 }
@@ -233,7 +233,7 @@ export function useChatController(): ChatController {
           text: item.text,
           ...(item.subjectId === null ? {} : { subjectId: item.subjectId }),
           ...(item.pendingRefs.length === 0 ? {} : { pendingRefs: item.pendingRefs }),
-          ...(item.replyTo === null ? {} : { replyToId: item.replyTo.id }),
+          ...(item.replyTos.length === 0 ? {} : { replyToIds: item.replyTos.map((quote) => quote.id) }),
           ...(item.attachments.length === 0
             ? {}
             : { attachmentIds: item.attachments.map((file) => file.id) }),
@@ -267,7 +267,7 @@ export function useChatController(): ChatController {
         text: input.text,
         subjectId: input.subject?.id ?? null,
         pendingRefs: input.pendingRefs,
-        replyTo: input.replyTo ?? null,
+        replyTos: input.replyTos ?? [],
         attachments: input.attachments ?? [],
         at: Date.now(),
         status: "sending",

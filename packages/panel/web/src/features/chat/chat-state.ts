@@ -57,8 +57,8 @@ export interface OutboxItem {
   text: string;
   subjectId: string | null;
   pendingRefs: ReadonlyArray<{ eventId: string; title: string }>;
-  /** The message this one replies to, with the excerpt the bubble shows while the assistant has not confirmed. */
-  replyTo: ChatReplyTo | null;
+  /** The messages this one replies to, in the order chosen, with the excerpts the bubble shows until the assistant confirms. */
+  replyTos: readonly ChatReplyTo[];
   /** The files already uploaded that go with the message. */
   attachments: readonly FileRef[];
   at: number;

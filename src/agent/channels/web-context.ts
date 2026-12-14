@@ -57,14 +57,93 @@ export function buildQuotedTextBlock(quoted: QuotedText): string {
   return lines.join("\n");
 }
 
+/** What all the quoted texts of one request may take in the prompt, shared among the items (each one is also capped at `QUOTED_CHARS`). */
+export const QUOTED_TOTAL_CHARS = 60_000;
+
+/** Whether a quoted message is an answer of the assistant whose turn read third-party text (or whose origin is unknown). */
+export function isTaintedQuote(quoted: QuotedText): boolean {
+  return quoted.role !== "owner" && quoted.tainted;
+}
+
+/**
+ * How many characters of text each item may take: no item above `QUOTED_CHARS`, the total not above `QUOTED_TOTAL_CHARS`,
+ * and a short item gives what it does not use to the long ones (water filling), so every quote keeps a share.
+ */
+export function quoteAllowances(lengths: readonly number[]): number[] {
+  const allowances = lengths.map(() => 0);
+  let budget = QUOTED_TOTAL_CHARS;
+  let open = lengths.map((length, index) => ({ length: Math.min(length, QUOTED_CHARS), index }));
+  open.sort((a, b) => a.length - b.length);
+  while (open.length > 0) {
+    const share = Math.floor(budget / open.length);
+    const [first, ...rest] = open;
+    if (first && first.length <= share) {
+      allowances[first.index] = first.length;
+      budget -= first.length;
+      open = rest;
+      continue;
+    }
+    for (const item of open) allowances[item.index] = share;
+    break;
+  }
+  return allowances;
+}
+
+/**
+ * The block for the quotes of a request: nothing for none, the `<quoted_message>` block for one, and for several a
+ * `<quoted_messages>` block with every item numbered in the order the owner chose, its author, its trust mark, its full
+ * text and its files. No item is left out: when the total does not fit, the long texts are shortened (each with the
+ * marker that says how to read the rest) and a closing line says how many were shortened and which.
+ */
+export function buildQuotedTextBlocks(quotes: readonly QuotedText[]): string | null {
+  const [only, ...others] = quotes;
+  if (only === undefined) return null;
+  if (others.length === 0) return buildQuotedTextBlock(only);
+  const flats = quotes.map((quote) => neutralize(quote.text).replace(/\s+\n/g, "\n").trim());
+  const allowances = quoteAllowances(flats.map((flat) => [...flat].length));
+  const shortened: number[] = [];
+  const lines = ["<quoted_messages>", t("agentRuntime.webTurn.quote.multiIntro", { count: quotes.length })];
+  quotes.forEach((quote, index) => {
+    const flat = flats[index] ?? "";
+    const allowance = allowances[index] ?? 0;
+    if ([...flat].length > allowance) shortened.push(index + 1);
+    const fromOwner = quote.role === "owner";
+    lines.push(
+      `<quoted_message n="${index + 1}">`,
+      fromOwner
+        ? t("agentRuntime.webTurn.quote.sourceOwner")
+        : t("agentRuntime.webTurn.quote.sourceAssistant"),
+      fromOwner
+        ? t("agentRuntime.webTurn.quote.trustOwner")
+        : quote.tainted
+          ? t("agentRuntime.webTurn.quote.trustTainted")
+          : t("agentRuntime.webTurn.quote.trustClean"),
+      `text: ${clipWithMarker(flat, allowance, t("agentRuntime.webTurn.quote.readRest")).replace(/\n/g, "\n  ")}`,
+    );
+    if (quote.files.length > 0) {
+      const list = quote.files.map((file) => `${oneLine(file.name, LABEL_CHARS)} (${file.id})`).join("; ");
+      lines.push(t("agentRuntime.webTurn.quote.files", { list }));
+    }
+    lines.push("</quoted_message>");
+  });
+  if (shortened.length > 0) {
+    lines.push(
+      t("agentRuntime.webTurn.quote.shortened", { count: shortened.length, items: shortened.join(", ") }),
+    );
+  }
+  lines.push("</quoted_messages>");
+  return lines.join("\n");
+}
+
 /**
  * What the pipeline needs to run a request of the panel chat as a turn, beyond the candidate: the id its events carry,
- * the quoted message already read from the chat history, the subject open on the screen and the pending items pointed at.
+ * the quoted messages already read from the chat history, the subject open on the screen and the pending items pointed at.
  */
 export interface WebTurnInput {
   turnId: string;
   subjectId: string | null;
-  quoted: QuotedText | null;
+  /** The quoted messages in the order the owner chose (empty when none). */
+  quotes: readonly QuotedText[];
   pendingRefs: readonly ChatSendPendingRef[];
   /** Files the owner attached (not audio: a recording becomes the request text), with where the store keeps them. */
   files: readonly WebTurnFile[];
@@ -72,9 +151,9 @@ export interface WebTurnInput {
 
 /**
  * Whether a whole batch of the panel chat is the owner's typed text and nothing else: every request is text (not a
- * recording), carries no file and no quote of an answer that
- * read third-party text. Only such a turn takes the `web_owner` trigger. A pending item the owner pointed at does
- * not change that (the typed words are still theirs); the dossier is third-party text, so the run is tainted instead.
+ * recording) and carries no file. Only such a turn takes the `web_owner` trigger. A pending item or a quoted message
+ * does not change that (the typed words are still the owner's); a dossier or a quoted answer that read third-party
+ * text makes the run tainted instead.
  */
 /** A request of the batch points at pending items: their dossiers hold third-party text. */
 export function webBatchHasDossiers(batch: readonly { web?: WebTurnInput }[]): boolean {
@@ -88,8 +167,7 @@ export function isTypedOwnerWebBatch(
     batch.length > 0 &&
     batch.every(({ candidate, web }) => {
       if (candidate.source !== "web" || candidate.kind !== "text" || candidate.media !== null) return false;
-      if (!web || web.files.length > 0) return false;
-      return web.quoted === null || web.quoted.role === "owner" || !web.quoted.tainted;
+      return web !== undefined && web.files.length === 0;
     })
   );
 }

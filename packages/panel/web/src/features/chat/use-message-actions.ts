@@ -23,14 +23,14 @@ function downloadFile(id: string, name: string) {
  * pin or unpin it, or go to its subject. The result of each is told in the short line above the message box.
  */
 export function useMessageActions(internals: ChatInternals) {
-  const { controller, setQuote, focusInput, notify, phone, close } = internals;
+  const { controller, addQuote, focusInput, notify, phone, close } = internals;
   return useCallback(
     async (action: MessageAction, message: ChatMessage, plainText: string) => {
       switch (action) {
         case MessageAction.Reply: {
           const quote = quoteOf(message);
           if (quote === null) return;
-          setQuote(quote);
+          if (addQuote(quote) === "full") return;
           // The box takes the keyboard after the bar is drawn.
           setTimeout(focusInput, 0);
           return;
@@ -67,6 +67,6 @@ export function useMessageActions(internals: ChatInternals) {
           return;
       }
     },
-    [controller, setQuote, focusInput, notify, phone, close],
+    [controller, addQuote, focusInput, notify, phone, close],
   );
 }

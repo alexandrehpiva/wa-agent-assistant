@@ -81,10 +81,11 @@ import {
 import { toEpochMs } from "./backends/queue.js";
 import { CARD_REPLY_MAX_CHARS } from "./cards/interpreter.js";
 import {
-  buildQuotedTextBlock,
+  buildQuotedTextBlocks,
   buildWebContextBlocks,
   CaptureAdapter,
   InMemoryChannelRegistry,
+  isTaintedQuote,
   isTypedOwnerWebBatch,
   isVisibleTool,
   NoticeCode,
@@ -1563,7 +1564,7 @@ export class AgentPipeline {
       const runId = `run_${randomUUID()}`;
       // Images of the turn and the quote chain (text, transcript and image of each link).
       const quote = await this.quoteContext(batch);
-      const webQuoted = this.webQuoteOf(batch);
+      const webQuotes = this.webQuotesOf(batch);
       const webBlocks = buildWebContextBlocks(this.webContextOf(batch));
       const media = await this.turnMedia(batch, now, quote);
       const requests: TurnRequest[] = batch.map((item) => {
@@ -1587,8 +1588,7 @@ export class AgentPipeline {
       const openQuestions = this.deps.openQuestionsBlock?.() ?? null;
       const daemonState = await this.daemonState();
       const quotedBlock =
-        media.chainBlock ??
-        (quote ? buildQuotedBlock(quote) : webQuoted ? buildQuotedTextBlock(webQuoted) : null);
+        media.chainBlock ?? (quote ? buildQuotedBlock(quote) : buildQuotedTextBlocks(webQuotes));
       // Before recording this batch's utterances (the "did the owner speak afterwards?" check reads the trusted record).
       const pending = quotedBlock ? null : await this.pendingQuestion(now);
       this.rememberPendingReply(runId, pending);
@@ -1671,8 +1671,9 @@ export class AgentPipeline {
         history?.carriesTaintedText === true ||
         // A link in the quote chain that is neither from the owner nor a clean run's reply is third-party data.
         media.chain?.tainted === true ||
-        // A message of the chat that an earlier turn wrote after reading third-party text is data, like the chain above.
-        webQuoted?.tainted === true ||
+        // A message of the chat that an earlier turn wrote after reading third-party text is data, like the chain above;
+        // one such quote among several is enough.
+        webQuotes.some(isTaintedQuote) ||
         // The dossiers of the pending items the owner pointed at hold third-party text.
         webBatchHasDossiers(batch) ||
         (session.resume && this.isSessionTainted(session.sessionId))
@@ -2743,10 +2744,21 @@ export class AgentPipeline {
     }
   }
 
-  /** The quote of the most recent request of the batch that carries one, as the chat read it from its history. */
-  private webQuoteOf(batch: readonly WorkItem[]): QuotedText | null {
-    for (const item of [...batch].reverse()) if (item.web?.quoted) return item.web.quoted;
-    return null;
+  /**
+   * The quotes of every request of the batch, as the chat read them from its history: requests in order, each one's
+   * quotes in the order the owner chose, a message quoted twice once (at its first place).
+   */
+  private webQuotesOf(batch: readonly WorkItem[]): QuotedText[] {
+    const seen = new Set<string>();
+    const quotes: QuotedText[] = [];
+    for (const item of batch) {
+      for (const quote of item.web?.quotes ?? []) {
+        if (seen.has(quote.messageId)) continue;
+        seen.add(quote.messageId);
+        quotes.push(quote);
+      }
+    }
+    return quotes;
   }
 
   /** The screen context of a batch: the latest subject, and the pending items of every request, once each. */

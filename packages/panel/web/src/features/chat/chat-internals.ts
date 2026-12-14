@@ -28,9 +28,14 @@ export interface ChatInternals {
   close(): void;
   /** The files being attached to the message in the box. */
   attachments: Attachments;
-  /** The message being answered, or `null`. */
-  quote: Quote | null;
-  setQuote(quote: Quote | null): void;
+  /** The messages being answered, in the order the owner added them (up to `QUOTES_MAX`). */
+  quotes: readonly Quote[];
+  /** Adds a quote; the same message twice is not added again (its chip is flashed), and past the limit it says so. */
+  addQuote(quote: Quote): "added" | "duplicate" | "full";
+  removeQuote(id: string): void;
+  clearQuotes(): void;
+  /** The chip to draw attention to after a message already quoted was quoted again; a new `nonce` asks again. */
+  quoteFlash: JumpRequest | null;
   /** Puts the keyboard in the message box. */
   focusInput(): void;
   /** A short line above the message box that fades by itself (copied, pinned, and so on). */
@@ -44,7 +49,7 @@ export interface ChatInternals {
   /** Uploads a voice note and sends it as a message of the chat. */
   sendVoice(
     file: File,
-    options: { onProgress: (fraction: number) => void; replyTo: Quote | null },
+    options: { onProgress: (fraction: number) => void; replyTos: readonly Quote[] },
   ): Promise<VoiceSendResult>;
 }
 

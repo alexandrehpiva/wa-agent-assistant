@@ -107,6 +107,14 @@ describe("pending references (the owner points at a pending item while typing)",
     expect(chatSendInputSchema.safeParse({ ...sendBody, pendingRefs: refs }).success).toBe(false);
     expect(chatPendingRefSchema.safeParse({ eventId: "event-1", title: "" }).success).toBe(false);
   });
+
+  it("Given 20 or 21 quoted ids, When sent, Then 20 are accepted in order and 21 are refused; the older single id still parses", () => {
+    const ids = Array.from({ length: CHAT_LIMITS.quotesMax + 1 }, (_, i) => `msg-${i}`);
+    const twenty = chatSendInputSchema.parse({ ...sendBody, replyToIds: ids.slice(0, 20) });
+    expect(twenty.replyToIds).toEqual(ids.slice(0, 20));
+    expect(chatSendInputSchema.safeParse({ ...sendBody, replyToIds: ids }).success).toBe(false);
+    expect(chatSendInputSchema.parse({ ...sendBody, replyToId: "msg-0" }).replyToId).toBe("msg-0");
+  });
 });
 
 describe("the authorship mark of a referenced title", () => {

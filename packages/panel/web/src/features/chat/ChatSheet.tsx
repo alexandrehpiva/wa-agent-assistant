@@ -9,6 +9,7 @@ import { useChatInternals } from "./chat-internals.js";
 import { statusLineOf, timelineOf } from "./chat-state.js";
 import { FilesDialog } from "./FilesDialog.js";
 import { MessageList, type RowContext } from "./MessageList.js";
+import type { Quote } from "./message-actions.js";
 import { PinnedStrip } from "./PinnedStrip.js";
 import { authorOf } from "./QuoteBar.js";
 import { SearchDialog } from "./SearchDialog.js";
@@ -39,7 +40,7 @@ export function ChatSheet() {
     close,
     draftConflict,
     answerConflict,
-    quote,
+    quotes,
     toast,
     jump,
     goTo,
@@ -217,7 +218,11 @@ export function ChatSheet() {
         {controller.announcement}
       </p>
       <p className="sr-only" role="status" aria-live="polite">
-        {quote === null ? "" : t.chat.quote.replying(authorOf(quote.role))}
+        {quotes.length === 0
+          ? ""
+          : quotes.length === 1
+            ? t.chat.quote.replying(authorOf((quotes[0] as Quote).role))
+            : t.chat.quote.replyingMany(quotes.length)}
       </p>
       {searchOpen ? (
         <SearchDialog

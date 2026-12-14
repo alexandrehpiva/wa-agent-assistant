@@ -107,8 +107,8 @@ export interface ChatSendBody {
   clientId: string;
   text: string;
   subjectId?: string;
-  /** A message of this conversation the new one replies to; the assistant stores the excerpt. */
-  replyToId?: string;
+  /** The messages of this conversation the new one replies to, in order (up to twenty); the assistant stores the excerpts. */
+  replyToIds?: readonly string[];
   /** Files already uploaded (`chatUploadFile`), up to ten. */
   attachmentIds?: readonly string[];
   pendingRefs?: ReadonlyArray<Pick<ChatPendingRef, "eventId" | "title">>;

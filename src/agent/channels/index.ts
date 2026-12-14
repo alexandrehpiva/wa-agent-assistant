@@ -4,8 +4,12 @@ export { InMemoryChannelRegistry } from "./registry.js";
 export { isVisibleTool, ToolFamily, toolFamilyOf, toolLabelOf } from "./tool-labels.js";
 export {
   buildQuotedTextBlock,
+  buildQuotedTextBlocks,
   buildWebContextBlocks,
+  isTaintedQuote,
   isTypedOwnerWebBatch,
+  QUOTED_TOTAL_CHARS,
+  quoteAllowances,
   type WebContext,
   type WebContextBlocks,
   type WebTurnFile,

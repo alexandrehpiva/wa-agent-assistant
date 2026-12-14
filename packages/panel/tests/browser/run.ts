@@ -2324,7 +2324,7 @@ async function chatRich(browser: Browser, world: BrowserWorld, phone: View): Pro
         (await quoteBar(page).textContent())?.includes("Segue a planta.") === true,
         "the quote is of another message",
       );
-      await press(phone, chatSheet(page).getByRole("button", { name: chatText.quote.close, exact: true }));
+      await press(phone, chatSheet(page).getByRole("button", { name: /^Tirar a citação de/ }));
       must((await quoteBar(page).count()) === 0, "the close button kept the quote");
     },
   );

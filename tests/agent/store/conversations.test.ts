@@ -313,6 +313,82 @@ describe("channel messages", () => {
     expect(store.channelMessages.get("web", reply.id)?.replyTo).toEqual({ id: base.id, excerpt: "original" });
   });
 
+  it("Given a message with three quotes, when stored and read back, then replyTos keeps the order and replyTo is the first", () => {
+    const store = memoryStore();
+    store.conversations.ensure("web");
+    const replyTos = [
+      { id: "m3", excerpt: "third" },
+      { id: "m1", excerpt: "first" },
+      { id: "m2", excerpt: "" },
+    ];
+
+    const { message: stored } = store.channelMessages.insert("web", message({ replyTos }));
+    const read = store.channelMessages.get("web", stored.id);
+
+    expect(read?.replyTos).toEqual(replyTos);
+    expect(read?.replyTo).toEqual({ id: "m3", excerpt: "third" });
+    expect(stored.replyTos).toEqual(replyTos);
+  });
+
+  it("Given a message with only the older single quote, when stored and read, then the list holds that quote", () => {
+    const store = memoryStore();
+    store.conversations.ensure("web");
+
+    const { message: stored } = store.channelMessages.insert(
+      "web",
+      message({ replyTo: { id: "m1", excerpt: "x" } }),
+    );
+
+    expect(store.channelMessages.get("web", stored.id)?.replyTos).toEqual([{ id: "m1", excerpt: "x" }]);
+    expect(
+      store.channelMessages.get("web", store.channelMessages.insert("web", message()).message.id)?.replyTos,
+    ).toEqual([]);
+  });
+
+  it("Given a table from before the list column, when the store opens, then the column is added and every old quote is copied into the list", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    const first = new SqliteAgentStore({ path, clock: new FakeClock() });
+    first.conversations.ensure("web");
+    first.channelMessages.insert(
+      "web",
+      message({ clientId: "a", replyTo: { id: "old-1", excerpt: "quoted" } }),
+    );
+    first.channelMessages.insert("web", message({ clientId: "b" }));
+    first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec("ALTER TABLE channel_messages DROP COLUMN reply_tos_json");
+    raw.close();
+
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+
+    expect(store.channelMessages.findByClientId("web", "a")?.replyTos).toEqual([
+      { id: "old-1", excerpt: "quoted" },
+    ]);
+    expect(store.channelMessages.findByClientId("web", "a")?.replyTo).toEqual({
+      id: "old-1",
+      excerpt: "quoted",
+    });
+    expect(store.channelMessages.findByClientId("web", "b")?.replyTos).toEqual([]);
+  });
+
+  it("Given a row written by the previous version (a single pair and no list), when read, then the pair is the one quote", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+    store.conversations.ensure("web");
+    const { message: stored } = store.channelMessages.insert("web", message());
+    const raw = new DatabaseSync(path);
+    raw.exec(
+      `UPDATE channel_messages SET reply_to_id = 'p1', reply_excerpt = 'pair', reply_tos_json = NULL WHERE id = '${stored.id}'`,
+    );
+    raw.close();
+
+    expect(store.channelMessages.get("web", stored.id)?.replyTos).toEqual([{ id: "p1", excerpt: "pair" }]);
+  });
+
   it("Given pinned messages, when pinned and unpinned, then the pinned list follows and an unknown id is refused", () => {
     const store = memoryStore();
     const a = store.channelMessages.insert("web", message({ text: "a" })).message;

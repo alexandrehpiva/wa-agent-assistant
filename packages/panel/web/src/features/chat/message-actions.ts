@@ -49,6 +49,9 @@ export interface Quote {
   excerpt: string;
 }
 
+/** How many messages one message can quote (the same limit as the assistant's contract). */
+export const QUOTES_MAX = 20;
+
 /** How much of the message is quoted: the stored excerpt of the server is cut at the same size. */
 export const QUOTE_EXCERPT_CHARS = 300;
 

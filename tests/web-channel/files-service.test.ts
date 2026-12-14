@@ -315,7 +315,7 @@ describe("the quote (AC-C-49, 50)", () => {
     const second = (await a.service.send(send({ text: "and this?", replyToId: first.id }))).message;
     expect(second.replyTo?.id).toBe(first.id);
     expect(second.replyTo?.excerpt.length).toBeLessThanOrEqual(CHAT_LIMITS.replyExcerptMax);
-    expect(a.turns.submitted[1]?.quoted?.messageId).toBe(first.id);
+    expect(a.turns.submitted[1]?.quotes[0]?.messageId).toBe(first.id);
   });
 
   it("Given a quote of a message that does not exist, When sent, Then it is message_not_found and nothing is stored", async () => {

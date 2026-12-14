@@ -283,6 +283,23 @@ export function ensureChannelFilesRecordedColumn(db: SqlDatabase): void {
   db.exec("ALTER TABLE channel_files ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0");
 }
 
+/**
+ * `channel_messages.reply_tos_json`: the list of quoted messages (JSON array of `{ id, excerpt }`, in the order the owner
+ * chose). `reply_to_id` and `reply_excerpt` keep the first one, so the previous version of the assistant still reads a
+ * quote. A database that already had the table gets the column on open and every row that quoted a message is filled
+ * with its old pair; a row written later by a previous version has `NULL` there and the reader falls back to the pair.
+ */
+export function ensureChannelMessagesReplyTosColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("reply_tos_json")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN reply_tos_json TEXT");
+  db.exec(
+    `UPDATE channel_messages
+        SET reply_tos_json = json_array(json_object('id', reply_to_id, 'excerpt', COALESCE(reply_excerpt, '')))
+      WHERE reply_to_id IS NOT NULL`,
+  );
+}
+
 /** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
 export const panelWriteCallsMigration: ModuleMigration = {
   name: "panel-write-calls",
@@ -352,6 +369,7 @@ CREATE TABLE IF NOT EXISTS channel_messages (
   text TEXT NOT NULL,
   reply_to_id TEXT,
   reply_excerpt TEXT,
+  reply_tos_json TEXT,
   pinned_at INTEGER,
   subject_id TEXT,
   client_id TEXT,

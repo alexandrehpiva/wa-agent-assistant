@@ -69,8 +69,8 @@ export function ChatInput() {
     removeContext,
     refs,
     attachments,
-    quote,
-    setQuote,
+    quotes,
+    clearQuotes,
     sendVoice,
   } = useChatInternals();
   const coarse = useCoarsePointer();
@@ -173,14 +173,14 @@ export function ChatInput() {
       text,
       subject: contextSubject,
       pendingRefs: refs.refs.map(({ eventId, title }) => ({ eventId, title })),
-      replyTo: quote === null ? null : { id: quote.id, excerpt: quote.excerpt },
+      replyTos: quotes.map(({ id, excerpt }) => ({ id, excerpt })),
       attachments: attachments.ready,
     });
     setDraft("");
     setCaret(0);
     refs.clear();
     attachments.clear();
-    setQuote(null);
+    clearQuotes();
   }
 
   function onPickFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -225,10 +225,10 @@ export function ChatInput() {
       else setSlashDismissed(true);
       return;
     }
-    // With a quote in the bar, Escape drops the quote first; the chat itself closes on the next one.
-    if (event.key === "Escape" && quote !== null) {
+    // With quotes in the bar, Escape drops them first; the chat itself closes on the next one.
+    if (event.key === "Escape" && quotes.length > 0) {
       event.preventDefault();
-      setQuote(null);
+      clearQuotes();
       return;
     }
     if (lists === "hash") {
@@ -288,7 +288,7 @@ export function ChatInput() {
           </button>
         </div>
       ) : null}
-      {quote === null ? null : <QuoteBar quote={quote} onClose={() => setQuote(null)} />}
+      {quotes.length === 0 ? null : <QuoteBar />}
       <PendingChips refs={refs.refs} onRemove={refs.remove} />
       <AttachmentChips attachments={attachments} />
       <div className="composer-field">
@@ -347,8 +347,8 @@ export function ChatInput() {
             onActiveChange={setVoiceActive}
             disabled={running}
             onSend={async (file, onProgress) => {
-              const result = await sendVoice(file, { onProgress, replyTo: quote });
-              if (result.ok) setQuote(null);
+              const result = await sendVoice(file, { onProgress, replyTos: quotes });
+              if (result.ok) clearQuotes();
               return result;
             }}
           />

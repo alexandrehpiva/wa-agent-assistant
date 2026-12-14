@@ -597,24 +597,50 @@ describe("the trigger of a panel chat turn", () => {
       tainted,
       files: [],
     });
-    turn.submit(request("this one", "m1", { quoted: quote("assistant", false) }));
+    turn.submit(request("this one", "m1", { quotes: [quote("assistant", false)] }));
     await settle(s);
     expect(triggerOf(s)).toBe("web_owner");
-    turn.submit(request("and this", "m2", { quoted: quote("owner", false) }));
+    turn.submit(request("and this", "m2", { quotes: [quote("owner", false)] }));
     await settle(s);
     expect(triggerOf(s)).toBe("web_owner");
   });
 
-  it("Given the owner quoted an answer that read third-party text, When the turn runs, Then the run stays plain web", async () => {
+  it("Given the owner quoted an answer that read third-party text, When the turn runs, Then the typed words are the owner's and the run is tainted", async () => {
     const s = setup();
     s.h.runner.enqueue({ text: "ok" });
     webTurnOf(s).submit(
       request("send that", "m1", {
-        quoted: { messageId: "q1", role: "assistant", text: "page text", tainted: true, files: [] },
+        quotes: [{ messageId: "q1", role: "assistant", text: "page text", tainted: true, files: [] }],
       }),
     );
     await settle(s);
-    expect(triggerOf(s)).toBe("web");
+    expect(triggerOf(s)).toBe("web_owner");
+    expect(s.h.store.runs.list(1)[0]?.tainted).toBe(true);
+  });
+
+  it("Given the owner quoted several messages and one is an answer that read third-party text, When the turn runs, Then the typed words are the owner's and the run is tainted", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "ok" });
+    const quote = (messageId: string, role: "owner" | "assistant", tainted: boolean) => ({
+      messageId,
+      role,
+      text: `from ${messageId}`,
+      tainted,
+      files: [],
+    });
+    webTurnOf(s).submit(
+      request("send those", "m1", {
+        quotes: [
+          quote("q1", "owner", false),
+          quote("q2", "assistant", true),
+          quote("q3", "assistant", false),
+        ],
+      }),
+    );
+    await settle(s);
+    expect(triggerOf(s)).toBe("web_owner");
+    expect(s.h.store.runs.list(1)[0]?.tainted).toBe(true);
+    expect(s.h.runner.requests.at(-1)?.prompt).toContain("<quoted_messages>");
   });
 
   it("Given the owner pointed at a pending item (its dossier holds third-party text), When the turn runs, Then the typed words are the owner's and the run is tainted", async () => {

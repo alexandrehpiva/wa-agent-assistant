@@ -178,9 +178,13 @@ export function createFakeChat(
       text: string;
       subjectId?: string;
       replyToId?: string;
+      replyToIds?: string[];
       attachmentIds?: string[];
     };
-    const original = chat.messages.find((known) => known.id === input.replyToId);
+    const originals = (input.replyToIds ?? (input.replyToId ? [input.replyToId] : [])).flatMap((id) => {
+      const found = chat.messages.find((known) => known.id === id);
+      return found ? [{ id: found.id, excerpt: found.text.slice(0, 300) }] : [];
+    });
     const stored = message({
       id: `m${chat.messages.length + 1}`,
       seq: chat.messages.length + 1,
@@ -188,7 +192,8 @@ export function createFakeChat(
       text: input.text,
       clientId: input.clientId,
       subjectId: input.subjectId ?? null,
-      replyTo: original ? { id: original.id, excerpt: original.text.slice(0, 300) } : null,
+      replyTo: originals[0] ?? null,
+      replyTos: originals,
     });
     chat.messages.push(stored);
     return json({ message: stored }, 202);

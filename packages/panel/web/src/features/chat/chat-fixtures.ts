@@ -10,6 +10,7 @@ export function message(overrides: Partial<ChatMessage> & Pick<ChatMessage, "id"
     role: "assistant",
     text: "",
     replyTo: null,
+    replyTos: [],
     pinnedAt: null,
     subjectId: null,
     clientId: null,

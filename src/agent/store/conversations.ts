@@ -14,6 +14,7 @@ import {
   type ChatCard,
   type ChatMessage,
   type ChatPendingRef,
+  type ChatReplyTo,
   type ChatRole,
   type ChatSearchResult,
   type ConversationId,
@@ -164,14 +165,25 @@ function parseList<T>(text: unknown): T[] {
   }
 }
 
+/** The quotes of a row: the list column, or (rows written before it existed) the old single pair. */
+function replyTosFromRow(r: Row): ChatReplyTo[] {
+  if (r.reply_tos_json != null) {
+    return parseList<ChatReplyTo>(r.reply_tos_json).filter(
+      (quote) => typeof quote?.id === "string" && typeof quote.excerpt === "string",
+    );
+  }
+  return r.reply_to_id == null ? [] : [{ id: String(r.reply_to_id), excerpt: String(r.reply_excerpt ?? "") }];
+}
+
 function messageFromRow(r: Row): ChatMessage {
+  const replyTos = replyTosFromRow(r);
   return {
     id: String(r.id),
     seq: Number(r.seq),
     role: String(r.role) as ChatRole,
     text: String(r.text),
-    replyTo:
-      r.reply_to_id == null ? null : { id: String(r.reply_to_id), excerpt: String(r.reply_excerpt ?? "") },
+    replyTo: replyTos[0] ?? null,
+    replyTos,
     pinnedAt: nullableNumber(r.pinned_at),
     subjectId: nullableText(r.subject_id),
     clientId: nullableText(r.client_id),
@@ -235,19 +247,22 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
           .get(conversationId);
         const seq = Number(last?.seq ?? 0) + 1;
         const id = input.id ?? randomUUID();
+        // `replyTo` alone (an older caller) is a list of one; the list wins when both are given.
+        const replyTos = input.replyTos?.length ? input.replyTos : input.replyTo ? [input.replyTo] : [];
         db.prepare(
           `INSERT INTO channel_messages
-             (id, conversation_id, seq, role, text, reply_to_id, reply_excerpt, pinned_at, subject_id, client_id,
-              turn_id, cards_json, attachments_json, pending_refs_json, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, conversation_id, seq, role, text, reply_to_id, reply_excerpt, reply_tos_json, pinned_at, subject_id,
+              client_id, turn_id, cards_json, attachments_json, pending_refs_json, at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           conversationId,
           seq,
           input.role,
           input.text,
-          input.replyTo?.id ?? null,
-          input.replyTo?.excerpt ?? null,
+          replyTos[0]?.id ?? null,
+          replyTos[0]?.excerpt ?? null,
+          JSON.stringify(replyTos),
           input.subjectId,
           input.clientId,
           input.turnId,
@@ -257,7 +272,10 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
           input.at,
         );
         db.exec("COMMIT");
-        return { message: { ...input, id, seq, pinnedAt: null }, duplicate: false };
+        return {
+          message: { ...input, replyTo: replyTos[0] ?? null, replyTos, id, seq, pinnedAt: null },
+          duplicate: false,
+        };
       } catch (error) {
         rollbackQuietly(db);
         throw error;

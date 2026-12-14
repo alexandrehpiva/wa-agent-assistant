@@ -269,7 +269,15 @@ export class FakeChatAssistant {
 
   ownerMessage(input: ChatSendInput): ChatMessage {
     const seq = this.messages.length + 1;
-    const original = this.messages.find((known) => known.id === input.replyToId);
+    const quoteIds = [...(input.replyToIds ?? []), ...(input.replyToId ? [input.replyToId] : [])];
+    const originals = quoteIds
+      .map((id) => this.messages.find((known) => known.id === id))
+      .filter((known): known is ChatMessage => known !== undefined);
+    const original = originals[0];
+    const excerptOf = (known: ChatMessage) => ({
+      id: known.id,
+      excerpt: known.text.replace(/\s+/g, " ").trim().slice(0, 300),
+    });
     const attachments = (input.attachmentIds ?? [])
       .map((id) => this.files.get(id))
       .filter((file): file is StoredFile => file !== undefined);
@@ -282,6 +290,7 @@ export class FakeChatAssistant {
         original === undefined
           ? null
           : { id: original.id, excerpt: original.text.replace(/\s+/g, " ").trim().slice(0, 300) },
+      replyTos: originals.map(excerptOf),
       pinnedAt: null,
       subjectId: input.subjectId ?? null,
       clientId: input.clientId,

@@ -584,8 +584,11 @@ export const t = {
     quote: {
       reply: "Responder",
       replying: (author: string) => `Respondendo ao ${author}`,
-      barLabel: "Mensagem citada",
-      close: "Cancelar a resposta",
+      barLabel: "Mensagens citadas",
+      close: (author: string, excerpt: string) => `Tirar a citação de ${author}: ${excerpt}`,
+      limit: (max: number) => `No máximo ${max} mensagens citadas.`,
+      replyingMany: (n: number) => `Respondendo a ${n} mensagens`,
+      goToItem: (excerpt: string) => `Ir para a mensagem citada: ${excerpt}`,
       goTo: "Ir para a mensagem citada",
       unavailable: "mensagem original indisponível",
       authorOwner: "Você",

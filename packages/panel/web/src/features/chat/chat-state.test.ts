@@ -25,7 +25,7 @@ const outbox = (clientId: string, text: string, overrides: Partial<OutboxItem> =
   text,
   subjectId: null,
   pendingRefs: [],
-  replyTo: null,
+  replyTos: [],
   attachments: [],
   at: 1,
   status: "sending",

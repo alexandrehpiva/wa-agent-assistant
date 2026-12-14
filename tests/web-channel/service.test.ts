@@ -106,7 +106,7 @@ describe("send", () => {
         clientId: "c1",
         text: "Pay the invoice",
         subjectId: "subj-1",
-        quoted: null,
+        quotes: [],
         attachments: [],
         pendingRefs: [],
         receivedAt: out.message.at,
@@ -263,7 +263,7 @@ describe("quotes (AC-C-47, AC-C-48)", () => {
     const original = ownerMessage(a, { text: "y".repeat(500) });
     const out = await a.service.send(send({ replyToId: original.id }));
     expect(out.message.replyTo).toEqual({ id: original.id, excerpt: "y".repeat(300) });
-    expect(a.turns.submitted[0]?.quoted).toMatchObject({
+    expect(a.turns.submitted[0]?.quotes[0]).toMatchObject({
       messageId: original.id,
       role: "owner",
       text: "y".repeat(500),
@@ -279,7 +279,7 @@ describe("quotes (AC-C-47, AC-C-48)", () => {
       turnId: "t0",
     });
     await a.service.send(send({ replyToId: receipt.messageId as string }));
-    expect(a.turns.submitted[0]?.quoted).toMatchObject({ role: "assistant", tainted: true });
+    expect(a.turns.submitted[0]?.quotes[0]).toMatchObject({ role: "assistant", tainted: true });
   });
 
   it("Given a quote of a message of the other conversation, when sending, then it is refused as reply_other_conversation", async () => {
@@ -299,6 +299,64 @@ describe("quotes (AC-C-47, AC-C-48)", () => {
     const error = await refusal(a.service.send(send({ replyToId: other.id })));
     expect(error.details).toMatchObject({ reason: "reply_other_conversation" });
     expect(a.store.channelMessages.page("web", { limit: 5 }).messages).toEqual([]);
+    expect(a.turns.submitted).toEqual([]);
+  });
+
+  it("Given three quotes, when sending, then the message keeps them in the order chosen, replyTo is the first and the pipeline gets the three texts in that order", async () => {
+    const a = assemble();
+    const [one, two, three] = [
+      ownerMessage(a, { text: "one" }),
+      ownerMessage(a, { text: "two" }),
+      ownerMessage(a, { text: "three" }),
+    ];
+    const out = await a.service.send(send({ replyToIds: [three.id, one.id, two.id] }));
+    expect(out.message.replyTos.map((quote) => quote.id)).toEqual([three.id, one.id, two.id]);
+    expect(out.message.replyTo).toEqual(out.message.replyTos[0]);
+    expect(a.turns.submitted[0]?.quotes.map((quote) => quote.text)).toEqual(["three", "one", "two"]);
+    expect(a.store.channelMessages.get("web", out.message.id)?.replyTos).toEqual(out.message.replyTos);
+  });
+
+  it("Given the list and the older single id, when sending, then they are joined in order without repeating a message", async () => {
+    const a = assemble();
+    const [one, two] = [ownerMessage(a, { text: "one" }), ownerMessage(a, { text: "two" })];
+    const out = await a.service.send(send({ replyToIds: [one.id, two.id, one.id], replyToId: two.id }));
+    expect(out.message.replyTos.map((quote) => quote.id)).toEqual([one.id, two.id]);
+    const legacy = await a.service.send(send({ clientId: "c2", replyToId: one.id }));
+    expect(legacy.message.replyTos.map((quote) => quote.id)).toEqual([one.id]);
+  });
+
+  it("Given exactly 20 quotes, when sending, then it is accepted; given 21, then it is refused and nothing is stored", async () => {
+    const a = assemble();
+    const ids = Array.from(
+      { length: CHAT_LIMITS.quotesMax + 1 },
+      (_, i) => ownerMessage(a, { text: `m${i}` }).id,
+    );
+    const stored = a.store.channelMessages.page("web", { limit: 100 }).messages.length;
+    const ok = await a.service.send(send({ replyToIds: ids.slice(0, CHAT_LIMITS.quotesMax) }));
+    expect(ok.message.replyTos).toHaveLength(CHAT_LIMITS.quotesMax);
+    const error = await refusal(a.service.send(send({ clientId: "c2", replyToIds: ids })));
+    expect(error.details).toMatchObject({ reason: "invalid_input" });
+    expect(a.store.channelMessages.page("web", { limit: 100 }).messages).toHaveLength(stored + 1);
+    expect(a.turns.submitted).toHaveLength(1);
+  });
+
+  it("Given one quote of a list from the other conversation, when sending, then the whole message is refused", async () => {
+    const a = assemble();
+    const mine = ownerMessage(a);
+    const other = a.store.channelMessages.insert("whatsapp", {
+      role: "owner",
+      text: "from the other channel",
+      replyTo: null,
+      subjectId: null,
+      clientId: null,
+      turnId: null,
+      cards: [],
+      attachments: [],
+      pendingRefs: [],
+      at: 1,
+    }).message;
+    const error = await refusal(a.service.send(send({ replyToIds: [mine.id, other.id] })));
+    expect(error.details).toMatchObject({ reason: "reply_other_conversation" });
     expect(a.turns.submitted).toEqual([]);
   });
 

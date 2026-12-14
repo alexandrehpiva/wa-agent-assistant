@@ -30,6 +30,7 @@ import {
   type ChatPinOutput,
   type ChatPresenceInput,
   ChatReason,
+  type ChatReplyTo,
   type ChatSearchInput,
   type ChatSearchOutput,
   type ChatSendInput,
@@ -42,6 +43,7 @@ import {
   chatFilePutOutputSchema,
   chatFilePutQuerySchema,
   type FileRef,
+  type QuotedText,
   WEB_CONVERSATION_ID,
   WHATSAPP_FILE_ID_PREFIX,
 } from "@wa-agent/contracts";
@@ -72,6 +74,21 @@ export interface WebChannelServiceDeps {
   links: FileLinks;
   /** The only folder the assistant may deliver files from (`wa_chat_send_file`). */
   outboxDir: string;
+}
+
+/**
+ * The ids a send quotes, in the order the owner chose: `replyToIds`, then the older single `replyToId` when it is not
+ * already in the list (an id that appears twice counts once). More than `CHAT_LIMITS.quotesMax` is refused.
+ */
+export function quoteIdsOf(input: Pick<ChatSendInput, "replyToId" | "replyToIds">): string[] {
+  const ids = [...new Set([...(input.replyToIds ?? []), ...(input.replyToId ? [input.replyToId] : [])])];
+  if (ids.length > CHAT_LIMITS.quotesMax) {
+    throw chatRefusal(
+      ChatReason.InvalidInput,
+      `A message can quote at most ${CHAT_LIMITS.quotesMax} messages.`,
+    );
+  }
+  return ids;
 }
 
 /** What the owner is told when the pipeline does not take a request. The code is the reason, the text is the catalog's. */
@@ -139,13 +156,14 @@ export class WebChannelService {
     if (input.text.trim() === "" && attachments.length === 0) {
       throw chatRefusal(ChatReason.InvalidInput, "A message needs text or a file.");
     }
-    const reply = input.replyToId ? await this.resolveReply(input.replyToId) : null;
+    const replies = await this.resolveReplies(quoteIdsOf(input));
 
     this.stores.conversations.ensure(WEB_CONVERSATION_ID);
     const inserted = this.stores.channelMessages.insert(WEB_CONVERSATION_ID, {
       role: "owner",
       text: input.text,
-      replyTo: reply?.replyTo ?? null,
+      replyTo: replies.replyTos[0] ?? null,
+      replyTos: replies.replyTos,
       subjectId: input.subjectId ?? null,
       clientId: input.clientId,
       turnId: null,
@@ -160,13 +178,13 @@ export class WebChannelService {
     for (const file of attachments) this.stores.channelFiles.attachToMessage(file.id, message.id);
 
     this.journal.publish({ type: "message.accepted", message, clientId: input.clientId });
-    this.startTurn(message, reply?.quoted ?? null, attachments, input.pendingRefs ?? []);
+    this.startTurn(message, replies.quotes, attachments, input.pendingRefs ?? []);
     return { message, duplicate: false };
   }
 
   private startTurn(
     message: ChatMessage,
-    quoted: Awaited<ReturnType<WebChannelAdapter["quoteOf"]>>,
+    quotes: readonly QuotedText[],
     attachments: readonly FileRef[],
     pendingRefs: readonly ChatSendPendingRef[],
   ): void {
@@ -176,7 +194,7 @@ export class WebChannelService {
         clientId: message.clientId ?? "",
         text: message.text,
         subjectId: message.subjectId,
-        quoted,
+        quotes,
         attachments,
         pendingRefs,
         receivedAt: message.at,
@@ -196,25 +214,32 @@ export class WebChannelService {
     }
   }
 
-  /** The quote of a message of this conversation. Another conversation is refused; a message that does not exist is not found. */
-  private async resolveReply(id: string): Promise<{
-    replyTo: NonNullable<ChatMessage["replyTo"]>;
-    quoted: Awaited<ReturnType<WebChannelAdapter["quoteOf"]>>;
+  /**
+   * The quotes of the message, in the order given. Another conversation is refused; a message that does not exist is
+   * not found. A quoted message that cannot be read for the prompt is left out of `quotes` but still shown in the chat.
+   */
+  private async resolveReplies(ids: readonly string[]): Promise<{
+    replyTos: ChatReplyTo[];
+    quotes: QuotedText[];
   }> {
-    const found = this.stores.channelMessages.get(WEB_CONVERSATION_ID, id);
-    if (found === null) {
-      if (this.stores.channelMessages.get("whatsapp", id) !== null) {
-        throw chatRefusal(
-          ChatReason.ReplyOtherConversation,
-          "A reply can only quote a message of the same conversation.",
-        );
+    const replyTos: ChatReplyTo[] = [];
+    const quotes: QuotedText[] = [];
+    for (const id of ids) {
+      const found = this.stores.channelMessages.get(WEB_CONVERSATION_ID, id);
+      if (found === null) {
+        if (this.stores.channelMessages.get("whatsapp", id) !== null) {
+          throw chatRefusal(
+            ChatReason.ReplyOtherConversation,
+            "A reply can only quote a message of the same conversation.",
+          );
+        }
+        throw chatRefusal(ChatReason.MessageNotFound, "The quoted message does not exist.");
       }
-      throw chatRefusal(ChatReason.MessageNotFound, "The quoted message does not exist.");
+      replyTos.push({ id: found.id, excerpt: excerptOf(found, CHAT_LIMITS.replyExcerptMax) });
+      const quoted = await this.adapter.quoteOf({ conversationId: WEB_CONVERSATION_ID, messageId: found.id });
+      if (quoted !== null) quotes.push(quoted);
     }
-    return {
-      replyTo: { id: found.id, excerpt: excerptOf(found, CHAT_LIMITS.replyExcerptMax) },
-      quoted: await this.adapter.quoteOf({ conversationId: WEB_CONVERSATION_ID, messageId: found.id }),
-    };
+    return { replyTos, quotes };
   }
 
   /**

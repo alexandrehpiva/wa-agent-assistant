@@ -72,7 +72,7 @@ export function request(text: string, id: string, over: Partial<ChatTurnRequest>
     clientId: `client-${id}`,
     text,
     subjectId: null,
-    quoted: null,
+    quotes: [],
     attachments: [],
     pendingRefs: [],
     receivedAt: 1_800_000_000_000,

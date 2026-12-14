@@ -59,7 +59,11 @@ export interface ConversationStateStore {
 // ---- messages -------------------------------------------------------------------------------------
 
 /** What a caller gives to store a message; the store adds `seq`, and `pinnedAt` starts empty. */
-export type NewChannelMessage = Omit<ChatMessage, "id" | "seq" | "pinnedAt"> & { id?: string };
+export type NewChannelMessage = Omit<ChatMessage, "id" | "seq" | "pinnedAt" | "replyTos"> & {
+  id?: string;
+  /** Every quoted message in order; absent means `replyTo` alone (or none). When given it wins over `replyTo`. */
+  replyTos?: ChatMessage["replyTos"];
+};
 
 export interface InsertedMessage {
   message: ChatMessage;

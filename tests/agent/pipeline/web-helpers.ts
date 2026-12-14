@@ -31,7 +31,7 @@ export class EventChannel extends MemoryChannel {
 }
 
 export function webInput(over: Partial<WebTurnInput> = {}): WebTurnInput {
-  return { turnId: "turn-1", subjectId: null, quoted: null, pendingRefs: [], files: [], ...over };
+  return { turnId: "turn-1", subjectId: null, quotes: [], pendingRefs: [], files: [], ...over };
 }
 
 export function webRequest(over: Partial<InboundCandidate> = {}, now = 1_800_000_000_000): InboundCandidate {

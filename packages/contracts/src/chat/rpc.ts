@@ -58,7 +58,9 @@ export const chatSendInputSchema = z.strictObject({
   clientId: clientIdSchema,
   text: z.string().max(CHAT_LIMITS.textMax),
   subjectId: entityIdSchema.optional(),
+  /** One quoted message (kept for older callers); `replyToIds` is the list, at most `CHAT_LIMITS.quotesMax`. */
   replyToId: chatIdSchema.optional(),
+  replyToIds: z.array(chatIdSchema).max(CHAT_LIMITS.quotesMax).optional(),
   attachmentIds: z.array(chatIdSchema).max(CHAT_LIMITS.attachmentsMax).optional(),
   pendingRefs: chatSendPendingRefsSchema.optional(),
 });

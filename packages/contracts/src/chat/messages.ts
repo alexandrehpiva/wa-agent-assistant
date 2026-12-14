@@ -264,7 +264,10 @@ export const chatMessageSchema = z.object({
   seq: z.number().int().min(1),
   role: z.enum(CHAT_ROLES),
   text: z.string(),
+  /** The first quoted message, or `null`. */
   replyTo: chatReplyToSchema.nullable(),
+  /** Every quoted message, in the order the owner chose (empty when none); `replyTo` is its first. */
+  replyTos: z.array(chatReplyToSchema).max(CHAT_LIMITS.quotesMax).default([]),
   pinnedAt: epochMsSchema.nullable(),
   subjectId: entityIdSchema.nullable(),
   clientId: z.string().min(1).max(CHAT_LIMITS.clientIdMax).nullable(),

@@ -21,6 +21,7 @@ function chat(id: string, over: Partial<ChatMessage> = {}): ChatMessage {
     role: "owner",
     text: `typed ${id}`,
     replyTo: null,
+    replyTos: [],
     pinnedAt: null,
     subjectId: null,
     clientId: `client-${id}`,

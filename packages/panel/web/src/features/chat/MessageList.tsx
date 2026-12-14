@@ -78,13 +78,45 @@ export interface RowContext {
   onGoTo(messageId: string): void;
 }
 
+/** What a bubble quotes: all the quoted messages in order, or the single `replyTo` when the list came empty. */
+function quotedOf(message: {
+  replyTo: ChatMessage["replyTo"];
+  replyTos?: ChatMessage["replyTos"];
+}): readonly { id: string; excerpt: string }[] {
+  if (message.replyTos !== undefined && message.replyTos.length > 0) return message.replyTos;
+  return message.replyTo === null ? [] : [message.replyTo];
+}
+
+/** The quoted excerpts at the top of a bubble; several of them are a short list. */
+function QuotedList({
+  quoted,
+  context,
+}: {
+  quoted: readonly { id: string; excerpt: string }[];
+  context: RowContext;
+}) {
+  if (quoted.length === 0) return null;
+  if (quoted.length === 1 && quoted[0]) return <QuotedExcerpt replyTo={quoted[0]} context={context} />;
+  return (
+    <ul className="chat-quoted-list">
+      {quoted.map((replyTo) => (
+        <li key={replyTo.id}>
+          <QuotedExcerpt replyTo={replyTo} context={context} many />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The quoted excerpt at the top of a bubble: a button to the original, or a plain mark when it is gone. */
 function QuotedExcerpt({
   replyTo,
   context,
+  many = false,
 }: {
   replyTo: { id: string; excerpt: string };
   context: RowContext;
+  many?: boolean;
 }) {
   const original = context.byId.get(replyTo.id);
   const gone = context.missingOriginals.has(replyTo.id);
@@ -108,7 +140,7 @@ function QuotedExcerpt({
     <button
       type="button"
       className="chat-quoted"
-      aria-label={t.chat.quote.goTo}
+      aria-label={many ? t.chat.quote.goToItem(replyTo.excerpt) : t.chat.quote.goTo}
       onClick={() => context.onGoTo(replyTo.id)}
     >
       {body}
@@ -259,7 +291,7 @@ function MessageView({
             onKeyDown={onKeyDown}
           >
             <span className="sr-only">{mine ? t.chat.whoOwner : t.chat.whoAssistant}: </span>
-            {message.replyTo === null ? null : <QuotedExcerpt replyTo={message.replyTo} context={context} />}
+            <QuotedList quoted={quotedOf(message)} context={context} />
             {textShown === "" ? null : <MessageBody text={textShown} markdown={!mine} />}
             <FileList
               files={files}
@@ -337,10 +369,14 @@ function OutboxView({
     <li className="chat-row" data-role="owner">
       <article className="chat-bubble" data-role="owner" data-state={item.status}>
         <span className="sr-only">{t.chat.whoOwner}: </span>
-        {item.replyTo === null ? null : (
-          <div className="chat-quoted" data-unavailable="false">
-            <span className="chat-quoted-text">{item.replyTo.excerpt}</span>
-          </div>
+        {item.replyTos.length === 0 ? null : (
+          <ul className="chat-quoted-list">
+            {item.replyTos.map((replyTo) => (
+              <li key={replyTo.id} className="chat-quoted" data-unavailable="false">
+                <span className="chat-quoted-text">{replyTo.excerpt}</span>
+              </li>
+            ))}
+          </ul>
         )}
         {item.text === "" ? null : <MessageBody text={item.text} markdown={false} />}
         <FileList files={item.attachments} transcript={null} />

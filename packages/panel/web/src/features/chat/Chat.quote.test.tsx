@@ -170,46 +170,36 @@ describe("quoting a message (AC-C-44 to AC-C-48)", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Responder" }));
   }
 
-  it("Given Responder, Then the bar shows the author and the excerpt, and the message goes with replyToId", async () => {
+  it("Given Responder, Then the bar shows the author and the excerpt, and the message goes with replyToIds", async () => {
     const chat = createFakeChat({ messages: [answer, asked] });
     const page = await open(chat);
     await reply("m1");
-    const bar = await screen.findByRole("region", { name: "Mensagem citada" });
+    const bar = await screen.findByRole("region", { name: "Mensagens citadas" });
     expect(within(bar).getByText("Assistente")).toBeInTheDocument();
     expect(within(bar).getByText(/A bancada fica em/)).toBeInTheDocument();
     expect(box()).toHaveFocus();
     await page.user.type(box(), "E a instalação?");
     await page.user.click(inSheet().getByRole("button", { name: "Enviar" }));
     await waitFor(() => expect(chat.sent).toHaveLength(1));
-    expect(chat.sent[0]).toMatchObject({ text: "E a instalação?", replyToId: "m1" });
-    expect(screen.queryByRole("region", { name: "Mensagem citada" })).not.toBeInTheDocument();
+    expect(chat.sent[0]).toMatchObject({ text: "E a instalação?", replyToIds: ["m1"] });
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
   });
 
   it("Given a quote of the owner's own message, Then the author is Você", async () => {
     await open();
     await reply("m2");
-    const bar = await screen.findByRole("region", { name: "Mensagem citada" });
+    const bar = await screen.findByRole("region", { name: "Mensagens citadas" });
     expect(within(bar).getByText("Você")).toBeInTheDocument();
   });
 
-  it("Given a quote, When another message is quoted, Then it replaces the first (one at a time)", async () => {
+  it("Given a quote, Then the item close button and Esc drop it, and Esc does not close the chat the first time", async () => {
     await open();
     await reply("m1");
-    await reply("m2");
-    expect(screen.getAllByRole("region", { name: "Mensagem citada" })).toHaveLength(1);
-    expect(
-      within(screen.getByRole("region", { name: "Mensagem citada" })).getByText("Você"),
-    ).toBeInTheDocument();
-  });
-
-  it("Given a quote, Then the close button and Esc drop it, and Esc does not close the chat the first time", async () => {
-    await open();
-    await reply("m1");
-    fireEvent.click(screen.getByRole("button", { name: "Cancelar a resposta" }));
-    expect(screen.queryByRole("region", { name: "Mensagem citada" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Tirar a citação de Assistente/ }));
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
     await reply("m1");
     fireEvent.keyDown(box(), { key: "Escape" });
-    expect(screen.queryByRole("region", { name: "Mensagem citada" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Chat com o assistente" })).toBeInTheDocument();
   });
 
@@ -249,6 +239,149 @@ describe("quoting a message (AC-C-44 to AC-C-48)", () => {
     );
     expect(within(rowOf("m9")).getByText("mensagem original indisponível")).toBeInTheDocument();
     expect(within(rowOf("m9")).getByText("Texto antigo")).toBeInTheDocument();
+  });
+});
+
+describe("quoting several messages", () => {
+  const many = Array.from({ length: 22 }, (_, index) =>
+    message({
+      id: `q${index + 1}`,
+      seq: index + 1,
+      role: index % 2 === 0 ? "assistant" : "owner",
+      text: `Mensagem número ${index + 1}`,
+    }),
+  );
+  const items = () =>
+    within(screen.getByRole("region", { name: "Mensagens citadas" })).getAllByRole("listitem");
+  const reply = async (id: string) => {
+    fireEvent.click(within(rowOf(id)).getByRole("button", { name: "Opções da mensagem" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Responder" }));
+  };
+  const itemText = () => items().map((item) => item.textContent?.replace("×", ""));
+
+  it("Given two messages quoted, Then both items show, in the order added, each with its own X", async () => {
+    await open(createFakeChat({ messages: many }));
+    await reply("q2");
+    await reply("q1");
+    expect(itemText()).toEqual(["VocêMensagem número 2", "AssistenteMensagem número 1"]);
+    expect(screen.getByRole("region", { name: "Mensagens citadas" }).querySelector("ul")).toHaveClass(
+      "chat-quote-list",
+    );
+  });
+
+  it("Given three messages quoted, Then there are three items inside one list (the one that scrolls)", async () => {
+    await open(createFakeChat({ messages: many }));
+    for (const id of ["q1", "q2", "q3"]) await reply(id);
+    expect(items()).toHaveLength(3);
+    expect(screen.getAllByRole("region", { name: "Mensagens citadas" })).toHaveLength(1);
+  });
+
+  it("Given three quotes, When the X of the second is clicked, Then only that one is dropped", async () => {
+    await open(createFakeChat({ messages: many }));
+    for (const id of ["q1", "q2", "q3"]) await reply(id);
+    fireEvent.click(screen.getByRole("button", { name: "Tirar a citação de Você: Mensagem número 2" }));
+    expect(itemText()).toEqual(["AssistenteMensagem número 1", "AssistenteMensagem número 3"]);
+  });
+
+  it("Given a message already quoted, When it is quoted again, Then it is not duplicated and its item is marked", async () => {
+    await open(createFakeChat({ messages: many }));
+    await reply("q1");
+    await reply("q2");
+    await reply("q1");
+    expect(items()).toHaveLength(2);
+    await waitFor(() => expect(items()[0]).toHaveAttribute("data-flash", "true"));
+  });
+
+  it("Given twenty quotes, When a twenty-first is asked, Then it is not added and the owner is told", async () => {
+    await open(createFakeChat({ messages: many }));
+    for (let index = 1; index <= 20; index++) await reply(`q${index}`);
+    expect(items()).toHaveLength(20);
+    await reply("q21");
+    expect(items()).toHaveLength(20);
+    expect(await screen.findByText("No máximo 20 mensagens citadas.")).toBeInTheDocument();
+    expect(screen.queryByText("Mensagem número 21", { selector: ".chat-quote-excerpt" })).toBeNull();
+    // Dropping one makes room again.
+    fireEvent.click(screen.getByRole("button", { name: "Tirar a citação de Assistente: Mensagem número 1" }));
+    await reply("q21");
+    expect(items()).toHaveLength(20);
+  });
+
+  it("Given quotes, When sent, Then the message goes with replyToIds in order and the bar is emptied", async () => {
+    const chat = createFakeChat({ messages: many });
+    const page = await open(chat);
+    for (const id of ["q3", "q1", "q2"]) await reply(id);
+    await page.user.type(box(), "Juntando tudo");
+    await page.user.click(inSheet().getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(chat.sent).toHaveLength(1));
+    expect(chat.sent[0]).toMatchObject({ text: "Juntando tudo", replyToIds: ["q3", "q1", "q2"] });
+    expect(chat.sent[0]).not.toHaveProperty("replyToId");
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
+  });
+
+  it("Given a quote of a message far up, When its item is clicked, Then the page around it is fetched and it is highlighted", async () => {
+    const chat = createFakeChat({ messages: many.slice(0, 3) });
+    chat.around.q2 = many.slice(0, 3);
+    const page = await open(chat);
+    await reply("q2");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ir para a mensagem citada: Você: Mensagem número 2" }),
+    );
+    await waitFor(() => expect(rowOf("q2")).toHaveAttribute("data-highlight", "true"));
+    expect(bubbleOf("q2")).toHaveFocus();
+    // The sheet stays open and the quote stays in the bar.
+    expect(screen.getByRole("complementary", { name: "Chat com o assistente" })).toBeInTheDocument();
+    expect(items()).toHaveLength(1);
+    expect(page.chat.sent).toHaveLength(0);
+  });
+
+  it("Given the item, Then the jump button and the X are two separate buttons and the X does not jump", async () => {
+    const chat = createFakeChat({ messages: many.slice(0, 3) });
+    const page = await open(chat);
+    await reply("q2");
+    fireEvent.click(screen.getByRole("button", { name: /^Tirar a citação de Você/ }));
+    expect(page.fake.calls.some((call) => call.url.searchParams.has("around"))).toBe(false);
+    expect(rowOf("q2")).not.toHaveAttribute("data-highlight");
+  });
+
+  it("Given a message that quotes three, Then the bubble lists the three and each goes to its original", async () => {
+    const quoting = message({
+      id: "m50",
+      seq: 50,
+      role: "owner",
+      text: "Sobre aquilo tudo",
+      replyTo: { id: "q1", excerpt: "Mensagem número 1" },
+      replyTos: [
+        { id: "q1", excerpt: "Mensagem número 1" },
+        { id: "q2", excerpt: "Mensagem número 2" },
+        { id: "q3", excerpt: "Mensagem número 3" },
+      ],
+    });
+    const chat = createFakeChat({ messages: [quoting] });
+    chat.around.q2 = [many[0] as never, many[1] as never, many[2] as never, quoting];
+    const page = await open(chat);
+    const buttons = within(rowOf("m50")).getAllByRole("button", { name: /^Ir para a mensagem citada: / });
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Mensagem número 1",
+      "Mensagem número 2",
+      "Mensagem número 3",
+    ]);
+    fireEvent.click(buttons[1] as HTMLElement);
+    await waitFor(() => expect(rowOf("q2")).toHaveAttribute("data-highlight", "true"));
+    expect(page.fake.calls.some((call) => call.url.searchParams.get("around") === "q2")).toBe(true);
+  });
+
+  it("Given a message whose replyTos came empty but replyTo is set, Then the bubble still shows that quote", async () => {
+    const legacy = message({
+      id: "m51",
+      seq: 51,
+      role: "owner",
+      text: "Antiga",
+      replyTo: { id: "q1", excerpt: "Mensagem número 1" },
+    });
+    await open(createFakeChat({ messages: [legacy] }));
+    expect(
+      within(rowOf("m51")).getByRole("button", { name: "Ir para a mensagem citada" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -335,7 +468,7 @@ describe("the drag-right gesture on a phone (AC-C-44, AC-C-45)", () => {
     expect(row.style.getPropertyValue("--swipe-progress")).toBe("1");
     expect(vibrate).toHaveBeenCalledTimes(1);
     touch(row, "pointerUp", 100 + 40 + 2 * SWIPE.MAX_OFFSET_PX + 6);
-    expect(await screen.findByRole("region", { name: "Mensagem citada" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Mensagens citadas" })).toBeInTheDocument();
     expect(wrap.style.transform).toBe("");
     expect(box()).toHaveFocus();
   });
@@ -348,7 +481,7 @@ describe("the drag-right gesture on a phone (AC-C-44, AC-C-45)", () => {
     touch(row, "pointerMove", 130);
     touch(row, "pointerMove", 150);
     touch(row, "pointerUp", 150);
-    expect(screen.queryByRole("region", { name: "Mensagem citada" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
     expect(row.querySelector<HTMLElement>(".chat-bubble-wrap")?.style.transform).toBe("");
   });
 
@@ -363,7 +496,7 @@ describe("the drag-right gesture on a phone (AC-C-44, AC-C-45)", () => {
     touch(row, "pointerMove", 104, 150);
     touch(row, "pointerMove", 230, 152);
     touch(row, "pointerUp", 230, 152);
-    expect(screen.queryByRole("region", { name: "Mensagem citada" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
   });
 
   it("Given a finger kept still for half a second, Then the options open in a bottom sheet", async () => {
@@ -377,7 +510,7 @@ describe("the drag-right gesture on a phone (AC-C-44, AC-C-45)", () => {
     vi.useRealTimers();
     const menu = await screen.findByRole("menu", { name: "Opções da mensagem" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Responder" }));
-    expect(await screen.findByRole("region", { name: "Mensagem citada" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Mensagens citadas" })).toBeInTheDocument();
   });
 
   it("Given a mouse, Then the drag does nothing", async () => {
@@ -386,6 +519,6 @@ describe("the drag-right gesture on a phone (AC-C-44, AC-C-45)", () => {
     fireEvent.pointerDown(row, { pointerType: "mouse", pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(row, { pointerType: "mouse", pointerId: 1, clientX: 230, clientY: 100 });
     fireEvent.pointerUp(row, { pointerType: "mouse", pointerId: 1, clientX: 230, clientY: 100 });
-    expect(screen.queryByRole("region", { name: "Mensagem citada" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Mensagens citadas" })).not.toBeInTheDocument();
   });
 });

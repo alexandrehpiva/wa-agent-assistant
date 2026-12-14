@@ -32,6 +32,8 @@ export const CHAT_LIMITS = {
   pinsMax: 3,
   /** Pending items one message may point to. */
   pendingRefsMax: 5,
+  /** Messages one message may quote at once. */
+  quotesMax: 20,
   /** Characters of the excerpt stored with a quote. */
   replyExcerptMax: 300,
   /** Messages per history page: default and ceiling. */

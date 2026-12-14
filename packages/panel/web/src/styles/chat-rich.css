@@ -344,6 +344,19 @@
   text-align: left;
 }
 
+.chat-quoted-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-quoted-list .chat-quoted {
+  margin-bottom: 0;
+}
+
 button.chat-quoted {
   min-height: 44px;
   cursor: pointer;
@@ -371,26 +384,64 @@ button.chat-quoted {
 }
 
 .chat-quote-bar {
+  margin-bottom: 6px;
+}
+
+/* Two items of 52px (the close button's height plus a gap) fit; the third makes the block scroll inside. */
+.chat-quote-list {
+  --quote-item-h: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: calc(var(--quote-item-h) * 2 + 4px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.chat-quote-item {
+  flex: none;
+  min-height: var(--quote-item-h);
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
   padding: 4px 4px 4px 10px;
   border-left: 4px solid var(--accent);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
+  transition: background-color 0.3s ease;
 }
 
-.chat-quote-bar[data-role="owner"] {
+.chat-quote-item[data-role="owner"] {
   border-left-color: var(--attention);
+}
+
+.chat-quote-item[data-flash="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-quote-item {
+    transition: none;
+  }
 }
 
 .chat-quote-text {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
 }
 
 .chat-quote-author {
@@ -399,8 +450,9 @@ button.chat-quoted {
 }
 
 .chat-quote-excerpt {
+  white-space: normal;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;

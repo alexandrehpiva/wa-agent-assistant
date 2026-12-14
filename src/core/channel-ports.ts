@@ -197,8 +197,8 @@ export interface ChatTurnRequest {
   text: string;
   /** The subject open on screen, used as the default context of the turn. */
   subjectId: string | null;
-  /** The quoted message, already read from the history, or `null`. */
-  quoted: QuotedText | null;
+  /** The quoted messages, already read from the history, in the order the owner chose (empty when none). */
+  quotes: readonly QuotedText[];
   /** Files sent with the message, already validated and stored. */
   attachments: readonly FileRef[];
   /**

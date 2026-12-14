@@ -78,7 +78,7 @@ function request(over: Partial<ChatTurnRequest>): ChatTurnRequest {
     clientId: "c1",
     text: "",
     subjectId: null,
-    quoted: null,
+    quotes: [],
     attachments: [],
     pendingRefs: [],
     receivedAt: 1_800_000_000_000,
