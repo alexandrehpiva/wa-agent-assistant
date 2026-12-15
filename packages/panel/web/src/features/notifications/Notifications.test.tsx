@@ -57,6 +57,21 @@ const answer = (id: number, text: string, extra: Partial<Parameters<typeof messa
     message: message({ id: `m${id}`, seq: id, text, ...extra }),
   });
 
+const fileCardOf = (id: string) => ({
+  id,
+  hash: null,
+  name: "orcamento.pdf",
+  mime: "application/pdf",
+  size: 10,
+  kind: "document" as const,
+  origin: "assistant" as const,
+  available: true,
+});
+
+/** An answer the assistant marked, with its own tool, as needing the owner's special attention. */
+const flagged = (id: number, reason: string, extra: Partial<Parameters<typeof message>[0]> = {}) =>
+  answer(id, "Texto completo da resposta, que fica no chat.", { attention: { reason }, ...extra });
+
 async function ready(chat = createFakeChat({ messages: [] })) {
   const page = renderChat(chat);
   await screen.findByText("Reforma da cozinha");
@@ -78,7 +93,7 @@ describe("the bell", () => {
   it("Given the chat is closed, When the assistant answers, Then the bell counts it, lists title, description and time, and chimes and vibrates", async () => {
     hiddenTab();
     const page = await ready();
-    page.push(answer(5, "O orçamento do marceneiro chegou."));
+    page.push(flagged(5, "O orçamento do marceneiro chegou."));
 
     expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
     expect(started).toEqual([880, 1175]);
@@ -86,9 +101,70 @@ describe("the bell", () => {
 
     await page.user.click(bell());
     const panel = screen.getByRole("dialog", { name: "Lista de notificações" });
-    expect(within(panel).getByText("Nova mensagem do assistente")).toBeTruthy();
+    expect(within(panel).getByText("O assistente pede sua atenção")).toBeTruthy();
     expect(within(panel).getByText("O orçamento do marceneiro chegou.")).toBeTruthy();
     expect(panel.querySelector("time")).not.toBeNull();
+  });
+
+  it("Given an ordinary answer the assistant did not mark, When it comes on the stream, Then nothing is listed, nothing sounds and the browser is not told", async () => {
+    const shown = vi.fn(() => ({ close: vi.fn(), onclick: null }));
+    vi.stubGlobal(
+      "Notification",
+      Object.assign(shown, { permission: "granted", requestPermission: vi.fn() }),
+    );
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "O orçamento do marceneiro chegou."));
+    page.push(answer(6, "", { cards: [{ kind: "file", file: fileCardOf("f9") }] }));
+
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(started).toEqual([]);
+    expect(vibrate).not.toHaveBeenCalled();
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  it("Given a message the assistant marked next to one it did not, When both arrive, Then only the marked one is listed, with its reason", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(answer(5, "Andamento: estou conferindo."));
+    page.push(flagged(6, "Só você pode escolher o fornecedor"));
+
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+    await page.user.click(bell());
+    const panel = screen.getByRole("dialog", { name: "Lista de notificações" });
+    expect(within(panel).getByText("Só você pode escolher o fornecedor")).toBeTruthy();
+    expect(within(panel).queryByText(/Andamento/)).toBeNull();
+  });
+
+  it("Given an open pending item the assistant did not mark, When it appears, Then it is not announced", async () => {
+    hiddenTab();
+    const chat = createFakeChat({ messages: [] });
+    let open = [] as ReturnType<typeof makeEvent>[];
+    chat.routes["GET /api/events"] = ({ url }) =>
+      json({ events: url.searchParams.get("filter") === "pending_open" ? open : [] });
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/events")).toBeGreaterThan(0));
+
+    open = [
+      makeEvent({
+        id: "e-plain",
+        summary: "Anotar a medida",
+        pending: {
+          title: "Anotar a medida",
+          status: "open",
+          openedAt: Date.now(),
+          doneAt: null,
+          doneBy: null,
+        },
+      }),
+    ];
+    act(() =>
+      FakeEventSource.last().emitChange({ type: "event", eventId: "e-plain", subjectId: "s-kitchen" }),
+    );
+    await waitFor(() => expect(page.fake.count("GET /api/events")).toBeGreaterThan(1));
+
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+    expect(started).toEqual([]);
   });
 
   it("Given a message the owner wrote, When it comes on the stream, Then nothing is listed and nothing sounds", async () => {
@@ -103,8 +179,8 @@ describe("the bell", () => {
   it("Given the same event arrives again (the stream resumed), Then it is listed once and sounds once", async () => {
     hiddenTab();
     const page = await ready();
-    page.push(answer(5, "Primeira vez"));
-    page.push(answer(5, "Primeira vez"));
+    page.push(flagged(5, "Primeira vez"));
+    page.push(flagged(5, "Primeira vez"));
     expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
     expect(started).toHaveLength(2);
     expect(vibrate).toHaveBeenCalledTimes(1);
@@ -113,12 +189,12 @@ describe("the bell", () => {
   it("Given the page is reloaded, When the same event comes again, Then it does not sound again", async () => {
     hiddenTab();
     const first = await ready();
-    first.push(answer(5, "Mensagem antiga"));
+    first.push(flagged(5, "Mensagem antiga"));
     started.length = 0;
     vibrate.mockClear();
     document.body.innerHTML = "";
     const second = await ready();
-    second.push(answer(5, "Mensagem antiga"));
+    second.push(flagged(5, "Mensagem antiga"));
     expect(started).toEqual([]);
     expect(vibrate).not.toHaveBeenCalled();
     expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
@@ -128,7 +204,7 @@ describe("the bell", () => {
     lookingAtThePage();
     const page = await ready();
     await openSheet(page);
-    page.push(answer(5, "Você já está vendo isto"));
+    page.push(flagged(5, "Você já está vendo isto"));
     expect(bell().getAttribute("aria-label")).toBe("Notificações");
     expect(started).toEqual([]);
     expect(vibrate).not.toHaveBeenCalled();
@@ -137,7 +213,7 @@ describe("the bell", () => {
   it("Given the tab is in front but the chat is closed, When the assistant answers, Then it sounds", async () => {
     lookingAtThePage();
     const page = await ready();
-    page.push(answer(5, "Chegou aqui"));
+    page.push(flagged(5, "Chegou aqui"));
     expect(started).toEqual([880, 1175]);
   });
 
@@ -146,7 +222,7 @@ describe("the bell", () => {
     const page = renderChat(createFakeChat({ messages: [] }));
     await screen.findByText("Reforma da cozinha");
     await page.openStream();
-    page.push(answer(5, "Antes do primeiro toque"));
+    page.push(flagged(5, "Antes do primeiro toque"));
     expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
     expect(started).toEqual([]);
   });
@@ -156,6 +232,7 @@ describe("the bell", () => {
     const page = await ready();
     page.push(
       answer(6, "", {
+        attention: { reason: "O orçamento revisado está pronto" },
         attachments: [
           {
             id: "f1",
@@ -171,8 +248,8 @@ describe("the bell", () => {
       }),
     );
     await page.user.click(bell());
-    expect(screen.getByText("Arquivo do assistente")).toBeTruthy();
-    expect(screen.getByText(/orcamento\.pdf/)).toBeTruthy();
+    expect(screen.getByText("Arquivo que pede sua atenção")).toBeTruthy();
+    expect(screen.getByText("O orçamento revisado está pronto")).toBeTruthy();
   });
 
   it("Given an approval is requested, Then it is listed, and when it is decided elsewhere it is marked read", async () => {
@@ -203,10 +280,10 @@ describe("opening a notification", () => {
       messages: [message({ id: "m5", seq: 5, text: "Resposta do marceneiro" })],
     });
     const page = await ready(chat);
-    page.push(answer(6, "Outra resposta"));
+    page.push(flagged(6, "Outra resposta"));
     await page.user.click(bell());
     await page.user.click(
-      screen.getByRole("button", { name: /Abrir: Nova mensagem do assistente\. Outra resposta/ }),
+      screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção\. Outra resposta/ }),
     );
 
     await screen.findByText("Pronto");
@@ -221,9 +298,9 @@ describe("opening a notification", () => {
     const chat = createFakeChat({ messages: [message({ id: "m9", seq: 9, text: "Recente" })] });
     chat.around.m1 = [old];
     const page = await ready(chat);
-    page.push(answer(1, "Mensagem lá atrás"));
+    page.push(flagged(1, "Mensagem lá atrás"));
     await page.user.click(bell());
-    await page.user.click(screen.getByRole("button", { name: /Abrir: Nova mensagem do assistente/ }));
+    await page.user.click(screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção/ }));
     await waitFor(() => expect(document.querySelector('[data-message-id="m1"]')).not.toBeNull());
   });
 
@@ -246,6 +323,7 @@ describe("opening a notification", () => {
           openedAt: Date.now(),
           doneAt: null,
           doneBy: null,
+          attention: { reason: "O prazo vence hoje" },
         },
       }),
     ];
@@ -254,7 +332,7 @@ describe("opening a notification", () => {
     expect(started).toEqual([880, 1175]);
 
     await page.user.click(bell());
-    await page.user.click(screen.getByRole("button", { name: /Abrir: Nova pendência/ }));
+    await page.user.click(screen.getByRole("button", { name: /Abrir: Pendência que pede sua atenção/ }));
     expect(window.location.hash).toBe("#/assunto/s-kitchen");
     expect(bell().getAttribute("aria-label")).toBe("Notificações");
     await waitFor(() => expect(document.querySelector('[data-pending-id="e-new"]')).not.toBeNull());
@@ -271,7 +349,14 @@ describe("opening a notification", () => {
                 makeEvent({
                   id: "e-old",
                   summary: "Já existia",
-                  pending: { title: "Já existia", status: "open", openedAt: 1, doneAt: null, doneBy: null },
+                  pending: {
+                    title: "Já existia",
+                    status: "open",
+                    openedAt: 1,
+                    doneAt: null,
+                    doneBy: null,
+                    attention: { reason: "Já existia e importava" },
+                  },
                 }),
               ]
             : [],
@@ -333,7 +418,7 @@ describe("the settings", () => {
     const page = await ready();
     await openSettings(page);
     await page.user.click(screen.getByLabelText("Tocar um som"));
-    page.push(answer(5, "Sem som"));
+    page.push(flagged(5, "Sem som"));
     expect(started).toEqual([]);
     expect(vibrate).toHaveBeenCalledTimes(1);
     expect(JSON.parse(window.localStorage.getItem("wa-panel-notification-settings") ?? "{}")).toMatchObject({
@@ -348,7 +433,7 @@ describe("the settings", () => {
     const page = await ready();
     await openSettings(page);
     await page.user.click(screen.getByLabelText(/Vibrar/));
-    page.push(answer(5, "Sem vibrar"));
+    page.push(flagged(5, "Sem vibrar"));
     expect(started).toHaveLength(2);
     expect(vibrate).not.toHaveBeenCalled();
   });
@@ -361,7 +446,7 @@ describe("the settings", () => {
     );
     hiddenTab();
     const page = await ready();
-    page.push(answer(5, "Sem pedir permissão"));
+    page.push(flagged(5, "Sem pedir permissão"));
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -380,8 +465,8 @@ describe("the settings", () => {
     expect((screen.getByLabelText(/Aviso do navegador/) as HTMLInputElement).checked).toBe(true);
 
     Object.assign(shown, { permission: "granted" });
-    page.push(answer(5, "Veja isto"));
-    expect(shown).toHaveBeenCalledWith("Nova mensagem do assistente", { body: "Veja isto", tag: "msg:m5" });
+    page.push(flagged(5, "Veja isto"));
+    expect(shown).toHaveBeenCalledWith("O assistente pede sua atenção", { body: "Veja isto", tag: "msg:m5" });
   });
 
   it("Given the browser refuses the permission, Then the option stays off and says why", async () => {

@@ -40,9 +40,10 @@ function world(options: { readEvent?: (id: string) => Promise<PanelEvent | null>
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** An answer of the assistant. By default it carries the attention mark, with `text` as its reason; `attention: null` is an ordinary answer. */
 function assistantMessage(
   text: string,
-  overrides: { id?: string; at?: number; role?: string } = {},
+  overrides: { id?: string; at?: number; role?: string; attention?: { reason: string } | null } = {},
 ): ChatEvent {
   const id = overrides.id ?? "m-1";
   return {
@@ -65,6 +66,7 @@ function assistantMessage(
       cards: [],
       attachments: [],
       pendingRefs: [],
+      ...(overrides.attention === null ? {} : { attention: overrides.attention ?? { reason: text } }),
       at: overrides.at ?? NOW,
     },
   } as unknown as ChatEvent;
@@ -92,7 +94,14 @@ function pendingEvent(overrides: Partial<PanelEvent> = {}, status: "open" | "don
     at: NOW,
     summary: "resumo",
     sessions: [],
-    pending: { title: "Revisar o contrato", status, openedAt: NOW - 1000, doneAt: null, doneBy: null },
+    pending: {
+      title: "Revisar o contrato",
+      status,
+      openedAt: NOW - 1000,
+      doneAt: null,
+      doneBy: null,
+      attention: { reason: "Vence hoje" },
+    },
     source: { type: "agent" },
     viewId: null,
     movedFrom: null,
@@ -117,12 +126,40 @@ describe("push service", () => {
       v: 1,
       id: "msg:m-1",
       kind: "message",
-      title: "Nova mensagem do assistente",
+      title: "O assistente pede sua atenção",
       body: "Pronto, o relatório está feito.",
       url: "/?push=chat%3Am-1&n=msg%3Am-1",
     });
     expect(sent?.options).toMatchObject({ urgency: "normal", ttlSeconds: 6 * 3600 });
     expect(JSON.stringify(sent?.payload).length).toBeLessThan(1024);
+  });
+
+  it("Given an ordinary answer the assistant did not mark, Then no push goes out, whatever the text says", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+
+    push.onChatEvent(assistantMessage("URGENTE: erro crítico, decida agora!", { attention: null }));
+    await settle();
+
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("Given a marked file with no text, Then the push says it is a file and gives the reason", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    const event = assistantMessage("", { attention: { reason: "O orçamento revisado está pronto" } });
+    (event as unknown as { message: { cards: unknown[] } }).message.cards = [
+      { kind: "file", file: { id: "f1", name: "orcamento.pdf" } },
+    ];
+
+    push.onChatEvent(event);
+    await settle();
+
+    expect(transport.sent[0]?.payload).toMatchObject({
+      kind: "file",
+      title: "Arquivo que pede sua atenção",
+      body: "O orçamento revisado está pronto",
+    });
   });
 
   it("Given a long answer, Then the body is the same one-line excerpt the bell shows", async () => {
@@ -335,8 +372,8 @@ describe("push service", () => {
       expect(transport.sent[0]?.payload).toMatchObject({
         id: "pending:ev-1",
         kind: "pending",
-        title: "Nova pendência",
-        body: "Revisar o contrato",
+        title: "Pendência que pede sua atenção",
+        body: "Vence hoje: Revisar o contrato",
         url: "/?push=pending%3Aev-1%3Asub-1&n=pending%3Aev-1",
       });
     });
@@ -347,6 +384,23 @@ describe("push service", () => {
       push.onChange({ type: "event", eventId: "ev-1", subjectId: null });
       await settle();
       expect(transport.sent[0]?.payload.url).toBe("/?push=pending%3Aev-1%3A-&n=pending%3Aev-1");
+    });
+
+    it("Given an open pending item the assistant did not mark, Then nothing is pushed", async () => {
+      const unmarked = pendingEvent({
+        pending: {
+          title: "Anotar a medida",
+          status: "open",
+          openedAt: NOW - 1000,
+          doneAt: null,
+          doneBy: null,
+        },
+      });
+      const { push, transport } = world({ readEvent: async () => unmarked });
+      await push.subscribe(fakeSubscription());
+      push.onChange({ type: "event", eventId: "ev-1", subjectId: "sub-1" });
+      await settle();
+      expect(transport.sent).toHaveLength(0);
     });
 
     it("Given a finished item, one the owner's own message made, or an old one, Then nothing is pushed", async () => {
@@ -360,6 +414,7 @@ describe("push service", () => {
             openedAt: NOW - PUSH_MAX_AGE_MS - 1,
             doneAt: null,
             doneBy: null,
+            attention: { reason: "Velha" },
           },
         }),
         pendingEvent({ pending: null }),

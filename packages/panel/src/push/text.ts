@@ -4,6 +4,7 @@
  * pt-BR (its own interface has no other language).
  */
 import {
+  ChatCardKind,
   type ChatEvent,
   ChatEventType,
   ChatRole,
@@ -16,12 +17,11 @@ import type { PanelEvent } from "../contracts/domain.js";
 const EXCERPT_CHARS = 140;
 
 const TEXT = {
-  message: "Nova mensagem do assistente",
-  file: "Arquivo do assistente",
+  message: "O assistente pede sua atenção",
+  file: "Arquivo que pede sua atenção",
   approval: "O assistente espera sua aprovação",
   gate: "O assistente pede seu código",
-  pending: "Nova pendência",
-  fileBody: "O assistente enviou um arquivo.",
+  pending: "Pendência que pede sua atenção",
   gateBody: "Abra o chat para responder.",
   approvalFallback: "Um pedido aguarda a sua decisão.",
 } as const;
@@ -59,26 +59,28 @@ function candidate(
   };
 }
 
-/** The same sources as the bell: what the assistant wrote, a request for a yes, a request for a code. */
+/**
+ * The same sources and the same rule as the bell: a request for a yes or a code always; an answer or a file of the
+ * assistant only when the assistant marked it (`message.attention`), and then the reason it gave is the text. The
+ * words of a message are never read.
+ */
 export function candidateOfChat(event: ChatEvent): PushCandidate | null {
   switch (event.type) {
     case ChatEventType.AssistantMessage: {
       const { message } = event;
       if (message.role !== ChatRole.Assistant) return null;
-      const text = excerptOf(message.text);
-      const file = message.attachments[0];
-      if (text === "" && !file) return null;
-      const target: PushTarget = { kind: "chat", messageId: message.id };
-      return text === ""
-        ? candidate(
-            `msg:${message.id}`,
-            "file",
-            TEXT.file,
-            `${TEXT.fileBody}${file ? ` ${file.name}` : ""}`,
-            target,
-            message.at,
-          )
-        : candidate(`msg:${message.id}`, "message", TEXT.message, text, target, message.at);
+      if (message.attention === undefined) return null;
+      const isFile =
+        excerptOf(message.text) === "" &&
+        (message.attachments.length > 0 || message.cards.some((card) => card.kind === ChatCardKind.File));
+      return candidate(
+        `msg:${message.id}`,
+        isFile ? "file" : "message",
+        isFile ? TEXT.file : TEXT.message,
+        excerptOf(message.attention.reason),
+        { kind: "chat", messageId: message.id },
+        message.at,
+      );
     }
     case ChatEventType.ApprovalRequested:
       return candidate(
@@ -103,15 +105,16 @@ export function candidateOfChat(event: ChatEvent): PushCandidate | null {
   }
 }
 
-/** An open pending item that the owner's own panel message did not write. */
+/** An open pending item that the assistant marked as needing attention and that the owner's own panel message did not write. */
 export function candidateOfPending(event: PanelEvent, now: number): PushCandidate | null {
   if (event.pending?.status !== "open") return null;
   if (event.source.type === "panel") return null;
+  if (event.pending.attention === undefined) return null;
   return candidate(
     `pending:${event.id}`,
     "pending",
     TEXT.pending,
-    excerptOf(event.pending.title),
+    excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
     { kind: "pending", eventId: event.id, subjectId: event.subjectId },
     Math.min(event.pending.openedAt, now),
   );

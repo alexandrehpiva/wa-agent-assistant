@@ -1,7 +1,8 @@
 /**
- * Web Push of the panel. When something new waits for the owner (an answer or a file of the assistant, a request for a
- * yes or a code, a new pending item: the sources of the bell) and no panel window is in front of him, every subscribed
- * device gets a notification of the system.
+ * Web Push of the panel. When something new waits for the owner (a request for a yes or a code, or an answer, a file
+ * or a pending item that the assistant itself marked as needing his special attention: the sources and the rule of the
+ * bell) and no panel window is in front of him, every subscribed device gets a notification of the system. What the
+ * assistant did not mark never reaches the bell or the push.
  *
  * - "In front" is what the page reports (`reportPresence`): visible and focused, repeated while it stays so, and it
  *   lapses by itself after `presenceTtlMs`, so a page that vanished never silences the push for long.

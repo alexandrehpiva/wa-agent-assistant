@@ -1,4 +1,4 @@
-import { ChatEventType, ChatRole, type ChatSseData } from "@wa-agent/contracts";
+import { ChatCardKind, ChatEventType, ChatRole, type ChatSseData } from "@wa-agent/contracts";
 import type { PanelEvent } from "../../api/types.js";
 import { t } from "../../i18n/pt-BR.js";
 import { type AppNotification, excerptOf } from "./notification-model.js";
@@ -6,24 +6,27 @@ import { type AppNotification, excerptOf } from "./notification-model.js";
 export type Candidate = Omit<AppNotification, "read">;
 
 /**
- * What a `chat` event of the live stream says to the owner, or `null` when it is not for the bell. Only what the
- * assistant wrote counts (an answer, a file, a request for a yes or a code): what the owner sent himself, the progress
- * of a turn and the quiet lines never do. The id is per source, so a frame that comes again (the stream resumed) is
- * the same notification.
+ * What a `chat` event of the live stream says to the owner, or `null` when it is not for the bell. A request for a yes
+ * or a code always counts: it waits for him. What the assistant wrote (an answer or a file) counts only when the
+ * assistant itself marked it as needing his special attention (`message.attention`, set by its own tool): the words of
+ * the text are never read, so an ordinary answer, a progress line or a session's report stays in the chat. What the
+ * owner sent himself, the progress of a turn and the quiet lines never count. The id is per source, so a frame that
+ * comes again (the stream resumed) is the same notification.
  */
 export function candidateOfChatEvent(data: ChatSseData): Candidate | null {
   switch (data.type) {
     case ChatEventType.AssistantMessage: {
       const { message } = data;
       if (message.role !== ChatRole.Assistant) return null;
-      const text = excerptOf(message.text);
-      const file = message.attachments[0];
-      if (text === "" && !file) return null;
+      if (message.attention === undefined) return null;
+      const isFile =
+        excerptOf(message.text) === "" &&
+        (message.attachments.length > 0 || message.cards.some((card) => card.kind === ChatCardKind.File));
       return {
         id: `msg:${message.id}`,
-        kind: text === "" ? "file" : "message",
-        title: text === "" ? t.notifications.kinds.file : t.notifications.kinds.message,
-        body: text === "" ? `${t.notifications.fileBody}${file ? ` ${file.name}` : ""}` : text,
+        kind: isFile ? "file" : "message",
+        title: isFile ? t.notifications.kinds.file : t.notifications.kinds.message,
+        body: excerptOf(message.attention.reason),
         at: message.at,
         target: { kind: "chat", messageId: message.id },
       };
@@ -58,15 +61,19 @@ export function settledIdOf(data: ChatSseData): string | null {
   return null;
 }
 
-/** A pending item that is open and was not written by the owner's own panel message. */
+/**
+ * A pending item that is open, was not written by the owner's own panel message and that the assistant (or a session
+ * through it) marked as needing his special attention. An item without the mark only waits on the panel.
+ */
 export function candidateOfPending(event: PanelEvent, now: number): Candidate | null {
   if (event.pending?.status !== "open") return null;
   if (event.source.type === "panel") return null;
+  if (event.pending.attention === undefined) return null;
   return {
     id: `pending:${event.id}`,
     kind: "pending",
     title: t.notifications.kinds.pending,
-    body: excerptOf(event.pending.title),
+    body: excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
     at: Math.min(event.pending.openedAt, now),
     target: { kind: "pending", eventId: event.id, subjectId: event.subjectId },
   };

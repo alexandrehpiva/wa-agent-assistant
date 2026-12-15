@@ -120,15 +120,30 @@ describe("push end to end", () => {
     // The relay follows the assistant because a device is subscribed, though no browser is attached.
     await waitFor(() => fake.openStreams === 1);
 
-    fake.say("Pronto, o arquivo está na pasta.");
+    fake.say("Texto completo, que fica no chat.", {
+      attention: { reason: "Pronto, o arquivo está na pasta." },
+    });
 
     await waitFor(() => server.pushTransport.sent.length === 1);
     expect(server.pushTransport.sent[0]?.payload).toMatchObject({
       kind: "message",
-      title: "Nova mensagem do assistente",
+      title: "O assistente pede sua atenção",
       body: "Pronto, o arquivo está na pasta.",
       url: "/?push=chat%3Amsg-1&n=msg%3Amsg-1",
     });
+  });
+
+  it("Given a device subscribed, When the assistant answers without marking attention, Then nothing is pushed, and a marked one right after is", async () => {
+    await subscribe();
+    await waitFor(() => fake.openStreams === 1);
+
+    fake.say("Uma resposta comum, só para o chat.");
+    fake.say("Texto.", { attention: { reason: "Só você decide isto." } });
+
+    await waitFor(() => server.pushTransport.sent.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(server.pushTransport.sent).toHaveLength(1);
+    expect(server.pushTransport.sent[0]?.payload.body).toBe("Só você decide isto.");
   });
 
   it("Given a panel in front, When the assistant answers, Then nothing is pushed", async () => {
@@ -141,7 +156,7 @@ describe("push end to end", () => {
     });
     expect(report.statusCode).toBe(200);
 
-    fake.say("Está na tela do dono.");
+    fake.say("Texto.", { attention: { reason: "Está na tela do dono." } });
     // Not pushed, though the relay did see it: the next one, with the panel gone, is.
     await new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -151,7 +166,7 @@ describe("push end to end", () => {
       url: PUSH_ROUTES.presence.path,
       payload: { clientId: "tab-1", visible: false },
     });
-    fake.say("Agora o painel saiu da frente.");
+    fake.say("Texto.", { attention: { reason: "Agora o painel saiu da frente." } });
     await waitFor(() => server.pushTransport.sent.length === 1);
     expect(server.pushTransport.sent[0]?.payload.body).toBe("Agora o painel saiu da frente.");
   });
@@ -162,7 +177,7 @@ describe("push end to end", () => {
     server.pushTransport.failing.set(fakeSubscription("dead").endpoint, 410);
     await waitFor(() => fake.openStreams === 1);
 
-    fake.say("Aviso para os dois.");
+    fake.say("Texto.", { attention: { reason: "Aviso para os dois." } });
 
     await waitFor(() => server.pushTransport.sent.length === 1 && server.pushStore.rows.size === 1);
     expect([...server.pushStore.rows.values()].map((row) => row.endpoint)).toEqual([
@@ -179,7 +194,14 @@ describe("push end to end", () => {
       at,
       summary: "resumo",
       sessions: [],
-      pending: { title: "Revisar o orçamento", status: "open", openedAt: at, doneAt: null, doneBy: null },
+      pending: {
+        title: "Revisar o orçamento",
+        status: "open",
+        openedAt: at,
+        doneAt: null,
+        doneBy: null,
+        attention: { reason: "Prazo hoje" },
+      },
       source: { type: "agent" },
       viewId: null,
       createdBy: "classifier",
@@ -191,7 +213,7 @@ describe("push end to end", () => {
     expect(server.pushTransport.sent[0]?.payload).toMatchObject({
       id: `pending:${event.id}`,
       kind: "pending",
-      body: "Revisar o orçamento",
+      body: "Prazo hoje: Revisar o orçamento",
       url: `/?push=pending%3A${event.id}%3A-&n=pending%3A${event.id}`,
     });
   });

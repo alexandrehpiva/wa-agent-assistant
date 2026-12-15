@@ -317,6 +317,8 @@ export class FakeChatAssistant {
       /** Says it as the owner (a message already sent, for a test that starts with a history). */
       asOwner?: boolean;
       subjectId?: string;
+      /** The assistant marked this message as needing the owner's special attention (its reason). */
+      attention?: { reason: string };
     } = {},
   ): ChatMessage {
     const seq = this.messages.length + 1;
@@ -333,6 +335,7 @@ export class FakeChatAssistant {
       cards: options.cards ?? [],
       attachments: options.attachments ?? [],
       pendingRefs: [],
+      ...(options.attention === undefined ? {} : { attention: options.attention }),
       at: NOW + seq,
     });
     this.messages.push(message);
