@@ -79,6 +79,7 @@ export function assistantPersona(options: { ccaAccounts?: boolean } = {}): strin
     t("personas.agentPrompt.persona.earlierMessages"),
     t("personas.agentPrompt.persona.deliveryFollowUp"),
     t("personas.agentPrompt.persona.complaints"),
+    t("personas.agentPrompt.persona.selfContained"),
     t("personas.agentPrompt.persona.imagesAndQuotes"),
     t("personas.agentPrompt.persona.readHistory"),
     t("personas.agentPrompt.persona.voiceReplies"),
