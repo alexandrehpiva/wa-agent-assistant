@@ -102,6 +102,15 @@ describe("live updates of the organization", () => {
     expect(proposal("proposals:pending")).toBe(true);
     expect(proposal("subjects:open")).toBe(false);
   });
+
+  it("Given a notification notice, When matched, Then it reaches only the list of notifications", () => {
+    const notice = matcherFor({ type: "notification", notificationId: "n1" });
+
+    expect(notice("notifications")).toBe(true);
+    expect(notice("events:all-subjects:pending_open")).toBe(false);
+    expect(notice("subjects:open")).toBe(false);
+    expect(parseChange(JSON.stringify({ type: "notification", notificationId: "n1" }))).not.toBeNull();
+  });
 });
 
 describe("change parsing", () => {

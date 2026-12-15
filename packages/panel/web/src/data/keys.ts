@@ -23,6 +23,8 @@ export const queryKeys = {
   message: (eventId: string) => `message:${eventId}`,
   /** What the panel holds about one pending item: detail, origin and history. */
   pendingContext: (eventId: string) => `pending-context:${eventId}`,
+  /** The direct notifications of the assistant, newest first. */
+  notifications: "notifications",
   settings: "settings",
   /** The panel's own values the screen applies at once (read without the assistant). */
   panelSettings: "settings:panel",
@@ -58,3 +60,5 @@ export const isOrganizationQuery = (id: string) =>
   isGroupList(id) ||
   isChangeQuery(id) ||
   isUndoPreview(id);
+
+export const isNotificationQuery = (id: string) => id === queryKeys.notifications;

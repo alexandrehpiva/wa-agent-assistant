@@ -4,6 +4,7 @@ import type { ChatBus } from "./chat-bus.js";
 import type { LiveStatus } from "./context.js";
 import {
   isEventQuery,
+  isNotificationQuery,
   isOrganizationQuery,
   isPendingContext,
   isProposalQuery,
@@ -29,7 +30,16 @@ const EVENT_SOURCE_CLOSED = 2;
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 15_000;
 
-const CHANGE_TYPES = ["subject", "event", "view", "ingest", "group", "organize", "proposal"] as const;
+const CHANGE_TYPES = [
+  "subject",
+  "event",
+  "view",
+  "ingest",
+  "group",
+  "organize",
+  "proposal",
+  "notification",
+] as const;
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -72,6 +82,8 @@ export function matcherFor(change: Change | null): KeyMatcher {
       return isOrganizationQuery;
     case "proposal":
       return (id) => isProposalQuery(id);
+    case "notification":
+      return (id) => isNotificationQuery(id);
   }
 }
 

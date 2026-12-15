@@ -538,7 +538,7 @@ export const proposalsQuerySchema = z.strictObject({ state: proposalStateFilterS
 
 /**
  * The payload of a `change` notice. `subject`, `event`, `view` and `ingest` are the existing notices; `group`,
- * `organize` (a `batchId` for a batch, a `changeId` for a single change) and `proposal` are new. A notice carries only
+ * `organize` (a `batchId` for a batch, a `changeId` for a single change), `proposal` and `notification` are new. A notice carries only
  * ids: the screen reads the data again.
  */
 export const panelChangeSchema = z.discriminatedUnion("type", [
@@ -553,6 +553,7 @@ export const panelChangeSchema = z.discriminatedUnion("type", [
       message: "give exactly one of batchId or changeId",
     }),
   z.object({ type: z.literal("proposal"), proposalId: z.string() }),
+  z.object({ type: z.literal("notification"), notificationId: z.string() }),
 ]);
 export type PanelChange = z.infer<typeof panelChangeSchema>;
 
