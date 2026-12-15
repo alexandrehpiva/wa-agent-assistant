@@ -16,6 +16,9 @@ import {
   chatMessagesQuerySchema,
   chatSearchQuerySchema,
   chatSummaryPutBodySchema,
+  NOTIFICATION_ROUTES,
+  notificationsQuerySchema,
+  notifyInputSchema,
 } from "@wa-agent/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -90,6 +93,14 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   });
   app.get(CHAT_ROUTES.flagged.path, OWNER_ONLY, async (request) =>
     actions.flagged(chatFlaggedQuerySchema.parse(request.query)),
+  );
+
+  // The assistant's own call (its token): a bell entry and a push for the owner, who reads the list.
+  app.post(NOTIFICATION_ROUTES.create.path, { config: { access: ["agent"] as const } }, async (request) =>
+    actions.notify(notifyInputSchema.parse(request.body)),
+  );
+  app.get(NOTIFICATION_ROUTES.list.path, OWNER_ONLY, async (request) =>
+    actions.notifications(notificationsQuerySchema.parse(request.query)),
   );
 
   app.get(CHAT_ROUTES.summaryGet.path, OWNER_ONLY, async () => actions.summary());

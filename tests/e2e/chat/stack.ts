@@ -26,10 +26,15 @@ import { createActions, createChatActions } from "../../../packages/panel/src/ac
 import { createChatRelay, realTimers } from "../../../packages/panel/src/chat/index.js";
 import { createChangeBus } from "../../../packages/panel/src/contracts/bus.js";
 import type { ChatRelay } from "../../../packages/panel/src/contracts/chat.js";
+import { shownNotification } from "../../../packages/panel/src/contracts/notifications.js";
 import { SocketChatClient, SocketDaemonClient } from "../../../packages/panel/src/daemon/index.js";
 import { buildServer, listenLoopback } from "../../../packages/panel/src/http/index.js";
 import { createPushService } from "../../../packages/panel/src/push/service.js";
-import { createMongoRepositories, createOrganizeStore } from "../../../packages/panel/src/store/index.js";
+import {
+  createMongoNotificationStore,
+  createMongoRepositories,
+  createOrganizeStore,
+} from "../../../packages/panel/src/store/index.js";
 import {
   FakePushTransport,
   fakeVapidStore,
@@ -347,6 +352,7 @@ export async function startPanel(database: TestDatabase, socketPath: string, por
     language: "pt-BR",
     version: "0.0.0-e2e",
   });
+  const notificationStore = await createMongoNotificationStore(database.db);
   const pushTransport = new FakePushTransport();
   let relayToWake: ChatRelay | null = null;
   const push = createPushService({
@@ -354,6 +360,10 @@ export async function startPanel(database: TestDatabase, socketPath: string, por
     transport: pushTransport,
     vapid: fakeVapidStore,
     readEvent: (id) => repos.events.get(id),
+    readNotification: async (id) => {
+      const stored = await notificationStore.get(id);
+      return stored === null ? null : shownNotification(stored);
+    },
     logger: silentLogger,
     wake: () => relayToWake?.wake(),
   });
@@ -369,7 +379,15 @@ export async function startPanel(database: TestDatabase, socketPath: string, por
     actions,
     push,
     chat: {
-      actions: createChatActions({ repos, organize, daemon, chat: chatDaemon, bus, language: "pt-BR" }),
+      actions: createChatActions({
+        repos,
+        organize,
+        daemon,
+        chat: chatDaemon,
+        notifications: notificationStore,
+        bus,
+        language: "pt-BR",
+      }),
       relay,
     },
     timers: realTimers,

@@ -8,6 +8,7 @@ import {
   type ChatEvent,
   ChatEventType,
   ChatRole,
+  type PanelNotification,
   type PushPayload,
   type PushTarget,
   pushOpenUrl,
@@ -117,5 +118,20 @@ export function candidateOfPending(event: PanelEvent, now: number): PushCandidat
     excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
     { kind: "pending", eventId: event.id, subjectId: event.subjectId },
     Math.min(event.pending.openedAt, now),
+  );
+}
+
+/**
+ * A direct notification of the assistant: always worth a push (the assistant sent it on purpose, to this end). The title
+ * is the one the assistant gave or the default one, and tapping it opens the message it points at, or the chat.
+ */
+export function candidateOfNotification(notification: PanelNotification): PushCandidate {
+  return candidate(
+    `notify:${notification.id}`,
+    "message",
+    notification.title ?? TEXT.message,
+    excerptOf(notification.text),
+    { kind: "chat", messageId: notification.messageId },
+    notification.at,
   );
 }

@@ -10,7 +10,8 @@ export type Change =
   | { type: "group"; groupId: string }
   | { type: "organize"; batchId: string }
   | { type: "organize"; changeId: string }
-  | { type: "proposal"; proposalId: string };
+  | { type: "proposal"; proposalId: string }
+  | { type: "notification"; notificationId: string };
 
 export interface ChangeBus {
   publish(change: Change): void;

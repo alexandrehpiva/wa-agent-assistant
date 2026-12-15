@@ -4,6 +4,8 @@
  * bell) and no panel window is in front of him, every subscribed device gets a notification of the system. What the
  * assistant did not mark never reaches the bell or the push.
  *
+ * - A direct notification of the assistant (`wa_panel_notify`) is a source of its own: it is always worth a push, under the
+ *   same presence, freshness and once-only rules.
  * - "In front" is what the page reports (`reportPresence`): visible and focused, repeated while it stays so, and it
  *   lapses by itself after `presenceTtlMs`, so a page that vanished never silences the push for long.
  * - A thing is pushed once (by the id the bell uses) and only while it is fresh: a replay after a gap in the link to the
@@ -12,7 +14,12 @@
  *   log line that carries a status and a short digest of the device, never the endpoint or the keys.
  * - A subscription the push service says is gone (404, 410) is removed.
  */
-import { type ChatEvent, PUSH_LIMITS, type PushSubscriptionBody } from "@wa-agent/contracts";
+import {
+  type ChatEvent,
+  type PanelNotification,
+  PUSH_LIMITS,
+  type PushSubscriptionBody,
+} from "@wa-agent/contracts";
 import type { Change } from "../contracts/bus.js";
 import {
   type PendingEventReader,
@@ -23,7 +30,7 @@ import {
   type StoredPushSubscription,
   type VapidKeyStore,
 } from "../contracts/push.js";
-import { candidateOfChat, candidateOfPending, type PushCandidate } from "./text.js";
+import { candidateOfChat, candidateOfNotification, candidateOfPending, type PushCandidate } from "./text.js";
 
 export interface PushLogger {
   warn(fields: Record<string, unknown>, message: string): void;
@@ -35,6 +42,8 @@ export interface PushServiceDeps {
   transport: PushTransport;
   vapid: VapidKeyStore;
   readEvent: PendingEventReader;
+  /** Reads one direct notification of the assistant (the bus only carries its id). */
+  readNotification: (id: string) => Promise<PanelNotification | null>;
   logger: PushLogger;
   /** Asks the chat relay to look again at whether it must follow the assistant (a first device just subscribed). */
   wake(): void;
@@ -147,7 +156,22 @@ export function createPushService(deps: PushServiceDeps): PushPort {
     },
 
     onChange(change: Change) {
-      if (devices === 0 || change.type !== "event") return;
+      if (devices === 0) return;
+      if (change.type === "notification") {
+        deps
+          .readNotification(change.notificationId)
+          .then((notification) => {
+            if (notification !== null) dispatch(candidateOfNotification(notification));
+          })
+          .catch((error: unknown) => {
+            deps.logger.error(
+              { error: error instanceof Error ? error.name : "unknown" },
+              "push notification read failed",
+            );
+          });
+        return;
+      }
+      if (change.type !== "event") return;
       deps
         .readEvent(change.eventId)
         .then((event) => {

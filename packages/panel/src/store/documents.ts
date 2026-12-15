@@ -53,6 +53,7 @@ export const COLLECTIONS = {
   settingsChanges: "settings_changes",
   classifierCorrections: "classifier_corrections",
   pushSubscriptions: "push_subscriptions",
+  notifications: "notifications",
 } as const;
 
 export function newId(): string {

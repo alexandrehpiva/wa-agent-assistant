@@ -2,7 +2,7 @@
  * Web Push decisions with no network and no browser: who is pushed what, and when it is held back. The transport is a
  * fake that records what it is asked to send; the store lives in memory.
  */
-import { type ChatEvent, ChatEventType, PUSH_LIMITS } from "@wa-agent/contracts";
+import { type ChatEvent, ChatEventType, type PanelNotification, PUSH_LIMITS } from "@wa-agent/contracts";
 import { describe, expect, it } from "vitest";
 import type { PanelEvent } from "../../src/contracts/domain.js";
 import { createPushService, PUSH_MAX_AGE_MS } from "../../src/push/service.js";
@@ -15,7 +15,12 @@ import {
 
 const NOW = 1_800_000_000_000;
 
-function world(options: { readEvent?: (id: string) => Promise<PanelEvent | null> } = {}) {
+function world(
+  options: {
+    readEvent?: (id: string) => Promise<PanelEvent | null>;
+    readNotification?: (id: string) => Promise<PanelNotification | null>;
+  } = {},
+) {
   const transport = new FakePushTransport();
   const store = new MemoryPushStore();
   const logs: { fields: Record<string, unknown>; message: string }[] = [];
@@ -26,6 +31,7 @@ function world(options: { readEvent?: (id: string) => Promise<PanelEvent | null>
     transport,
     vapid: fakeVapidStore,
     readEvent: options.readEvent ?? (async () => null),
+    readNotification: options.readNotification ?? (async () => null),
     logger: {
       warn: (fields, message) => logs.push({ fields, message }),
       error: (fields, message) => logs.push({ fields, message }),
@@ -442,5 +448,78 @@ describe("push service", () => {
       expect(transport.sent).toHaveLength(0);
       expect(logs).toHaveLength(1);
     });
+  });
+});
+
+describe("push service: direct notifications of the assistant", () => {
+  const notification = (overrides: Partial<PanelNotification> = {}): PanelNotification => ({
+    id: "n-1",
+    text: "O contrato vence hoje",
+    messageId: null,
+    at: NOW,
+    ...overrides,
+  });
+  const noticeOf = (id = "n-1") => ({ type: "notification", notificationId: id }) as const;
+
+  it("Given a notification with no title and no message, When it is stored, Then one push goes out with the default title and opens the chat", async () => {
+    const { push, transport } = world({ readNotification: async () => notification() });
+    await push.subscribe(fakeSubscription());
+
+    push.onChange(noticeOf());
+    await settle();
+
+    expect(transport.sent).toHaveLength(1);
+    expect(transport.sent[0]?.payload).toMatchObject({
+      id: "notify:n-1",
+      kind: "message",
+      title: "O assistente pede sua atenção",
+      body: "O contrato vence hoje",
+      url: "/?push=chat&n=notify%3An-1",
+    });
+  });
+
+  it("Given a notification with a title and a message, Then the push carries the title and opens that message", async () => {
+    const { push, transport } = world({
+      readNotification: async () => notification({ title: "Prazo", messageId: "m-7" }),
+    });
+    await push.subscribe(fakeSubscription());
+
+    push.onChange(noticeOf());
+    await settle();
+
+    expect(transport.sent[0]?.payload).toMatchObject({
+      title: "Prazo",
+      url: "/?push=chat%3Am-7&n=notify%3An-1",
+    });
+  });
+
+  it("Given the same notice twice, a panel in front, or one that is gone, Then it is pushed once, never to a screen being looked at and never invented", async () => {
+    const { push, transport } = world({
+      readNotification: async (id) => (id === "n-1" ? notification() : null),
+    });
+    await push.subscribe(fakeSubscription());
+
+    push.onChange(noticeOf());
+    push.onChange(noticeOf());
+    push.onChange(noticeOf("n-gone"));
+    await settle();
+    expect(transport.sent).toHaveLength(1);
+
+    push.reportPresence("tab-1", true);
+    push.onChange(noticeOf("n-2"));
+    await settle();
+    expect(transport.sent).toHaveLength(1);
+  });
+
+  it("Given a notification older than the freshness window or no device subscribed, Then nothing is pushed", async () => {
+    const stale = world({ readNotification: async () => notification({ at: NOW - PUSH_MAX_AGE_MS - 1 }) });
+    await stale.push.subscribe(fakeSubscription());
+    stale.push.onChange(noticeOf());
+    const nobody = world({ readNotification: async () => notification() });
+    nobody.push.onChange(noticeOf());
+    await settle();
+
+    expect(stale.transport.sent).toHaveLength(0);
+    expect(nobody.transport.sent).toHaveLength(0);
   });
 });

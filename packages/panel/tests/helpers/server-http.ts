@@ -4,10 +4,12 @@ import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fas
 import { createChatActions } from "../../src/actions/index.js";
 import { createChatRelay, realTimers } from "../../src/chat/index.js";
 import type { ChatDaemonPort, ChatRelay } from "../../src/contracts/chat.js";
+import { shownNotification } from "../../src/contracts/notifications.js";
 import type { PushPort } from "../../src/contracts/push.js";
 import { SocketChatClient } from "../../src/daemon/index.js";
 import { buildServer } from "../../src/http/index.js";
 import { createPushService } from "../../src/push/service.js";
+import { createMongoNotificationStore } from "../../src/store/index.js";
 import { ManualTimers } from "./chat-manual-timers.js";
 import { FakePushTransport, fakeVapidStore, MemoryPushStore, silentLogger } from "./push-fakes.js";
 import { buildStack, type TestStack } from "./server-actions.js";
@@ -67,6 +69,8 @@ export async function buildTestServer(
     relayOptions?: Partial<Parameters<typeof createChatRelay>[0]>;
     /** The push service's clock (epoch ms); the fake assistant's events are dated in November 2023. */
     pushNow?: () => number;
+    /** The clock of the chat use cases (the direct notifications are dated and limited by it). */
+    notifyNow?: () => number;
   } = {},
 ): Promise<TestServer> {
   const stack = await buildStack(database);
@@ -77,12 +81,17 @@ export async function buildTestServer(
     new SocketChatClient({ socketPath: options.chatSocketPath ?? "/tmp/no-chat-assistant/daemon.sock" });
   const pushTransport = new FakePushTransport();
   const pushStore = new MemoryPushStore();
+  const notificationStore = await createMongoNotificationStore(database.db);
   let relayToWake: ChatRelay | null = null;
   const push = createPushService({
     store: pushStore,
     transport: pushTransport,
     vapid: fakeVapidStore,
     readEvent: (id) => stack.repos.events.get(id),
+    readNotification: async (id) => {
+      const stored = await notificationStore.get(id);
+      return stored === null ? null : shownNotification(stored);
+    },
     logger: silentLogger,
     wake: () => relayToWake?.wake(),
     now: options.pushNow ?? (() => 1_700_000_000_000 + 60_000),
@@ -105,8 +114,10 @@ export async function buildTestServer(
         organize: stack.organize,
         daemon: stack.daemon,
         chat: chatDaemon,
+        notifications: notificationStore,
         bus: stack.bus,
         language: "pt-BR",
+        ...(options.notifyNow === undefined ? {} : { now: options.notifyNow }),
       }),
       relay: chatRelay,
     },

@@ -7,6 +7,7 @@
  * The authenticator code of a gate goes from the request body to the assistant and nowhere else: not stored, not logged,
  * not put in an error, not returned.
  */
+import { createHash, randomUUID } from "node:crypto";
 import {
   CHAT_REASON_TO_ERROR,
   CHAT_REASONS,
@@ -38,11 +39,17 @@ import {
   type ChatSummaryOutput,
   DaemonErrorCode,
   type FileRef,
+  NOTIFY_LIMITS,
+  type NotificationsQuery,
+  type NotificationsResponse,
+  type NotifyInput,
+  type NotifyReceipt,
   PanelErrorCode,
 } from "@wa-agent/contracts";
 import type { ChangeBus } from "../contracts/bus.js";
 import type { ChatDaemonPort, ChatFileDownload, ChatFileDownloadRequest } from "../contracts/chat.js";
 import { DaemonRpcError, DaemonUnavailableError } from "../contracts/daemon-errors.js";
+import { type NotificationStore, shownNotification } from "../contracts/notifications.js";
 import type { Repositories } from "../contracts/ports.js";
 import { resolveRefs } from "./assistant.js";
 import { type Catalog, catalogFor } from "./catalog.js";
@@ -57,8 +64,12 @@ export interface ChatActionDeps {
   daemon: PendingContextDeps["daemon"];
   chat: ChatDaemonPort;
   bus: ChangeBus;
+  /** The direct notifications of the assistant. */
+  notifications: NotificationStore;
   /** Language of the texts the actions write (`pt-BR` or `en`). */
   language: string;
+  /** Clock in epoch ms. */
+  now?: () => number;
 }
 
 export interface ChatSendResult {
@@ -104,6 +115,14 @@ export interface ChatActions {
   cleanupFiles(body: ChatFileCleanupInput): Promise<ChatFileCleanupOutput>;
   /** Opens a file for the browser: the cookie or the token decided who may ask; the assistant checks the token. */
   downloadFile(request: ChatFileDownloadRequest): Promise<ChatFileDownload>;
+  /**
+   * The assistant (or a session) notifies the owner on purpose: a bell entry and a push, with no message behind it or
+   * pointing at one (checked to exist). A repeat inside the dedupe window answers `duplicate: true` and sends nothing;
+   * past the rate limit it is refused with `rate_limited`.
+   */
+  notify(body: NotifyInput): Promise<NotifyReceipt>;
+  /** The notifications of the bell, newest first. */
+  notifications(query: NotificationsQuery): Promise<NotificationsResponse>;
 }
 
 function wholeNumber(value: unknown): number {
@@ -167,6 +186,7 @@ async function viaAssistant<T>(catalog: Catalog, call: () => Promise<T>): Promis
 
 export function createChatActions(deps: ChatActionDeps): ChatActions {
   const { repos, organize, daemon, chat, bus } = deps;
+  const now = deps.now ?? Date.now;
   const catalog = catalogFor(deps.language);
   const call = <T>(work: () => Promise<T>): Promise<T> => viaAssistant(catalog, work);
 
@@ -207,8 +227,71 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     return { message: result.message, duplicate: result.duplicate };
   }
 
+  /** The notification is real only when its message is: a refused or unreachable chat creates nothing. */
+  async function assertMessageExists(messageId: string): Promise<void> {
+    try {
+      const page = await call(() => chat.history({ around: messageId, limit: 1 }));
+      if (page.messages.some((message) => message.id === messageId)) return;
+    } catch (error) {
+      if (!(error instanceof ActionError) || error.code !== PanelErrorCode.MessageNotFound) throw error;
+    }
+    throw notFound("message", messageId);
+  }
+
+  const digestOf = (body: NotifyInput): string =>
+    createHash("sha256")
+      .update([body.title ?? "", body.text, body.messageId ?? ""].join("\u0000"))
+      .digest("hex");
+
+  async function notifyNow(body: NotifyInput): Promise<NotifyReceipt> {
+    const store = deps.notifications;
+    const at = now();
+    const digest = digestOf(body);
+    const same = await store.findByDigest(digest, at - NOTIFY_LIMITS.dedupeSec * 1000);
+    if (same !== null) return { notification: { id: same.id, at: same.at }, duplicate: true };
+
+    const windowMs = NOTIFY_LIMITS.windowSec * 1000;
+    const { count, oldestAt } = await store.recent(at - windowMs);
+    if (count >= NOTIFY_LIMITS.perWindow) {
+      const retryAfterMs = (oldestAt ?? at) + windowMs - at;
+      throw new ActionError(PanelErrorCode.RateLimited, "too many notifications in the last minute", {
+        limit: NOTIFY_LIMITS.perWindow,
+        windowSec: NOTIFY_LIMITS.windowSec,
+        retryAfterSec: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+      });
+    }
+    if (body.messageId !== undefined) await assertMessageExists(body.messageId);
+
+    const id = randomUUID();
+    await store.insert({
+      id,
+      ...(body.title === undefined ? {} : { title: body.title }),
+      text: body.text,
+      messageId: body.messageId ?? null,
+      at,
+      digest,
+    });
+    await store.deleteBefore(at - NOTIFY_LIMITS.retentionDays * 24 * 60 * 60 * 1000);
+    bus.publish({ type: "notification", notificationId: id });
+    return { notification: { id, at }, duplicate: false };
+  }
+
+  // One at a time, so two calls that arrive together cannot both pass the rate limit or both be "new".
+  let notifyQueue: Promise<unknown> = Promise.resolve();
+  const notify = (body: NotifyInput): Promise<NotifyReceipt> => {
+    const run = notifyQueue.then(() => notifyNow(body));
+    notifyQueue = run.catch(() => undefined);
+    return run;
+  };
+
   return {
     send,
+    notify,
+    notifications: async (query) => ({
+      notifications: (await deps.notifications.list(query.limit ?? NOTIFY_LIMITS.listMax)).map(
+        shownNotification,
+      ),
+    }),
     history: (query) => call(() => chat.history(query)),
     search: (query) => call(() => chat.search(query)),
     state: () => call(() => chat.state()),

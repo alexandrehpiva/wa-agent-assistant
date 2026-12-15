@@ -11,6 +11,7 @@ import { createChatRelay, realTimers } from "../chat/index.js";
 import type { Config, PanelState } from "../config/index.js";
 import { type ChangeBus, createChangeBus } from "../contracts/bus.js";
 import type { ChatDaemonPort, ChatRelay } from "../contracts/chat.js";
+import { type NotificationStore, shownNotification } from "../contracts/notifications.js";
 import type { OrganizeLimits, OrganizeStore } from "../contracts/organize.js";
 import type { DaemonPort, Repositories } from "../contracts/ports.js";
 import type { PushPort, PushSubscriptionStore, PushTransport } from "../contracts/push.js";
@@ -20,6 +21,7 @@ import { createWebPushTransport, generateVapidPair } from "../push/transport.js"
 import { createVapidKeyStore } from "../push/vapid-file.js";
 import {
   connectMongo,
+  createMongoNotificationStore,
   createMongoPushStore,
   createMongoRepositories,
   createOrganizeStore,
@@ -59,6 +61,8 @@ export interface AppDeps {
   bus: ChangeBus;
   /** The devices subscribed to Web Push. */
   pushStore: PushSubscriptionStore;
+  /** The direct notifications of the assistant. */
+  notificationStore: NotificationStore;
   /** Where the VAPID pair lives (`vapid.json` in the state directory); made on the first need. */
   vapidPath: string;
   /** Sends the pushes; the real one talks to the browsers' push services, a test gives a fake. */
@@ -105,6 +109,10 @@ export async function createApp(deps: AppDeps): Promise<App> {
     transport: deps.pushTransport ?? createWebPushTransport(vapid),
     vapid,
     readEvent: (id) => deps.repos.events.get(id),
+    readNotification: async (id) => {
+      const stored = await deps.notificationStore.get(id);
+      return stored === null ? null : shownNotification(stored);
+    },
     logger: {
       warn: (fields, message) => pushLog.warn(fields, message),
       error: (fields, message) => pushLog.error(fields, message),
@@ -124,6 +132,7 @@ export async function createApp(deps: AppDeps): Promise<App> {
     organize: deps.organize,
     daemon: deps.daemon,
     chat: deps.chatDaemon,
+    notifications: deps.notificationStore,
     bus: deps.bus,
     language: deps.config.language,
   });
@@ -193,6 +202,7 @@ export async function runServe(options: ServeOptions): Promise<RunningServer> {
       chatDaemon: options.createChatDaemon({ socketPath: state.config.daemonSocket, config: state.config }),
       bus,
       pushStore: await createMongoPushStore(connection.db),
+      notificationStore: await createMongoNotificationStore(connection.db),
       vapidPath: join(state.paths.dir, "vapid.json"),
       webRoot: options.webRoot === undefined ? webRootPath() : options.webRoot,
       version: packageVersion(),
