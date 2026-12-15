@@ -7,7 +7,13 @@
 import { z } from "zod";
 import { attentionSchema, entityIdSchema, PANEL_LIMITS } from "../panel/domain.js";
 import { pendingDossierSchema } from "../panel/pending-context.js";
-import { CHAT_LIMITS, chatIdSchema, conversationIdSchema, epochMsSchema } from "./constants.js";
+import {
+  CHAT_LIMITS,
+  chatFlagSchema,
+  chatIdSchema,
+  conversationIdSchema,
+  epochMsSchema,
+} from "./constants.js";
 
 /* ---------- files ---------- */
 
@@ -276,6 +282,8 @@ export const chatMessageSchema = z.object({
   /** Every quoted message, in the order the owner chose (empty when none); `replyTo` is its first. */
   replyTos: z.array(chatReplyToSchema).max(CHAT_LIMITS.quotesMax).default([]),
   pinnedAt: epochMsSchema.nullable(),
+  /** The flags the owner put on it, in the order of `CHAT_FLAGS` (empty when none). */
+  flags: z.array(chatFlagSchema).default([]),
   subjectId: entityIdSchema.nullable(),
   clientId: z.string().min(1).max(CHAT_LIMITS.clientIdMax).nullable(),
   turnId: chatIdSchema.nullable(),
@@ -332,3 +340,9 @@ export const chatSearchResultSchema = z.object({
   excerpt: z.string().max(CHAT_LIMITS.excerptMax),
 });
 export type ChatSearchResult = z.infer<typeof chatSearchResultSchema>;
+
+/** A message listed by a flag filter: a hit of the search with the flags it carries. */
+export const chatFlaggedResultSchema = chatSearchResultSchema.extend({
+  flags: z.array(chatFlagSchema),
+});
+export type ChatFlaggedResult = z.infer<typeof chatFlaggedResultSchema>;

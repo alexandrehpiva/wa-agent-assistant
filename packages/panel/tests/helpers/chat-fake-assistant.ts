@@ -12,11 +12,13 @@ import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CHAT_FLAGS,
   CHAT_RPC,
   CHAT_RPC_INPUT_SCHEMAS,
   type ChatEvent,
   type ChatEventBody,
   type ChatFileEntry,
+  type ChatFlag,
   type ChatMessage,
   type ChatPin,
   type ChatSearchResult,
@@ -601,6 +603,12 @@ export class FakeChatAssistant {
         return this.runPin((input as { messageId: string }).messageId, true);
       case CHAT_RPC.unpin:
         return this.runPin((input as { messageId: string }).messageId, false);
+      case CHAT_RPC.flag:
+        return this.runFlag(input as { messageId: string; flag: ChatFlag }, true);
+      case CHAT_RPC.unflag:
+        return this.runFlag(input as { messageId: string; flag: ChatFlag }, false);
+      case CHAT_RPC.flagged:
+        return this.runFlagged(input as { flag: ChatFlag; limit?: number });
       case CHAT_RPC.fileList:
         return this.runFileList(input as { direction: "received" | "sent"; before?: number; limit?: number });
       case CHAT_RPC.fileLink:
@@ -769,6 +777,43 @@ export class FakeChatAssistant {
       this.publish({ type: "message.unpinned", messageId });
     }
     return { data: { pins: this.pins } };
+  }
+
+  private runFlag(
+    input: { messageId: string; flag: ChatFlag },
+    on: boolean,
+  ): { data: unknown } | { refusal: Refusal } {
+    const index = this.messages.findIndex((message) => message.id === input.messageId);
+    const target = this.messages[index];
+    if (target === undefined) {
+      return {
+        refusal: { status: 404, code: "NOT_FOUND", reason: "message_not_found", message: "no such message" },
+      };
+    }
+    const has = target.flags.includes(input.flag);
+    if (has !== on) {
+      const wanted = on ? [...target.flags, input.flag] : target.flags.filter((flag) => flag !== input.flag);
+      const flags = CHAT_FLAGS.filter((flag) => wanted.includes(flag));
+      this.messages[index] = { ...target, flags };
+      this.publish({ type: "message.flagged", messageId: target.id, flags });
+    }
+    return { data: { messageId: target.id, flags: this.messages[index]?.flags ?? [] } };
+  }
+
+  private runFlagged(input: { flag: ChatFlag; limit?: number }): { data: unknown } {
+    const results = this.messages
+      .filter((message) => message.flags.includes(input.flag))
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, input.limit ?? 20)
+      .map((message) => ({
+        messageId: message.id,
+        seq: message.seq,
+        at: message.at,
+        role: message.role,
+        excerpt: message.text.replace(/\s+/g, " ").trim().slice(0, 300),
+        flags: message.flags,
+      }));
+    return { data: { results } };
   }
 
   /** The assistant's own words: "received" are the owner's uploads, "sent" are the files it delivered. */

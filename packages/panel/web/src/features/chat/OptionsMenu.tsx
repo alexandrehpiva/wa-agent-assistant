@@ -10,6 +10,7 @@ const LABELS: Record<MessageAction, string> = {
   [MessageAction.Download]: t.chat.options.download,
   [MessageAction.Pin]: t.chat.options.pin,
   [MessageAction.Unpin]: t.chat.options.unpin,
+  [MessageAction.Flags]: t.chat.options.flags,
   [MessageAction.ViewSubject]: t.chat.options.viewSubject,
 };
 

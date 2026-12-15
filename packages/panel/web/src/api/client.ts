@@ -10,6 +10,8 @@ import type {
   ChatApprovalDecision,
   ChatCommand,
   ChatFileEntry,
+  ChatFlag,
+  ChatFlaggedResult,
   ChatGateSubmitOutput,
   ChatHistoryOutput,
   ChatMessage,
@@ -211,6 +213,11 @@ export interface ApiClient {
   /** Pins a message (at most three: the error `too_many_pins`) and answers with the pins now in place. */
   chatPin(messageId: string): Promise<ChatPin[]>;
   chatUnpin(messageId: string): Promise<ChatPin[]>;
+  /** Puts a flag of the closed list on a message / takes it off; both answer with the flags the message has now. */
+  chatFlag(messageId: string, flag: ChatFlag): Promise<ChatFlag[]>;
+  chatUnflag(messageId: string, flag: ChatFlag): Promise<ChatFlag[]>;
+  /** The messages with a flag, newest first, from the whole conversation. */
+  chatFlagged(flag: ChatFlag, limit?: number): Promise<ChatFlaggedResult[]>;
   /** Uploads one file (multipart, field `file`) and answers with its reference. Errors carry the code of the refusal. */
   chatUploadFile(file: Blob, name: string, options?: UploadOptions): Promise<FileRef>;
   /** One page of the files, newest first. */
@@ -455,6 +462,24 @@ export function createApiClient(
           `/api/chat/messages/${encodeURIComponent(messageId)}/pin`,
         )
       ).pins,
+    chatFlag: async (messageId, flag) =>
+      (
+        await request<{ flags: ChatFlag[] }>(
+          "PUT",
+          `/api/chat/messages/${encodeURIComponent(messageId)}/flags/${encodeURIComponent(flag)}`,
+          {},
+        )
+      ).flags,
+    chatUnflag: async (messageId, flag) =>
+      (
+        await request<{ flags: ChatFlag[] }>(
+          "DELETE",
+          `/api/chat/messages/${encodeURIComponent(messageId)}/flags/${encodeURIComponent(flag)}`,
+        )
+      ).flags,
+    chatFlagged: async (flag, limit) =>
+      (await request<{ results: ChatFlaggedResult[] }>("GET", `/api/chat/flagged${query({ flag, limit })}`))
+        .results,
     chatUploadFile: (file, name, options = {}) => upload(file, name, options),
     chatFiles: async ({ direction, before, limit }) =>
       (

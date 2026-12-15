@@ -2,6 +2,7 @@ import {
   CHAT_LIMITS,
   ChatApprovalState,
   ChatEventType,
+  type ChatFlag,
   ChatGateState,
   type ChatReplyTo,
   chatSseDataSchema,
@@ -45,6 +46,7 @@ export interface SendInput {
 export type OlderStatus = "idle" | "loading" | "error";
 
 export type PinOutcome = "done" | "too_many_pins" | "failed";
+export type FlagOutcome = "done" | "failed";
 
 export interface ChatController {
   state: ChatState;
@@ -66,6 +68,8 @@ export interface ChatController {
   jumpTo(messageId: string): Promise<boolean>;
   pin(messageId: string): Promise<PinOutcome>;
   unpin(messageId: string): Promise<PinOutcome>;
+  /** Puts a flag on a message (`on`) or takes it off; the message shows the flags the assistant answers with. */
+  setFlag(messageId: string, flag: ChatFlag, on: boolean): Promise<FlagOutcome>;
   /** The state of the read of older messages (the page of 50 above the first one shown). */
   olderStatus: OlderStatus;
   /** Loads the page before the oldest message shown; resolves when it is in the list (or failed). */
@@ -401,6 +405,18 @@ export function useChatController(): ChatController {
     },
     [api],
   );
+  const setFlag = useCallback(
+    async (messageId: string, flag: ChatFlag, on: boolean): Promise<FlagOutcome> => {
+      try {
+        const flags = await (on ? api.chatFlag(messageId, flag) : api.chatUnflag(messageId, flag));
+        dispatch({ type: "flagsSet", messageId, flags });
+        return "done";
+      } catch {
+        return "failed";
+      }
+    },
+    [api],
+  );
   const loadOlder = useCallback(async () => {
     const first = stateRef.current.messages[0];
     if (olderBusy.current || first === undefined || !stateRef.current.hasMoreBefore) return;
@@ -436,6 +452,7 @@ export function useChatController(): ChatController {
     jumpTo,
     pin,
     unpin,
+    setFlag,
     olderStatus,
     loadOlder,
     toEnd,

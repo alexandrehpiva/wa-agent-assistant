@@ -409,6 +409,67 @@ describe("pins (AC-C-46 to 48)", () => {
   });
 });
 
+describe("message flags", () => {
+  const idOf = async (clientId: string) =>
+    (
+      (
+        await server.asOwner({
+          method: "POST",
+          url: "/api/chat/messages",
+          payload: { clientId, text: `message ${clientId}` },
+        })
+      ).json() as { message: { id: string } }
+    ).message.id;
+  const flagUrl = (id: string, flag: string) => `/api/chat/messages/${id}/flags/${flag}`;
+
+  it("Given a message, When two flags are put and one is taken off, Then each answer carries the flags in the order of the list", async () => {
+    const id = await idOf("flag-a");
+
+    const decision = await server.asOwner({ method: "PUT", url: flagUrl(id, "decision") });
+    const important = await server.asOwner({ method: "PUT", url: flagUrl(id, "important") });
+    const removed = await server.asOwner({ method: "DELETE", url: flagUrl(id, "decision") });
+
+    expect(decision.json()).toEqual({ messageId: id, flags: ["decision"] });
+    expect(important.json()).toEqual({ messageId: id, flags: ["important", "decision"] });
+    expect(removed.json()).toEqual({ messageId: id, flags: ["important"] });
+  });
+
+  it("Given flagged messages, When listed by a flag, Then only those come, newest first", async () => {
+    const first = await idOf("flag-b");
+    const second = await idOf("flag-c");
+    const other = await idOf("flag-d");
+    await server.asOwner({ method: "PUT", url: flagUrl(first, "follow_up") });
+    await server.asOwner({ method: "PUT", url: flagUrl(second, "follow_up") });
+    await server.asOwner({ method: "PUT", url: flagUrl(other, "resolved") });
+
+    const listed = await server.asOwner({ method: "GET", url: "/api/chat/flagged?flag=follow_up" });
+
+    expect(listed.statusCode).toBe(200);
+    expect((listed.json() as { results: { messageId: string }[] }).results.map((r) => r.messageId)).toEqual([
+      second,
+      first,
+    ]);
+  });
+
+  it("Given a flag outside the list, When put, removed or listed, Then it is refused as invalid input", async () => {
+    const id = await idOf("flag-e");
+
+    const put = await server.asOwner({ method: "PUT", url: flagUrl(id, "urgent") });
+    const del = await server.asOwner({ method: "DELETE", url: flagUrl(id, "urgent") });
+    const list = await server.asOwner({ method: "GET", url: "/api/chat/flagged?flag=urgent" });
+
+    for (const response of [put, del, list]) {
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe("invalid_input");
+    }
+  });
+
+  it("Given a message that does not exist, When flagged, Then it is not_found", async () => {
+    const response = await server.asOwner({ method: "PUT", url: flagUrl("ghost", "important") });
+    expect(response.statusCode).toBe(404);
+  });
+});
+
 describe("the continuity summary (AC-C-55, 56)", () => {
   it("Given no summary, When read, written, read and deleted, Then each answer follows the assistant", async () => {
     const none = await server.asOwner({ method: "GET", url: "/api/chat/summary" });

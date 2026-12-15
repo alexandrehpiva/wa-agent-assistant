@@ -6,7 +6,7 @@
  * when it starts; without one they fail closed. Every output is read through the contract schema before it leaves, so
  * what the panel gets is exactly what the contract says.
  *
- * The file routes (list, link, cleanup, the upload and download streams), the pin routes and the summary routes are
+ * The file routes (list, link, cleanup, the upload and download streams), the pin routes, the flag routes and the summary routes are
  * served here. `RESERVED_CHAT_RPC` keeps the names of contract methods the module does not serve yet so nothing else
  * takes them; a test fails if a contract method is neither served nor reserved. The module declares one tool for the
  * model, `wa_chat_send_file`, which only a turn of the chat may use.
@@ -87,6 +87,9 @@ const rpcRoutes: Record<string, ModuleRpcRoute> = Object.fromEntries([
   served(CHAT_RPC.summaryClear, () => service().summaryClear()),
   served(CHAT_RPC.pin, (input) => service().pin(input)),
   served(CHAT_RPC.unpin, (input) => service().unpin(input)),
+  served(CHAT_RPC.flag, (input) => service().flag(input)),
+  served(CHAT_RPC.unflag, (input) => service().unflag(input)),
+  served(CHAT_RPC.flagged, (input) => service().flagged(input)),
   served(CHAT_RPC.fileList, (input) => service().fileList(input)),
   served(CHAT_RPC.fileLink, (input) => service().fileLink(input)),
   served(CHAT_RPC.fileCleanup, (input) => service().fileCleanup(input)),

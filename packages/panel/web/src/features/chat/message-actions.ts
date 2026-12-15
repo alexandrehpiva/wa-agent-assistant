@@ -8,6 +8,7 @@ export const MessageAction = {
   Download: "download",
   Pin: "pin",
   Unpin: "unpin",
+  Flags: "flags",
   ViewSubject: "viewSubject",
 } as const;
 export type MessageAction = (typeof MessageAction)[keyof typeof MessageAction];
@@ -38,6 +39,7 @@ export function actionsFor(message: ChatMessage): MessageAction[] {
   if (message.text !== "") actions.push(MessageAction.CopyText, MessageAction.CopyMarkdown);
   if (filesOf(message).some((file) => file.available)) actions.push(MessageAction.Download);
   actions.push(message.pinnedAt === null ? MessageAction.Pin : MessageAction.Unpin);
+  actions.push(MessageAction.Flags);
   if (message.subjectId !== null) actions.push(MessageAction.ViewSubject);
   return actions;
 }

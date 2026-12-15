@@ -437,6 +437,58 @@ describe("channel messages", () => {
     expect(store.channelMessages.setPinned("web", "missing", 1)).toBe(false);
   });
 
+  it("Given flags on messages, When set, replaced and listed, Then they persist in list order and an unknown id is refused", () => {
+    const store = memoryStore();
+    const a = store.channelMessages.insert("web", message({ text: "a" })).message;
+    const b = store.channelMessages.insert("web", message({ text: "b" })).message;
+
+    expect(a.flags).toEqual([]);
+    expect(store.channelMessages.setFlags("web", a.id, ["decision", "important"])).toBe(true);
+    expect(store.channelMessages.setFlags("web", b.id, ["decision"])).toBe(true);
+    expect(store.channelMessages.get("web", a.id)?.flags).toEqual(["important", "decision"]);
+    expect(store.channelMessages.flagged("web", "decision", 10).map((m) => m.id)).toEqual([b.id, a.id]);
+    expect(store.channelMessages.flagged("web", "important", 10).map((m) => m.id)).toEqual([a.id]);
+    expect(store.channelMessages.flagged("web", "decision", 1).map((m) => m.id)).toEqual([b.id]);
+    expect(store.channelMessages.setFlags("web", a.id, [])).toBe(true);
+    expect(store.channelMessages.flagged("web", "important", 10)).toEqual([]);
+    expect(store.channelMessages.setFlags("web", "missing", ["track"])).toBe(false);
+  });
+
+  it("Given a table from before the flags column, When the store opens, Then the column is added and old rows have no flags", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    const first = new SqliteAgentStore({ path, clock: new FakeClock() });
+    first.conversations.ensure("web");
+    const { message: old } = first.channelMessages.insert("web", message({ clientId: "a" }));
+    first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec("ALTER TABLE channel_messages DROP COLUMN flags_json");
+    raw.close();
+
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+
+    expect(store.channelMessages.get("web", old.id)?.flags).toEqual([]);
+    expect(store.channelMessages.setFlags("web", old.id, ["track"])).toBe(true);
+    expect(store.channelMessages.get("web", old.id)?.flags).toEqual(["track"]);
+  });
+
+  it("Given a stored value the list does not know, When read, Then it is skipped", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+    store.conversations.ensure("web");
+    const { message: stored } = store.channelMessages.insert("web", message());
+    const raw = new DatabaseSync(path);
+    raw.exec(
+      `UPDATE channel_messages SET flags_json = '["important","future_flag"]' WHERE id = '${stored.id}'`,
+    );
+    raw.close();
+
+    expect(store.channelMessages.get("web", stored.id)?.flags).toEqual(["important"]);
+  });
+
   it("Given texts with LIKE wildcards in the query, when searched, then the query is read as plain text, case-insensitively", () => {
     const store = memoryStore();
     store.channelMessages.insert("web", message({ text: "Discount is 50% today" }));

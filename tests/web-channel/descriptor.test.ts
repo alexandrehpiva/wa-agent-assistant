@@ -126,6 +126,13 @@ const VALID_INPUT: Record<string, unknown> = {
   get [CHAT_RPC.unpin]() {
     return { messageId: seededMessageId };
   },
+  get [CHAT_RPC.flag]() {
+    return { messageId: seededMessageId, flag: "important" };
+  },
+  get [CHAT_RPC.unflag]() {
+    return { messageId: seededMessageId, flag: "important" };
+  },
+  [CHAT_RPC.flagged]: { flag: "important" },
   [CHAT_RPC.fileList]: { direction: "received" },
   get [CHAT_RPC.fileLink]() {
     return { fileId: seededFileId };

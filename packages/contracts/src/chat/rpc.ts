@@ -5,11 +5,18 @@
  */
 import { z } from "zod";
 import { entityIdSchema } from "../panel/domain.js";
-import { CHAT_LIMITS, chatIdSchema, epochMsSchema, WEB_CONVERSATION_ID } from "./constants.js";
+import {
+  CHAT_LIMITS,
+  chatFlagSchema,
+  chatIdSchema,
+  epochMsSchema,
+  WEB_CONVERSATION_ID,
+} from "./constants.js";
 import {
   approvalWarningFields,
   CHAT_APPROVAL_STATES,
   chatFileEntrySchema,
+  chatFlaggedResultSchema,
   chatMessageSchema,
   chatPinsSchema,
   chatSearchResultSchema,
@@ -34,6 +41,9 @@ export const CHAT_RPC = {
   summaryClear: "chatSummaryClear",
   pin: "chatPin",
   unpin: "chatUnpin",
+  flag: "chatFlag",
+  unflag: "chatUnflag",
+  flagged: "chatFlagged",
   presence: "chatPresence",
   fileList: "chatFileList",
   fileLink: "chatFileLink",
@@ -224,6 +234,23 @@ export type ChatPinInput = z.infer<typeof chatPinInputSchema>;
 export const chatPinOutputSchema = z.object({ pins: chatPinsSchema });
 export type ChatPinOutput = z.infer<typeof chatPinOutputSchema>;
 
+/* ---------- flags ---------- */
+
+/** `chatFlag` puts a flag on a message and `chatUnflag` takes it off; both answer with the flags the message now has. */
+export const chatFlagInputSchema = z.strictObject({ messageId: chatIdSchema, flag: chatFlagSchema });
+export type ChatFlagInput = z.infer<typeof chatFlagInputSchema>;
+export const chatFlagOutputSchema = z.object({ messageId: chatIdSchema, flags: z.array(chatFlagSchema) });
+export type ChatFlagOutput = z.infer<typeof chatFlagOutputSchema>;
+
+/** `chatFlagged`: the messages that carry a flag, newest first, at most `limit`. */
+export const chatFlaggedInputSchema = z.strictObject({
+  flag: chatFlagSchema,
+  limit: z.number().int().min(1).max(CHAT_LIMITS.searchLimitMax).optional(),
+});
+export type ChatFlaggedInput = z.infer<typeof chatFlaggedInputSchema>;
+export const chatFlaggedOutputSchema = z.object({ results: z.array(chatFlaggedResultSchema) });
+export type ChatFlaggedOutput = z.infer<typeof chatFlaggedOutputSchema>;
+
 /* ---------- files ---------- */
 
 export const ChatFileDirection = { Received: "received", Sent: "sent" } as const;
@@ -317,6 +344,9 @@ export const CHAT_RPC_INPUT_SCHEMAS = {
   [CHAT_RPC.summaryClear]: chatSummaryClearInputSchema,
   [CHAT_RPC.pin]: chatPinInputSchema,
   [CHAT_RPC.unpin]: chatPinInputSchema,
+  [CHAT_RPC.flag]: chatFlagInputSchema,
+  [CHAT_RPC.unflag]: chatFlagInputSchema,
+  [CHAT_RPC.flagged]: chatFlaggedInputSchema,
   [CHAT_RPC.presence]: chatPresenceInputSchema,
   [CHAT_RPC.fileList]: chatFileListInputSchema,
   [CHAT_RPC.fileLink]: chatFileLinkInputSchema,
@@ -339,6 +369,9 @@ export const CHAT_RPC_OUTPUT_SCHEMAS = {
   [CHAT_RPC.summaryClear]: chatSummaryOutputSchema,
   [CHAT_RPC.pin]: chatPinOutputSchema,
   [CHAT_RPC.unpin]: chatPinOutputSchema,
+  [CHAT_RPC.flag]: chatFlagOutputSchema,
+  [CHAT_RPC.unflag]: chatFlagOutputSchema,
+  [CHAT_RPC.flagged]: chatFlaggedOutputSchema,
   [CHAT_RPC.presence]: chatPresenceOutputSchema,
   [CHAT_RPC.fileList]: chatFileListOutputSchema,
   [CHAT_RPC.fileLink]: chatFileLinkOutputSchema,

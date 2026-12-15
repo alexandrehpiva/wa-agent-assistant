@@ -885,3 +885,98 @@ button.chat-quoted {
   align-items: center;
   gap: 4px;
 }
+
+/* The flags of a message: a shape, the name and a colour, so no flag is told by colour alone. */
+.chat-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-flags-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.chat-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.chat-flag-glyph {
+  color: var(--ink-soft);
+}
+
+[data-flag="important"] > .chat-flag-glyph {
+  color: var(--attention);
+}
+
+[data-flag="follow_up"] > .chat-flag-glyph {
+  color: var(--accent);
+}
+
+[data-flag="decision"] > .chat-flag-glyph {
+  color: var(--focus);
+}
+
+[data-flag="resolved"] > .chat-flag-glyph {
+  color: var(--ok);
+}
+
+.chat-flag-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-flag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chat-flag-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+}
+
+.chat-flag-filter .chat-flag-toggle {
+  width: auto;
+}
+
+.chat-flag-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.chat-flag-check {
+  min-width: 1em;
+  margin-left: auto;
+  font-weight: 700;
+}

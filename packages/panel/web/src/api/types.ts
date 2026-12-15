@@ -12,6 +12,8 @@ export type {
   ChatCommand,
   ChatEvent,
   ChatFileEntry,
+  ChatFlag,
+  ChatFlaggedResult,
   ChatGateSubmitOutput,
   ChatHistoryOutput,
   ChatMessage,

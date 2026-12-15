@@ -1,4 +1,4 @@
-import type { PanelGroupColor } from "@wa-agent/contracts";
+import type { ChatFlag, PanelGroupColor } from "@wa-agent/contracts";
 import type { EventKind } from "../../../src/contracts/domain.js";
 
 /**
@@ -609,6 +609,7 @@ export const t = {
       download: "Baixar anexo",
       pin: "Fixar no topo",
       unpin: "Tirar dos fixados",
+      flags: "Marcar com flags",
       viewSubject: "Ver no assunto",
       copied: "Copiado.",
       copyFailed: "Não foi possível copiar.",
@@ -617,6 +618,34 @@ export const t = {
       tooManyPins: "Já há 3 mensagens fixadas. Solte uma para fixar outra.",
       pinFailed: "Não foi possível mudar a fixação. Tente de novo.",
       close: "Fechar as opções",
+    },
+    // As flags são uma lista fechada (`CHAT_FLAGS`): cada flag nova do contrato ganha o seu nome aqui.
+    flags: {
+      label: "Flags da mensagem",
+      pickerTitle: "Flags da mensagem",
+      pickerHint: "Marque quantas quiser; toque de novo para tirar.",
+      pickerClose: "Concluir",
+      names: {
+        important: "Importante",
+        follow_up: "Fazer depois",
+        decision: "Decisão",
+        track: "Acompanhar",
+        resolved: "Resolvido",
+      } satisfies Record<ChatFlag, string>,
+      failed: "Não foi possível mudar a flag. Tente de novo.",
+      filter: {
+        menu: "Filtrar por flag",
+        title: "Filtrar por flag",
+        label: "Escolha a flag",
+        clear: "Limpar filtro",
+        none: "Escolha uma flag para ver só as mensagens marcadas com ela.",
+        loading: "Buscando as mensagens",
+        error: "Não foi possível filtrar agora. Tente de novo.",
+        empty: (flag: string) => `Nenhuma mensagem com a flag ${flag}.`,
+        results: (n: number, flag: string) => `${countOf(n, "mensagem", "mensagens")} com a flag ${flag}`,
+        resultsLabel: "Mensagens com a flag",
+        open: (who: string, when: string) => `Ir à mensagem de ${who} de ${when}`,
+      },
     },
     pins: {
       label: "Mensagens fixadas",

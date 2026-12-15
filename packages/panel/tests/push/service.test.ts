@@ -60,6 +60,7 @@ function assistantMessage(
       replyTo: null,
       replyTos: [],
       pinnedAt: null,
+      flags: [],
       subjectId: null,
       clientId: null,
       turnId: "t-1",

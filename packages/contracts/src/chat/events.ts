@@ -5,7 +5,13 @@
  * which does not take a new id and carries the id of the last stored event (0 when none exists yet).
  */
 import { z } from "zod";
-import { CHAT_LIMITS, chatIdSchema, epochMsSchema, WEB_CONVERSATION_ID } from "./constants.js";
+import {
+  CHAT_LIMITS,
+  chatFlagSchema,
+  chatIdSchema,
+  epochMsSchema,
+  WEB_CONVERSATION_ID,
+} from "./constants.js";
 import {
   approvalWarningFields,
   CHAT_APPROVAL_VIAS,
@@ -35,6 +41,7 @@ export const ChatEventType = {
   ContextRotated: "context.rotated",
   MessagePinned: "message.pinned",
   MessageUnpinned: "message.unpinned",
+  MessageFlagged: "message.flagged",
   SummaryUpdated: "summary.updated",
 } as const;
 export type ChatEventType = (typeof ChatEventType)[keyof typeof ChatEventType];
@@ -194,6 +201,12 @@ export const contextRotatedEventSchema = event(ChatEventType.ContextRotated, {
 export const messagePinnedEventSchema = event(ChatEventType.MessagePinned, { messageId: chatIdSchema });
 export const messageUnpinnedEventSchema = event(ChatEventType.MessageUnpinned, { messageId: chatIdSchema });
 
+/** The flags of a message changed; `flags` is the whole set it has now, so a repeated event changes nothing. */
+export const messageFlaggedEventSchema = event(ChatEventType.MessageFlagged, {
+  messageId: chatIdSchema,
+  flags: z.array(chatFlagSchema),
+});
+
 export const summaryUpdatedEventSchema = event(ChatEventType.SummaryUpdated, { at: epochMsSchema });
 
 const eventVariants = [
@@ -217,6 +230,7 @@ const eventVariants = [
   contextRotatedEventSchema,
   messagePinnedEventSchema,
   messageUnpinnedEventSchema,
+  messageFlaggedEventSchema,
   summaryUpdatedEventSchema,
 ] as const;
 

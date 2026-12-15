@@ -32,12 +32,13 @@ const gate = {
 };
 
 describe("the actions of a message (AC-C-49, AC-C-50, AC-C-51)", () => {
-  it("Given a plain message, Then it offers reply, both copies and pin, and not the other two", () => {
+  it("Given a plain message, Then it offers reply, both copies, pin and flags, and not the other two", () => {
     expect(actionsFor(message({ id: "m1", seq: 1, text: "Oi" }))).toEqual([
       MessageAction.Reply,
       MessageAction.CopyText,
       MessageAction.CopyMarkdown,
       MessageAction.Pin,
+      MessageAction.Flags,
     ]);
   });
 
@@ -68,6 +69,18 @@ describe("the actions of a message (AC-C-49, AC-C-50, AC-C-51)", () => {
   it("Given an approval or a gate card, Then there is no Reply", () => {
     expect(actionsFor(message({ id: "m1", seq: 1, cards: [approval] }))).not.toContain(MessageAction.Reply);
     expect(actionsFor(message({ id: "m1", seq: 1, cards: [gate] }))).not.toContain(MessageAction.Reply);
+  });
+
+  it("Given a message of the owner or of the assistant, Then it offers the flags; a system line does not", () => {
+    expect(actionsFor(message({ id: "m1", seq: 1, role: "owner", text: "x" }))).toContain(
+      MessageAction.Flags,
+    );
+    expect(actionsFor(message({ id: "m2", seq: 2, role: "assistant", text: "x" }))).toContain(
+      MessageAction.Flags,
+    );
+    expect(actionsFor(message({ id: "m3", seq: 3, role: "system", text: "x" }))).not.toContain(
+      MessageAction.Flags,
+    );
   });
 
   it("Given a system line, Then there is nothing to do", () => {

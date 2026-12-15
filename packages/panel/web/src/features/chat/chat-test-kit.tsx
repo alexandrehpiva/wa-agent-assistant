@@ -1,12 +1,14 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import type {
-  ChatFileEntry,
-  ChatMessage,
-  ChatPin,
-  ChatSearchResult,
-  ChatSseData,
-  ChatStateOutput,
-  ChatSummary,
+import {
+  CHAT_FLAGS,
+  type ChatFileEntry,
+  type ChatFlag,
+  type ChatMessage,
+  type ChatPin,
+  type ChatSearchResult,
+  type ChatSseData,
+  type ChatStateOutput,
+  type ChatSummary,
 } from "@wa-agent/contracts";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
@@ -72,6 +74,11 @@ export interface FakeChat {
   /** `GET /api/chat/search` answers by the query (the words are matched as a plain substring). */
   searches: string[];
   searchError: boolean;
+  /** The flag calls the fake received (`PUT` and `DELETE /api/chat/messages/:id/flags/:flag`) and the flags asked to `GET /api/chat/flagged`. */
+  flagCalls: Array<{ id: string; flag: string; on: boolean }>;
+  flaggedQueries: string[];
+  /** The flag routes answer a 503 instead. */
+  flagFail: boolean;
 }
 
 export function createFakeChat(
@@ -108,6 +115,9 @@ export function createFakeChat(
     summaryError: false,
     searches: [],
     searchError: false,
+    flagCalls: [],
+    flaggedQueries: [],
+    flagFail: false,
   };
   const fail = (status: number, code: string, details: Record<string, unknown> = {}) =>
     json({ error: { code, message: code, details } }, status);
@@ -213,6 +223,38 @@ export function createFakeChat(
   chat.routes["DELETE /api/chat/messages/:id/pin"] = ({ params }) => {
     chat.pins = chat.pins.filter((pin) => pin.messageId !== params.id);
     return json({ pins: chat.pins });
+  };
+  const changeFlag = (id: string | undefined, flag: string | undefined, on: boolean) => {
+    const index = chat.messages.findIndex((known) => known.id === id);
+    const target = chat.messages[index];
+    if (target === undefined) return fail(404, "message_not_found");
+    if (!CHAT_FLAGS.some((known) => known === flag)) return fail(400, "invalid_input");
+    const wanted = on ? [...target.flags, flag as ChatFlag] : target.flags.filter((known) => known !== flag);
+    const flags = CHAT_FLAGS.filter((known) => wanted.includes(known));
+    chat.messages[index] = { ...target, flags };
+    chat.flagCalls.push({ id: id ?? "", flag: flag ?? "", on });
+    return json({ messageId: target.id, flags });
+  };
+  chat.routes["PUT /api/chat/messages/:id/flags/:flag"] = ({ params }) =>
+    chat.flagFail ? fail(503, "daemon_unavailable") : changeFlag(params.id, params.flag, true);
+  chat.routes["DELETE /api/chat/messages/:id/flags/:flag"] = ({ params }) =>
+    chat.flagFail ? fail(503, "daemon_unavailable") : changeFlag(params.id, params.flag, false);
+  chat.routes["GET /api/chat/flagged"] = ({ url }) => {
+    const flag = url.searchParams.get("flag") ?? "";
+    chat.flaggedQueries.push(flag);
+    if (chat.flagFail) return fail(503, "daemon_unavailable");
+    const results = chat.messages
+      .filter((known) => known.flags.some((held) => held === flag))
+      .sort((x, y) => y.seq - x.seq)
+      .map((known) => ({
+        messageId: known.id,
+        seq: known.seq,
+        at: known.at,
+        role: known.role,
+        excerpt: known.text.slice(0, 300),
+        flags: known.flags,
+      }));
+    return json({ results });
   };
   chat.routes["GET /api/chat/files"] = ({ url }) => {
     chat.fileQueries.push(Object.fromEntries(url.searchParams));

@@ -70,7 +70,13 @@ describe("the options of a message on a desktop (AC-C-49, AC-C-51)", () => {
     const names = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    expect(names).toEqual(["Responder", "Copiar texto", "Copiar como Markdown", "Fixar no topo"]);
+    expect(names).toEqual([
+      "Responder",
+      "Copiar texto",
+      "Copiar como Markdown",
+      "Fixar no topo",
+      "Marcar com flags",
+    ]);
   });
 
   it("Given a message with a file and a subject, Then the menu adds Baixar anexo and Ver no assunto", async () => {
@@ -100,6 +106,7 @@ describe("the options of a message on a desktop (AC-C-49, AC-C-51)", () => {
       "Copiar como Markdown",
       "Baixar anexo",
       "Fixar no topo",
+      "Marcar com flags",
       "Ver no assunto",
     ]);
   });

@@ -16,6 +16,10 @@ import type {
   ChatFileListInput,
   ChatFileListOutput,
   ChatFilePutOutput,
+  ChatFlaggedInput,
+  ChatFlaggedOutput,
+  ChatFlagInput,
+  ChatFlagOutput,
   ChatGateSubmitInput,
   ChatGateSubmitOutput,
   ChatHistoryInput,
@@ -45,6 +49,11 @@ export interface ChatDaemonPort {
   newConversation(): Promise<ChatNewConversationOutput>;
   pin(messageId: string): Promise<ChatPinOutput>;
   unpin(messageId: string): Promise<ChatPinOutput>;
+  /** Puts a flag of the closed list on a message / takes it off; both answer with the flags the message now has. */
+  flag(input: ChatFlagInput): Promise<ChatFlagOutput>;
+  unflag(input: ChatFlagInput): Promise<ChatFlagOutput>;
+  /** The messages that carry a flag, newest first. */
+  flagged(input: ChatFlaggedInput): Promise<ChatFlaggedOutput>;
   /** The continuity summary of the conversation: read it, save the owner's correction, delete it. */
   summaryGet(): Promise<ChatSummaryOutput>;
   summarySet(input: ChatSummarySetInput): Promise<ChatSummaryOutput>;

@@ -1,4 +1,9 @@
-import { type ApprovalCard as ApprovalCardData, ChatCardKind, type ChatMessage } from "@wa-agent/contracts";
+import {
+  type ApprovalCard as ApprovalCardData,
+  ChatCardKind,
+  type ChatFlag,
+  type ChatMessage,
+} from "@wa-agent/contracts";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { ActionMenu } from "../../ui/ActionMenu.js";
@@ -9,6 +14,7 @@ import { ChatInput } from "./ChatInput.js";
 import { useChatInternals } from "./chat-internals.js";
 import { statusLineOf, timelineOf } from "./chat-state.js";
 import { FilesDialog } from "./FilesDialog.js";
+import { FlagFilterDialog } from "./FlagFilterDialog.js";
 import { MessageList, type RowContext } from "./MessageList.js";
 import type { Quote } from "./message-actions.js";
 import { PinnedStrip } from "./PinnedStrip.js";
@@ -57,6 +63,9 @@ export function ChatSheet() {
   const [filesOpen, setFilesOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [flagFilterOpen, setFlagFilterOpen] = useState(false);
+  // The flag the filter is on; it stays until the owner clears it.
+  const [flagFilter, setFlagFilter] = useState<ChatFlag | null>(null);
 
   // The focus goes into the chat when it opens: the message box with a keyboard, the sheet itself on a phone (so the
   // on-screen keyboard does not jump up). It goes back to where it came from when the chat closes (the provider does that).
@@ -92,7 +101,8 @@ export function ChatSheet() {
   function onKeyDown(event: KeyboardEvent) {
     keepFocusInside(event);
     // A window over the sheet (it is part of this tree) closes on its own Escape first.
-    const windowOpen = confirmingNew || draftConflict !== null || filesOpen || summaryOpen || searchOpen;
+    const windowOpen =
+      confirmingNew || draftConflict !== null || filesOpen || summaryOpen || searchOpen || flagFilterOpen;
     if (event.key === "Escape" && !event.defaultPrevented && !windowOpen) {
       event.preventDefault();
       close();
@@ -118,12 +128,17 @@ export function ChatSheet() {
     setFlash(ok ? null : t.chat.newFailed);
   }
 
+  async function toggleFlag(messageId: string, flag: ChatFlag, on: boolean) {
+    if ((await controller.setFlag(messageId, flag, on)) === "failed") internals.notify(t.chat.flags.failed);
+  }
+
   const rowContext: RowContext = {
     coarse,
     transcripts: state.transcripts,
     byId: new Map(state.messages.map((message) => [message.id, message])),
     missingOriginals,
     onAction: (action, message, plainText) => void runAction(action, message, plainText),
+    onToggleFlag: (message, flag, on) => void toggleFlag(message.id, flag, on),
     onGoTo: (messageId) => void goTo(messageId),
   };
   const semantics = phone ? { role: "dialog", "aria-modal": true } : { role: "complementary" };
@@ -148,6 +163,11 @@ export function ChatSheet() {
             label={t.chat.menu}
             items={[
               { id: "search", label: t.chat.search.menu, onSelect: () => setSearchOpen(true) },
+              {
+                id: "flags",
+                label: t.chat.flags.filter.menu,
+                onSelect: () => setFlagFilterOpen(true),
+              },
               { id: "summary", label: t.chat.summary.menu, onSelect: () => setSummaryOpen(true) },
               { id: "files", label: t.chat.filesList.menu, onSelect: () => setFilesOpen(true) },
               { id: "new", label: t.chat.newConversation, onSelect: () => setConfirmingNew(true) },
@@ -231,6 +251,17 @@ export function ChatSheet() {
           onClose={() => setSearchOpen(false)}
           onOpenResult={(messageId) => {
             setSearchOpen(false);
+            void goTo(messageId);
+          }}
+        />
+      ) : null}
+      {flagFilterOpen ? (
+        <FlagFilterDialog
+          flag={flagFilter}
+          onChange={setFlagFilter}
+          onClose={() => setFlagFilterOpen(false)}
+          onOpenResult={(messageId) => {
+            setFlagFilterOpen(false);
             void goTo(messageId);
           }}
         />

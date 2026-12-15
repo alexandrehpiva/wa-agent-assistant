@@ -8,6 +8,7 @@
 import type {
   ChannelId,
   ChatCard,
+  ChatFlag,
   ChatMessage,
   ChatPendingRef,
   ChatSearchResult,
@@ -58,8 +59,8 @@ export interface ConversationStateStore {
 
 // ---- messages -------------------------------------------------------------------------------------
 
-/** What a caller gives to store a message; the store adds `seq`, and `pinnedAt` starts empty. */
-export type NewChannelMessage = Omit<ChatMessage, "id" | "seq" | "pinnedAt" | "replyTos"> & {
+/** What a caller gives to store a message; the store adds `seq`, and `pinnedAt` and `flags` start empty. */
+export type NewChannelMessage = Omit<ChatMessage, "id" | "seq" | "pinnedAt" | "flags" | "replyTos"> & {
   id?: string;
   /** Every quoted message in order; absent means `replyTo` alone (or none). When given it wins over `replyTo`. */
   replyTos?: ChatMessage["replyTos"];
@@ -94,6 +95,10 @@ export interface ChannelMessageStore {
   /** Pins (`at` set) or unpins (`null`) a message; `false` when it does not exist. */
   setPinned(conversationId: ConversationId, id: string, at: number | null): boolean;
   pinned(conversationId: ConversationId): ChatMessage[];
+  /** Replaces the flags of a message (stored in the order of `CHAT_FLAGS`); `false` when it does not exist. */
+  setFlags(conversationId: ConversationId, id: string, flags: readonly ChatFlag[]): boolean;
+  /** The messages that carry `flag`, newest first, at most `limit`. */
+  flagged(conversationId: ConversationId, flag: ChatFlag, limit: number): ChatMessage[];
   /** Case-insensitive substring search over the text, newest first. The query is text, never a pattern. */
   search(conversationId: ConversationId, input: { query: string; limit: number }): ChatSearchResult[];
 }

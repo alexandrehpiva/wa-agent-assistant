@@ -20,6 +20,22 @@ export const conversationIdSchema = channelIdSchema;
 /** The only conversation the panel reads and writes. */
 export const WEB_CONVERSATION_ID = ChannelId.Web;
 
+/**
+ * The flags the owner can put on a message, a closed list: the only place that defines them, so a new one is one line
+ * here (and its words in the panel's catalog). The values are what is stored and sent; the panel words them.
+ */
+export const ChatFlag = {
+  Important: "important",
+  FollowUp: "follow_up",
+  Decision: "decision",
+  Track: "track",
+  Resolved: "resolved",
+} as const;
+export type ChatFlag = (typeof ChatFlag)[keyof typeof ChatFlag];
+/** In the order the menu, the filter and a message list them. */
+export const CHAT_FLAGS = Object.values(ChatFlag) as [ChatFlag, ...ChatFlag[]];
+export const chatFlagSchema = z.enum(CHAT_FLAGS);
+
 /** Limits checked by the assistant on every entry and by the panel before it forwards one. */
 export const CHAT_LIMITS = {
   /** Characters of one message the owner sends. */

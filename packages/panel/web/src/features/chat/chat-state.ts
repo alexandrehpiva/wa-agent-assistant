@@ -2,6 +2,7 @@ import {
   ChatApprovalState,
   ChatCardKind,
   ChatEventType,
+  type ChatFlag,
   type ChatGateState,
   type ChatMessage,
   ChatNoticeCode,
@@ -196,6 +197,8 @@ export type ChatAction =
   /** An older page (`before`): joins above the loaded messages. */
   | { type: "olderLoaded"; page: ChatHistoryOutput }
   | { type: "pinsSet"; pins: ChatPin[] }
+  /** The answer of a flag call: the flags the message has now (the event may not have reached this tab yet). */
+  | { type: "flagsSet"; messageId: string; flags: ChatFlag[] }
   | { type: "approvalDecided"; approvalId: string; state: ChatApprovalState }
   | { type: "gateAnswered"; gateId: string; attemptsLeft: number }
   | { type: "gateClosed"; gateId: string; state: ChatGateState };
@@ -234,6 +237,16 @@ function withPin(pins: readonly ChatPin[], pin: ChatPin): ChatPin[] {
   return [...pins.filter((known) => known.messageId !== pin.messageId), pin].sort(
     (a, b) => b.pinnedAt - a.pinnedAt,
   );
+}
+
+/** The loaded message with its flags replaced; a message that is not loaded is read with its flags when it is. */
+function withFlags(state: ChatState, messageId: string, flags: readonly ChatFlag[]): ChatState {
+  const target = state.messages.find((message) => message.id === messageId);
+  if (!target) return state;
+  const same = target.flags.length === flags.length && target.flags.every((flag, i) => flag === flags[i]);
+  return same
+    ? state
+    : { ...state, messages: upsertMessage(state.messages, { ...target, flags: [...flags] }) };
 }
 
 function lastSeq(messages: readonly ChatMessage[]): number {
@@ -570,6 +583,8 @@ function applyFrame(prev: ChatState, data: ChatSseData): ChatState {
         pins: state.pins.filter((pin) => pin.messageId !== data.messageId),
       };
     }
+    case ChatEventType.MessageFlagged:
+      return withFlags(state, data.messageId, data.flags);
     case ChatEventType.SummaryUpdated:
       // What the summary says is read when the menu opens; here only the facts the state keeps.
       return { ...state, summary: { at: data.at, edited: state.summary?.edited ?? false } };
@@ -706,6 +721,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         }),
       };
     }
+    case "flagsSet":
+      return withFlags(state, action.messageId, action.flags);
     case "approvalDecided": {
       return {
         ...state,

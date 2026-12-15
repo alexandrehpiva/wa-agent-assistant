@@ -5,7 +5,7 @@
  * (`errors.ts`).
  */
 import { z } from "zod";
-import { CHAT_LIMITS, chatIdSchema, epochMsSchema } from "./constants.js";
+import { CHAT_LIMITS, chatFlagSchema, chatIdSchema, epochMsSchema } from "./constants.js";
 import { chatEventSchema } from "./events.js";
 import { chatMessageSchema, chatPendingRefsSchema, fileRefSchema } from "./messages.js";
 import {
@@ -17,6 +17,8 @@ import {
   chatFileCleanupInputSchema,
   chatFileCleanupOutputSchema,
   chatFileListOutputSchema,
+  chatFlaggedOutputSchema,
+  chatFlagOutputSchema,
   chatGateSubmitOutputSchema,
   chatHistoryOutputSchema,
   chatNewConversationOutputSchema,
@@ -47,6 +49,9 @@ export const CHAT_ROUTES = {
   summaryDelete: { method: "DELETE", path: "/api/chat/summary" },
   pin: { method: "POST", path: "/api/chat/messages/:id/pin" },
   unpin: { method: "DELETE", path: "/api/chat/messages/:id/pin" },
+  flag: { method: "PUT", path: "/api/chat/messages/:id/flags/:flag" },
+  unflag: { method: "DELETE", path: "/api/chat/messages/:id/flags/:flag" },
+  flagged: { method: "GET", path: "/api/chat/flagged" },
   filesPost: { method: "POST", path: "/api/chat/files" },
   filesGet: { method: "GET", path: "/api/chat/files" },
   fileGet: { method: "GET", path: "/api/chat/files/:id" },
@@ -147,6 +152,19 @@ export const chatSummaryResponseSchema = chatSummaryOutputSchema;
 
 /** `POST` and `DELETE /api/chat/messages/:id/pin`: `{ pins }`. */
 export const chatPinResponseSchema = chatPinOutputSchema;
+
+/** `PUT` and `DELETE /api/chat/messages/:id/flags/:flag`: `{ messageId, flags }`; the flag is one of `CHAT_FLAGS`. */
+export const chatFlagParamsSchema = z.strictObject({ id: chatIdSchema, flag: chatFlagSchema });
+export type ChatFlagParams = z.infer<typeof chatFlagParamsSchema>;
+export const chatFlagResponseSchema = chatFlagOutputSchema;
+
+/** `GET /api/chat/flagged?flag=&limit=`: `{ results }`, the messages with that flag, newest first. */
+export const chatFlaggedQuerySchema = z.strictObject({
+  flag: chatFlagSchema,
+  limit: queryInt(1, CHAT_LIMITS.searchLimitMax).optional(),
+});
+export type ChatFlaggedQuery = z.infer<typeof chatFlaggedQuerySchema>;
+export const chatFlaggedResponseSchema = chatFlaggedOutputSchema;
 
 /**
  * `POST /api/chat/files?recorded=1` (multipart, streamed to the assistant): `{ file }`. `recorded=1` is sent only by the

@@ -19,6 +19,10 @@ import {
   type ChatFileLinkOutput,
   type ChatFileListInput,
   type ChatFileListOutput,
+  type ChatFlaggedInput,
+  type ChatFlaggedOutput,
+  type ChatFlagInput,
+  type ChatFlagOutput,
   type ChatGateSubmitInput,
   type ChatGateSubmitOutput,
   type ChatHistoryInput,
@@ -527,6 +531,51 @@ export class WebChannelService {
     messages.setPinned(WEB_CONVERSATION_ID, message.id, null);
     this.journal.publish({ type: "message.unpinned", messageId: message.id });
     return { pins: this.pins() };
+  }
+
+  // ---- flags --------------------------------------------------------------------------------------
+
+  /** Puts a flag of the closed list on a message (any role); a flag it already has changes nothing. */
+  flag(input: ChatFlagInput): ChatFlagOutput {
+    return this.changeFlags(input, true);
+  }
+
+  unflag(input: ChatFlagInput): ChatFlagOutput {
+    return this.changeFlags(input, false);
+  }
+
+  private changeFlags(input: ChatFlagInput, on: boolean): ChatFlagOutput {
+    this.assertEnabled();
+    const messages = this.stores.channelMessages;
+    const message = messages.get(WEB_CONVERSATION_ID, input.messageId);
+    if (message === null) throw chatRefusal(ChatReason.MessageNotFound, "The message does not exist.");
+    if (message.flags.includes(input.flag) === on) return { messageId: message.id, flags: message.flags };
+    const flags = on ? [...message.flags, input.flag] : message.flags.filter((flag) => flag !== input.flag);
+    messages.setFlags(WEB_CONVERSATION_ID, message.id, flags);
+    // Read back, so the answer and the event carry the stored order (the one of `CHAT_FLAGS`).
+    const stored = messages.get(WEB_CONVERSATION_ID, message.id)?.flags ?? [];
+    this.journal.publish({ type: "message.flagged", messageId: message.id, flags: stored });
+    return { messageId: message.id, flags: stored };
+  }
+
+  /** The messages with a flag, newest first, from the whole conversation (what is not loaded on the screen too). */
+  flagged(input: ChatFlaggedInput): ChatFlaggedOutput {
+    this.assertEnabled();
+    const found = this.stores.channelMessages.flagged(
+      WEB_CONVERSATION_ID,
+      input.flag,
+      input.limit ?? CHAT_LIMITS.searchLimitDefault,
+    );
+    return {
+      results: found.map((message) => ({
+        messageId: message.id,
+        seq: message.seq,
+        at: message.at,
+        role: message.role,
+        excerpt: excerptOf(message, CHAT_LIMITS.excerptMax),
+        flags: message.flags,
+      })),
+    };
   }
 
   // ---- files --------------------------------------------------------------------------------------

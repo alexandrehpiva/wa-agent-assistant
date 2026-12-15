@@ -792,7 +792,7 @@ describe("the options menu", () => {
     expect(dialog).not.toBeInTheDocument();
   });
 
-  it("Given the menu, Then it offers the search, the summary, the files and starting over", async () => {
+  it("Given the menu, Then it offers the search, the flag filter, the summary, the files and starting over", async () => {
     const page = renderChat(createFakeChat());
     await screen.findByText("Reforma da cozinha");
     await page.openStream();
@@ -800,6 +800,7 @@ describe("the options menu", () => {
     await page.user.click(screen.getByRole("button", { name: "Opções do chat" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Buscar na conversa",
+      "Filtrar por flag",
       "Resumo da conversa",
       "Arquivos",
       "Começar do zero",

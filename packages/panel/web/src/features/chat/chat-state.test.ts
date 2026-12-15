@@ -412,6 +412,35 @@ describe("chat state: the events of the stream", () => {
     ).toBeNull();
   });
 
+  it("Given a message is flagged from another tab, Then the loaded message shows the whole set, and a repeat changes nothing", () => {
+    const base = ready({ messages: [message({ id: "m1", seq: 1 })] });
+    const flagged = apply(
+      base,
+      event(1, { type: "message.flagged", messageId: "m1", flags: ["important", "decision"] }),
+    );
+    expect(flagged.messages[0]?.flags).toEqual(["important", "decision"]);
+    const again = chatReducer(flagged, {
+      type: "frame",
+      data: event(2, { type: "message.flagged", messageId: "m1", flags: ["important", "decision"] }),
+    });
+    expect(again.messages).toBe(flagged.messages);
+    expect(
+      apply(flagged, event(3, { type: "message.flagged", messageId: "m1", flags: [] })).messages[0]?.flags,
+    ).toEqual([]);
+  });
+
+  it("Given a flag event for a message that is not loaded, Then nothing changes", () => {
+    const base = ready({ messages: [message({ id: "m1", seq: 1 })] });
+    const after = apply(base, event(1, { type: "message.flagged", messageId: "far", flags: ["track"] }));
+    expect(after.messages).toBe(base.messages);
+  });
+
+  it("Given the answer of a flag call, Then the message follows it without waiting for the event", () => {
+    const base = ready({ messages: [message({ id: "m1", seq: 1 })] });
+    const after = chatReducer(base, { type: "flagsSet", messageId: "m1", flags: ["resolved"] });
+    expect(after.messages[0]?.flags).toEqual(["resolved"]);
+  });
+
   it("Given summary.updated, Then nothing on screen changes", () => {
     const base = ready();
     expect(apply(base, event(1, { type: "summary.updated" })).messages).toEqual(base.messages);
@@ -495,6 +524,7 @@ describe("chat state: the events of the stream", () => {
       "context.rotated": event(1, { type: "context.rotated", summaryAt: null }),
       "message.pinned": event(1, { type: "message.pinned", messageId: "m" }),
       "message.unpinned": event(1, { type: "message.unpinned", messageId: "m" }),
+      "message.flagged": event(1, { type: "message.flagged", messageId: "m1", flags: ["important"] }),
       "summary.updated": event(1, { type: "summary.updated" }),
     };
     expect(Object.keys(samples).sort()).toEqual([...CHAT_EVENT_TYPES].sort());

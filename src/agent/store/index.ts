@@ -27,6 +27,7 @@ export {
   buildAgentMigrations,
   ensureBackendStateTables,
   ensureChannelMessagesAttentionColumn,
+  ensureChannelMessagesFlagsColumn,
   ensureChannelMessagesReplyTosColumn,
   ensurePanelWriteCallsColumn,
   type ModuleMigration,

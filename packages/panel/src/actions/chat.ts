@@ -20,6 +20,10 @@ import {
   type ChatFileLinkResponse,
   type ChatFileListOutput,
   type ChatFilesQuery,
+  type ChatFlag,
+  type ChatFlaggedOutput,
+  type ChatFlaggedQuery,
+  type ChatFlagOutput,
   type ChatGateSubmitOutput,
   type ChatHistoryOutput,
   type ChatMessage,
@@ -77,6 +81,11 @@ export interface ChatActions {
   newConversation(): Promise<ChatNewConversationOutput>;
   pin(messageId: string): Promise<ChatPinOutput>;
   unpin(messageId: string): Promise<ChatPinOutput>;
+  /** Puts a flag of the closed list on a message (any role) / takes it off; the answer is its flags now. */
+  flag(messageId: string, flag: ChatFlag): Promise<ChatFlagOutput>;
+  unflag(messageId: string, flag: ChatFlag): Promise<ChatFlagOutput>;
+  /** The messages with a flag, newest first, from the whole conversation. */
+  flagged(query: ChatFlaggedQuery): Promise<ChatFlaggedOutput>;
   /** The continuity summary: `{ summary: null }` when the conversation has none. */
   summary(): Promise<ChatSummaryOutput>;
   /** The owner's correction, saved as written (the assistant bounds its size). */
@@ -210,6 +219,9 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     newConversation: () => call(() => chat.newConversation()),
     pin: (messageId) => call(() => chat.pin(messageId)),
     unpin: (messageId) => call(() => chat.unpin(messageId)),
+    flag: (messageId, flag) => call(() => chat.flag({ messageId, flag })),
+    unflag: (messageId, flag) => call(() => chat.unflag({ messageId, flag })),
+    flagged: (query) => call(() => chat.flagged(query)),
     summary: () => call(() => chat.summaryGet()),
     setSummary: (text) => call(() => chat.summarySet({ text })),
     clearSummary: () => call(() => chat.summaryClear()),

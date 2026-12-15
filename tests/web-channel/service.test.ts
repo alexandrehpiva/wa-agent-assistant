@@ -55,6 +55,9 @@ describe("the channel is off (AC-C-07)", () => {
       ["summaryClear", () => a.service.summaryClear()],
       ["pin", () => a.service.pin({ messageId: "m" })],
       ["unpin", () => a.service.unpin({ messageId: "m" })],
+      ["flag", () => a.service.flag({ messageId: "m", flag: "important" })],
+      ["unflag", () => a.service.unflag({ messageId: "m", flag: "important" })],
+      ["flagged", () => a.service.flagged({ flag: "important" })],
       ["fileList", () => a.service.fileList({ direction: "received" })],
       ["fileLink", () => a.service.fileLink({ fileId: "f" })],
       ["fileCleanup", () => a.service.fileCleanup({ olderThanDays: 1, dryRun: true })],
@@ -519,6 +522,84 @@ describe("history and search", () => {
     expect(found.results.map((r) => r.seq)).toEqual([5, 4, 3]);
     expect(a.service.search({ q: "%" }).results.map((r) => r.seq)).toEqual([6]);
     expect(a.service.search({ q: "zzz" }).results).toEqual([]);
+  });
+});
+
+describe("message flags", () => {
+  const flagEvents = (a: Assembled) =>
+    a.store.channelEvents
+      .after("web", 0, 50)
+      .filter((entry) => entry.type === "message.flagged")
+      .map((entry) => entry.payload);
+
+  it("Given messages of every role, When each gets a flag, Then the answer carries the flags in the order of the list", () => {
+    const a = assemble();
+    const owner = ownerMessage(a);
+    const assistant = ownerMessage(a, { role: "assistant", clientId: null });
+    const system = ownerMessage(a, { role: "system", clientId: null });
+
+    expect(a.service.flag({ messageId: owner.id, flag: "decision" }).flags).toEqual(["decision"]);
+    expect(a.service.flag({ messageId: owner.id, flag: "important" }).flags).toEqual([
+      "important",
+      "decision",
+    ]);
+    expect(a.service.flag({ messageId: assistant.id, flag: "track" }).flags).toEqual(["track"]);
+    expect(a.service.flag({ messageId: system.id, flag: "resolved" }).flags).toEqual(["resolved"]);
+    expect(a.store.channelMessages.get("web", owner.id)?.flags).toEqual(["important", "decision"]);
+  });
+
+  it("Given a flag already on the message, When it is put again, Then nothing changes and no event is added", () => {
+    const a = assemble();
+    const message = ownerMessage(a);
+    a.service.flag({ messageId: message.id, flag: "important" });
+
+    const again = a.service.flag({ messageId: message.id, flag: "important" });
+
+    expect(again.flags).toEqual(["important"]);
+    expect(flagEvents(a)).toEqual([{ messageId: message.id, flags: ["important"] }]);
+  });
+
+  it("Given two flags, When one is taken off, Then the other stays; taking off a flag it lacks changes nothing", () => {
+    const a = assemble();
+    const message = ownerMessage(a);
+    a.service.flag({ messageId: message.id, flag: "important" });
+    a.service.flag({ messageId: message.id, flag: "follow_up" });
+
+    expect(a.service.unflag({ messageId: message.id, flag: "important" }).flags).toEqual(["follow_up"]);
+    expect(a.service.unflag({ messageId: message.id, flag: "important" }).flags).toEqual(["follow_up"]);
+    expect(flagEvents(a)).toEqual([
+      { messageId: message.id, flags: ["important"] },
+      { messageId: message.id, flags: ["important", "follow_up"] },
+      { messageId: message.id, flags: ["follow_up"] },
+    ]);
+  });
+
+  it("Given an unknown message, When flagged or unflagged, Then it is message_not_found", async () => {
+    const a = assemble();
+    const flag = await refusal(() => a.service.flag({ messageId: "ghost", flag: "important" }));
+    const unflag = await refusal(() => a.service.unflag({ messageId: "ghost", flag: "important" }));
+    expect(flag.details).toMatchObject({ reason: "message_not_found" });
+    expect(unflag.details).toMatchObject({ reason: "message_not_found" });
+  });
+
+  it("Given messages with different flags, When listed by a flag, Then only those come, newest first, with their flags", () => {
+    const a = assemble();
+    const first = ownerMessage(a, { text: "first" });
+    const second = ownerMessage(a, { text: "second" });
+    const third = ownerMessage(a, { text: "third" });
+    a.service.flag({ messageId: first.id, flag: "decision" });
+    a.service.flag({ messageId: second.id, flag: "important" });
+    a.service.flag({ messageId: third.id, flag: "decision" });
+    a.service.flag({ messageId: third.id, flag: "resolved" });
+
+    const { results } = a.service.flagged({ flag: "decision" });
+
+    expect(results.map((hit) => [hit.messageId, hit.excerpt, hit.flags])).toEqual([
+      [third.id, "third", ["decision", "resolved"]],
+      [first.id, "first", ["decision"]],
+    ]);
+    expect(a.service.flagged({ flag: "track" }).results).toEqual([]);
+    expect(a.service.flagged({ flag: "decision", limit: 1 }).results).toHaveLength(1);
   });
 });
 

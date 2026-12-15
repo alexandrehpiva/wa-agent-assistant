@@ -1,4 +1,4 @@
-import { ChatCardKind, type ChatMessage, ChatRole, type FileRef } from "@wa-agent/contracts";
+import { ChatCardKind, type ChatFlag, type ChatMessage, ChatRole, type FileRef } from "@wa-agent/contracts";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { formatClock } from "../../i18n/time.js";
@@ -12,8 +12,9 @@ import {
   type TurnView,
 } from "./chat-state.js";
 import { FileCardView } from "./FileViews.js";
+import { FlagList, FlagPicker } from "./flags.js";
 import { MessageBody } from "./MessageBody.js";
-import { actionsFor, filesOf, type MessageAction } from "./message-actions.js";
+import { actionsFor, filesOf, MessageAction } from "./message-actions.js";
 import { OptionsMenu, OptionsSheet } from "./OptionsMenu.js";
 import { authorOf } from "./QuoteBar.js";
 import { ToolSteps } from "./ToolSteps.js";
@@ -75,6 +76,8 @@ export interface RowContext {
   byId: ReadonlyMap<string, ChatMessage>;
   missingOriginals: ReadonlySet<string>;
   onAction(action: MessageAction, message: ChatMessage, plainText: string): void;
+  /** Puts a flag on a message (`on`) or takes it off. */
+  onToggleFlag(message: ChatMessage, flag: ChatFlag, on: boolean): void;
   onGoTo(messageId: string): void;
 }
 
@@ -193,6 +196,7 @@ function MessageView({
   const anchor = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<MenuMode | null>(null);
+  const [flagging, setFlagging] = useState(false);
   const mine = message.role === ChatRole.Owner;
   const actions = actionsFor(message);
   const canReply = actions.includes("reply");
@@ -235,6 +239,12 @@ function MessageView({
   }
 
   function choose(action: MessageAction) {
+    // The flags have a window of their own, kept open while the owner toggles them.
+    if (action === MessageAction.Flags) {
+      close(false);
+      setFlagging(true);
+      return;
+    }
     close(true);
     context.onAction(action, message, plainText());
   }
@@ -298,6 +308,7 @@ function MessageView({
               transcript={transcript !== null && transcript !== textShown ? transcript : null}
             />
             <CardsOf message={message} />
+            <FlagList flags={message.flags} />
             {mine ? <PendingRefChips refs={message.pendingRefs} /> : null}
             <span className="chat-meta">
               {message.pinnedAt === null ? null : (
@@ -327,6 +338,16 @@ function MessageView({
       )}
       {menu === "sheet" ? (
         <OptionsSheet actions={actions} onSelect={choose} onClose={() => close(true)} />
+      ) : null}
+      {flagging ? (
+        <FlagPicker
+          flags={message.flags}
+          onToggle={(flag, on) => context.onToggleFlag(message, flag, on)}
+          onClose={() => {
+            setFlagging(false);
+            bubble.current?.focus();
+          }}
+        />
       ) : null}
     </li>
   );

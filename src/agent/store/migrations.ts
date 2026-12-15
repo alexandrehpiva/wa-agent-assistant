@@ -311,6 +311,17 @@ export function ensureChannelMessagesReplyTosColumn(db: SqlDatabase): void {
   );
 }
 
+/**
+ * `channel_messages.flags_json`: the flags the owner put on a message (JSON array of values of `CHAT_FLAGS`). A database
+ * that already had the table gets the column on open; every existing row reads `[]`, and the previous version of the
+ * assistant ignores the column.
+ */
+export function ensureChannelMessagesFlagsColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("flags_json")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN flags_json TEXT NOT NULL DEFAULT '[]'");
+}
+
 /** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
 export const panelWriteCallsMigration: ModuleMigration = {
   name: "panel-write-calls",
@@ -382,6 +393,7 @@ CREATE TABLE IF NOT EXISTS channel_messages (
   reply_excerpt TEXT,
   reply_tos_json TEXT,
   pinned_at INTEGER,
+  flags_json TEXT NOT NULL DEFAULT '[]',
   subject_id TEXT,
   client_id TEXT,
   turn_id TEXT,

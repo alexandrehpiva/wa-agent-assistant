@@ -31,6 +31,7 @@ export const ownerMessage: ChatMessage = {
   replyTo: { id: "msg-0", excerpt: "Here are the three quotes." },
   replyTos: [{ id: "msg-0", excerpt: "Here are the three quotes." }],
   pinnedAt: null,
+  flags: [],
   subjectId: "subject-1",
   clientId: "client-1",
   turnId: null,
@@ -48,6 +49,7 @@ export const assistantMessage: ChatMessage = {
   replyTo: null,
   replyTos: [],
   pinnedAt: 1_700_000_100_000,
+  flags: ["important", "decision"],
   subjectId: null,
   clientId: null,
   turnId: "turn-1",
@@ -146,6 +148,7 @@ export const chatEvents: ChatEvent[] = [
   { ...envelope, id: 17, type: "message.pinned", messageId: "msg-2" },
   { ...envelope, id: 18, type: "message.unpinned", messageId: "msg-2" },
   { ...envelope, id: 19, type: "summary.updated", at: 1_700_000_300_000 },
+  { ...envelope, id: 20, type: "message.flagged", messageId: "msg-2", flags: ["important", "decision"] },
 ];
 
 export const pendingApproval: PendingApproval = {

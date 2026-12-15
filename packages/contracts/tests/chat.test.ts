@@ -7,6 +7,7 @@ import {
   approvalCardSchema,
   approvalRequestedEventSchema,
   CHAT_EVENT_TYPES,
+  CHAT_FLAGS,
   CHAT_LIMITS,
   CHAT_REASON_TO_ERROR,
   CHAT_REASONS,
@@ -17,12 +18,17 @@ import {
   CHAT_RPC_OUTPUT_SCHEMAS,
   CHAT_UNSTORED_EVENT_TYPES,
   ChatEventType,
+  ChatFlag,
   chatApprovalDecisionBodySchema,
   chatCardSchema,
   chatConnectionEventSchema,
   chatEventSchema,
   chatEventsStreamQuerySchema,
   chatFilePutQuerySchema,
+  chatFlaggedQuerySchema,
+  chatFlagInputSchema,
+  chatFlagParamsSchema,
+  chatFlagSchema,
   chatGateCodeBodySchema,
   chatHistoryInputSchema,
   chatMessageSchema,
@@ -89,6 +95,32 @@ describe("chat messages", () => {
   });
 });
 
+describe("message flags (a closed list the owner puts on a message)", () => {
+  it("Given the flag list, When read, Then it holds the five preconfigured ones with stable ids", () => {
+    expect(CHAT_FLAGS).toEqual(["important", "follow_up", "decision", "track", "resolved"]);
+    expect(ChatFlag.FollowUp).toBe("follow_up");
+  });
+
+  it("Given a value outside the list, When used as a flag, Then every entry point refuses it", () => {
+    expect(chatFlagSchema.safeParse("urgent").success).toBe(false);
+    expect(chatFlagInputSchema.safeParse({ messageId: "msg-1", flag: "urgent" }).success).toBe(false);
+    expect(chatFlagParamsSchema.safeParse({ id: "msg-1", flag: "urgent" }).success).toBe(false);
+    expect(chatFlaggedQuerySchema.safeParse({ flag: "urgent" }).success).toBe(false);
+    expect(chatMessageSchema.safeParse({ ...ownerMessage, flags: ["urgent"] }).success).toBe(false);
+  });
+
+  it("Given a flag of the list, When used, Then the route params, the query and the RPC input accept it", () => {
+    expect(chatFlagParamsSchema.parse({ id: "msg-1", flag: "decision" }).flag).toBe("decision");
+    expect(chatFlaggedQuerySchema.parse({ flag: "resolved", limit: "5" }).limit).toBe(5);
+    expect(chatFlagInputSchema.safeParse({ messageId: "msg-1", flag: "track" }).success).toBe(true);
+  });
+
+  it("Given a message from an older assistant without flags, When parsed, Then it has none", () => {
+    const { flags: _omitted, ...rest } = ownerMessage;
+    expect(chatMessageSchema.parse(rest).flags).toEqual([]);
+  });
+});
+
 describe("pending references (the owner points at a pending item while typing)", () => {
   it("Given up to five references, When sent, Then they are accepted by the send input and the HTTP body", () => {
     const refs = Array.from({ length: CHAT_LIMITS.pendingRefsMax }, (_, i) => ({
@@ -144,7 +176,7 @@ describe("the connection event of the panel", () => {
 describe("chat events", () => {
   it("Given the fixture list, When compared with the types of the spec, Then there is one event of every type", () => {
     expect(new Set(chatEvents.map((e) => e.type))).toEqual(new Set(CHAT_EVENT_TYPES));
-    expect(CHAT_EVENT_TYPES).toHaveLength(21);
+    expect(CHAT_EVENT_TYPES).toHaveLength(22);
   });
 
   it.each(chatEvents.map((e) => [e.type, e] as const))(
@@ -189,9 +221,9 @@ describe("chat events", () => {
 });
 
 describe("chat routes of the assistant", () => {
-  it("Given the method table, When compared with the spec, Then it has the 18 methods and each has an input and an output schema", () => {
-    expect(CHAT_RPC_METHODS).toHaveLength(18);
-    expect(new Set(CHAT_RPC_METHODS).size).toBe(18);
+  it("Given the method table, When compared with the spec, Then it has the 21 methods and each has an input and an output schema", () => {
+    expect(CHAT_RPC_METHODS).toHaveLength(21);
+    expect(new Set(CHAT_RPC_METHODS).size).toBe(21);
     expect(Object.keys(CHAT_RPC_INPUT_SCHEMAS).sort()).toEqual([...CHAT_RPC_METHODS].sort());
     expect(Object.keys(CHAT_RPC_OUTPUT_SCHEMAS).sort()).toEqual([...CHAT_RPC_METHODS].sort());
     expect(CHAT_RPC.send).toBe("chatSend");

@@ -93,6 +93,7 @@ function assistantMessage(seq: number, text: string, turnId: string): ChatMessag
     replyTo: null,
     replyTos: [],
     pinnedAt: null,
+    flags: [],
     subjectId: null,
     clientId: null,
     turnId,

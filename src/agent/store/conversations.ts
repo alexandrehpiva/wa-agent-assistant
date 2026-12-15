@@ -10,8 +10,10 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  CHAT_FLAGS,
   ChannelId,
   type ChatCard,
+  type ChatFlag,
   type ChatMessage,
   type ChatPendingRef,
   type ChatReplyTo,
@@ -175,6 +177,12 @@ function replyTosFromRow(r: Row): ChatReplyTo[] {
   return r.reply_to_id == null ? [] : [{ id: String(r.reply_to_id), excerpt: String(r.reply_excerpt ?? "") }];
 }
 
+/** The flags of a row, in the order of `CHAT_FLAGS`; a value the list does not know (a newer version wrote it) is skipped. */
+function flagsFromRow(r: Row): ChatFlag[] {
+  const stored = new Set(parseList<unknown>(r.flags_json));
+  return CHAT_FLAGS.filter((flag) => stored.has(flag));
+}
+
 function messageFromRow(r: Row): ChatMessage {
   const replyTos = replyTosFromRow(r);
   return {
@@ -185,6 +193,7 @@ function messageFromRow(r: Row): ChatMessage {
     replyTo: replyTos[0] ?? null,
     replyTos,
     pinnedAt: nullableNumber(r.pinned_at),
+    flags: flagsFromRow(r),
     subjectId: nullableText(r.subject_id),
     clientId: nullableText(r.client_id),
     turnId: nullableText(r.turn_id),
@@ -277,7 +286,7 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
         );
         db.exec("COMMIT");
         return {
-          message: { ...input, replyTo: replyTos[0] ?? null, replyTos, id, seq, pinnedAt: null },
+          message: { ...input, replyTo: replyTos[0] ?? null, replyTos, id, seq, pinnedAt: null, flags: [] },
           duplicate: false,
         };
       } catch (error) {
@@ -334,6 +343,21 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
           "SELECT * FROM channel_messages WHERE conversation_id = ? AND pinned_at IS NOT NULL ORDER BY pinned_at DESC",
         )
         .all(conversationId)
+        .map(messageFromRow),
+    setFlags: (conversationId, id, flags) =>
+      Number(
+        db
+          .prepare("UPDATE channel_messages SET flags_json = ? WHERE conversation_id = ? AND id = ?")
+          .run(JSON.stringify(CHAT_FLAGS.filter((flag) => flags.includes(flag))), conversationId, id).changes,
+      ) === 1,
+    flagged: (conversationId, flag, limit) =>
+      db
+        .prepare(
+          `SELECT * FROM channel_messages
+            WHERE conversation_id = ? AND EXISTS (SELECT 1 FROM json_each(flags_json) WHERE value = ?)
+            ORDER BY seq DESC LIMIT ?`,
+        )
+        .all(conversationId, flag, limit)
         .map(messageFromRow),
     search: (conversationId, { query, limit }): ChatSearchResult[] => {
       const needle = fold(query).trim();

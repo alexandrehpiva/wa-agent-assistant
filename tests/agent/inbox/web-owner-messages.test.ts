@@ -23,6 +23,7 @@ function chat(id: string, over: Partial<ChatMessage> = {}): ChatMessage {
     replyTo: null,
     replyTos: [],
     pinnedAt: null,
+    flags: [],
     subjectId: null,
     clientId: `client-${id}`,
     turnId: null,

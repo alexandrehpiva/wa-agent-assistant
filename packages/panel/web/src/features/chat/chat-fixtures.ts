@@ -12,6 +12,7 @@ export function message(overrides: Partial<ChatMessage> & Pick<ChatMessage, "id"
     replyTo: null,
     replyTos: [],
     pinnedAt: null,
+    flags: [],
     subjectId: null,
     clientId: null,
     turnId: null,

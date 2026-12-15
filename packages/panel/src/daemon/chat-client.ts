@@ -4,6 +4,8 @@ import {
   type ChatApprovalDecideInput,
   type ChatFileCleanupInput,
   type ChatFileListInput,
+  type ChatFlaggedInput,
+  type ChatFlagInput,
   type ChatGateSubmitInput,
   type ChatHistoryInput,
   type ChatRpcMethod,
@@ -16,6 +18,8 @@ import {
   chatFileCleanupOutputSchema,
   chatFileLinkOutputSchema,
   chatFileListOutputSchema,
+  chatFlaggedOutputSchema,
+  chatFlagOutputSchema,
   chatGateSubmitOutputSchema,
   chatHistoryOutputSchema,
   chatNewConversationOutputSchema,
@@ -119,6 +123,18 @@ export class SocketChatClient implements ChatDaemonPort {
 
   unpin(messageId: string) {
     return this.call(CHAT_RPC.unpin, chatPinOutputSchema, { messageId });
+  }
+
+  flag(input: ChatFlagInput) {
+    return this.call(CHAT_RPC.flag, chatFlagOutputSchema, input);
+  }
+
+  unflag(input: ChatFlagInput) {
+    return this.call(CHAT_RPC.unflag, chatFlagOutputSchema, input);
+  }
+
+  flagged(input: ChatFlaggedInput) {
+    return this.call(CHAT_RPC.flagged, chatFlaggedOutputSchema, input);
   }
 
   summaryGet() {

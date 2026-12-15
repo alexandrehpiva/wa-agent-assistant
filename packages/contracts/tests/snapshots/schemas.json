@@ -1016,6 +1016,14 @@
               }
             ]
           },
+          "flags": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["important", "follow_up", "decision", "track", "resolved"]
+            }
+          },
           "subjectId": {
             "anyOf": [
               {
@@ -8537,6 +8545,14 @@
                   }
                 ]
               },
+              "flags": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                }
+              },
               "subjectId": {
                 "anyOf": [
                   {
@@ -9413,6 +9429,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "flags": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                }
               },
               "subjectId": {
                 "anyOf": [
@@ -10323,6 +10347,42 @@
           },
           "type": {
             "type": "string",
+            "const": "message.flagged"
+          },
+          "messageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["important", "follow_up", "decision", "track", "resolved"]
+            }
+          }
+        },
+        "required": ["id", "at", "conversationId", "type", "messageId", "flags"]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "conversationId": {
+            "type": "string",
+            "const": "web"
+          },
+          "type": {
+            "type": "string",
             "const": "summary.updated"
           }
         },
@@ -10934,6 +10994,246 @@
     },
     "required": ["files"]
   },
+  "chatFlaggedInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "flag": {
+        "type": "string",
+        "enum": ["important", "follow_up", "decision", "track", "resolved"]
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    },
+    "required": ["flag"],
+    "additionalProperties": false
+  },
+  "chatFlaggedOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "messageId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "role": {
+              "type": "string",
+              "enum": ["owner", "assistant", "system"]
+            },
+            "excerpt": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "flags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["important", "follow_up", "decision", "track", "resolved"]
+              }
+            }
+          },
+          "required": ["messageId", "seq", "at", "role", "excerpt", "flags"]
+        }
+      }
+    },
+    "required": ["results"]
+  },
+  "chatFlaggedQuerySchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "flag": {
+        "type": "string",
+        "enum": ["important", "follow_up", "decision", "track", "resolved"]
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    },
+    "required": ["flag"],
+    "additionalProperties": false
+  },
+  "chatFlaggedResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "messageId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "role": {
+              "type": "string",
+              "enum": ["owner", "assistant", "system"]
+            },
+            "excerpt": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "flags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["important", "follow_up", "decision", "track", "resolved"]
+              }
+            }
+          },
+          "required": ["messageId", "seq", "at", "role", "excerpt", "flags"]
+        }
+      }
+    },
+    "required": ["results"]
+  },
+  "chatFlaggedResultSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "messageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "at": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "role": {
+        "type": "string",
+        "enum": ["owner", "assistant", "system"]
+      },
+      "excerpt": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "flags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["important", "follow_up", "decision", "track", "resolved"]
+        }
+      }
+    },
+    "required": ["messageId", "seq", "at", "role", "excerpt", "flags"]
+  },
+  "chatFlagInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "messageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "flag": {
+        "type": "string",
+        "enum": ["important", "follow_up", "decision", "track", "resolved"]
+      }
+    },
+    "required": ["messageId", "flag"],
+    "additionalProperties": false
+  },
+  "chatFlagOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "messageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "flags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["important", "follow_up", "decision", "track", "resolved"]
+        }
+      }
+    },
+    "required": ["messageId", "flags"]
+  },
+  "chatFlagParamsSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "flag": {
+        "type": "string",
+        "enum": ["important", "follow_up", "decision", "track", "resolved"]
+      }
+    },
+    "required": ["id", "flag"],
+    "additionalProperties": false
+  },
+  "chatFlagResponseSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "messageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "flags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["important", "follow_up", "decision", "track", "resolved"]
+        }
+      }
+    },
+    "required": ["messageId", "flags"]
+  },
+  "chatFlagSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": ["important", "follow_up", "decision", "track", "resolved"]
+  },
   "chatGateCodeBodySchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -11096,6 +11396,14 @@
                   "type": "null"
                 }
               ]
+            },
+            "flags": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["important", "follow_up", "decision", "track", "resolved"]
+              }
             },
             "subjectId": {
               "anyOf": [
@@ -11797,6 +12105,14 @@
           }
         ]
       },
+      "flags": {
+        "default": [],
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["important", "follow_up", "decision", "track", "resolved"]
+        }
+      },
       "subjectId": {
         "anyOf": [
           {
@@ -12280,6 +12596,14 @@
               }
             ]
           },
+          "flags": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["important", "follow_up", "decision", "track", "resolved"]
+            }
+          },
           "subjectId": {
             "anyOf": [
               {
@@ -12721,6 +13045,14 @@
                   "type": "null"
                 }
               ]
+            },
+            "flags": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["important", "follow_up", "decision", "track", "resolved"]
+              }
             },
             "subjectId": {
               "anyOf": [
@@ -13863,6 +14195,14 @@
               }
             ]
           },
+          "flags": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["important", "follow_up", "decision", "track", "resolved"]
+            }
+          },
           "subjectId": {
             "anyOf": [
               {
@@ -14806,6 +15146,14 @@
                       }
                     ]
                   },
+                  "flags": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                    }
+                  },
                   "subjectId": {
                     "anyOf": [
                       {
@@ -15700,6 +16048,14 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "flags": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                    }
                   },
                   "subjectId": {
                     "anyOf": [
@@ -16628,6 +16984,42 @@
               },
               "type": {
                 "type": "string",
+                "const": "message.flagged"
+              },
+              "messageId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "flags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                }
+              }
+            },
+            "required": ["id", "at", "conversationId", "type", "messageId", "flags"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "conversationId": {
+                "type": "string",
+                "const": "web"
+              },
+              "type": {
+                "type": "string",
                 "const": "summary.updated"
               }
             },
@@ -17179,6 +17571,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "flags": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                }
               },
               "subjectId": {
                 "anyOf": [
@@ -18056,6 +18456,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "flags": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["important", "follow_up", "decision", "track", "resolved"]
+                }
               },
               "subjectId": {
                 "anyOf": [
@@ -18946,6 +19354,42 @@
           }
         },
         "required": ["id", "at", "conversationId", "type", "messageId"]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "conversationId": {
+            "type": "string",
+            "const": "web"
+          },
+          "type": {
+            "type": "string",
+            "const": "message.flagged"
+          },
+          "messageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["important", "follow_up", "decision", "track", "resolved"]
+            }
+          }
+        },
+        "required": ["id", "at", "conversationId", "type", "messageId", "flags"]
       },
       {
         "type": "object",
@@ -21930,6 +22374,14 @@
               }
             ]
           },
+          "flags": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["important", "follow_up", "decision", "track", "resolved"]
+            }
+          },
           "subjectId": {
             "anyOf": [
               {
@@ -22274,6 +22726,43 @@
       }
     },
     "required": ["id", "at", "conversationId", "type", "message", "clientId"]
+  },
+  "messageFlaggedEventSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "at": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "conversationId": {
+        "type": "string",
+        "const": "web"
+      },
+      "type": {
+        "type": "string",
+        "const": "message.flagged"
+      },
+      "messageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "flags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["important", "follow_up", "decision", "track", "resolved"]
+        }
+      }
+    },
+    "required": ["id", "at", "conversationId", "type", "messageId", "flags"]
   },
   "messagePinnedEventSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -8,6 +8,8 @@ import {
   chatFilesCleanupBodySchema,
   chatFilesPostQuerySchema,
   chatFilesQuerySchema,
+  chatFlaggedQuerySchema,
+  chatFlagParamsSchema,
   chatGateCodeBodySchema,
   chatIdSchema,
   chatMessagesPostBodySchema,
@@ -76,6 +78,18 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   );
   app.delete(CHAT_ROUTES.unpin.path, OWNER_ONLY, async (request) =>
     actions.unpin(idParams.parse(request.params).id),
+  );
+
+  app.put(CHAT_ROUTES.flag.path, OWNER_ONLY, async (request) => {
+    const { id, flag } = chatFlagParamsSchema.parse(request.params);
+    return actions.flag(id, flag);
+  });
+  app.delete(CHAT_ROUTES.unflag.path, OWNER_ONLY, async (request) => {
+    const { id, flag } = chatFlagParamsSchema.parse(request.params);
+    return actions.unflag(id, flag);
+  });
+  app.get(CHAT_ROUTES.flagged.path, OWNER_ONLY, async (request) =>
+    actions.flagged(chatFlaggedQuerySchema.parse(request.query)),
   );
 
   app.get(CHAT_ROUTES.summaryGet.path, OWNER_ONLY, async () => actions.summary());
