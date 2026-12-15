@@ -234,10 +234,66 @@ const SPEC: Record<
     applies: "next-rotation",
     rule: "neutral",
   },
+  "assistant.taintJudge.enabled": {
+    default: 0,
+    min: 0,
+    max: 1,
+    off: false,
+    applies: "at-once",
+    rule: "raising-asks-code",
+  },
+  "assistant.taintJudge.timeoutSec": {
+    default: 25,
+    min: 1,
+    max: 120,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.taintJudge.maxConcurrent": {
+    default: 2,
+    min: 1,
+    max: 8,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.taintJudge.maxItemsPerTurn": {
+    default: 12,
+    min: 1,
+    max: 50,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.taintJudge.maxChars": {
+    default: 1_600_000,
+    min: 500,
+    max: 4_000_000,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.taintJudge.cacheMinutes": {
+    default: 720,
+    min: 1,
+    max: 10_080,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
+  "assistant.taintJudge.cacheEntries": {
+    default: 500,
+    min: 1,
+    max: 5000,
+    off: false,
+    applies: "at-once",
+    rule: "neutral",
+  },
 };
 
 describe("settings registry", () => {
-  it("Given the registry, When its keys are listed, Then they are the 15 of spec 10.3 and the 9 of the chat spec with no repeats", () => {
+  it("Given the registry, When its keys are listed, Then they are the ones of the specs (the Settings area, the chat and the content judge) with no repeats", () => {
     const keys = SETTINGS_REGISTRY.map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect([...keys].sort()).toEqual(Object.keys(SPEC).sort());

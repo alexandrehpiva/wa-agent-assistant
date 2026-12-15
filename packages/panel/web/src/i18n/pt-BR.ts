@@ -916,6 +916,34 @@ export const t = {
         label: "Resumo também no WhatsApp",
         hint: "Quando a conversa do WhatsApp é trocada, o assistente também leva um resumo dela.",
       },
+      "assistant.taintJudge.enabled": {
+        label: "Conferência independente de conteúdo de terceiros",
+        hint: "Ligado, uma checagem separada lê o texto de outras pessoas antes de o assistente tratar a conversa como contaminada. Só o que ela marcar como seguro libera a trava; qualquer falha mantém a trava. Ligar pede o código do autenticador.",
+      },
+      "assistant.taintJudge.timeoutSec": {
+        label: "Tempo da conferência de conteúdo",
+        hint: "Se a checagem não responder nesse tempo, a trava continua.",
+      },
+      "assistant.taintJudge.maxConcurrent": {
+        label: "Conferências de conteúdo ao mesmo tempo",
+        hint: "Quantas checagens podem rodar juntas; as outras esperam.",
+      },
+      "assistant.taintJudge.maxItemsPerTurn": {
+        label: "Textos conferidos por mensagem",
+        hint: "O que passar desse número fica com a trava.",
+      },
+      "assistant.taintJudge.maxChars": {
+        label: "Tamanho máximo de um texto conferido",
+        hint: "Texto maior que isso não é conferido e fica com a trava. O padrão é 1,6 milhão de caracteres.",
+      },
+      "assistant.taintJudge.cacheMinutes": {
+        label: "Minutos que um resultado é lembrado",
+        hint: "O mesmo texto, nesse tempo, não é conferido de novo.",
+      },
+      "assistant.taintJudge.cacheEntries": {
+        label: "Resultados lembrados",
+        hint: "Quantos textos conferidos a memória guarda; o mais antigo sai primeiro.",
+      },
       "assistant.webChannel.approvalFallbackSec": {
         label: "Espera antes de mandar o pedido de aprovação ao WhatsApp",
         hint: "Se você não responder no painel nesse tempo, o mesmo pedido também vai ao seu WhatsApp. Desligado, nunca vai.",

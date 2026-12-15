@@ -125,6 +125,48 @@ describe("wa agent set: raising a limit asks for the authenticator code", () => 
   });
 });
 
+describe("wa agent set: the content judge switch", () => {
+  const JUDGE = "assistant.taintJudge.enabled";
+  const judgeBlock = (daemon: SettingsDaemon): Record<string, unknown> =>
+    (daemon.readConfigFile().assistant as { taintJudge?: Record<string, unknown> }).taintJudge ?? {};
+
+  it("Given the judge off by default, When it is turned on without the code, Then it is refused as code required and stays off", async () => {
+    d = await bootSettingsDaemon();
+
+    const error = await rejection(setKey(d.owner, JUDGE, 1));
+
+    expect(error.details?.reason).toBe("gate_code_required");
+    expect(judgeBlock(d).enabled).toBeUndefined();
+  });
+
+  it("Given the right code, When the judge is turned on, Then it is written as true, adopted, applied live and audited with the code", async () => {
+    d = await bootSettingsDaemon();
+
+    const out = await setKey(withCode(d), JUDGE, 1);
+
+    expect(out).toEqual({ key: JUDGE, previous: 0, value: 1, changed: true });
+    expect(judgeBlock(d).enabled).toBe(true);
+    expect((d.readApproved().assistant as { taintJudge: { enabled: boolean } }).taintJudge.enabled).toBe(
+      true,
+    );
+    expect(d.live.at(-1)?.[JUDGE]).toBe(1);
+    const row = d.store.listAudit(20).find((entry) => entry.action === "settings_change");
+    expect(row?.detail).toBe(`key=${JUDGE} from=0 to=1 code=true`);
+  });
+
+  it("Given the judge on, When it is turned off, Then no code is asked; and a neutral size key changes with no code", async () => {
+    d = await bootSettingsDaemon();
+    await setKey(withCode(d), JUDGE, 1);
+
+    const off = await setKey(d.owner, JUDGE, 0);
+    const timeout = await setKey(d.owner, "assistant.taintJudge.timeoutSec", 40);
+
+    expect(off).toMatchObject({ previous: 1, value: 0, changed: true });
+    expect(timeout).toMatchObject({ previous: 25, value: 40, changed: true });
+    expect(judgeBlock(d).enabled).toBe(false);
+  });
+});
+
 describe("wa agent set: what is refused", () => {
   it("Given a value above the ceiling, When it is set even with the code, Then it is refused as invalid and nothing changes", async () => {
     d = await bootSettingsDaemon();

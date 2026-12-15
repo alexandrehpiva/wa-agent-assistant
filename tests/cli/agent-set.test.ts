@@ -56,6 +56,23 @@ describe("wa agent set", () => {
     expect(back.calls).toEqual([["agentSettingUpdate", { key: KEY, value: null }]]);
   });
 
+  it("Given a switch key, When sent as true, on, yes, false or 0, Then the route gets 1 or 0", async () => {
+    const key = "assistant.taintJudge.enabled";
+    const sent: unknown[] = [];
+    for (const word of ["true", "on", "YES", "false", "0"]) {
+      const r = await run({ key, previous: 0, value: 1, changed: true }, key, word);
+      sent.push(r.calls[0]);
+    }
+
+    expect(sent).toEqual([
+      ["agentSettingUpdate", { key, value: 1 }],
+      ["agentSettingUpdate", { key, value: 1 }],
+      ["agentSettingUpdate", { key, value: 1 }],
+      ["agentSettingUpdate", { key, value: 0 }],
+      ["agentSettingUpdate", { key, value: 0 }],
+    ]);
+  });
+
   it("Given an unknown key, a value above the ceiling, a word that is not a number or off on a key that cannot be off, When run, Then it fails before calling the daemon", async () => {
     const cases: string[][] = [
       ["assistant.runner.allowBash", "1"],

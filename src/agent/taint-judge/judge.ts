@@ -29,6 +29,27 @@ export interface JudgeSettings {
   cacheEntries: number;
 }
 
+/** The settings of the judge from the configuration block (read live at each call, so a change applies at once). */
+export function judgeSettingsFrom(block: {
+  enabled: boolean;
+  timeoutSec: number;
+  maxConcurrent: number;
+  maxItemsPerTurn: number;
+  maxChars: number;
+  cacheMinutes: number;
+  cacheEntries: number;
+}): JudgeSettings {
+  return {
+    enabled: block.enabled,
+    timeoutMs: block.timeoutSec * 1000,
+    maxConcurrent: block.maxConcurrent,
+    maxItemsPerTurn: block.maxItemsPerTurn,
+    maxChars: block.maxChars,
+    cacheMs: block.cacheMinutes * 60_000,
+    cacheEntries: block.cacheEntries,
+  };
+}
+
 export interface JudgeItem {
   kind: JudgeItemKind;
   text: string;

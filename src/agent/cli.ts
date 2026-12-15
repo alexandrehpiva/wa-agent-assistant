@@ -10,6 +10,7 @@ import {
   checkSettingValue,
   SETTING_OFF,
   type SettingChangeValue,
+  SettingUnit,
   settingEntry,
 } from "@wa-agent/contracts";
 import type { Command } from "commander";
@@ -540,8 +541,16 @@ function registerWebChannelCli(agent: Command, ctx: CliContext): void {
 const SETTING_DEFAULT_WORDS: ReadonlySet<string> = new Set(["default", "padrao", "padrão"]);
 
 /** A number, `off` or `default` typed after the key of `wa agent set`. */
+const FLAG_ON_WORDS: ReadonlySet<string> = new Set(["true", "on", "yes", "1"]);
+const FLAG_OFF_WORDS: ReadonlySet<string> = new Set(["false", "off", "no", "0"]);
+
 function parseSettingValue(raw: string, key: string): SettingChangeValue {
   const word = raw.trim().toLowerCase();
+  // A switch reads as words too (`true`, `on`, `yes`, `false`, `off`, `no`): on is 1 and off is 0 in the registry.
+  if (settingEntry(key)?.unit === SettingUnit.Flag) {
+    if (FLAG_ON_WORDS.has(word)) return 1;
+    if (FLAG_OFF_WORDS.has(word)) return 0;
+  }
   if (word === SETTING_OFF) return SETTING_OFF;
   if (SETTING_DEFAULT_WORDS.has(word)) return null;
   if (/^\d+(\.\d+)?$/.test(word)) return Number(word);

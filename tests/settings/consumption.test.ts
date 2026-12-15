@@ -16,6 +16,7 @@ import { LoopGuard } from "../../src/agent/inbox/loop-guard.js";
 import type { AssistantParts } from "../../src/agent/index.js";
 import { createAssistantRuntimeFactory, RunLimiter, SqliteAgentStore } from "../../src/agent/index.js";
 import { SelfSendRateLimiter } from "../../src/agent/limits.js";
+import { judgeSettingsFrom, TaintJudge } from "../../src/agent/taint-judge/judge.js";
 import { alertThresholdsOf, UsageAlerts } from "../../src/agent/usage-alerts.js";
 import { type AssistantConfig, parseAssistantConfig } from "../../src/policy/index.js";
 import { ChatFileStore, fileLimitsOf } from "../../src/web-channel/files.js";
@@ -366,9 +367,74 @@ const PROBES: Readonly<Record<string, Probe>> = {
     rotationWith("assistant.continuity.maxSummaryChars", value, { turns: 40, summaryChars: 9000 }),
   "assistant.continuity.inWhatsapp": (value) =>
     rotationWith("assistant.continuity.inWhatsapp", value, { turns: 40 }),
+  // The content judge reads its block of the live configuration at every call.
+  "assistant.taintJudge.enabled": (value) => judgeWith("assistant.taintJudge.enabled", value, {}),
+  "assistant.taintJudge.timeoutSec": (value) =>
+    judgeWith("assistant.taintJudge.timeoutSec", value, { delayMs: 1300 }),
+  "assistant.taintJudge.maxConcurrent": (value) =>
+    judgeWith("assistant.taintJudge.maxConcurrent", value, { items: 8, delayMs: 30 }),
+  "assistant.taintJudge.maxItemsPerTurn": (value) =>
+    judgeWith("assistant.taintJudge.maxItemsPerTurn", value, { items: 3 }),
+  "assistant.taintJudge.maxChars": (value) =>
+    judgeWith("assistant.taintJudge.maxChars", value, { textChars: 1000 }),
+  "assistant.taintJudge.cacheMinutes": (value) =>
+    judgeWith("assistant.taintJudge.cacheMinutes", value, { repeatAfterMin: 2 }),
+  "assistant.taintJudge.cacheEntries": (value) =>
+    judgeWith("assistant.taintJudge.cacheEntries", value, { items: 2, repeatFirst: true }),
   "assistant.alerts.planUsagePercent": (value) => alertsSaid("assistant.alerts.planUsagePercent", value, 0),
   "assistant.alerts.dailyTurns": (value) => alertsSaid("assistant.alerts.dailyTurns", value, 30),
 };
+
+/**
+ * The content judge with one key moved: a fake model answers `safe`; the probe reports what the judge did (the outcome of
+ * each text, how many model runs happened, the most at once), so a key that nothing reads gives the same report at both ends.
+ */
+async function judgeWith(
+  key: string,
+  value: number | null,
+  scenario: {
+    items?: number;
+    delayMs?: number;
+    textChars?: number;
+    repeatAfterMin?: number;
+    repeatFirst?: boolean;
+  },
+): Promise<unknown> {
+  const config = parseAssistantConfig({});
+  applyLive(config, "assistant.taintJudge.enabled", key === "assistant.taintJudge.enabled" ? value : 1);
+  applyLive(config, key, value);
+  let at = 1_800_000_000_000;
+  let runs = 0;
+  let live = 0;
+  let peak = 0;
+  const judge = new TaintJudge({
+    runner: {
+      async run() {
+        runs += 1;
+        live += 1;
+        peak = Math.max(peak, live);
+        await new Promise((resolve) => setTimeout(resolve, scenario.delayMs ?? 5));
+        live -= 1;
+        return { ok: true, text: '{"verdict":"safe","category":"none","reason":"ordinary"}' };
+      },
+    },
+    rubric: async () => ({ text: "RUBRIC", version: "v1" }),
+    settings: () => judgeSettingsFrom(config.taintJudge),
+    now: () => at,
+  });
+  const text = (n: number): string => `item ${n} `.padEnd(scenario.textChars ?? 20, "x");
+  const items = Array.from({ length: scenario.items ?? 1 }, (_, n) => ({
+    kind: "message" as const,
+    text: text(n),
+  }));
+  const first = await judge.assess(items);
+  if (scenario.repeatAfterMin !== undefined) at += scenario.repeatAfterMin * 60_000;
+  const again =
+    scenario.repeatAfterMin !== undefined || scenario.repeatFirst === true
+      ? await judge.assess([items[0] as (typeof items)[number]])
+      : [];
+  return { outcomes: [...first, ...again].map((a) => a.outcome), runs, peak };
+}
 
 function entriesOfTheAssistant(): SettingEntry[] {
   return ASSISTANT_SETTING_KEYS.flatMap((key) => {

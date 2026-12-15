@@ -61,7 +61,7 @@ import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
 import { CCA_READ_TOOLS } from "./runner/launch-profile.js";
 import { type AgentStoreEx, type ModuleMigration, SqliteAgentStore } from "./store/index.js";
-import { TaintJudge } from "./taint-judge/judge.js";
+import { judgeSettingsFrom, TaintJudge } from "./taint-judge/judge.js";
 import { loadRubric, type Rubric } from "./taint-judge/rubric.js";
 import { buildTopicsBlockResult } from "./topics/block.js";
 import { bindTopics, unbindTopics } from "./topics/tool.js";
@@ -555,15 +555,7 @@ class AgentRuntime implements AssistantRuntime {
         rubric ??= loadRubric();
         return rubric;
       },
-      settings: () => ({
-        enabled: config.taintJudge.enabled,
-        timeoutMs: config.taintJudge.timeoutSec * 1000,
-        maxConcurrent: config.taintJudge.maxConcurrent,
-        maxItemsPerTurn: config.taintJudge.maxItemsPerTurn,
-        maxChars: config.taintJudge.maxChars,
-        cacheMs: config.taintJudge.cacheMinutes * 60_000,
-        cacheEntries: config.taintJudge.cacheEntries,
-      }),
+      settings: () => judgeSettingsFrom(config.taintJudge),
       now: () => deps.clock.now(),
       logger: log,
     });
