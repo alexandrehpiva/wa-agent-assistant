@@ -25,6 +25,8 @@ export function contextsNote(sources: readonly ContextSource[]): string {
 export function inboxDeliveryNote(input: {
   /** Sources of the written context blocks; when present, the sentence says what went along. */
   contexts?: readonly ContextSource[] | undefined;
+  /** The daemon attached the text of the message(s) the owner quoted (said only when it really went along). */
+  quoted?: boolean | undefined;
   sessionName: string;
   activity: DeliveryActivity;
   hookOk: boolean;
@@ -32,7 +34,9 @@ export function inboxDeliveryNote(input: {
   wake?: WakeOutcome | undefined;
 }): string {
   const base = deliveryState(input);
-  return input.contexts ? `${base} ${contextsNote(input.contexts)}` : base;
+  if (!input.contexts) return base;
+  const quoted = input.quoted ? ` ${t("inboxUnlock.deliveryNote.quotedAttached")}` : "";
+  return `${base} ${contextsNote(input.contexts)}${quoted}`;
 }
 
 function deliveryState(input: {

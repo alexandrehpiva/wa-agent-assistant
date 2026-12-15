@@ -153,6 +153,7 @@ import { moveNote } from "../inbox/move.js";
 import { resolveHookNodePath } from "../inbox/node-path.js";
 import { OpenAddCards, type OpenAddOffer } from "../inbox/open-add-card.js";
 import { buildOwnerOriginProof, buildOwnerTerminalProof, isOwnerVerbatim } from "../inbox/owner-origin.js";
+import { panelQuoteContext } from "../inbox/panel-quote-context.js";
 import { boxesToRing, PendingRingTracker, waitingBoxes } from "../inbox/pending-rings.js";
 import { InboxReadMonitor, noteState, type ReadWatch } from "../inbox/read-monitor.js";
 import {
@@ -2218,7 +2219,20 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           location: "location",
           contact: "contact",
         };
-        const ownerQuoteContext = async (messageIds: readonly string[]): Promise<RelayContext | null> => {
+        // The same text for a message the owner typed in the panel chat: there the quote is `replyTos` of the chat's own
+        // store (no WhatsApp `quotedMessageId`), read by the daemon with the same redaction and author marks.
+        const panelQuote = (messageIds: readonly string[]): RelayContext | null =>
+          panelQuoteContext(
+            messageIds,
+            {
+              message: (id) => agentStore.channelMessages.get(ChannelId.Web, id),
+              turnTainted: (turnId) => ctx.pipeline()?.isTurnTainted(turnId) ?? null,
+            },
+            (text) => defaultRedactor.redact(text).text,
+          );
+        const ownerQuoteContext = async (messageIds: readonly string[]): Promise<RelayContext | null> =>
+          mergeDaemonContexts(panelQuote(messageIds), await whatsAppQuoteContext(messageIds));
+        const whatsAppQuoteContext = async (messageIds: readonly string[]): Promise<RelayContext | null> => {
           const self = deps.host.selfJid();
           if (!self) return null;
           const quoting = [...messageIds]
@@ -2322,15 +2336,13 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             };
           // The daemon attaches the fact it has (the quoted message) or the last notice this session sent the owner,
           // plus the full text of the messages the owner quoted, in the same daemon block.
+          const ownerQuote = await ownerQuoteContext(carriedIds);
           const plainAttached = mergeDaemonContexts(
             // The command or skill marker comes first so the hook recognizes it.
             commandRequest ? commandRequestContext() : null,
             mergeDaemonContexts(
               pendingAssistantQuestionContext(runId),
-              mergeDaemonContexts(
-                await ownerQuoteContext(carriedIds),
-                daemonContext ?? latestNoticeContext(sessionId),
-              ),
+              mergeDaemonContexts(ownerQuote, daemonContext ?? latestNoticeContext(sessionId)),
             ),
           );
           // Owner images in the request become private copies and the path goes in the daemon block.
@@ -2386,6 +2398,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               hookOk,
               wake,
               contexts: written.contexts,
+              quoted: ownerQuote !== null,
             }),
             readWatch,
           ]
@@ -2915,6 +2928,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 false,
                 null,
               );
+            const ownerQuote = await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []);
             const result = writer.write({
               sessionId: targetId.toLowerCase(),
               origin,
@@ -2925,10 +2939,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 // The text of the messages the owner quoted in this turn goes along, read by the daemon.
                 mergeDaemonContexts(
                   pendingAssistantQuestionContext(runId),
-                  mergeDaemonContexts(
-                    await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []),
-                    latestNoticeContext(targetId),
-                  ),
+                  mergeDaemonContexts(ownerQuote, latestNoticeContext(targetId)),
                 ),
               ],
             });
@@ -2955,6 +2966,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 hookOk,
                 wake,
                 contexts: result.contexts,
+                quoted: ownerQuote !== null,
               }),
               readWatch,
             ]

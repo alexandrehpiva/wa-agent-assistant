@@ -99,3 +99,7 @@ What the owner chose enters whole while it fits (8,000 characters each, 24,000 t
 Both `wa_chat_get_message` and `wa_chat_quote_chain` return the trust mark of the message; reading one that is not clean taints the run. A reply of the assistant quotes the owner's message it answers when the conversation moved on during the turn.
 
 The same two rules hold on WhatsApp, with the tools it already had: a quoted text or a quote-chain hop above 8,000 characters (or past 24,000 for the chain) enters as a reference to read with `wa_read_message`, and a reply quotes the owner's message when he wrote again while the turn worked.
+
+## Quotes in a note for a session
+
+When you pass a panel chat message on to a work session (the same rule as above), the daemon attaches the full text of what that message quoted: every quote of `replyTos` in the order you chose, then what they quote (up to the same depth and count as the prompt), each message once. It is read from the chat's own store, with no model, in the daemon block of the note, before the session's last notice, so a short answer such as "yes, now" reaches the session together with the message it answers. Each item says who wrote it (you, the assistant, or a session or daemon report); an assistant reply of a turn that read third-party text, or a session report, is marked as data, and secrets are redacted as in WhatsApp. The assistant's confirmation says that the quoted message went along only when it did. A quote that is no longer stored is named as such and the chain stops there.
