@@ -1,5 +1,5 @@
 import { ChatCardKind, ChatEventType, ChatRole, type ChatSseData } from "@wa-agent/contracts";
-import type { PanelEvent } from "../../api/types.js";
+import type { PanelEvent, PanelNotification } from "../../api/types.js";
 import { t } from "../../i18n/pt-BR.js";
 import { type AppNotification, excerptOf } from "./notification-model.js";
 
@@ -76,5 +76,21 @@ export function candidateOfPending(event: PanelEvent, now: number): Candidate | 
     body: excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
     at: Math.min(event.pending.openedAt, now),
     target: { kind: "pending", eventId: event.id, subjectId: event.subjectId },
+  };
+}
+
+/**
+ * A direct notification of the assistant: it exists to notify, so it always counts. The title is the one the assistant
+ * gave or the default one; the id is the stored one, so every device and tab, also one that opens later, lists it once.
+ * Tapping it opens the message it points at, or the chat.
+ */
+export function candidateOfNotification(notification: PanelNotification): Candidate {
+  return {
+    id: `notify:${notification.id}`,
+    kind: "message",
+    title: notification.title ?? t.notifications.kinds.message,
+    body: excerptOf(notification.text),
+    at: notification.at,
+    target: { kind: "chat", messageId: notification.messageId },
   };
 }

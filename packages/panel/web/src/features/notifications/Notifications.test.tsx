@@ -484,3 +484,99 @@ describe("the settings", () => {
     expect(await screen.findByText(/O navegador não deixou/)).toBeTruthy();
   });
 });
+
+describe("direct notifications of the assistant", () => {
+  type Direct = { id: string; title?: string; text: string; messageId: string | null; at: number };
+  const direct = (id: string, extra: Partial<Direct> = {}): Direct => ({
+    id,
+    text: "O contrato vence hoje",
+    messageId: null,
+    at: Date.now(),
+    ...extra,
+  });
+
+  /** A fake panel whose notification list is whatever `held.items` is at the moment it is asked. */
+  const withDirect = (items: Direct[]) => {
+    const held = { items };
+    const chat = createFakeChat({ messages: [] });
+    chat.routes["GET /api/notifications"] = () => json({ notifications: held.items });
+    return { chat, held };
+  };
+
+  const announce = (id: string) =>
+    act(() => FakeEventSource.last().emitChange({ type: "notification", notificationId: id }));
+
+  it("Given the assistant sent a notification while this device was closed, When the panel opens, Then it is listed unread with the default title and makes no sound", async () => {
+    hiddenTab();
+    const { chat } = withDirect([direct("n1")]);
+    const page = await ready(chat);
+
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+    await page.user.click(bell());
+    const panel = screen.getByRole("dialog", { name: "Lista de notificações" });
+    expect(within(panel).getByText("O assistente pede sua atenção")).toBeTruthy();
+    expect(within(panel).getByText("O contrato vence hoje")).toBeTruthy();
+    expect(started).toEqual([]);
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it("Given a notification arrives while the panel is open, When the stream says so, Then it is listed once with its title and it chimes", async () => {
+    hiddenTab();
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+
+    held.items = [direct("n2", { title: "Prazo curto", text: "Responder ao cliente" })];
+    announce("n2");
+    announce("n2");
+
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+    expect(started).toEqual([880, 1175]);
+    await page.user.click(bell());
+    expect(screen.getAllByText("Prazo curto")).toHaveLength(1);
+    expect(screen.getByText("Responder ao cliente")).toBeTruthy();
+  });
+
+  it("Given the page is reloaded, When the same stored notification is read again, Then it is not listed twice and does not sound", async () => {
+    hiddenTab();
+    const { chat } = withDirect([direct("n3")]);
+    await ready(chat);
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+    document.body.innerHTML = "";
+    const again = withDirect([direct("n3")]);
+    const second = await ready(again.chat);
+    await waitFor(() => expect(second.fake.count("GET /api/notifications")).toBeGreaterThan(0));
+
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+    expect(started).toEqual([]);
+  });
+
+  it("Given a notification tied to a message, When it is clicked, Then the chat opens at that message and it is marked read", async () => {
+    hiddenTab();
+    const { chat } = withDirect([direct("n4", { text: "Veja esta resposta", messageId: "m5" })]);
+    chat.messages = [message({ id: "m5", seq: 5, text: "Resposta do marceneiro" })];
+    const page = await ready(chat);
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+
+    await page.user.click(bell());
+    await page.user.click(
+      screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção\. Veja esta resposta/ }),
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-message-id="m5"]')).not.toBeNull());
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+  });
+
+  it("Given a notification with no message, When it is clicked, Then the chat opens and it is marked read", async () => {
+    hiddenTab();
+    const { chat } = withDirect([direct("n5")]);
+    const page = await ready(chat);
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+
+    await page.user.click(bell());
+    await page.user.click(screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção/ }));
+
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações"));
+    expect(screen.queryByRole("dialog", { name: "Lista de notificações" })).toBeNull();
+  });
+});

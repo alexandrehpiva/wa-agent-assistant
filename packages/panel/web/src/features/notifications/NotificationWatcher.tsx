@@ -1,20 +1,29 @@
 import { chatSseDataSchema } from "@wa-agent/contracts";
-import { useEffect, useRef } from "react";
-import { useChatBus } from "../../data/context.js";
-import { ALL_SUBJECTS_SCOPE } from "../../data/keys.js";
+import { useCallback, useEffect, useRef } from "react";
+import { useApi, useChatBus } from "../../data/context.js";
+import { ALL_SUBJECTS_SCOPE, queryKeys } from "../../data/keys.js";
+import { useQuery } from "../../data/use-query.js";
 import { useRoute } from "../../routes.js";
 import { useChatSheet } from "../chat/ChatProvider.js";
 import { usePendingEvents } from "../subject/use-events.js";
 import { useNotificationServices } from "./notifications-context.js";
 import { openNotification } from "./open-notification.js";
-import { type Candidate, candidateOfChatEvent, candidateOfPending, settledIdOf } from "./sources.js";
+import {
+  type Candidate,
+  candidateOfChatEvent,
+  candidateOfNotification,
+  candidateOfPending,
+  settledIdOf,
+} from "./sources.js";
 
 const looking = (): boolean => document.visibilityState === "visible" && document.hasFocus();
 
 /**
  * Turns what the panel already receives into notifications: the `chat` events of the live stream (requests for a yes or
- * a code, and the answers and files the assistant itself marked as needing attention) and the open pending items the
- * assistant marked (read again whenever the stream says an event changed). The rule is in `sources.ts`; it adds no
+ * a code, and the answers and files the assistant itself marked as needing attention), the open pending items the
+ * assistant marked (read again whenever the stream says an event changed) and the direct notifications the assistant
+ * sent on purpose (stored by the panel server and read again whenever the stream says one was added; what a device
+ * missed while it was closed is listed, unread and silent, when it opens). The rule is in `sources.ts`; it adds no
  * source of its own and never reads the words of a message. What the owner is looking
  * at right now (the tab in front, the chat open, or the subject page of the item) is listed as read and makes no
  * sound; the rest is listed as unread and gets the alerts he chose. It renders nothing.
@@ -89,6 +98,27 @@ export function NotificationWatcher() {
       deliverRef.current(candidate, looking() && here);
     }
   }, [events]);
+
+  const api = useApi();
+  const fetchNotifications = useCallback(() => api.listNotifications(), [api]);
+  const direct = useQuery(queryKeys.notifications, fetchNotifications);
+  const seenDirect = useRef<Set<string> | null>(null);
+  const notifications = direct.data;
+  useEffect(() => {
+    if (!notifications) return;
+    // What this device missed (it was closed, or the first reading) is listed unread and silent, oldest first so the
+    // newest ends on top; what arrives afterwards sounds like any other. The store keeps one entry per stored id.
+    const first = seenDirect.current === null;
+    const before = seenDirect.current ?? new Set<string>();
+    seenDirect.current = before;
+    for (const notification of [...notifications].reverse()) {
+      if (before.has(notification.id)) continue;
+      before.add(notification.id);
+      const candidate = candidateOfNotification(notification);
+      if (first) store.add(candidate, { read: false });
+      else deliverRef.current(candidate, looking() && chatRef.current.isOpen);
+    }
+  }, [notifications, store]);
 
   return null;
 }

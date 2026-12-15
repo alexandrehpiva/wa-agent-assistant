@@ -28,6 +28,7 @@ import type {
   MessageView,
   PanelEvent,
   PanelGroupColor,
+  PanelNotification,
   PanelSettingsView,
   PendingContext,
   Proposal,
@@ -218,6 +219,8 @@ export interface ApiClient {
   chatUnflag(messageId: string, flag: ChatFlag): Promise<ChatFlag[]>;
   /** The messages with a flag, newest first, from the whole conversation. */
   chatFlagged(flag: ChatFlag, limit?: number): Promise<ChatFlaggedResult[]>;
+  /** The direct notifications of the assistant, newest first (the bell lists them on every device). */
+  listNotifications(): Promise<PanelNotification[]>;
   /** Uploads one file (multipart, field `file`) and answers with its reference. Errors carry the code of the refusal. */
   chatUploadFile(file: Blob, name: string, options?: UploadOptions): Promise<FileRef>;
   /** One page of the files, newest first. */
@@ -480,6 +483,8 @@ export function createApiClient(
     chatFlagged: async (flag, limit) =>
       (await request<{ results: ChatFlaggedResult[] }>("GET", `/api/chat/flagged${query({ flag, limit })}`))
         .results,
+    listNotifications: async () =>
+      (await request<{ notifications: PanelNotification[] }>("GET", "/api/notifications")).notifications,
     chatUploadFile: (file, name, options = {}) => upload(file, name, options),
     chatFiles: async ({ direction, before, limit }) =>
       (

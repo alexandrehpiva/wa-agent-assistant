@@ -28,6 +28,7 @@ export type {
   GroupView,
   PanelChange as Change,
   PanelGroupColor,
+  PanelNotification,
   PendingApproval,
   PendingContext,
   PendingContextEntry,
