@@ -12,9 +12,10 @@ import { type Candidate, candidateOfChatEvent, candidateOfPending, settledIdOf }
 const looking = (): boolean => document.visibilityState === "visible" && document.hasFocus();
 
 /**
- * Turns what the panel already receives into notifications: the `chat` events of the live stream (answers, files and
- * requests for a yes or a code, which includes what a work session reports through the assistant) and the open pending
- * items (read again whenever the stream says an event changed). It adds no source of its own. What the owner is looking
+ * Turns what the panel already receives into notifications: the `chat` events of the live stream (requests for a yes or
+ * a code, and the answers and files the assistant itself marked as needing attention) and the open pending items the
+ * assistant marked (read again whenever the stream says an event changed). The rule is in `sources.ts`; it adds no
+ * source of its own and never reads the words of a message. What the owner is looking
  * at right now (the tab in front, the chat open, or the subject page of the item) is listed as read and makes no
  * sound; the rest is listed as unread and gets the alerts he chose. It renders nothing.
  */
