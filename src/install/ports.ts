@@ -78,6 +78,8 @@ export interface InstallEnv {
   uid: number;
   /** Does the daemon answer on the socket? */
   daemonRunning: () => Promise<boolean>;
+  /** Where the writing-style skill comes from and goes to; absent = that step is skipped (tests). */
+  writingStyle?: { sourceDir: string; claudeDir: string };
 }
 
 export const DEFAULT_LABEL = "com.wa-agent-assistant.daemon";

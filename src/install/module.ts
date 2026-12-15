@@ -11,6 +11,7 @@ import { resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import { defaultInstallOptions, installStatus, planInstall, runInstall, runUninstall } from "./installer.js";
 import { DEFAULT_LABEL, type InstallEnv } from "./ports.js";
 import { createRealInstallEnv } from "./real.js";
+import { installWritingStyle, planWritingStyle, uninstallWritingStyle } from "./writing-style.js";
 
 type CliRegistrar = (program: Command, ctx: CliContext) => void;
 type EnvResolver = (ctx: CliContext) => Promise<InstallEnv>;
@@ -48,7 +49,10 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         label: String(call.opts.label ?? DEFAULT_LABEL),
       });
       if (call.opts.dryRun) {
-        const steps = planInstall(env, options);
+        const steps = [
+          ...planInstall(env, options),
+          ...(env.writingStyle ? planWritingStyle({ ...env.writingStyle, nodePath: env.nodePath }) : []),
+        ];
         await ctx.emit(call, { dryRun: true, steps }, () =>
           [
             t("installOps.installModule.planHeader"),
@@ -60,6 +64,11 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         return;
       }
       const report = await runInstall(env, options);
+      if (env.writingStyle) {
+        const style = await installWritingStyle({ ...env.writingStyle, nodePath: env.nodePath });
+        report.actions.push(...style.actions);
+        report.warnings.push(...style.warnings);
+      }
       await ctx.emit(call, report, () =>
         [
           ...report.actions.map((a) => `- ${a}`),
@@ -141,6 +150,16 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         purgeConfig: Boolean(call.opts.purgeConfig),
         registerMcp: call.opts.mcp !== false,
       });
+      if (env.writingStyle) {
+        const removed = await uninstallWritingStyle(env.writingStyle);
+        if (
+          removed.length > 0 &&
+          report.actions.length === 1 &&
+          report.actions[0] === t("installOps.installer.nothingToUninstall")
+        )
+          report.actions.length = 0;
+        report.actions.push(...removed);
+      }
       await ctx.emit(call, report, () => report.actions.map((a) => `- ${a}`).join("\n"));
     });
   };

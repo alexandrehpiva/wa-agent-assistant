@@ -121,6 +121,21 @@ export default {
     removedPath: "removed {path}",
     nothingToUninstall: "nothing to uninstall",
   },
+  writingStyle: {
+    planCopy: "Install the {name} skill into {dir} (the learned rules in learned/ are never touched)",
+    planHook:
+      "Add a PreToolUse hook to {file} that reminds the agent how to write before a WhatsApp send (only its own entry is touched)",
+    sourceMissing: "the {dir} folder was not found: the writing-style skill was not installed.",
+    skillIsSymlink: "{dir} is a symlink: left as it is (the skill is managed outside this installer).",
+    skillInstalled: "skill {name} installed in {dir}",
+    skillUpToDate: "skill {name} already up to date",
+    settingsInvalid: "{file} is not valid JSON: the writing-style hook was not added.",
+    hookAdded: "writing-style hook added to {file}",
+    hookReplaced: "writing-style hook updated in {file}",
+    hookUpToDate: "writing-style hook already installed",
+    hookRemoved: "writing-style hook removed from {file}",
+    skillFilesRemoved: "writing-style skill files removed from {dir} (learned rules kept)",
+  },
   installModule: {
     installDescription: "install the daemon as a LaunchAgent (login + KeepAlive) and register the MCP server",
     withAssistantOption: "enable the assistant in config.json",

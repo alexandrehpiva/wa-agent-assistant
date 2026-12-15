@@ -22,6 +22,7 @@ import type {
   LaunchctlState,
   McpRegistration,
 } from "./ports.js";
+import { defaultWritingStyleSource } from "./writing-style.js";
 
 const execFileAsync = promisify(execFile);
 const EXEC_TIMEOUT_MS = 30_000;
@@ -211,5 +212,9 @@ export async function createRealInstallEnv(options: RealInstallEnvOptions): Prom
     launchAgentsDir: join(homedir(), "Library", "LaunchAgents"),
     uid: process.getuid?.() ?? 0,
     daemonRunning: options.daemonRunning,
+    writingStyle: {
+      sourceDir: defaultWritingStyleSource(),
+      claudeDir: join(homedir(), ".claude"),
+    },
   };
 }

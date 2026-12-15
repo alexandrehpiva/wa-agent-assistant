@@ -122,6 +122,22 @@ const ptBR: Shape<typeof en> = {
     removedPath: "removido {path}",
     nothingToUninstall: "nada para desinstalar",
   },
+  writingStyle: {
+    planCopy: "Instalar a skill {name} em {dir} (as regras aprendidas em learned/ nunca são tocadas)",
+    planHook:
+      "Acrescentar em {file} um hook PreToolUse que lembra o agente de como escrever antes de um envio no WhatsApp (só a própria entrada é tocada)",
+    sourceMissing: "a pasta {dir} não foi encontrada: a skill de estilo de escrita não foi instalada.",
+    skillIsSymlink: "{dir} é um link simbólico: deixado como está (a skill é gerida fora deste instalador).",
+    skillInstalled: "skill {name} instalada em {dir}",
+    skillUpToDate: "skill {name} já está atualizada",
+    settingsInvalid: "{file} não é um JSON válido: o hook de estilo de escrita não foi adicionado.",
+    hookAdded: "hook de estilo de escrita adicionado em {file}",
+    hookReplaced: "hook de estilo de escrita atualizado em {file}",
+    hookUpToDate: "hook de estilo de escrita já instalado",
+    hookRemoved: "hook de estilo de escrita removido de {file}",
+    skillFilesRemoved:
+      "arquivos da skill de estilo de escrita removidos de {dir} (regras aprendidas mantidas)",
+  },
   installModule: {
     installDescription: "instala o daemon como LaunchAgent (login + KeepAlive) e registra o servidor MCP",
     withAssistantOption: "liga o assistente no config.json",
