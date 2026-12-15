@@ -452,18 +452,37 @@
 
 .chat-ref-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   gap: 4px;
-  margin-top: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
+/* A block that fills the bubble and wraps its text; a pill (999px) cannot hold several lines. */
 .chat-ref-chip {
-  padding: 2px 10px;
-  border-radius: 999px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius);
   background: var(--attention-soft);
   color: var(--attention);
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The owner bubble is the accent color in both themes: the attention tokens do not contrast on it. */
+.chat-bubble[data-role="owner"] .chat-ref-chip {
+  background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
+  color: var(--accent-ink);
+  box-shadow: inset 3px 0 0 var(--accent-ink);
+  padding-left: 13px;
 }
 
 /* Tools, as short labels above the answer. */
