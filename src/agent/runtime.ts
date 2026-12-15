@@ -714,6 +714,9 @@ class AgentRuntime implements AssistantRuntime {
       // A directive only with the owner's words and never with the shape of a secret (the reply redactor's patterns).
       ...(ownerWords ? { ownerWords } : {}),
       sawUnverifiedContext: (runId) => pipeline.sawUnverifiedContext(runId),
+      // The owner's messages that started the run, from the daemon's record: a turn that read third-party content may
+      // still save a directive made only of his literal words of this turn (`ownerQuote`).
+      currentTurnOwnerIds: (runId) => store.runs.get(runId)?.inboxIds ?? [],
       looksSecret: (text) => defaultRedactor.redact(text).redactions > 0,
     });
     this.teardown.push(() => unbindMemory());
