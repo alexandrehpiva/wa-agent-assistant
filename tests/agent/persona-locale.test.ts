@@ -54,6 +54,18 @@ describe("persona: which session gets a request", () => {
   );
 
   it("given the persona version, when read, then it was bumped so open sessions pick the rule up", () => {
-    expect(PERSONA_VERSION).toBeGreaterThanOrEqual(34);
+    expect(PERSONA_VERSION).toBeGreaterThanOrEqual(35);
   });
+});
+
+describe("persona: writing to someone else in the owner's name", () => {
+  it.each(["en-US", "pt-BR"] as const)(
+    "given %s, when the persona is read, then it tells the assistant to read the recent messages first and to avoid an AI tone",
+    (locale) => {
+      const persona = withLocale(locale, () => assistantPersona());
+      const rule = withLocale(locale, () => t("personas.agentPrompt.persona.writeForOwner"));
+      expect(persona).toContain(rule);
+      expect(rule).toContain("wa_list_messages");
+    },
+  );
 });
