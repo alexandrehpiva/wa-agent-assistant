@@ -46,6 +46,7 @@ import {
   ensureBackendStateTables,
   ensureBatch1Columns,
   ensureChannelFilesRecordedColumn,
+  ensureChannelMessagesAttentionColumn,
   ensureChannelMessagesReplyTosColumn,
   ensureConversationTables,
   ensurePanelWriteCallsColumn,
@@ -601,6 +602,7 @@ export class SqliteAgentStore implements AgentStoreEx {
       });
       ensureChannelFilesRecordedColumn(this.db);
       ensureChannelMessagesReplyTosColumn(this.db);
+      ensureChannelMessagesAttentionColumn(this.db);
       this.ensureTrustedLog();
       this.ensureVoiceTranscripts();
       this.ensureVocabulary();

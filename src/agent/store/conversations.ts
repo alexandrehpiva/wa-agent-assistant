@@ -191,6 +191,9 @@ function messageFromRow(r: Row): ChatMessage {
     cards: parseList<ChatCard>(r.cards_json),
     attachments: parseList<FileRef>(r.attachments_json),
     pendingRefs: parseList<ChatPendingRef>(r.pending_refs_json),
+    ...(typeof r.attention_reason === "string" && r.attention_reason !== ""
+      ? { attention: { reason: r.attention_reason } }
+      : {}),
     at: Number(r.at),
   };
 }
@@ -252,8 +255,8 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
         db.prepare(
           `INSERT INTO channel_messages
              (id, conversation_id, seq, role, text, reply_to_id, reply_excerpt, reply_tos_json, pinned_at, subject_id,
-              client_id, turn_id, cards_json, attachments_json, pending_refs_json, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+              client_id, turn_id, cards_json, attachments_json, pending_refs_json, attention_reason, at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           conversationId,
@@ -269,6 +272,7 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
           JSON.stringify(input.cards),
           JSON.stringify(input.attachments),
           JSON.stringify(input.pendingRefs),
+          input.attention?.reason ?? null,
           input.at,
         );
         db.exec("COMMIT");

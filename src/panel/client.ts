@@ -81,6 +81,7 @@ export interface NewEventBody {
   summary: string;
   pendingTitle?: string;
   pendingDetail?: string;
+  pendingAttention?: string;
   sessions: { code: string; name: string | null }[];
   subjectStatus?: string;
 }

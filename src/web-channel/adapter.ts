@@ -8,6 +8,7 @@
  * turn so a client that connects mid-turn gets it as one snapshot. Nothing here reads the words of a message.
  */
 import {
+  type Attention,
   CHAT_LIMITS,
   CHAT_STREAM,
   type ChatCard,
@@ -87,6 +88,8 @@ export class WebChannelAdapter implements ChannelAdapter {
   private readonly cardMessages = new Map<string, string>();
   /** The owner's message each turn answers, and whether its replies quote it (decided at the first text of the turn). */
   private readonly turnMessages = new Map<string, { messageId: string; quote: boolean | null }>();
+  /** The attention the assistant declared for a turn (`wa_chat_flag_attention`): its answers and files carry it. */
+  private readonly turnAttention = new Map<string, Attention>();
   private rotatedEvents = 0;
 
   constructor(deps: WebChannelAdapterDeps) {
@@ -514,6 +517,21 @@ export class WebChannelAdapter implements ChannelAdapter {
     this.journal.publish({ type: "message.updated", messageId, fields: { cards } });
   }
 
+  // ---- attention ---------------------------------------------------------------------------------
+
+  /**
+   * The assistant declared, through its own tool, that this turn's answer needs the owner's special attention. The
+   * answers and files the turn delivers from now on carry the reason; what the turn already delivered stays as it was.
+   * A later call of the same turn replaces the reason. Nothing here reads a word of any message.
+   */
+  flagAttention(turnId: string, reason: string): void {
+    this.turnAttention.set(turnId, { reason });
+    if (this.turnAttention.size > TURN_MESSAGE_MEMORY) {
+      const oldest = this.turnAttention.keys().next().value;
+      if (oldest !== undefined) this.turnAttention.delete(oldest);
+    }
+  }
+
   // ---- storage -----------------------------------------------------------------------------------
 
   private storeAssistantMessage(input: {
@@ -524,6 +542,12 @@ export class WebChannelAdapter implements ChannelAdapter {
   }): ChatMessage {
     this.flush();
     this.conversations.ensure(WEB_CONVERSATION_ID);
+    // A request for a yes or a code always notifies by its own card: attention is only for answers and files.
+    const asksForAnswer = input.cards.some(
+      (card) => card.kind === ChatCardKind.Approval || card.kind === ChatCardKind.Gate,
+    );
+    const attention =
+      input.turnId === null || asksForAnswer ? undefined : this.turnAttention.get(input.turnId);
     const { message } = this.messages.insert(WEB_CONVERSATION_ID, {
       role: ChatRole.Assistant,
       text: input.text,
@@ -534,6 +558,7 @@ export class WebChannelAdapter implements ChannelAdapter {
       cards: input.cards,
       attachments: [],
       pendingRefs: [],
+      ...(attention === undefined ? {} : { attention }),
       at: this.clock.now(),
     });
     this.journal.publish({

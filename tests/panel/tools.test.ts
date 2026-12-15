@@ -343,6 +343,34 @@ describe("wa_panel_post", () => {
     expect(JSON.stringify(result)).not.toContain("quote");
   });
 
+  it("Given a pending item with an attention reason, When posting, Then the reason goes in the body; a reason without a pending title is refused before any call", async () => {
+    panel.handler = () => ({
+      json: { event: eventRecord({ createdBy: "agent", source: { type: "agent" } }) },
+    });
+
+    await call("panelPost", {
+      subjectId: "sub_1",
+      summary: "Bruno needs a decision.",
+      pendingTitle: "Decide with Bruno",
+      pendingAttention: "Deadline is today",
+    });
+
+    expect(panel.calls[0]?.body).toMatchObject({ pendingAttention: "Deadline is today" });
+    panel.requests.length = 0;
+    await expect(
+      call("panelPost", { subjectId: "sub_1", summary: "x", pendingAttention: "y" }),
+    ).rejects.toThrow(/pendingTitle/);
+    await expect(
+      call("panelPost", {
+        subjectId: "sub_1",
+        summary: "x",
+        pendingTitle: "t",
+        pendingAttention: "y".repeat(121),
+      }),
+    ).rejects.toThrow();
+    expect(panel.requests).toEqual([]);
+  });
+
   it("Given a pending item with a detail, When posting, Then the detail goes in the body; a detail without a pending title is refused before any call", async () => {
     panel.handler = () => ({
       json: { event: eventRecord({ createdBy: "agent", source: { type: "agent" } }) },

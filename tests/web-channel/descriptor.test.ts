@@ -147,10 +147,12 @@ describe("the route table", () => {
     );
   });
 
-  it("Given the module, when reading what it declares, then the chat routes list only the command-line actor and the tools are the file tool and the two quote tools of the assistant", () => {
+  it("Given the module, when reading what it declares, then the chat routes list only the command-line actor and the tools are the file tool, the two quote tools and the attention tool of the assistant", () => {
     for (const [name, route] of Object.entries(webChannelModule.rpcRoutes)) {
       expect(route.actors, name).toEqual(
-        ["chatSendFile", "chatGetMessage", "chatQuoteChain"].includes(name) ? ["assistant"] : ["cli"],
+        ["chatSendFile", "chatGetMessage", "chatQuoteChain", "chatFlagAttention"].includes(name)
+          ? ["assistant"]
+          : ["cli"],
       );
     }
     expect(WEB_CHANNEL_ACTORS).toEqual(["cli"]);
@@ -160,6 +162,7 @@ describe("the route table", () => {
       ["wa_chat_send_file", ["assistant"]],
       ["wa_chat_get_message", ["assistant"]],
       ["wa_chat_quote_chain", ["assistant"]],
+      ["wa_chat_flag_attention", ["assistant"]],
     ]);
     expect(CHAT_STREAM_ROUTES.events.path).toBe("/stream/chat-events");
   });

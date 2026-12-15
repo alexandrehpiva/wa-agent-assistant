@@ -284,6 +284,17 @@ export function ensureChannelFilesRecordedColumn(db: SqlDatabase): void {
 }
 
 /**
+ * `channel_messages.attention_reason`: the short reason the assistant gave when it marked a message as worth the
+ * owner's special attention (bell and push). `NULL` is the normal message, so every row stored before the column
+ * existed keeps reading as one that does not notify.
+ */
+export function ensureChannelMessagesAttentionColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("attention_reason")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN attention_reason TEXT");
+}
+
+/**
  * `channel_messages.reply_tos_json`: the list of quoted messages (JSON array of `{ id, excerpt }`, in the order the owner
  * chose). `reply_to_id` and `reply_excerpt` keep the first one, so the previous version of the assistant still reads a
  * quote. A database that already had the table gets the column on open and every row that quoted a message is filled
@@ -377,6 +388,7 @@ CREATE TABLE IF NOT EXISTS channel_messages (
   cards_json TEXT NOT NULL DEFAULT '[]',
   attachments_json TEXT NOT NULL DEFAULT '[]',
   pending_refs_json TEXT NOT NULL DEFAULT '[]',
+  attention_reason TEXT,
   at INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_messages_seq ON channel_messages (conversation_id, seq);

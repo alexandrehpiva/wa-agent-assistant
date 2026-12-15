@@ -4,6 +4,7 @@ exports[`MCP profiles > Given the assistant profile, when listing tools, then th
 [
   "wa_agent_status",
   "wa_archive_chat",
+  "wa_chat_flag_attention",
   "wa_chat_get_message",
   "wa_chat_quote_chain",
   "wa_chat_send_file",

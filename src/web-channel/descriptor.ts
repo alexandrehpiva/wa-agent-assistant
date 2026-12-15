@@ -1,8 +1,8 @@
 /**
  * The `web-channel` module: the `chat*` RPC routes and the `GET /stream/chat-events` stream that the panel calls to talk
  * to the assistant (spec 1.5). The panel acts as the command-line actor, and that is the only actor every `chat*` route
- * accepts: the assistant, its sessions and the MCP clients are refused by the server before a route runs. The one route
- * the assistant may call are `chatSendFile`, `chatGetMessage` and `chatQuoteChain`, behind the tools `wa_chat_send_file`, `wa_chat_get_message` and `wa_chat_quote_chain`. The routes are late bound to the service the runtime builds
+ * accepts: the assistant, its sessions and the MCP clients are refused by the server before a route runs. The routes
+ * the assistant may call are `chatSendFile`, `chatGetMessage`, `chatQuoteChain` and `chatFlagAttention`, behind the tools `wa_chat_send_file`, `wa_chat_get_message`, `wa_chat_quote_chain` and `wa_chat_flag_attention`. The routes are late bound to the service the runtime builds
  * when it starts; without one they fail closed. Every output is read through the contract schema before it leaves, so
  * what the panel gets is exactly what the contract says.
  *
@@ -18,6 +18,7 @@ import {
   CHAT_RPC_OUTPUT_SCHEMAS,
   type ChatRpcMethod,
   chatEventsStreamQuerySchema,
+  PANEL_LIMITS,
 } from "@wa-agent/contracts";
 import { z } from "zod";
 import type {
@@ -184,6 +185,34 @@ rpcRoutes[QUOTE_CHAIN_RPC] = {
   call: async (input, ctx) => service().quoteChain(ctx.runId, quoteChainInput.parse(input)),
 };
 
+/** The input of the tool that marks this turn's answer as worth the owner's special attention. */
+export const flagAttentionInput = z.strictObject({
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(PANEL_LIMITS.attentionReason)
+    .describe("One short line, in the owner's language, saying why this needs his attention."),
+});
+
+const FLAG_ATTENTION_RPC = "chatFlagAttention";
+rpcRoutes[FLAG_ATTENTION_RPC] = {
+  schema: flagAttentionInput,
+  actors: ["assistant"],
+  call: async (input, ctx) => service().flagAttention(ctx.runId, flagAttentionInput.parse(input)),
+};
+
+const flagAttentionTool: ModuleMcpTool = {
+  name: "wa_chat_flag_attention",
+  title: "Mark this answer as needing the owner's special attention",
+  description:
+    "Mark the answer of this turn as something that needs the owner's special attention: it then also appears in his notification bell and as a push on his devices. Call it BEFORE you write the answer or send the file it is about; what the turn already delivered is not marked. Without this call the answer stays in the chat only, with no bell and no push, which is the right thing for almost every answer. reason is one short line saying why (up to the stated limit). Use it only for what needs the owner in particular: a decision only he can make, an error, a risk or a deadline, something blocked waiting for him, or the final result of long work he asked for. It does not replace an approval request or a code request, which always notify by themselves. Only for a turn of the panel chat. It changes nothing outside the owner's own panel.",
+  inputSchema: flagAttentionInput,
+  rpcMethod: FLAG_ATTENTION_RPC,
+  profiles: ["assistant"],
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 const getMessageTool: ModuleMcpTool = {
@@ -229,6 +258,6 @@ export const webChannelModule: AssistantModuleDescriptor = {
   rpcRoutes,
   streamRoutes: { "chat-events": eventsStream },
   blobRoutes: { "chat-files": filesBlob },
-  mcpTools: [sendFileTool, getMessageTool, quoteChainTool],
+  mcpTools: [sendFileTool, getMessageTool, quoteChainTool, flagAttentionTool],
   cliCommands: [],
 };

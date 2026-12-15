@@ -26,6 +26,7 @@ export {
   BATCH1_COLUMNS,
   buildAgentMigrations,
   ensureBackendStateTables,
+  ensureChannelMessagesAttentionColumn,
   ensureChannelMessagesReplyTosColumn,
   ensurePanelWriteCallsColumn,
   type ModuleMigration,

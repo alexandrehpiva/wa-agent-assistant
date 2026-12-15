@@ -389,6 +389,41 @@ describe("channel messages", () => {
     expect(store.channelMessages.get("web", stored.id)?.replyTos).toEqual([{ id: "p1", excerpt: "pair" }]);
   });
 
+  it("Given a message stored with an attention reason and one without, when read back, then only the first carries it", () => {
+    const store = memoryStore();
+    store.conversations.ensure("web");
+    const marked = store.channelMessages.insert(
+      "web",
+      message({ role: "assistant", attention: { reason: "Needs your decision" } }),
+    ).message;
+    const plain = store.channelMessages.insert("web", message({ role: "assistant" })).message;
+
+    expect(store.channelMessages.get("web", marked.id)?.attention).toEqual({ reason: "Needs your decision" });
+    expect(store.channelMessages.get("web", plain.id)?.attention).toBeUndefined();
+  });
+
+  it("Given a table from before the attention column, when the store opens, then the column is added and old messages read as normal", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    const first = new SqliteAgentStore({ path, clock: new FakeClock() });
+    first.conversations.ensure("web");
+    const { message: stored } = first.channelMessages.insert("web", message({ role: "assistant" }));
+    first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec("ALTER TABLE channel_messages DROP COLUMN attention_reason");
+    raw.close();
+
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+
+    expect(store.channelMessages.get("web", stored.id)?.attention).toBeUndefined();
+    const marked = store.channelMessages.insert(
+      "web",
+      message({ role: "assistant", attention: { reason: "Deadline today" } }),
+    ).message;
+    expect(store.channelMessages.get("web", marked.id)?.attention).toEqual({ reason: "Deadline today" });
+  });
+
   it("Given pinned messages, when pinned and unpinned, then the pinned list follows and an unknown id is refused", () => {
     const store = memoryStore();
     const a = store.channelMessages.insert("web", message({ text: "a" })).message;

@@ -79,6 +79,7 @@ const postInput = z
     summary: z.string().trim().min(1).max(PANEL_LIMITS.eventSummary),
     pendingTitle: z.string().trim().min(1).max(PANEL_LIMITS.pendingTitle).optional(),
     pendingDetail: z.string().trim().min(1).max(PANEL_LIMITS.pendingDetail).optional(),
+    pendingAttention: z.string().trim().min(1).max(PANEL_LIMITS.attentionReason).optional(),
     sessions: z.array(sessionField).max(10).optional(),
     subjectStatus: z.string().trim().min(1).max(PANEL_LIMITS.subjectStatus).optional(),
   })
@@ -87,6 +88,9 @@ const postInput = z
   })
   .refine((body) => body.pendingDetail === undefined || body.pendingTitle !== undefined, {
     message: "pendingDetail needs pendingTitle",
+  })
+  .refine((body) => body.pendingAttention === undefined || body.pendingTitle !== undefined, {
+    message: "pendingAttention needs pendingTitle",
   });
 
 const resolveInput = z.strictObject({ id: idField });
@@ -172,6 +176,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
       summary: input.summary,
       ...(input.pendingTitle !== undefined ? { pendingTitle: input.pendingTitle } : {}),
       ...(input.pendingDetail !== undefined ? { pendingDetail: input.pendingDetail } : {}),
+      ...(input.pendingAttention !== undefined ? { pendingAttention: input.pendingAttention } : {}),
       sessions: input.sessions ?? [],
       ...(input.subjectStatus !== undefined ? { subjectStatus: input.subjectStatus } : {}),
     });

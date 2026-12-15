@@ -795,6 +795,18 @@ export class WebChannelService {
     };
   }
 
+  /**
+   * `wa_chat_flag_attention`: the assistant says this turn's answer needs the owner's special attention, with a short
+   * reason. Only a turn of the chat may; the answers and files the turn delivers after it carry the mark, and only the
+   * mark (never the words) makes them a notification.
+   */
+  flagAttention(runId: string | null, input: { reason: string }): { flagged: true } {
+    this.assertEnabled();
+    const turn = this.assertChatTurn(runId);
+    this.adapter.flagAttention(turn.turnId, input.reason);
+    return { flagged: true };
+  }
+
   /** The web turn that a run answers, or a refusal: the quote tools only work inside a turn of the chat. */
   private assertChatTurn(runId: string | null): { turnId: string; runId: string } {
     const turn = runId === null ? null : this.turns.webTurnOfRun(runId);
