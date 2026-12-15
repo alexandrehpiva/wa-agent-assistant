@@ -5,7 +5,7 @@
  * dropped) so a newer assistant can add to them without breaking an older panel; the inputs of the routes are strict.
  */
 import { z } from "zod";
-import { entityIdSchema, PANEL_LIMITS } from "../panel/domain.js";
+import { attentionSchema, entityIdSchema, PANEL_LIMITS } from "../panel/domain.js";
 import { pendingDossierSchema } from "../panel/pending-context.js";
 import { CHAT_LIMITS, chatIdSchema, conversationIdSchema, epochMsSchema } from "./constants.js";
 
@@ -282,6 +282,12 @@ export const chatMessageSchema = z.object({
   cards: z.array(chatCardSchema),
   attachments: z.array(fileRefSchema),
   pendingRefs: chatPendingRefsSchema,
+  /**
+   * Set by the assistant, through its own tool, on an answer or file that needs the owner's special attention. Only
+   * this makes a message a notification (bell and push). Absent means normal: a message stored before the field
+   * existed, or any ordinary answer, stays in the chat.
+   */
+  attention: attentionSchema.optional(),
   at: epochMsSchema,
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;

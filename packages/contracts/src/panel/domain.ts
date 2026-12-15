@@ -14,6 +14,8 @@ export const PANEL_LIMITS = {
   pendingTitle: 200,
   /** Free text the assistant or a session may attach to a pending item (what it wants the owner to approve, and why). */
   pendingDetail: 2000,
+  /** The short reason the assistant gives when it marks something as worth the owner's special attention. */
+  attentionReason: 120,
   sessionCode: 40,
   sessionName: 200,
   viewTitle: 200,
@@ -204,6 +206,18 @@ export const SUBJECT_DEFAULTS = {
 /** Same for an event stored before `movedFrom` existed. */
 export const EVENT_DEFAULTS = { movedFrom: null } as const;
 
+/**
+ * The assistant's own declaration that something needs the owner's special attention (a decision only he can make, an
+ * error, a risk or a deadline, something blocked waiting for him, the end of long work he asked for). It is a
+ * structured field the assistant sets on purpose: the bell and the push read it and never the words of the text.
+ * Absent means normal: it stays in the chat or on the panel, with no bell and no push. `reason` is one short line
+ * (written by the assistant, read as unverified text) that the notification shows.
+ */
+export const attentionSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(PANEL_LIMITS.attentionReason),
+});
+export type Attention = z.infer<typeof attentionSchema>;
+
 export const pendingSchema = z.strictObject({
   title: z.string().min(1).max(PANEL_LIMITS.pendingTitle),
   status: z.enum([PanelPendingStatus.Open, PanelPendingStatus.Done]),
@@ -221,6 +235,8 @@ export const pendingSchema = z.strictObject({
   detail: z.string().min(1).max(PANEL_LIMITS.pendingDetail).optional(),
   /** Who last wrote the detail; absent when there is no detail. */
   detailBy: organizeActorSchema.optional(),
+  /** Set when the assistant marked the item as worth the owner's attention; absent = normal (no bell, no push). */
+  attention: attentionSchema.optional(),
 });
 export type Pending = z.infer<typeof pendingSchema>;
 

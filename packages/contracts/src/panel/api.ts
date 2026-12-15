@@ -162,6 +162,8 @@ export const agentEventBodySchema = z
     pendingTitle: z.string().trim().min(1).max(PANEL_LIMITS.pendingTitle).optional(),
     /** Free text that explains the pending item (up to `PANEL_LIMITS.pendingDetail`); only with `pendingTitle`. */
     pendingDetail: z.string().trim().min(1).max(PANEL_LIMITS.pendingDetail).optional(),
+    /** Why this pending item deserves the owner's special attention (bell and push); only with `pendingTitle`. */
+    pendingAttention: z.string().trim().min(1).max(PANEL_LIMITS.attentionReason).optional(),
     sessions: z.array(sessionRefSchema).max(10).default([]),
     subjectStatus: z.string().trim().min(1).max(PANEL_LIMITS.subjectStatus).optional(),
   })
@@ -170,6 +172,9 @@ export const agentEventBodySchema = z
   })
   .refine((b) => b.pendingDetail === undefined || b.pendingTitle !== undefined, {
     message: "pendingDetail needs pendingTitle",
+  })
+  .refine((b) => b.pendingAttention === undefined || b.pendingTitle !== undefined, {
+    message: "pendingAttention needs pendingTitle",
   });
 
 export const viewBodySchema = z.strictObject({
