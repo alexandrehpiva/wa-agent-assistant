@@ -128,6 +128,12 @@ const ptBR: Shape<typeof en> = {
       "unknown_session: nada foi pedido. Nenhuma sessão visível tem esse id. Passe o id de uma sessão do catálogo que você vê (a que o dono quer dizer), ou o nome exato dela.",
     unknownSession:
       "unknown_session: nada foi enviado. Nenhuma sessão visível tem esse id. Passe o nome da sessão como o dono disse, ou um id do catálogo; se você realmente não consegue saber a qual sessão ele se refere, chame wa_sessions_inbox_send com hold: true e pergunte em uma frase curta e natural.",
+    quoteOriginConflict:
+      "quote_origin_conflict: nada foi enviado. A mensagem que o dono citou é um relatório de uma sessão que o daemon registrou como origem dela (ou de várias), e a sessão que você escolheu não é essa; o dono não nomeou outra. Não adivinhe e não escolha a sessão pelo último alvo. Pergunte ao dono, em uma frase curta e natural, qual sessão recebe a mensagem dele, citando a sessão do relatório que ele citou.",
+    quoteOriginConflictAction:
+      "não escreveu em sessão nenhuma: a mensagem citada veio de outra sessão (ou de várias) e o dono não nomeou a escolhida",
+    quoteRedirectedAction:
+      'o dono citou um relatório da sessão "{to}", então o recado foi para ela, e não para "{from}" (a citação decide o alvo)',
     directRunRefused:
       "recusou uma execução direta numa sessão: o pedido do dono para isso não foi declarado, a caixa da sessão é o padrão",
     didNotWriteUnknownSession: "não escreveu em sessão nenhuma: nenhuma sessão visível tem esse id",

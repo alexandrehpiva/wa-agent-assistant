@@ -88,6 +88,28 @@ export interface ConversationPorts {
    * (fails to the safe side: the model does not pick a target on its own).
    */
   runTainted?(runId: string): boolean;
+  /**
+   * What the owner's message(s) of this turn quoted, read from the daemon's own records (WhatsApp quote or panel chat
+   * quote, the ones the owner chose): `recorded` are the sessions the daemon registered as the origin of each quoted
+   * output; `assistantTexts` are the texts of quoted outputs the assistant wrote, for the session id written in them.
+   */
+  quotedOf?(runId: string): Promise<{ recorded: readonly string[]; assistantTexts: readonly string[] }>;
+}
+
+/**
+ * The sessions of the catalog whose id (whole, or its first 8 characters) is written in `text`, as a separate token.
+ * Matching a session id the daemon knows is structural; no word of the text is read.
+ */
+export function sessionsWithIdIn(text: string, sessions: readonly SessionRef[]): SessionRef[] {
+  const found: SessionRef[] = [];
+  for (const session of sessions) {
+    const id = session.id.toLowerCase();
+    if (!/^[0-9a-f-]{8,}$/.test(id)) continue;
+    const forms = [id, id.slice(0, 8)];
+    if (forms.some((form) => new RegExp(`(?<![0-9a-f])${form}(?![0-9a-f])`, "i").test(text)))
+      found.push(session);
+  }
+  return found;
 }
 
 /** The owner's quote of an assistant output. */
@@ -120,10 +142,16 @@ export type Basis =
   | "model_choice";
 
 export type Authorization =
-  | { ok: true; basis: Basis | "untracked"; session: SessionRef }
+  | {
+      ok: true;
+      basis: Basis | "untracked";
+      session: SessionRef;
+      /** The session the caller asked for, when the quoted message's origin took the place of it. */
+      redirectedFrom?: SessionRef;
+    }
   | {
       ok: false;
-      reason: "target_unconfirmed" | "unknown_session";
+      reason: "target_unconfirmed" | "unknown_session" | "quote_origin_conflict";
       candidates: SessionRef[];
       message: string;
     };
@@ -330,7 +358,14 @@ export class ConversationService {
     runId: string,
     sessionId: string,
     acceptModelChoice = false,
-  ): Promise<{ basis: Basis | "untracked" | null; session: SessionRef; candidates: SessionRef[] }> {
+    quotePrecedence = false,
+  ): Promise<{
+    basis: Basis | "untracked" | null;
+    session: SessionRef;
+    candidates: SessionRef[];
+    /** The quoted message's origin that overrides the session asked for (only with `quotePrecedence`). */
+    quoteOrigin?: { session: SessionRef | null; asked: SessionRef };
+  }> {
     const turn = this.turns.get(runId);
     const sessions = await this.visibleSessions();
     const key = sessionId.toLowerCase();
@@ -341,7 +376,12 @@ export class ConversationService {
     const store = this.deps.store;
 
     // (a) the owner replied quoting an assistant output that the daemon linked to this session.
-    if (turn.quote?.targetSession?.toLowerCase() === key) return { basis: "quote", session, candidates: [] };
+    const origins = quotePrecedence
+      ? await this.quoteOrigins(runId, turn.quote, sessions)
+      : turn.quote?.targetSession
+        ? [turn.quote.targetSession.toLowerCase()]
+        : [];
+    if (origins.includes(key)) return { basis: "quote", session, candidates: [] };
 
     // (b) the owner answered an open target card with the DIGIT of an option.
     const questions = store
@@ -358,6 +398,20 @@ export class ConversationService {
     // (d) the owner wrote the full name, a nickname or the id of the session.
     const mentions = literalMentions(turn.text, sessions, (id) => store.aliasesOfSession(id));
     if (mentions.some((m) => m.id.toLowerCase() === key)) return { basis: "named", session, candidates: [] };
+
+    // (d2) the owner quoted a message whose origin the daemon recorded, and the session asked for is not that origin
+    // nor one the owner named: the quote wins over every guess below (last target, the model's own choice). The
+    // origin is a fact in the daemon's records; what the model inferred is not.
+    if (quotePrecedence && origins.length > 0) {
+      const only = origins.length === 1 ? (origins[0] as string) : null;
+      const origin = only ? (sessions.find((s) => s.id.toLowerCase() === only) ?? null) : null;
+      return {
+        basis: "quote",
+        session: origin ?? session,
+        candidates: [],
+        quoteOrigin: { session: origin, asked: session },
+      };
+    }
 
     // (e) the message cites no session at all: the last target the owner set applies.
     const last = this.lastConfirmedTarget(now, sessions);
@@ -388,6 +442,36 @@ export class ConversationService {
       add({ id: t.sessionId, name: currentName(t.sessionId, t.name) });
     if (listed) add(session);
     return { basis: null, session, candidates: await this.cardOptions(pool, sessions) };
+  }
+
+  /**
+   * The sessions the quoted messages came from, most reliable first: the origin the daemon recorded for each quoted
+   * output (the ledger row of a WhatsApp output, the origin kept for a panel chat message); only when none is
+   * recorded, the one session of the catalog whose id is written in a quoted text the assistant wrote (a text that
+   * names several sessions says none). Empty when the owner quoted nothing or nothing identifies a session.
+   */
+  private async quoteOrigins(
+    runId: string,
+    quote: QuoteContext | null,
+    sessions: readonly SessionRef[],
+  ): Promise<string[]> {
+    const recorded = new Set<string>();
+    if (quote?.targetSession) recorded.add(quote.targetSession.toLowerCase());
+    let texts: readonly string[] = quote ? [quote.text] : [];
+    try {
+      const found = await this.ports?.quotedOf?.(runId);
+      for (const id of found?.recorded ?? []) recorded.add(id.toLowerCase());
+      if (found) texts = [...texts, ...found.assistantTexts];
+    } catch (error) {
+      this.deps.logger?.warn({ err: String(error) }, "conversation: could not read what the owner quoted");
+    }
+    if (recorded.size > 0) return [...recorded];
+    const named = new Set<string>();
+    for (const text of texts) {
+      const hits = sessionsWithIdIn(text, sessions);
+      if (hits.length === 1) named.add((hits[0] as SessionRef).id.toLowerCase());
+    }
+    return [...named];
   }
 
   /**
@@ -455,10 +539,44 @@ export class ConversationService {
 
   /**
    * Tool that WRITES to a session (send, inbox). Without a turn context (a run that is not an owner request in the
-   * chat) the check does not apply: the previous behavior continues.
+   * chat) the check does not apply: the previous behavior continues. When the owner quoted a report whose origin
+   * session the daemon recorded, that origin wins over the session asked for (`redirectedFrom` says so) unless the
+   * owner named the asked session; `quotePrecedence: false` is for a correction ("not that one"), where the quote is
+   * usually the thing being corrected.
    */
-  async authorizeWrite(runId: string, sessionId: string): Promise<Authorization> {
-    const verdict = await this.decide(runId, sessionId, true);
+  async authorizeWrite(
+    runId: string,
+    sessionId: string,
+    options: { quotePrecedence?: boolean } = {},
+  ): Promise<Authorization> {
+    const verdict = await this.decide(runId, sessionId, true, options.quotePrecedence !== false);
+    if (verdict.quoteOrigin) {
+      const { session: origin, asked } = verdict.quoteOrigin;
+      if (!origin) {
+        // Several origins, or an origin that is not in the catalog: nothing is sent to a guess; the owner is asked.
+        this.recordAction(runId, t("agentChat.service.quoteOriginConflictAction"));
+        return {
+          ok: false,
+          reason: "quote_origin_conflict",
+          candidates: [],
+          message: t("agentChat.service.quoteOriginConflict"),
+        };
+      }
+      this.recordAction(
+        runId,
+        t("agentChat.service.quoteRedirectedAction", {
+          to: label(origin.name),
+          from: label(asked.name),
+        }),
+      );
+      this.afterConfirmed(origin);
+      return {
+        ok: true,
+        basis: "quote",
+        session: origin,
+        redirectedFrom: asked,
+      };
+    }
     if (verdict.basis === null) {
       // No card. Only a session that does not exist in the catalog is refused.
       this.recordAction(runId, t("agentChat.service.didNotWriteUnknownSession"));

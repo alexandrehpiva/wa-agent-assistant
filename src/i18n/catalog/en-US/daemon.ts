@@ -262,6 +262,8 @@ export default {
       tookOut: 'I took the note out of the session "{session}" before it read it. {base}',
       alreadyRead: 'The session "{session}" had already read the note, so I sent a copy. {base}',
     },
+    quoteRedirected:
+      'You replied to a report from the session "{to}", so I passed your message to it, not to "{from}". If you meant "{from}", tell me and I will move it.',
     correctionHint: "If that was not the right session, tell me which one and I will pass the note to it.",
   },
 } as const;

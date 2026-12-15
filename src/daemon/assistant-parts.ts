@@ -70,7 +70,7 @@ import {
   recentOwnerVoiceGaps,
 } from "../agent/inbox/owner-messages.js";
 import { createReplyRouter, replyForMatch } from "../agent/inbox/reply-router.js";
-import { WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
+import { panelQuoteHops, WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
 import { bindMessageReader } from "../agent/media-read/module.js";
 import { MessageReader, type MessageReaderPorts } from "../agent/media-read/reader.js";
 import { defaultRedactor } from "../agent/reply/redactor.js";
@@ -805,8 +805,16 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       // Only the sessions persisted as the main conversation: neither the latest runs nor the global session list.
       const isMainConversationSession = (sessionId: string): boolean =>
         agentStore.mainSessions.has(sessionId) || agentStore.mainSessions.has(sessionId.toLowerCase());
-      const hostSend = async (text: string): Promise<{ messageId: string | null }> => {
+      // `originSessionId`: the session whose report the text relays. It is recorded on the ledger row as the output's
+      // target session (the daemon's own fact), so an owner's reply that quotes it is routed to that session.
+      const hostSend = async (
+        text: string,
+        originSessionId?: string,
+      ): Promise<{ messageId: string | null }> => {
         const sent = await deps.host.sendSelfText({ text, messageId: newSelfMessageId(), purpose: "notice" });
+        const self = deps.host.selfJid();
+        if (originSessionId && self && sent.id)
+          ctx.conversation.store.setOutboundTarget(self, sent.id, originSessionId.toLowerCase());
         return { messageId: sent.id };
       };
 
@@ -1046,8 +1054,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             ? `${event.ownerText}\n\n${stripUntrustedWrapper(event.resultText)}`
             : event.ownerText;
         try {
-          await hostSend(body);
-          void ctx.pipeline()?.mirrorToPanel(body);
+          await hostSend(body, event.sessionId);
+          void ctx.pipeline()?.mirrorToPanel(body, event.sessionId);
           return true;
         } catch {
           return false;
@@ -1094,9 +1102,9 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       const ingest = createSessionIngest({
         store: notifyStore,
         relay: {
-          send: async (text) => {
-            const sent = await hostSend(text);
-            void ctx.pipeline()?.mirrorToPanel(text);
+          send: async (text, originSessionId) => {
+            const sent = await hostSend(text, originSessionId);
+            void ctx.pipeline()?.mirrorToPanel(text, originSessionId);
             return sent;
           },
         },
@@ -1488,6 +1496,35 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         maintenance: maintenanceSessionRef,
         // A clean run picks the target from the owner's words; an unknown run counts as tainted.
         runTainted: (runId) => ctx.pipeline()?.runContext(runId)?.tainted ?? true,
+        // What the owner quoted in this turn, from the daemon's own records: the origin session registered for each
+        // quoted output (WhatsApp ledger or panel chat origin) and the texts the assistant wrote, for a session id in them.
+        quotedOf: async (runId) => {
+          const ids = agentStore.runs.get(runId)?.inboxIds ?? [];
+          const self = deps.host.selfJid();
+          const recorded = new Set<string>();
+          const assistantTexts: string[] = [];
+          for (const id of ids) {
+            const quotedId = self ? store.getMessage(self, id)?.quotedMessageId : null;
+            if (!self || !quotedId) continue;
+            const output = ctx.conversation.store.outbound(self, quotedId);
+            if (!output) continue;
+            if (output.targetSession) recorded.add(output.targetSession.toLowerCase());
+            const text = store.getMessage(self, quotedId)?.text;
+            if (text) assistantTexts.push(text);
+          }
+          const panelIds = ids.filter((id) => agentStore.channelMessages.get(ChannelId.Web, id) !== null);
+          for (const hop of panelQuoteHops(panelIds, {
+            message: (id) => agentStore.channelMessages.get(ChannelId.Web, id),
+            turnTainted: () => null,
+          })) {
+            // Only what the owner chose (depth 1), and only what he did not write himself.
+            if (hop.depth !== 1 || !hop.available || hop.author === "owner") continue;
+            const origin = ctx.conversation.store.panelOrigin(hop.id);
+            if (origin) recorded.add(origin);
+            if (hop.text) assistantTexts.push(hop.text);
+          }
+          return { recorded: [...recorded], assistantTexts };
+        },
       });
       const delegations = {
         ...sessions.delegations,
@@ -1501,6 +1538,9 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               if (!direct.allowed) throw new SessionsError("INVALID_REQUEST", direct.message);
               const verdict = await conv.authorizeWrite(req.assistantRunId, req.sessionId);
               if (!verdict.ok) throw new SessionsError("INVALID_REQUEST", verdict.message);
+              // The owner quoted a report from another session: a direct run there is not the owner's request.
+              if (verdict.redirectedFrom)
+                throw new SessionsError("INVALID_REQUEST", t("agentChat.service.quoteOriginConflict"));
               // In a tainted run the model picks the target, but then its text cannot go along: a direct run carries
               // the model's text, so only the inbox (with the owner's words) works for that target.
               if (verdict.basis === "model_choice") {
@@ -2692,7 +2732,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         // The confirmation to the owner comes from the DAEMON, built from the real delivery result (readable session
         // name and whether it woke up), not from model text; when the model chose the target, it says how to correct
         // it in one sentence.
-        const confirmedToOwner = async (
+        const confirmedToOwnerBase = async (
           out: {
             ok: true;
             id: string;
@@ -2793,10 +2833,36 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 reason: "unknown_session",
                 ...maintenanceOffer("no session matched that name"),
               };
-            const targetId = resolved.id;
-            // The model picks the target in any run; the daemon only refuses a session that does not exist.
-            const verdict = await ctx.conversation.authorizeWrite(runId, targetId);
-            if (!verdict.ok) return { ok: false, reason: "unknown_session", message: verdict.message };
+            // The model picks the target in any run; the daemon refuses a session that does not exist, and a session
+            // other than the origin of the report the owner quoted (that one takes its place).
+            const verdict = await ctx.conversation.authorizeWrite(runId, resolved.id);
+            if (!verdict.ok)
+              return {
+                ok: false,
+                reason:
+                  verdict.reason === "quote_origin_conflict" ? "quote_origin_conflict" : "unknown_session",
+                message: verdict.message,
+              };
+            const targetId = verdict.session.id;
+            const resolvedName = verdict.session.name;
+            const redirect = verdict.redirectedFrom
+              ? t("daemon.assistantParts.quoteRedirected", {
+                  to: cleanName(verdict.session.name),
+                  from: cleanName(verdict.redirectedFrom.name),
+                })
+              : "";
+            const confirmedToOwner = (
+              out: Parameters<typeof confirmedToOwnerBase>[0],
+              ownerNote: string,
+              chosen: boolean,
+              modelNote: string | null,
+            ): Promise<InboxSendResult> =>
+              confirmedToOwnerBase(
+                out,
+                [ownerNote, redirect].filter((part) => part !== "").join(" "),
+                chosen && redirect === "",
+                [modelNote, redirect].filter((part): part is string => !!part).join(" ") || null,
+              );
             const how = verdict.basis === "untracked" ? "unconfirmed" : verdict.basis;
             const chosenByModel = how === "clean_choice" || how === "model_choice";
             // EARLIER owner messages, by id. The daemon checks each one against facts in its own database and
@@ -2919,7 +2985,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                   ok: true,
                   id: earlierText.noteId,
                   origin,
-                  sessionName: resolved.name.replace(/[<>"]/g, " ").trim(),
+                  sessionName: resolvedName.replace(/[<>"]/g, " ").trim(),
                   sessionActivity: "unknown",
                   deliveryNote: "",
                   duplicateOf: earlierText.at,
@@ -2946,7 +3012,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             if (!result.ok) return result;
             relayDedup.remember(targetId, textKey, result.id);
             const activity = await readSessionActivity(claudeSessionsDir, targetId);
-            const name = resolved.name;
+            const name = resolvedName;
             const shown = name.replace(/[<>"]/g, " ").trim();
             const hookOk = hookInstalledFor(targetId);
             const wake = await boxWake(targetId, result.id, activity, hookOk);
@@ -3016,7 +3082,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 candidates: resolved.names.map(cleanName),
               };
             if (resolved.status !== "found") return { ok: false, reason: "unknown_session" };
-            const verdict = await ctx.conversation.authorizeWrite(runId, resolved.id);
+            // A correction names the right session; the report the owner quoted is what is being corrected.
+            const verdict = await ctx.conversation.authorizeWrite(runId, resolved.id, {
+              quotePrecedence: false,
+            });
             if (!verdict.ok) return { ok: false, reason: "unknown_session", message: verdict.message };
             const wanted = noteId?.trim().toLowerCase() ?? null;
             const note = ctx.conversation.store

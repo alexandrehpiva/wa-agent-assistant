@@ -1149,7 +1149,8 @@ export class AgentPipeline {
     }
     const replied = await this.say(text, "reply", runId);
     // What a session's notice made the assistant say reaches the panel chat too.
-    if (replied && request.kind === "notify_wake") await this.mirrorToPanel(text);
+    if (replied && request.kind === "notify_wake")
+      await this.mirrorToPanel(text, this.deps.conversation?.store.singleTargetOfRun(runId) ?? undefined);
     return { status: replied ? "replied" : "failed", messageId: null };
   }
 
@@ -2830,13 +2831,20 @@ export class AgentPipeline {
   /**
    * A copy, in the panel chat, of something that already went to the owner on WhatsApp outside any panel turn (a
    * session's report, the answer of a notice wake). Added next to the WhatsApp delivery, never instead of it; a panel
-   * that is off or a failed copy changes nothing.
+   * that is off or a failed copy changes nothing. `originSessionId` is the session whose report the message relays.
    */
-  async mirrorToPanel(text: string): Promise<boolean> {
+  async mirrorToPanel(text: string, originSessionId?: string): Promise<boolean> {
     const channel = this.channels.get(ChannelId.Web);
     if (channel === null || text.trim() === "") return false;
     try {
-      await channel.deliver(outboundText(text, "reply", null));
+      const receipt = await channel.deliver(outboundText(text, "reply", null));
+      // The panel has no ledger row: the session the message relays is recorded here, so a later quote of it keeps its origin.
+      if (originSessionId && receipt.messageId)
+        this.deps.conversation?.store.setPanelOrigin(
+          receipt.messageId,
+          originSessionId,
+          this.deps.clock.now(),
+        );
       return true;
     } catch (error) {
       this.deps.logger.warn({ err: errorMessage(error) }, "could not copy a message to the panel chat");

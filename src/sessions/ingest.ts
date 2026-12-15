@@ -45,7 +45,8 @@ export interface WakeRunner {
 
 /** Send to the owner's own chat (goes through the ledger and the normal reply path). */
 export interface OwnerRelay {
-  send(text: string): Promise<{ messageId: string | null }>;
+  /** `originSessionId` is the session whose notice the text relays; the daemon records it as the message's provenance. */
+  send(text: string, originSessionId?: string): Promise<{ messageId: string | null }>;
 }
 
 export interface SessionIngestDeps {
@@ -200,7 +201,10 @@ export function createSessionIngest(deps: SessionIngestDeps): SessionIngest {
     if (relayed.has(n.id)) return;
     relayed.add(n.id);
     try {
-      const sent = await deps.relay.send(formatRelayMessage(n, { excerptChars: cfg.excerptChars, redact }));
+      const sent = await deps.relay.send(
+        formatRelayMessage(n, { excerptChars: cfg.excerptChars, redact }),
+        n.sessionId,
+      );
       deps.store.markRelayed(n.id, { messageId: sent.messageId, at: deps.clock.now() });
     } catch {
       relayed.delete(n.id);

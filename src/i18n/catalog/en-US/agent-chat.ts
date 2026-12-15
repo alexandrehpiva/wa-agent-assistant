@@ -124,6 +124,12 @@ export default {
       "unknown_session: nothing was asked. No visible session has that id. Pass the id of a session from the catalog you can see (the one the owner means), or its exact name.",
     unknownSession:
       "unknown_session: nothing was sent. No visible session has that id. Pass the session name as the owner said it, or an id from the catalog; if you really cannot tell which session he means, call wa_sessions_inbox_send with hold: true and ask him in one short natural sentence.",
+    quoteOriginConflict:
+      "quote_origin_conflict: nothing was sent. The message the owner quoted is a report from a session the daemon recorded as its origin (or from several), and the session you chose is not that one; the owner did not name another. Do not guess and do not pick the session by the last target. Ask the owner, in one short natural sentence, which session gets his message, naming the session of the quoted report.",
+    quoteOriginConflictAction:
+      "did not write to a session: the quoted message came from another session (or several) and the owner did not name the one chosen",
+    quoteRedirectedAction:
+      'the owner quoted a report from the session "{to}", so the note went to it, not to "{from}" (the quote decides the target)',
     directRunRefused:
       "refused a direct run in a session: the owner's request for it was not declared, the session box is the default",
     didNotWriteUnknownSession: "did not write to a session: no visible session has that id",
