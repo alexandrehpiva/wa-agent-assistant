@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The message box on the panel's subject screens no longer freezes for seconds after Send. The panel server waited for the assistant's whole run before answering (up to 5 minutes), and the form stayed locked until then. Now the daemon answers once the request is admitted (`wait: false` on `agentSimulate`; the default is unchanged), the message shows at once as "Enviando", the box is cleared and free for the next message, and a failed or refused send puts the text and the pending chips back with a plain error and "Tentar de novo". What the message does is unchanged.
 - The assistant no longer sends a message prepared for another person before the owner has seen it: when asked to prepare, gather or write something for an outside contact, it shows the exact message (the whole sequence, with the attachments that go with it) and waits for a clear yes; if an attachment cannot be sent it says so first instead of sending the text alone.
 - A panel chat message that carries an attached file or pasted image now counts as the owner's words like a typed-only message, so the assistant can leave a note in a session's box from it (it answered `not_owner_chat`). A recording still does not. What reaches the session is the stored typed text, never the model's.
 - Turning on the closed-panel notification failed on real browsers: they add `expirationTime` to the subscription and the panel refused it with a 400. The panel now accepts it and the page sends only the address and keys.

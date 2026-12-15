@@ -254,6 +254,12 @@ export const t = {
     attach: "Ligar ao assunto aberto",
     send: "Enviar",
     sending: "Enviando",
+    sendingCount: (n: number) =>
+      n === 1 ? "Enviando ao assistente..." : `Enviando ${n} mensagens ao assistente...`,
+    sentListLabel: "Mensagens sendo enviadas",
+    sentItem: (text: string) => `Enviando: ${text}`,
+    retry: "Tentar de novo",
+    textKept: "O texto voltou para a caixa; nada se perdeu.",
     accepted: "Enviada. O assistente recebeu o pedido.",
     refused: (reason: string) => `O assistente recusou: ${reason}`,
     refusedNoReason: "O assistente recusou o pedido.",

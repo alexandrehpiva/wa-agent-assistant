@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { createFakeFetch, json, minutesAgo } from "../../test/fakes.js";
 import { renderApp } from "../../test/render-app.js";
@@ -87,5 +87,69 @@ describe("composer", () => {
     await second.user.click(screen.getByRole("button", { name: "Enviar" }));
     expect(await screen.findByText("Enviada. O assistente recebeu o pedido.")).toBeInTheDocument();
     expect(window.localStorage.getItem("wa-panel-composer-draft:s-kitchen")).toBeNull();
+  });
+
+  it("Given a server that takes 5 s, When the owner taps send, Then the box is free in under 200 ms and the message shows as sending", async () => {
+    const routes = baseRoutes();
+    // The slow server: the answer is held until the test lets it go.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    routes["POST /api/assistant/messages"] = async () => {
+      await held;
+      return json({ outgoing: outgoing("accepted", null), event: {} });
+    };
+    const fake = createFakeFetch(routes);
+    const { user } = renderApp(fake, "#/assunto/s-kitchen");
+    const box = await screen.findByLabelText("Mensagem ao assistente sobre Reforma da cozinha");
+    await user.type(box, "Confirme o orçamento");
+
+    const startedAt = performance.now();
+    await user.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(box).toHaveValue(""));
+    const freedAfterMs = performance.now() - startedAt;
+
+    expect(freedAfterMs).toBeLessThan(200);
+    expect(box).toBeEnabled();
+    expect(screen.getByText("Enviando: Confirme o orçamento")).toBeInTheDocument();
+    expect(screen.getByText("Enviando ao assistente...")).toBeInTheDocument();
+
+    // And a second message goes out while the first is still on its way.
+    await user.type(box, "Outra coisa");
+    await user.click(screen.getByRole("button", { name: "Enviar" }));
+    await waitFor(() => expect(fake.count("POST /api/assistant/messages")).toBe(2));
+    expect(screen.getByText("Enviando 2 mensagens ao assistente...")).toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText("Enviada. O assistente recebeu o pedido.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Enviando:/)).not.toBeInTheDocument();
+  });
+
+  it("Given the send fails, When the owner taps send, Then the text and the pending chip come back with a plain error and a retry that works", async () => {
+    window.localStorage.clear();
+    const routes = baseRoutes();
+    let attempts = 0;
+    routes["POST /api/assistant/messages"] = () => {
+      attempts += 1;
+      return attempts === 1
+        ? { status: 502, json: { error: { code: "bad_gateway", message: "x" } } }
+        : json({ outgoing: outgoing("accepted", null), event: {} });
+    };
+    const { user } = renderApp(createFakeFetch(routes), "#/assunto/s-kitchen");
+    const box = await screen.findByLabelText("Mensagem ao assistente sobre Reforma da cozinha");
+    await user.type(box, "Não perder este texto");
+    await user.click(screen.getByRole("button", { name: "Enviar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível falar com o painel.");
+    expect(screen.getByRole("alert")).toHaveTextContent("O texto voltou para a caixa");
+    expect(box).toHaveValue("Não perder este texto");
+    expect(window.localStorage.getItem("wa-panel-composer-draft:s-kitchen")).toBe("Não perder este texto");
+
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await screen.findByText("Enviada. O assistente recebeu o pedido.")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+    expect(attempts).toBe(2);
   });
 });

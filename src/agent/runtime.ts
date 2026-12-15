@@ -922,7 +922,8 @@ class AgentRuntime implements AssistantRuntime {
           ...(input.audioPath ? { audioPath: input.audioPath } : {}),
           ...(capture ? { capture } : {}),
         });
-        await result.done;
+        // The panel asks not to wait: the decision is already known and the run goes on in the background.
+        if (input.wait !== false) await result.done;
         const row = store.inbox.get(self, messageId);
         return {
           decision: result.decision,

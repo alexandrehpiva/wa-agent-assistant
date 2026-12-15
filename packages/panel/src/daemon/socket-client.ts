@@ -41,7 +41,7 @@ export interface SocketDaemonClientOptions {
   socketPath: string;
   /** Deadline for ordinary calls, in ms. */
   requestTimeoutMs?: number;
-  /** Deadline for `askAssistant`, which waits for the assistant's whole run, in ms. */
+  /** Deadline for `askAssistant`, which waits only for the assistant to admit the request, in ms. */
   askTimeoutMs?: number;
   /** Language tag of the reasons returned by `askAssistant`. */
   language?: string;
@@ -192,7 +192,8 @@ export class SocketDaemonClient implements DaemonPort {
   async askAssistant(text: string): Promise<AskResult> {
     const answer = parseWire(
       simulateSchema,
-      await this.call("agentSimulate", { text }, this.askTimeoutMs),
+      // `wait: false`: the daemon answers once the request is admitted; the reply comes later through the channel.
+      await this.call("agentSimulate", { text, wait: false }, this.askTimeoutMs),
       "agentSimulate",
     );
     const accepted = answer.decision.trigger;

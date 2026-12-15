@@ -21,6 +21,11 @@ export interface SimulateInput {
   text?: string;
   audioPath?: string;
   replyMode?: "self_chat" | "capture";
+  /**
+   * `false` answers as soon as the request is admitted (the decision), without waiting for the run to end. The
+   * default (wait for the whole run) is what the CLI and the tests rely on.
+   */
+  wait?: boolean;
   /** Test hook: how old the message is, in seconds (old-message rule). */
   ageSec?: number;
   /** Test hook: simulates a forwarded message (must never trigger). */
@@ -47,6 +52,7 @@ const simulateInput = z
     text: z.string().min(1).max(20_000).optional(),
     audioPath: z.string().min(1).max(4096).optional(),
     replyMode: z.enum(["self_chat", "capture"]).optional(),
+    wait: z.boolean().optional(),
     ageSec: z.number().int().min(0).max(31_536_000).optional(),
     forwarded: z.boolean().optional(),
     messageId: z

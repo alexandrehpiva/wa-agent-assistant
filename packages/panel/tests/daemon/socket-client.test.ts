@@ -342,9 +342,9 @@ describe("SocketDaemonClient: asking the assistant", () => {
     const result = await new SocketDaemonClient({ socketPath: server.socketPath }).askAssistant(
       "Reforma da cozinha: status?",
     );
-    // Then it is accepted, without reason, with the run id, and the body carries only the text
+    // Then it is accepted, without reason, with the run id, and the body asks the daemon not to wait for the run
     expect(result).toEqual({ accepted: true, reason: null, runId: "run-1" });
-    expect(server.requests[0]?.body).toEqual({ input: { text: "Reforma da cozinha: status?" } });
+    expect(server.requests[0]?.body).toEqual({ input: { text: "Reforma da cozinha: status?", wait: false } });
   });
 
   it("explains in plain words why a request was not taken, in the configured language", async () => {

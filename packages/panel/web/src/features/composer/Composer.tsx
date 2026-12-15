@@ -37,7 +37,6 @@ interface Props {
 
 type Outcome =
   | { kind: "idle" }
-  | { kind: "sending" }
   | { kind: "accepted" }
   | { kind: "refused"; reason: string | null }
   | { kind: "failed"; reason: string | null }
@@ -45,6 +44,15 @@ type Outcome =
   | { kind: "unreachable" };
 
 const IDLE: Outcome = { kind: "idle" };
+
+/** A message already handed to the server and not yet answered: shown at once, the box is free for the next one. */
+interface Inflight {
+  id: number;
+  text: string;
+}
+
+/** How much of a sending message the discreet line shows. */
+const INFLIGHT_PREVIEW = 80;
 
 function outcomeText(outcome: Outcome): string | null {
   switch (outcome.kind) {
@@ -61,6 +69,11 @@ function outcomeText(outcome: Outcome): string | null {
     default:
       return null;
   }
+}
+
+function clipPreview(text: string): string {
+  const flat = text.replace(/\s+/g, " ");
+  return flat.length > INFLIGHT_PREVIEW ? `${flat.slice(0, INFLIGHT_PREVIEW)}...` : flat;
 }
 
 export function Composer({ subject }: Props) {
@@ -97,7 +110,11 @@ export function Composer({ subject }: Props) {
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [attach, setAttach] = useState(true);
   const [outcome, setOutcome] = useState<Outcome>(IDLE);
-  const sending = outcome.kind === "sending";
+  // The box is never locked while a message is on its way: each send is a separate entry here.
+  const [inflight, setInflight] = useState<Inflight[]>([]);
+  const nextInflightId = useRef(0);
+  const textRef = useRef(text);
+  textRef.current = text;
 
   // The subject the message is tied to: with it, the list offers that subject's pending items; without it, all of them.
   const subjectId = subject && attach ? subject.id : null;
@@ -108,7 +125,7 @@ export function Composer({ subject }: Props) {
   const chosen = new Set(pendingRefs.refs.map((ref) => ref.eventId));
 
   const trigger: HashTrigger | null = findHashTrigger(text, caret);
-  const hashOpen = trigger !== null && !pendingRefs.full && !sending && trigger.start !== dismissedAt;
+  const hashOpen = trigger !== null && !pendingRefs.full && trigger.start !== dismissedAt;
   const hashMatches = hashOpen ? groupBySubject(filterChoices(source.choices, trigger.term, chosen)) : [];
   const hashShown = hashMatches.slice(0, PENDING_CHOICE_LIMIT);
   const hashNav = useActiveOption(hashShown.length);
@@ -123,39 +140,62 @@ export function Composer({ subject }: Props) {
     caretAfter.current = null;
   });
 
+  /** Gives a message that did not go back to the box (ahead of what was typed meanwhile), draft included. */
+  function giveBack(ownerDraft: string | null, sentText: string, sentRefs: readonly PendingChoice[]) {
+    if (draftOwner.current === ownerDraft) {
+      const current = textRef.current;
+      setText(current.trim() === "" ? sentText : `${sentText}\n${current}`);
+      pendingRefs.restore(sentRefs);
+    } else {
+      // The owner moved to another subject: the text waits in that subject's own draft.
+      const kept = readComposerDraft(ownerDraft);
+      writeComposerDraft(ownerDraft, kept.trim() === "" ? sentText : `${sentText}\n${kept}`);
+    }
+  }
+
   async function send() {
     const trimmed = text.trim();
-    if (trimmed === "" || sending) return;
-    setOutcome({ kind: "sending" });
+    if (trimmed === "") return;
+    const sentRefs = pendingRefs.refs;
+    const sentSubjectId = subjectId;
+    const ownerDraft = draftOwner.current;
+    const entry: Inflight = { id: nextInflightId.current++, text: trimmed };
+    // Optimistic: the message shows as sending and the box is free at once, before the server answers.
+    setInflight((list) => [...list, entry]);
+    setText("");
+    setCaret(0);
+    pendingRefs.clear();
+    setOutcome(IDLE);
+    let failed: Outcome | null = null;
     try {
       const { outgoing } = await api.ask({
         text: trimmed,
-        subjectId,
-        ...(pendingRefs.refs.length > 0
-          ? { pendingRefs: pendingRefs.refs.map((ref) => ({ eventId: ref.eventId })) }
-          : {}),
+        subjectId: sentSubjectId,
+        ...(sentRefs.length > 0 ? { pendingRefs: sentRefs.map((ref) => ({ eventId: ref.eventId })) } : {}),
       });
       if (outgoing.status === "accepted") {
-        setText("");
-        setCaret(0);
-        pendingRefs.clear();
         setOutcome({ kind: "accepted" });
       } else {
-        setOutcome({ kind: outgoing.status === "refused" ? "refused" : "failed", reason: outgoing.reason });
+        failed = { kind: outgoing.status === "refused" ? "refused" : "failed", reason: outgoing.reason };
       }
     } catch (cause) {
       if (cause instanceof ApiRequestError && cause.code === "daemon_unavailable") {
-        setOutcome({ kind: "failed", reason: cause.message });
+        failed = { kind: "failed", reason: cause.message };
       } else if (
         cause instanceof ApiRequestError &&
         (cause.code === "invalid_input" || cause.code === "not_found")
       ) {
-        setOutcome({ kind: "stale" });
+        failed = { kind: "stale" };
       } else {
-        setOutcome({ kind: "unreachable" });
+        failed = { kind: "unreachable" };
       }
     } finally {
+      setInflight((list) => list.filter((item) => item.id !== entry.id));
       cache.invalidate((id) => isEventQuery(id) || isSubjectList(id) || isSubjectDetail(id));
+    }
+    if (failed) {
+      giveBack(ownerDraft, trimmed, sentRefs);
+      setOutcome(failed);
     }
   }
 
@@ -205,7 +245,10 @@ export function Composer({ subject }: Props) {
     if (checked && subject) pendingRefs.keepOnly(subject.id);
   }
 
-  const message = outcomeText(outcome);
+  const message =
+    inflight.length > 0 && outcome.kind === "idle"
+      ? t.composer.sendingCount(inflight.length)
+      : outcomeText(outcome);
   const failure =
     outcome.kind === "refused" ||
     outcome.kind === "failed" ||
@@ -217,7 +260,7 @@ export function Composer({ subject }: Props) {
       <label className="composer-label" htmlFor={fieldId}>
         {subject ? t.composer.labelSubject(subject.title) : t.composer.labelGeneral}
       </label>
-      <PendingChips refs={pendingRefs.refs} onRemove={pendingRefs.remove} disabled={sending} />
+      <PendingChips refs={pendingRefs.refs} onRemove={pendingRefs.remove} />
       <div className="composer-field">
         {hashOpen ? (
           <div className="pending-pop pending-pop-hash">
@@ -245,7 +288,6 @@ export function Composer({ subject }: Props) {
             onChange={onChange}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}
-            disabled={sending}
             hidden={voiceActive}
             aria-autocomplete={hashOpen ? "list" : undefined}
             aria-controls={listVisible ? hashListId : undefined}
@@ -255,7 +297,6 @@ export function Composer({ subject }: Props) {
           />
           {chat.available ? (
             <VoiceRecorder
-              disabled={sending}
               onActiveChange={setVoiceActive}
               onSend={(file, onProgress) =>
                 chat.sendVoiceNote(file, { subject: subjectId === null ? null : subject, onProgress })
@@ -274,9 +315,9 @@ export function Composer({ subject }: Props) {
             <button
               type="submit"
               className="btn btn-primary composer-send"
-              disabled={sending || text.trim() === ""}
-              aria-label={sending ? t.composer.sending : t.composer.send}
-              title={sending ? t.composer.sending : t.composer.send}
+              disabled={text.trim() === ""}
+              aria-label={t.composer.send}
+              title={t.composer.send}
             >
               <SendIcon />
             </button>
@@ -289,7 +330,7 @@ export function Composer({ subject }: Props) {
             source={source}
             chosen={chosen}
             showSubjects={subjectId === null}
-            disabled={sending || pendingRefs.full}
+            disabled={pendingRefs.full}
             onPick={choose}
             onOpenChange={setPickerOpen}
           />
@@ -307,8 +348,26 @@ export function Composer({ subject }: Props) {
         </div>
         <p className="composer-outcome" data-failure={failure} role={failure ? "alert" : "status"}>
           {message}
+          {failure ? (
+            <>
+              {" "}
+              {t.composer.textKept}{" "}
+              <button type="button" className="btn btn-quiet" onClick={() => void send()}>
+                {t.composer.retry}
+              </button>
+            </>
+          ) : null}
         </p>
       </div>
+      {inflight.length > 0 ? (
+        <ul className="composer-sent" aria-label={t.composer.sentListLabel}>
+          {inflight.map((item) => (
+            <li key={item.id} className="composer-sent-item" title={item.text}>
+              {t.composer.sentItem(clipPreview(item.text))}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <p className="sr-only" role="status">
         {pendingRefs.announcement}
       </p>

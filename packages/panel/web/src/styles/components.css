@@ -922,6 +922,20 @@
   text-align: right;
 }
 
+.composer-sent {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--ink-faint);
+}
+
+.composer-sent-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .composer-outcome[data-failure="true"] {
   color: var(--danger);
   font-weight: 600;

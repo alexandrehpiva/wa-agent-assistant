@@ -684,6 +684,24 @@ describe("agentSimulate (the E2E seam)", () => {
     expect(fx.host.sent).toEqual([]);
   });
 
+  it("given wait false and a run that is still going, when simulated, then the decision comes back at once and the run goes on", async () => {
+    const fx = fixture();
+    fx.runner.hold = true;
+    await fx.start();
+
+    const answer = (await call("agentSimulate", { text: "slow one", wait: false })) as {
+      decision: { trigger: boolean };
+      messageId: string;
+    };
+
+    expect(answer.decision.trigger).toBe(true);
+    expect(answer.messageId).toMatch(/^sim:/);
+    await settleRun(fx);
+    expect(fx.runner.inFlight).toBe(1);
+    fx.runner.finish();
+    await flush();
+  });
+
   it("given simulated guard cases, when injected, then forwarded, prefixed, duplicate and old messages never trigger", async () => {
     const fx = fixture({ config: { replyPrefix: "🤖 " } });
     await fx.start();

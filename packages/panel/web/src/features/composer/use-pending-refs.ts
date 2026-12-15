@@ -54,9 +54,32 @@ export function usePendingRefs() {
     return dropped;
   }
 
+  /** Puts back the items of a message that did not go, ahead of whatever was chosen meanwhile; the limit and repeats hold. */
+  function restore(choices: readonly PendingChoice[]) {
+    setRefs((current) => {
+      const next = [...choices];
+      for (const choice of current) {
+        if (next.length < MAX_PENDING_REFS && !next.some((ref) => ref.eventId === choice.eventId)) {
+          next.push(choice);
+        }
+      }
+      return next.slice(0, MAX_PENDING_REFS);
+    });
+  }
+
   function clear() {
     setRefs([]);
   }
 
-  return { refs, announcement, add, addAll, remove, keepOnly, clear, full: refs.length >= MAX_PENDING_REFS };
+  return {
+    refs,
+    announcement,
+    add,
+    addAll,
+    remove,
+    keepOnly,
+    clear,
+    restore,
+    full: refs.length >= MAX_PENDING_REFS,
+  };
 }
