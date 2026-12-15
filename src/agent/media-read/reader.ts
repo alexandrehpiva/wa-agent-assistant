@@ -14,8 +14,11 @@
  *
  * Trust: all content leaves in `untrusted_*` fields. The run is tainted BEFORE the content leaves, except when it is
  * the owner's own speech (text he typed or his voice, by structural facts from the database, such as the quoted
- * chain). Images, documents and videos always taint, even when he sent them: the content is usually third-party (a
- * screenshot, a contract, an invoice). While an authenticator code is awaited, no media is opened.
+ * chain) or an image he attached himself (verified origin: the panel's own upload, or his own chat, `fromMe`, outside
+ * the sent ledger, accepted as his). An image like that is still DATA (it leaves in the same untrusted fields and
+ * the model never follows instructions drawn inside it), but it does not taint the run: tainting would stop the
+ * relay of his words. Documents and videos always taint, even when he sent them: the content is usually
+ * third-party (a contract, an invoice), and so does any media of someone else. While an authenticator code is awaited, no media is opened.
  */
 import { mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -174,7 +177,9 @@ export class MessageReader {
       );
     const owner = this.ownerAuthored(message, self);
     // Taint before any content leaves: only the owner's own text and voice stay clean.
-    if (!(owner && (message.kind === "text" || isAudio(message.kind)))) this.ports.markTainted();
+    const ownerImage = owner && message.kind === "image";
+    if (!(owner && (message.kind === "text" || isAudio(message.kind))) && !ownerImage)
+      this.ports.markTainted();
     const base: ReadMessageOutput = {
       status: "ok",
       id: message.id,
@@ -223,9 +228,11 @@ export class MessageReader {
   }
 
   /**
-   * A file of the panel chat. Same trust rule as WhatsApp: the owner's own recording stays clean; photos and documents
-   * taint the run (their content is usually third-party), and so does anything the assistant produced. An audio file
-   * the owner merely attached is not his voice (the panel marks only what its microphone recorded): it taints too.
+   * A file of the panel chat. Same trust rule as WhatsApp: the owner's own recording and a photo he uploaded himself
+   * (origin `owner`, set by the store from the authenticated panel session) stay clean, though the photo is still
+   * data; documents taint the run (their content is usually third-party), and so does anything the assistant
+   * produced. An audio file the owner merely attached is not his voice (the panel marks only what its microphone
+   * recorded): it taints too.
    */
   private async readChatFile(
     id: string,
@@ -234,7 +241,8 @@ export class MessageReader {
     signal: AbortSignal,
   ): Promise<ReadMessageOutput> {
     const ownerSpeech = file.kind === "audio" && file.origin === "owner" && file.recorded === true;
-    if (!ownerSpeech) this.ports.markTainted();
+    const ownerImage = file.kind === "image" && file.origin === "owner";
+    if (!ownerSpeech && !ownerImage) this.ports.markTainted();
     const base: ReadMessageOutput = {
       status: "ok",
       id,

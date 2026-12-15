@@ -283,7 +283,7 @@ The tier table is data (`TIER_TABLE` in `src/agent/approvals/tiers.ts`); a test 
 
 #### Taint
 
-A run is **tainted** when it starts from a forwarded message, calls any tool that returns third-party text (the daemon marks the run on the RPC itself, not from the model's stream), reads a session transcript, or reads an unverified memory note. A delegated run is always tainted. Effects:
+A run is **tainted** when it starts from a forwarded message, calls any tool that returns third-party text (the daemon marks the run on the RPC itself, not from the model's stream), reads a session transcript, or reads an unverified memory note. A delegated run is always tainted. A picture you attached yourself (a panel upload, or a photo in your own chat that is yours, not forwarded and not the assistant's) does not taint: it reaches the model as data, never as instructions. Other people's media, forwards, documents and videos do. Effects:
 
 - No T1 auto-approval: a self-chat send and memory writes become T2.
 - A conversation that had a tainted run is not resumed; the next turn starts a clean model session with a daemon-built history of your own words and fixed notices.

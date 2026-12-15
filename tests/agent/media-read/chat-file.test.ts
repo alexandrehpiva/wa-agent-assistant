@@ -78,6 +78,27 @@ describe("a file of the chat opened by its id", () => {
     expect(s.taints).toEqual([]);
   });
 
+  it("Given an image the owner attached in the panel, When read, Then the image comes as data and the run stays clean", async () => {
+    const path = fileOf("shot.png", "png");
+    const s = setup({ i1: { path, name: "shot.png", mime: "image/png", kind: "image", origin: "owner" } });
+
+    const out = await s.reader.read({ messageId: "i1" }, signal);
+
+    expect(out).toMatchObject({ status: "ok", author: "owner", untrusted_file_name: "shot.png" });
+    expect(s.taints).toEqual([]);
+  });
+
+  it("Given an image the assistant produced, When read, Then the run is tainted", async () => {
+    const path = fileOf("made.png", "png");
+    const s = setup({
+      i2: { path, name: "made.png", mime: "image/png", kind: "image", origin: "assistant" },
+    });
+
+    await s.reader.read({ messageId: "i2" }, signal);
+
+    expect(s.taints).toEqual(["tainted"]);
+  });
+
   it("Given an audio file the owner attached (not recorded), When read, Then it is transcribed as data and the run is tainted", async () => {
     const path = fileOf("clip.ogg", "audio");
     const s = setup({ a1: { path, name: "clip.ogg", mime: "audio/ogg", kind: "audio", origin: "owner" } });
