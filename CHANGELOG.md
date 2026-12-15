@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `wa-writing-style` skill (`skills/wa-writing-style/`) that learns how the owner writes on WhatsApp. A Claude Code `PreToolUse` hook reminds the agent, before any WhatsApp send (`wa send`, `wa reply`, `wa edit`, `wa notify`, `wa draft create` and the matching MCP tools), to read the latest messages of the conversation first and to write short and informal, without an AI tone, plus the rules learned from the owner's corrections. Corrections are stored in a git-ignored `learned/` folder (the script refuses to write if it is not ignored; secrets, phone numbers and e-mail addresses are redacted). `wa install` copies the skill to `~/.claude/skills/` and adds its hook without touching other hooks or the learned rules; `wa uninstall` removes both and keeps `learned/`. New optional environment variable `WA_STYLE_HOME` (default: `learned/` beside the skill). The package now ships the `skills/` folder.
+- The assistant persona asks it, before writing to someone else in the owner's name, to read the latest messages of that conversation and not repeat or contradict them, and to mirror the owner's length and manner instead of an assistant tone. The persona version was bumped so open sessions pick the rule up.
+
 ## [0.4.0] - 2026-12-11
 
 ### Fixed

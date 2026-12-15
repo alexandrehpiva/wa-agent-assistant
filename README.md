@@ -17,6 +17,7 @@ A local daemon, a CLI (`wa`) and an MCP server (`wa-mcp`) that give you and your
 - [Configuration](#configuration)
 - [Usage](#usage)
 - [For AI agents](#for-ai-agents)
+- [Writing style skill](#writing-style-skill)
 - [How it works](#how-it-works)
 - [Security](#security)
 - [Limitations and ban risk](#limitations-and-ban-risk)
@@ -123,7 +124,7 @@ The package is not published to npm; install from source.
    wa doctor
    ```
 
-5. (macOS, optional) Keep the daemon running across logins and register the MCP server in Claude Code: `wa install` (preview with `wa install --dry-run`). Remove it with `wa uninstall`.
+5. (macOS, optional) Keep the daemon running across logins and register the MCP server in Claude Code: `wa install` (preview with `wa install --dry-run`). `wa install` also installs the [writing style skill](#writing-style-skill). Remove it all with `wa uninstall`.
 
 ## Configuration
 
@@ -213,6 +214,16 @@ If you are an AI agent asked to install, configure or operate this project, foll
 - Never run `wa logout`, `wa db restore` or `wa db decrypt` unless the user explicitly asked for it.
 - Never disable or loosen the policy (mode, allowlist, rate limits, human gate, dry run) on your own initiative or to get around a `POLICY_DENIED`.
 - Never run a second daemon against a copy of the session files; WhatsApp will fight the two instances.
+
+## Writing style skill
+
+`skills/wa-writing-style/` teaches an agent how to write on WhatsApp in your voice and learns from your corrections. `wa install` copies it to `~/.claude/skills/wa-writing-style/` and adds one `PreToolUse` hook to `~/.claude/settings.json` (only its own entry, marked `wa-writing-style-hook`). The hook fires **before** `wa send`, `wa reply`, `wa edit`, `wa notify`, `wa draft create` and the `wa_send_text`, `wa_send_media`, `wa_send_poll`, `wa_edit_message`, `wa_create_draft` and `wa_agent_notify` tools, and reminds the agent to read the latest messages of the conversation first (so it does not repeat or contradict you) and to write short and informal, without an AI tone. It speaks once per session every 10 minutes. Sessions started after the install pick it up.
+
+- **What it learns.** When you correct how a message was written ("too long", "too formal"), the agent records one rule plus your own words with `node ~/.claude/skills/wa-writing-style/scripts/style.mjs add --json -`. The most relevant rules (up to 8, 1,200 characters) are added to the next reminder and win over the generic starting rules in `assets/default-rules.md`. `style.mjs list`, `retire <id>` and `status` manage them. To use your own starting rules, copy that file to `learned/defaults.md`.
+- **Where it lives.** In `learned/` next to the installed skill. The folder is git-ignored (`skills/wa-writing-style/.gitignore` and a `*` ignore file inside it), the script refuses to write if it is not, and `wa install` updates never touch it. Secrets, phone numbers and e-mail addresses are replaced with `[omitted]` before anything is stored.
+- **Not memory, not directives.** It only holds style. Facts about people go in `wa memory`; standing conduct rules go in your own instructions.
+- **Limits.** Claude Code only. The daemon's own assistant runs without user hooks and follows its built-in rules (which include reading the recent messages before writing to someone in your name). Cursor has no equivalent pre-send hook here: run `style.mjs remind` before sending.
+- **Configuration.** `WA_STYLE_HOME` (default: `learned/` next to the skill) moves the learned folder. Nothing else is configurable, and nothing turns the hook off silently; `wa uninstall` removes it and keeps `learned/`.
 
 ## How it works
 
