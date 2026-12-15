@@ -140,8 +140,23 @@ export function copyContracts(dir, srcRoot = repoRoot) {
   return to;
 }
 
+/**
+ * The content judge's rubric (`skills/untrusted-content-judge/SKILL.md`) goes next to the compiled judge
+ * (`<dir>/agent/taint-judge/SKILL.md`), inside the same work folder. Throws if it is missing: a `dist/` without it
+ * would silently have no judge.
+ */
+export function copyJudgeRubric(dir, srcRoot = repoRoot) {
+  const from = join(srcRoot, "skills", "untrusted-content-judge", "SKILL.md");
+  if (!existsSync(from)) throw new Error(`no judge rubric found at ${from}`);
+  const to = join(dir, "agent", "taint-judge", "SKILL.md");
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(from, to);
+  return to;
+}
+
 function buildInto(dir) {
   tscInto(dir);
+  copyJudgeRubric(dir);
   copyTtsWorker(dir);
   copyContracts(dir);
 }
