@@ -61,6 +61,8 @@ import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
 import { CCA_READ_TOOLS } from "./runner/launch-profile.js";
 import { type AgentStoreEx, type ModuleMigration, SqliteAgentStore } from "./store/index.js";
+import { TaintJudge } from "./taint-judge/judge.js";
+import { loadRubric, type Rubric } from "./taint-judge/rubric.js";
 import { buildTopicsBlockResult } from "./topics/block.js";
 import { bindTopics, unbindTopics } from "./topics/tool.js";
 import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
@@ -379,6 +381,36 @@ class AgentRuntime implements AssistantRuntime {
     };
   }
 
+  /**
+   * One judgment of the content judge: a run WITHOUT tools, ephemeral, untainted, on its own model; the rubric is its only
+   * instruction (no persona, no memory, no conversation). Only its text goes back to the judge, which validates it.
+   */
+  private startJudgeRun(input: {
+    prompt: string;
+    rubric: string;
+    signal: AbortSignal;
+  }): Promise<{ ok: true; text: string } | { ok: false }> {
+    const current = this.pipeline;
+    if (!current) return Promise.resolve({ ok: false });
+    const judge = this.deps.config.taintJudge;
+    const handle = current.startDetached({
+      prompt: input.prompt,
+      kind: "taint_judge",
+      tainted: false,
+      returnText: true,
+      quiet: true,
+      judgeRubric: input.rubric,
+      model: judge.model,
+      effort: judge.effort,
+    });
+    input.signal.addEventListener("abort", () => handle.cancel(), { once: true });
+    return handle.outcome
+      .then((o) =>
+        o.status === "completed" && o.text ? { ok: true as const, text: o.text } : { ok: false as const },
+      )
+      .catch(() => ({ ok: false as const }));
+  }
+
   // ---- composition -----------------------------------------------------------------------------
 
   private compose(store: AgentStoreEx, workspaceDir: string): void {
@@ -515,6 +547,27 @@ class AgentRuntime implements AssistantRuntime {
       },
     });
 
+    // The independent judge of third-party content (off by default; see docs/SECURITY-MODEL.md).
+    let rubric: Promise<Rubric | null> | null = null;
+    const taintJudge = new TaintJudge({
+      runner: { run: (input) => this.startJudgeRun(input) },
+      rubric: () => {
+        rubric ??= loadRubric();
+        return rubric;
+      },
+      settings: () => ({
+        enabled: config.taintJudge.enabled,
+        timeoutMs: config.taintJudge.timeoutSec * 1000,
+        maxConcurrent: config.taintJudge.maxConcurrent,
+        maxItemsPerTurn: config.taintJudge.maxItemsPerTurn,
+        maxChars: config.taintJudge.maxChars,
+        cacheMs: config.taintJudge.cacheMinutes * 60_000,
+        cacheEntries: config.taintJudge.cacheEntries,
+      }),
+      now: () => deps.clock.now(),
+      logger: log,
+    });
+
     // Voice transcript correction. Only the owner's data goes in (verified notes and their messages from the
     // trusted log); the run has no tools, is ephemeral and untainted, and the text goes back to the daemon, never
     // straight to the owner.
@@ -637,10 +690,12 @@ class AgentRuntime implements AssistantRuntime {
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
                 allowedTools: [...(parts.allowedTools ?? []), ...(parts.ccaServer?.() ? CCA_READ_TOOLS : [])],
-                appendSystemPrompt: withExtraInstructions(
-                  assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
-                  launchOptions?.extraInstructions,
-                ),
+                appendSystemPrompt:
+                  launchOptions?.judgeRubric ??
+                  withExtraInstructions(
+                    assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
+                    launchOptions?.extraInstructions,
+                  ),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
@@ -674,6 +729,7 @@ class AgentRuntime implements AssistantRuntime {
             },
       ...(audio ? { audio } : {}),
       ...(transcriptFixer ? { transcriptFixer } : {}),
+      taintJudge,
       ...(runObserver ? { runObserver } : {}),
       memoryInjector,
       ...(approvals ? { approvals } : {}),

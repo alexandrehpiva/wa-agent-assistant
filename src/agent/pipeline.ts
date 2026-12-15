@@ -156,12 +156,14 @@ import type { RunnerRequest } from "./runner/claude-runner.js";
 import { CCA_TOOL_PREFIX } from "./runner/launch-profile.js";
 import { ConversationSessions } from "./session/conversation-sessions.js";
 import type { AgentStoreEx } from "./store/agent-store.js";
+import type { JudgeItem, TaintJudge } from "./taint-judge/judge.js";
 import type { TranscriptFixer, TranscriptFixResult } from "./transcript-fix.js";
 import {
   buildEarlierHistoryBlock,
   buildHistoryBlock,
   HISTORY_MAX_AGE_MS,
   type HistoryBlock,
+  type TrustedEntry,
 } from "./trusted-history.js";
 import type { UsageWaitPort } from "./usage-wait.js";
 import { OwnerVoiceTranscripts, TURN_FILL_DEADLINE_MS } from "./voice-transcripts.js";
@@ -221,6 +223,10 @@ const PANEL_CLEAN_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind !== PanelToolKi
 const UNTAINTED_WA_TOOL = new RegExp(
   `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|wa_chat_send_file|${PANEL_CLEAN_TOOLS.join("|")})$`,
 );
+/** Identity of a trusted-log entry for the judge's "cleared" set: when it was said and what. */
+function clearedKey(e: { at: number; text: string }): string {
+  return `${e.at}\u0000${e.text}`;
+}
 /** Web turns remembered with the run that answered them (a bounded memory, oldest first out). */
 const WEB_TURN_MEMORY = 1000;
 const WA_TOOL_PREFIX = "mcp__wa__";
@@ -243,6 +249,8 @@ export interface LaunchOptions {
   /** Model and effort of this run (fast voice fix); absent = the assistant's own. */
   model?: string;
   effort?: string;
+  /** The content judge: its rubric is the run's only instruction (no persona, no memory, no tools). */
+  judgeRubric?: string;
   /** Group assistant profile (only WebSearch and WebFetch, no MCP, no permission tool). */
   group?: boolean;
   /** The group run gets the daemon's browser (unlocks only the `mcp__gbrowser__*` tools). */
@@ -350,6 +358,13 @@ export interface PipelineDeps {
    * which card and which option; the daemon validates that the card is open, belongs to the owner and has not
    * expired, and applies it. Digit, code and reaction stay structural, before this.
    */
+  /**
+   * The independent judge of third-party content (docs/SECURITY-MODEL.md). Absent or off = every mark stays as it
+   * always was. On, a mark that comes only from text the judge can read (forwarded text, the pending question, an
+   * untrusted link of the quote chain, an old answer marked in the history) is released when the judge calls THAT text
+   * safe; unsafe, a late, failed or invalid verdict, or anything it cannot read (an image, an unreadable link) keeps it.
+   */
+  taintJudge?: Pick<TaintJudge, "assess" | "allSafe" | "enabled">;
   ownerCards?: {
     /** Is a card open? Synchronous. */
     hasOpen(): boolean;
@@ -438,7 +453,8 @@ export interface DetachedRunRequest {
     | "card_reply"
     | "transcript_fix"
     | "group_reply"
-    | "context_summary";
+    | "context_summary"
+    | "taint_judge";
   /** Tainted from the first token (wake). Revival is not tainted. */
   tainted: boolean;
   /** Already known run id (revival: the pre-authorization is tied to it). */
@@ -455,6 +471,8 @@ export interface DetachedRunRequest {
   /** Own model and effort of this run (voice fix); absent = the assistant's own. */
   model?: string;
   effort?: string;
+  /** The judge's rubric: it replaces the assistant's persona as the ONLY instruction of the run (implies `noTools`). */
+  judgeRubric?: string;
   /** Runs with the group assistant profile (implies no `wa` MCP and no owner tools). */
   group?: boolean;
   /** Sees the run events (the group assistant checks whether a web search happened). */
@@ -1030,7 +1048,8 @@ export class AgentPipeline {
     signal: AbortSignal,
   ): Promise<DetachedRunOutcome> {
     if (this.stopping || this.isPaused()) return { status: "paused", messageId: null };
-    const taskClass = request.noTools || request.group ? "aux-no-tools" : "assistant-turn";
+    const noTools = request.noTools === true || request.judgeRubric !== undefined;
+    const taskClass = noTools || request.group ? "aux-no-tools" : "assistant-turn";
     if (!this.deps.limiter.check(taskClass).ok) return { status: "limit", messageId: null };
     const config = this.deps.config();
     const now = this.deps.clock.now();
@@ -1061,7 +1080,7 @@ export class AgentPipeline {
     try {
       const launch = this.deps.buildLaunch(runId, token, {
         ephemeral: true,
-        ...(request.noTools ? { noTools: true } : {}),
+        ...(noTools ? { noTools: true } : {}),
         ...(request.group ? { group: true } : {}),
         ...(request.group && request.groupBrowser && request.groupBrowserTools !== false
           ? { groupBrowser: true }
@@ -1069,6 +1088,7 @@ export class AgentPipeline {
         ...(request.group && request.groupList ? { groupList: true } : {}),
         ...(request.model ? { model: request.model } : {}),
         ...(request.effort ? { effort: request.effort } : {}),
+        ...(request.judgeRubric ? { judgeRubric: request.judgeRubric } : {}),
       });
       const run: RunnerRequest = {
         runId,
@@ -1627,6 +1647,9 @@ export class AgentPipeline {
       );
       // Restarted conversation (rotation by contamination, turns, idleness or persona): the trusted history
       // goes in the prompt. Built BEFORE recording this batch's requests, so as not to repeat them.
+      // Old answers marked as data (they read third-party content) are judged first: the ones the judge calls safe come
+      // back as ordinary answers, which also stops a mark from feeding itself through the history.
+      await this.clearJudgedHistory(conversationId, signal);
       const history = session.resume ? null : this.historyBlock(now, conversationId, summary !== null);
       // A retry in a new process (marker emitted twice) starts a new conversation and needs the history.
       const retryHistory = session.resume
@@ -1687,19 +1710,17 @@ export class AgentPipeline {
       // in `--resume` (tool results stay in the conversation).
       // The pending question and the replies of turns that read third parties enter as data and taint the
       // run, like forwarded text.
-      if (
-        forwarded.length > 0 ||
-        pending?.fromTaintedTurn === true ||
+      // Of these, only the ones that are TEXT the judge can read may be released by its verdict (`judgeableInputs`).
+      const judgeable = this.judgeableInputs({ forwarded, pending, chain: media.chain });
+      const alwaysTaints =
         history?.carriesTaintedText === true ||
-        // A link in the quote chain that is neither from the owner nor a clean run's reply is third-party data.
-        media.chain?.tainted === true ||
         // A message of the chat that an earlier turn wrote after reading third-party text is data, like the chain above;
         // one such quote among several is enough.
         webQuotes.some(isTaintedQuote) ||
         // The dossiers of the pending items the owner pointed at hold third-party text.
         webBatchHasDossiers(batch) ||
-        (session.resume && this.isSessionTainted(session.sessionId))
-      ) {
+        (session.resume && this.isSessionTainted(session.sessionId));
+      if (alwaysTaints || (judgeable.present && !(await this.judgedSafe(judgeable, signal)))) {
         this.taintedRuns.add(runId);
       }
       // The turn saw `unverified` text (now or earlier in the same conversation): no directive is recorded.
@@ -2231,6 +2252,96 @@ export class AgentPipeline {
     }
   }
 
+  /** The content judge, for the readers that open third-party content during a run. */
+  contentJudge(): PipelineDeps["taintJudge"] {
+    return this.deps.taintJudge;
+  }
+
+  /** Answers the judge called safe (by when and text), so the history shows them as ordinary answers. In memory. */
+  private readonly clearedHistory = new Set<string>();
+
+  private recentTrusted(since: number, limit: number, conversationId: ConversationId): TrustedEntry[] {
+    return this.deps.store.trustedLog
+      .recent(since, limit, conversationId)
+      .map((e) =>
+        e.tainted === true && this.clearedHistory.has(clearedKey(e)) ? { ...e, tainted: false } : e,
+      );
+  }
+
+  /** Judges the answers still marked in the history (newest first, within the judge's per-turn cap). */
+  private async clearJudgedHistory(conversationId: ConversationId, signal: AbortSignal): Promise<void> {
+    const judge = this.deps.taintJudge;
+    if (!judge?.enabled) return;
+    try {
+      const marked = this.deps.store.trustedLog
+        .recent(0, 200, conversationId)
+        .filter(
+          (e) => e.kind === "assistant" && e.tainted === true && !this.clearedHistory.has(clearedKey(e)),
+        )
+        .reverse();
+      if (marked.length === 0) return;
+      const results = await judge.assess(
+        marked.map((e): JudgeItem => ({ kind: "assistant_reply", text: e.text })),
+        signal,
+      );
+      if (this.clearedHistory.size > 4_000) this.clearedHistory.clear();
+      marked.forEach((e, i) => {
+        if (results[i]?.safe === true) this.clearedHistory.add(clearedKey(e));
+      });
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "the judge could not clear the history marks");
+    }
+  }
+
+  /** The inputs of a turn whose mark the judge may release: the text of each, and whether anything else is in them. */
+  private judgeableInputs(input: {
+    forwarded: readonly ForwardedContext[];
+    pending: { replyText: string; fromTaintedTurn: boolean } | null;
+    chain: QuoteChain | null;
+  }): { present: boolean; unjudgeable: boolean; items: JudgeItem[] } {
+    const items: JudgeItem[] = [];
+    let unjudgeable = false;
+    let present = false;
+    for (const f of input.forwarded) {
+      present = true;
+      if (f.text.trim() === "") unjudgeable = true;
+      else items.push({ kind: "message", text: f.text });
+    }
+    if (input.pending?.fromTaintedTurn === true) {
+      present = true;
+      items.push({ kind: "pending_question", text: input.pending.replyText });
+    }
+    if (input.chain?.tainted === true) {
+      present = true;
+      for (const hop of input.chain.hops) {
+        if (hop.status !== "ok" || hop.trusted !== false) continue;
+        // An image or a hop with no text cannot be read as text: it keeps the mark.
+        if (hop.image || (hop.text ?? "").trim() === "") unjudgeable = true;
+        else
+          items.push({
+            kind: hop.author === "assistant" ? "assistant_reply" : "quoted_message",
+            text: hop.text as string,
+          });
+      }
+    }
+    return { present, unjudgeable, items };
+  }
+
+  /** With the judge on: every readable input judged safe and nothing unreadable among them. Off: never (the mark stays). */
+  private async judgedSafe(
+    inputs: { unjudgeable: boolean; items: JudgeItem[] },
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const judge = this.deps.taintJudge;
+    if (!judge?.enabled || inputs.unjudgeable) return false;
+    try {
+      return await judge.allSafe(inputs.items, signal);
+    } catch (error) {
+      this.deps.logger.warn({ err: errorMessage(error) }, "the content judge failed: the mark stays");
+      return false;
+    }
+  }
+
   /**
    * The history a restarted conversation receives. Without a continuity summary it is the block a restart always had.
    * With one, the web conversation holds the configured number of last literal messages with no age limit (the summary
@@ -2247,19 +2358,16 @@ export class AgentPipeline {
       const { recentMessages } = this.deps.config().continuity;
       if (withSummary && conversationId !== ChannelId.WhatsApp) {
         const block = buildHistoryBlock(
-          this.deps.store.trustedLog.recent(0, Math.max(80, recentMessages * 4), conversationId),
+          this.recentTrusted(0, Math.max(80, recentMessages * 4), conversationId),
           now,
           { lastMessages: recentMessages, maxAgeMs: Number.POSITIVE_INFINITY },
         );
         return block ? { ...block, earlierText: null } : null;
       }
-      const window = buildHistoryBlock(
-        this.deps.store.trustedLog.recent(now - HISTORY_MAX_AGE_MS, 80, conversationId),
-        now,
-      );
+      const window = buildHistoryBlock(this.recentTrusted(now - HISTORY_MAX_AGE_MS, 80, conversationId), now);
       if (!withSummary) return window ? { ...window, earlierText: null } : null;
       const earlier = buildEarlierHistoryBlock(
-        this.deps.store.trustedLog.recent(0, Math.max(80, recentMessages * 4), conversationId),
+        this.recentTrusted(0, Math.max(80, recentMessages * 4), conversationId),
         recentMessages,
         window,
       );

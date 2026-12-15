@@ -1064,6 +1064,8 @@ export type RunTriggerKind =
   | "transcript_fix"
   /** The short no-tools turn that writes the continuity summary when a conversation's session is replaced. */
   | "context_summary"
+  /** The independent judge of third-party content: a no-tools run that returns one verdict (never a turn). */
+  | "taint_judge"
   /**
    * Recovery turn for the owner's own messages that arrived late (daemon was down). They are his words, read as
    * `fromMe` of the own chat, so they count as authorized by the owner for passing on to sessions.

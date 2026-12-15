@@ -516,6 +516,17 @@ export const KEY_CLASSIFICATION: Readonly<Record<string, Comparator>> = {
   "assistant.continuity.recentMessages": neutral,
   "assistant.continuity.maxSummaryChars": neutral,
   "assistant.continuity.inWhatsapp": neutral,
+  // The content judge: turning it on lets third-party content the judge calls safe stop marking a turn (a loosening, asks
+  // for the code). Every other key only sizes it, and any failure keeps the mark, so none of them releases anything.
+  "assistant.taintJudge.enabled": trueIsLooser,
+  "assistant.taintJudge.model": neutral,
+  "assistant.taintJudge.effort": neutral,
+  "assistant.taintJudge.timeoutSec": neutral,
+  "assistant.taintJudge.maxConcurrent": neutral,
+  "assistant.taintJudge.maxItemsPerTurn": neutral,
+  "assistant.taintJudge.maxChars": neutral,
+  "assistant.taintJudge.cacheMinutes": neutral,
+  "assistant.taintJudge.cacheEntries": neutral,
   // The panel chat: turning it on opens a second way in to the assistant (a loosening, asks for the code). Larger
   // upload limits let bigger third-party files in, so raising them loosens; the fallback delay, the quota and its
   // warning only tune how the owner is reached or warned and are neutral.

@@ -31,6 +31,7 @@ import { type Message, WaError } from "../../core/types.js";
 import { readZipDirectory } from "../../core/zip-directory.js";
 import { t } from "../../i18n/index.js";
 import { isOwnerRow } from "../inbox/owner-messages.js";
+import type { JudgeItem } from "../taint-judge/judge.js";
 import { isMediaGone, type OwnerVoiceTranscripts, type VoiceEnsureResult } from "../voice-transcripts.js";
 
 /** Longest side of the image returned to the model (what the vision API uses without losing legibility). */
@@ -119,6 +120,15 @@ export interface MessageReaderPorts {
   /** Marks the run as tainted (the model is about to read third-party content). */
   markTainted(): void;
   /**
+   * The independent content judge (docs/SECURITY-MODEL.md). Absent or off: reading third-party content marks the run,
+   * as always. On: the text this read returns is judged first and the run is marked unless every text is judged safe
+   * (an image, or no text to judge, always marks).
+   */
+  judge?: {
+    readonly enabled: boolean;
+    allSafe(items: readonly JudgeItem[], signal?: AbortSignal): Promise<boolean>;
+  };
+  /**
    * A file of the panel chat by its id (stored by the web channel, from the owner or from the assistant), or `null` when
    * the id is not one of them. Absent: the reader knows only WhatsApp messages.
    */
@@ -155,15 +165,65 @@ function isImage(kind: Message["kind"]): boolean {
   return kind === "image" || kind === "sticker";
 }
 
+/** Whether this read still has to mark the run (set where the content is third-party, settled after the read). */
+interface TaintNeed {
+  need: boolean;
+}
+
 export class MessageReader {
   constructor(private readonly ports: MessageReaderPorts) {}
 
+  /**
+   * Reads, and marks the run before the content leaves: at once when there is no judge (the content is not the owner's),
+   * or after the judge called every returned text safe. A read that fails marks as it always did.
+   */
   async read(input: ReadMessageInput, signal: AbortSignal): Promise<ReadMessageOutput> {
+    const taint: TaintNeed = { need: false };
+    let out: ReadMessageOutput;
+    try {
+      out = await this.readUnsettled(input, signal, taint);
+    } catch (error) {
+      if (taint.need) this.ports.markTainted();
+      throw error;
+    }
+    if (taint.need) await this.settleTaint(out, signal);
+    return out;
+  }
+
+  private async settleTaint(out: ReadMessageOutput, signal: AbortSignal): Promise<void> {
+    const judge = this.ports.judge;
+    const items: JudgeItem[] = [];
+    const add = (kind: JudgeItem["kind"], text: string | null | undefined): void => {
+      if (typeof text === "string" && text.trim() !== "") items.push({ kind, text });
+    };
+    add("message", out.untrusted_text);
+    add("note", out.untrusted_file_name);
+    add("transcript", out.untrusted_transcript);
+    add("document_text", out.untrusted_document_text);
+    let safe = false;
+    if (judge?.enabled && !out.image && items.length > 0) {
+      try {
+        safe = await judge.allSafe(items, signal);
+      } catch (error) {
+        this.ports.logger?.warn(
+          { err: error instanceof Error ? error.message : String(error) },
+          "content judge failed: the run stays marked",
+        );
+      }
+    }
+    if (!safe) this.ports.markTainted();
+  }
+
+  private async readUnsettled(
+    input: ReadMessageInput,
+    signal: AbortSignal,
+    taint: TaintNeed,
+  ): Promise<ReadMessageOutput> {
     // A WhatsApp media the chat cites carries the `wa:` prefix; it is read as the WhatsApp message it is.
     const cited = input.messageId.trim();
     const whatsappCited = cited.startsWith(WHATSAPP_FILE_ID_PREFIX);
     const chatFile = whatsappCited ? null : (this.ports.chatFile?.(cited) ?? null);
-    if (chatFile) return this.readChatFile(cited, chatFile, input.offset ?? 0, signal);
+    if (chatFile) return this.readChatFile(cited, chatFile, input.offset ?? 0, signal, taint);
     if (whatsappCited) input = { ...input, messageId: cited.slice(WHATSAPP_FILE_ID_PREFIX.length) };
     const self = this.ports.selfJid();
     const chat = input.chat?.trim() || self;
@@ -178,8 +238,7 @@ export class MessageReader {
     const owner = this.ownerAuthored(message, self);
     // Taint before any content leaves: only the owner's own text and voice stay clean.
     const ownerImage = owner && message.kind === "image";
-    if (!(owner && (message.kind === "text" || isAudio(message.kind))) && !ownerImage)
-      this.ports.markTainted();
+    if (!(owner && (message.kind === "text" || isAudio(message.kind))) && !ownerImage) taint.need = true;
     const base: ReadMessageOutput = {
       status: "ok",
       id: message.id,
@@ -239,10 +298,11 @@ export class MessageReader {
     file: ChatFileSource,
     offset: number,
     signal: AbortSignal,
+    taint: TaintNeed,
   ): Promise<ReadMessageOutput> {
     const ownerSpeech = file.kind === "audio" && file.origin === "owner" && file.recorded === true;
     const ownerImage = file.kind === "image" && file.origin === "owner";
-    if (!ownerSpeech && !ownerImage) this.ports.markTainted();
+    if (!ownerSpeech && !ownerImage) taint.need = true;
     const base: ReadMessageOutput = {
       status: "ok",
       id,

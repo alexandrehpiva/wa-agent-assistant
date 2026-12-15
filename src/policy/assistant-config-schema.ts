@@ -119,6 +119,30 @@ const continuity = z.strictObject({
 });
 
 /**
+ * The independent judge of third-party content (docs/SECURITY-MODEL.md, "The content judge"). Off by default: without
+ * it a run that reads third-party content stays marked as tainted, as always. On, a separate run WITHOUT tools judges the
+ * specific third-party text and only an `unsafe` verdict (or a failed, late or malformed one) keeps the mark. Turning it
+ * on loosens (it asks for the authenticator code); the limits are neutral because every failure keeps the mark.
+ */
+const taintJudge = z.strictObject({
+  enabled: z.boolean().default(false),
+  /** Model of the judge (a short run, no tools, that returns one JSON object); absent = the assistant's own. */
+  model: z.string().min(1).max(100).default("claude-haiku-5-5"),
+  effort: z.enum(["low", "medium", "high"]).default("low"),
+  /** A verdict that does not arrive in this time counts as unsafe (fail closed). */
+  timeoutSec: positiveInt.max(120).default(25),
+  /** Judge runs at the same time (the rest wait, within the timeout). */
+  maxConcurrent: positiveInt.max(8).default(2),
+  /** Texts judged for one turn at most; the rest keep the turn marked. */
+  maxItemsPerTurn: positiveInt.max(50).default(12),
+  /** A text longer than this is not judged (a partial reading would let the rest through): the mark stays. */
+  maxChars: z.number().int().min(500).max(100_000).default(24_000),
+  /** Verdicts kept by the hash of the text, in memory, for this many minutes. */
+  cacheMinutes: positiveInt.max(10_080).default(720),
+  cacheEntries: positiveInt.max(5_000).default(500),
+});
+
+/**
  * The panel chat as a second channel of the assistant (ADR 0005). Off by default; turning it on is a loosening (it asks
  * for the authenticator code) and is done from the terminal. The size limits loosen when raised; the rest is neutral.
  * The ranges match the Settings registry.
@@ -1018,6 +1042,7 @@ export const assistantConfigSchema = z.strictObject({
   runner: runner.prefault({}),
   session: session.prefault({}),
   continuity: continuity.prefault({}),
+  taintJudge: taintJudge.prefault({}),
   webChannel: webChannel.prefault({}),
   limits: limits.prefault({}),
   alerts: alerts.prefault({}),

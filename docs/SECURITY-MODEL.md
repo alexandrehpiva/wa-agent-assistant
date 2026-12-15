@@ -291,6 +291,34 @@ A run is **tainted** when it starts from a forwarded message, calls any tool tha
 
 The cost is more approval prompts for runs that read chats; that is intended, because reading third-party text is the injection entry point.
 
+#### The content judge
+
+Off by default (`assistant.taintJudge.enabled`, turning it on asks the authenticator code). With it off, everything above is exactly as it was. With it on, a mark that comes from third-party TEXT is no longer decided by where the text came from alone: a separate model run judges that text first.
+
+**The judge.** One run per text, started by the daemon: no tools, no `wa` server, no memory, no conversation, no persona, ephemeral (no transcript), its own model (`taintJudge.model`, Haiku by default). Its only instruction is the rubric `skills/untrusted-content-judge/SKILL.md` (copied into `dist/agent/taint-judge/` by the build; no rubric, no judge). The text goes in as data between two lines that carry a random token drawn per call. The answer must be exactly one JSON object `{verdict, category, reason}`: `safe` only with category `none`, `unsafe` only with another category, a closed list of categories (`prompt_injection`, `agent_directed_instruction`, `action_request`, `data_exfiltration`, `credential_request`, `social_engineering`, `other_unsafe`). The daemon validates it against that schema; prose, an extra field, a mismatch or a second object is `invalid`. `reason` is cut to 160 characters, stripped of control characters and only logged: it is never executed, never put in another prompt and never decides anything. No regex or word list reads the judged text; the model decides and the code checks only the shape of the answer.
+
+**Fail closed.** Only a valid `safe` releases the mark, and only for that text. `unsafe`, a failed run, a deadline (`timeoutSec`, 25 s), an invalid answer, a text longer than `maxChars`, more than `maxItemsPerTurn` texts in one turn, a missing rubric or the judge being off all keep the mark.
+
+**Cost and latency.** Verdicts (safe and unsafe, never failures) are cached in memory by the hash of the text and the rubric version for `cacheMinutes`, at most `cacheEntries`; the same text asked twice at once is one run; at most `maxConcurrent` judge runs at the same time, and the wait for a free slot counts against the deadline. Judge runs are not turns: they do not count toward the hourly run ceiling and are labeled `taint_judge` in the run record.
+
+**Audit.** Every verdict is logged by the daemon as `taint_judged` with the short hash, the kind of text, the outcome (`safe`, `unsafe`, `failed`, `timeout`, `invalid`, `too_long`, `over_cap`), the category, whether it came from the cache and the length; never the text.
+
+| Content | Who judges | Result | Effect |
+| --- | --- | --- | --- |
+| Forwarded text that starts a turn | The judge, per text | safe | The turn is not marked (the text still enters as data) |
+| | | unsafe, failure, forwarded item with no text | The turn is marked |
+| The pending question (an old answer of a marked turn) | The judge | safe / otherwise | Not marked / marked |
+| A link of the quote chain that is not the owner's (third-party message, an answer of a marked turn, a daemon notice) | The judge, per link with text | all safe / any other | Not marked / marked. A link with an image or no text is not judged: marked |
+| Old answers marked in the history of a restarted conversation | The judge, newest first, up to the per-turn cap | safe | Shown as an ordinary answer, and the turn is not marked by them; the mark stops feeding itself through the history |
+| | | unsafe, failure, over the cap | Stay labeled as data; the turn is marked |
+| Another person's message, a document's extracted text, a transcript, a caption, a file name, read with `wa_read_message` | The judge, on what the read returns, before it leaves | every text safe | The run is not marked |
+| | | unsafe, failure, no text to judge, any image or frame (the judge reads text only) | The run is marked before the content leaves, as always |
+| The owner's own text, voice and photos | Nobody (structural facts) | clean | Never marked (unchanged) |
+| Tool results (session lists, other chats, web), a delegated or watch run, a session resumed with earlier tool results, panel dossiers, panel-chat quotes of marked turns | Not judged | marked | Unchanged |
+
+What the judge does NOT change: the marked-run rules (no T1 auto-approval, no resume of a marked conversation, `unverified` notes), `unverified` notes and subjects shown in a prompt (still stop edits and archiving of directives; a new directive can still be saved from the owner's own passage, below), and everything the judge never sees. A judge verdict releases a mark; it never grants a permission, and a run that later calls a tainting tool is marked again by that call.
+
+
 #### The daemon decides; no word list decides a lock
 
 The daemon never reads natural-language words to decide a lock. The model understands your language and calls tools with structured arguments; the daemon checks structural facts: where a message came from (own chat, own account, not forwarded, not its own echo), whether the run is tainted, ids and their state, the authenticator code, a lone card digit, a reply quoting a daemon message id, exact slash commands, deadlines and limits. When a fact is missing, a lock **fails closed** with a card; it never falls back to a guess from words. Approval replies are `1` to allow, `2` to deny, or the typed `yes CODE` grammar; free words go to a tool-less card model whose JSON verdict the daemon validates against the card id and options.

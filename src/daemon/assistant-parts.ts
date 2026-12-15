@@ -3462,6 +3462,9 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                   }
                 : {}),
               tools: await toolsOf(),
+              ...(pipeline.contentJudge()
+                ? { judge: pipeline.contentJudge() as NonNullable<ReturnType<typeof pipeline.contentJudge>> }
+                : {}),
               chatFile: (id) => {
                 const ref = chatFilesRef?.lookup(id) ?? null;
                 const path = chatFilesRef?.pathOf(id) ?? null;
