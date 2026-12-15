@@ -124,6 +124,12 @@ const continuity = z.strictObject({
  * specific third-party text and only an `unsafe` verdict (or a failed, late or malformed one) keeps the mark. Turning it
  * on loosens (it asks for the authenticator code); the limits are neutral because every failure keeps the mark.
  */
+/**
+ * A text is too long for the judge above 400 000 tokens, estimated at 4 characters per token (the repository has no token
+ * counter): 1 600 000 characters. The effective limit is also the judge model's own context window: a text that fits this
+ * setting but not the window makes the run fail, and a failed run keeps the mark (fail closed).
+ */
+export const JUDGE_MAX_CHARS_DEFAULT = 400_000 * 4;
 const taintJudge = z.strictObject({
   enabled: z.boolean().default(false),
   /** Model of the judge (a short run, no tools, that returns one JSON object); absent = the assistant's own. */
@@ -136,7 +142,7 @@ const taintJudge = z.strictObject({
   /** Texts judged for one turn at most; the rest keep the turn marked. */
   maxItemsPerTurn: positiveInt.max(50).default(12),
   /** A text longer than this is not judged (a partial reading would let the rest through): the mark stays. */
-  maxChars: z.number().int().min(500).max(100_000).default(24_000),
+  maxChars: z.number().int().min(500).max(4_000_000).default(JUDGE_MAX_CHARS_DEFAULT),
   /** Verdicts kept by the hash of the text, in memory, for this many minutes. */
   cacheMinutes: positiveInt.max(10_080).default(720),
   cacheEntries: positiveInt.max(5_000).default(500),

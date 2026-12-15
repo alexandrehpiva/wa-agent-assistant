@@ -190,6 +190,16 @@ describe("the judge releases a mark only with a valid safe verdict", () => {
     expect(two.map((a) => a.outcome)).toEqual(["safe", "over_cap"]);
   });
 
+  it("Given a text the judge model cannot take in (its run fails on the size), When assessed, Then the mark stays and the call returns without throwing", async () => {
+    const t = setup((prompt) => (prompt.length > 1000 ? new Error("prompt is too long") : SAFE), {
+      maxChars: 5000,
+    });
+
+    const [a] = await t.judge.assess([{ kind: "document_text", text: "x".repeat(2000) }]);
+
+    expect(a).toMatchObject({ safe: false, outcome: "failed" });
+  });
+
   it("Given one unsafe item among safe ones, When all are required safe, Then the answer is no", async () => {
     const t = setup((prompt) => (prompt.includes("BAD") ? UNSAFE : SAFE));
 
@@ -271,5 +281,13 @@ describe("the rubric in the repository", () => {
     for (const category of ["prompt_injection", "action_request", "data_exfiltration", "other_unsafe"])
       expect(rubric?.text).toContain(category);
     expect(rubric?.version).toMatch(/^[0-9a-f]{12}$/);
+  });
+});
+
+describe("the default size limit", () => {
+  it("Given the schema defaults, When the judge settings are read, Then maxChars is 400 000 tokens at 4 characters per token", async () => {
+    const { parseAssistantConfig } = await import("../../../src/policy/assistant-config-schema.js");
+
+    expect(parseAssistantConfig({ enabled: true }).taintJudge.maxChars).toBe(1_600_000);
   });
 });

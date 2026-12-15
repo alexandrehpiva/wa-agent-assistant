@@ -141,7 +141,7 @@ Every key is optional. Examples show only what is worth changing. See [ASSISTANT
 | `taintJudge.timeoutSec` | `25` | A verdict that does not arrive in this time counts as unsafe (the mark stays). Neutral. |
 | `taintJudge.maxConcurrent` | `2` | Judge runs at the same time (1 to 8). Neutral. |
 | `taintJudge.maxItemsPerTurn` | `12` | Texts judged for one turn; the rest keep the mark. Neutral. |
-| `taintJudge.maxChars` | `24000` | A text longer than this is not judged (500 to 100000): the mark stays. Neutral. |
+| `taintJudge.maxChars` | `1600000` | A text longer than this is not judged (500 to 4000000): the mark stays. The default is 400,000 tokens at the estimate of 4 characters per token (the repository has no token counter). The judge model's own context window is the effective ceiling: a text over it makes the run fail and the mark stays. Neutral. |
 | `taintJudge.cacheMinutes` / `taintJudge.cacheEntries` | `720` / `500` | In-memory verdict cache by the hash of the text. Neutral. |
 | `webChannel.enabled`                                | `false`                                              | The panel chat as a second channel (ADR 0005). Turning it on is a loosening and is done from the terminal; the Settings screen only shows it (read-only item `web_channel`).                                          |
 | `webChannel.approvalFallbackSec`                    | `60`                                                 | Seconds without an answer in the chat before an approval card also goes to WhatsApp (15 to 600), or `null` = never. Neutral.                                                                                          |
