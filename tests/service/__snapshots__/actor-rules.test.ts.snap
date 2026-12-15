@@ -20,6 +20,7 @@ exports[`RPC actor rules > Given every module route of the daemon, when reading 
   "panelGroupCreate",
   "panelGroupEdit",
   "panelGroups",
+  "panelNotify",
   "panelPendingRename",
   "panelPost",
   "panelPropose",

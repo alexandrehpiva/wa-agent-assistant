@@ -41,7 +41,7 @@ const SPEC_NEW_READS = [
   "wa_panel_find_similar",
   "wa_panel_changes",
 ];
-const SPEC_CONTROLS = ["wa_panel_batch", "wa_panel_undo", "wa_panel_propose"];
+const SPEC_CONTROLS = ["wa_panel_batch", "wa_panel_undo", "wa_panel_propose", "wa_panel_notify"];
 const SPEC_EXISTING = [
   "wa_panel_subjects",
   "wa_panel_events",
@@ -58,8 +58,8 @@ const pascal = (snake: string) =>
     .join("");
 
 describe("the table of panel tools", () => {
-  it("Given the table, When counted, Then it has the 27 tools of the spec: 6 existing, 5 reads, 13 writes, 3 controls", () => {
-    expect(PANEL_TOOLS).toHaveLength(27);
+  it("Given the table, When counted, Then it has the 28 tools: 6 existing, 5 reads, 13 writes, 4 controls", () => {
+    expect(PANEL_TOOLS).toHaveLength(28);
     expect(
       PANEL_TOOLS.filter((t) => t.legacy)
         .map((t) => t.mcp)
@@ -76,7 +76,7 @@ describe("the table of panel tools", () => {
         .map((t) => t.mcp)
         .sort(),
     ).toEqual([...SPEC_CONTROLS].sort());
-    expect(PANEL_TOOLS.filter((t) => !t.legacy)).toHaveLength(21);
+    expect(PANEL_TOOLS.filter((t) => !t.legacy)).toHaveLength(22);
   });
 
   it("Given the table, When names are collected, Then no MCP name, RPC name or route is repeated", () => {
@@ -118,6 +118,7 @@ describe("the table of panel tools", () => {
 
   it("Given the routes of the control tools, When read, Then they are the ones of spec section 7", () => {
     const route = (mcp: string) => PANEL_TOOLS.find((t) => t.mcp === mcp)?.route;
+    expect(route("wa_panel_notify")).toEqual({ method: "POST", path: "/api/agent/notifications" });
     expect(route("wa_panel_batch")).toEqual({ method: "POST", path: "/api/organize/batch" });
     expect(route("wa_panel_undo")).toEqual({ method: "POST", path: "/api/organize/undo" });
     expect(route("wa_panel_propose")).toEqual({ method: "POST", path: "/api/proposals" });

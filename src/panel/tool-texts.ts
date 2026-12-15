@@ -3,13 +3,14 @@
  * returns and its limit. Tool names are grouped by prefix: `wa_panel_subjects`, `wa_panel_subject_get`,
  * `wa_panel_events` and `wa_panel_events_move` read and move subjects and events; `wa_panel_group_*` are folders;
  * `wa_panel_subject_*` change one subject; `wa_panel_session_*` link work sessions; `wa_panel_batch`,
- * `wa_panel_undo` and `wa_panel_propose` combine, revert or suggest.
+ * `wa_panel_undo` and `wa_panel_propose` combine, revert or suggest; `wa_panel_notify` alerts the owner.
  *
  * The limits are the ones of the contract, so a text never says a number the schema does not enforce.
  */
 
 import {
   NO_SUBJECT,
+  NOTIFY_LIMITS,
   PANEL_CHANGE_LIMIT,
   PANEL_EVENT_LIMIT,
   PANEL_LIMITS,
@@ -153,5 +154,9 @@ export const TOOL_TEXTS: Readonly<Record<string, ToolText>> = {
   wa_panel_propose: {
     title: "Propose panel changes for the owner to apply",
     description: `Store a set of steps (same format as wa_panel_batch steps, 1 to ${PANEL_LIMITS.batchSteps}) as a proposal the owner applies or rejects on the panel; it changes nothing by itself. Use it instead of wa_panel_batch when you are not sure the subjects are the same, a target is locked, the hourly limit was reached, or the owner should decide. title (up to ${PANEL_LIMITS.proposalTitle} characters) and explanation (up to ${PANEL_LIMITS.proposalExplanation}) are what the owner reads. The steps may include ones that would be refused now. A proposal does not count for the hourly limit; at most ${PANEL_LIMITS.pendingProposals} can wait (rate_limited beyond that). Returns proposalId and the preview of what would happen. Afterwards tell the owner, in the channel you are talking on, that the proposal is waiting on the panel.`,
+  },
+  wa_panel_notify: {
+    title: "Notify the owner directly (bell and push)",
+    description: `Send the owner a notification of your own: it appears in the bell of the panel on every device and as a push on his phone when he is not looking at the panel. Use it only for what needs his special attention: a decision only he can make, an error, a risk or a deadline, something blocked waiting for him, or the final result of long work he asked for. Never for conversation, progress, confirmations or what a work session reports along the way: if everything notifies he stops reading any of it. It is separate from your reply: it does not post anything in the chat, so still answer him in the channel you are talking on. text (required, up to ${NOTIFY_LIMITS.text} characters) is one short line saying what needs him; title (optional, up to ${NOTIFY_LIMITS.title}) replaces the default heading "O assistente pede sua atenção". messageId (optional) is the id of an existing message of the panel chat: tapping the notification opens that message; without it, tapping opens the chat. An id that does not exist is refused (not_found) and nothing is sent. The same title, text and message inside ${Math.round(NOTIFY_LIMITS.dedupeSec / 60)} minutes is the same notification: the answer says duplicate true and nothing new goes out. At most ${NOTIFY_LIMITS.perWindow} notifications every ${NOTIFY_LIMITS.windowSec} seconds are accepted; beyond that the call is refused with rate_limited (retryAfterSec says when to try again): do not loop, and keep what is left for the chat. It reaches only the owner's own panel and devices, never WhatsApp or other people. Returns the id and whether it repeated one, not the text back.`,
   },
 };

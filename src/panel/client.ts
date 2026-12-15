@@ -19,6 +19,10 @@ import {
   type EventsMoveResponse,
   eventResponseSchema,
   type FindSimilarToolInput,
+  NOTIFICATION_ROUTES,
+  type NotifyInput,
+  type NotifyReceipt,
+  notifyReceiptSchema,
   OrganizeActor,
   type OrganizeWriteResponse,
   organizeStepResponseSchemas,
@@ -232,6 +236,11 @@ export class PanelClient {
 
   async undo(body: UndoBody): Promise<UndoResponse> {
     return this.call("POST", "/api/organize/undo", undoResponseSchema, { body });
+  }
+
+  /** `wa_panel_notify`: one direct notification to the owner's bell and push. */
+  async notify(body: NotifyInput): Promise<NotifyReceipt> {
+    return this.call("POST", NOTIFICATION_ROUTES.create.path, notifyReceiptSchema, { body });
   }
 
   async propose(body: ProposeInput): Promise<ProposalReceipt> {

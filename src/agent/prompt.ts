@@ -13,7 +13,7 @@ import { isoLocal } from "../core/text.js";
 import { getLocale, type Locale, SUPPORTED_LOCALES, t } from "../i18n/index.js";
 
 /** Bumped when the persona changes: the Claude session is rotated so the new persona takes effect. */
-export const PERSONA_VERSION = 38;
+export const PERSONA_VERSION = 39;
 
 /**
  * The persona version in a language. The Claude session is rotated when it changes, so a language change takes effect
@@ -36,6 +36,7 @@ export const PANEL_DUTY_PERSONA_KEYS = [
   "panel.duty.persona.unsure",
   "panel.duty.persona.errors",
   "panel.duty.persona.attention",
+  "panel.duty.persona.notify",
 ] as const;
 
 function panelDutyPersona(): string[] {

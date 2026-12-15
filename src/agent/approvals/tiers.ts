@@ -161,6 +161,12 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_panel_batch: T0,
   wa_panel_undo: T0,
   wa_panel_propose: T0,
+  /**
+   * Alerts the owner on his own panel and devices only: no third party, no WhatsApp, nothing deleted or sent out. The
+   * panel server caps it (a few per minute, a repeat inside ten minutes is the same one), so even a run steered by
+   * untrusted text cannot flood him. It is T0 in a tainted run too, like the other panel writes.
+   */
+  wa_panel_notify: T0,
   wa_sessions_list: T0,
   wa_sessions_search: T0,
   wa_sessions_read: T0,

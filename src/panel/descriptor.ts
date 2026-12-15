@@ -225,6 +225,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   panelPropose: handler(PANEL_TOOL_INPUT_SCHEMAS.wa_panel_propose, async (input, panel) =>
     receiptOfProposal(await panel.propose(input)),
   ),
+  // The answer holds the id, the time and whether it repeated one: never the text back.
+  panelNotify: handler(PANEL_TOOL_INPUT_SCHEMAS.wa_panel_notify, async (input, panel) => panel.notify(input)),
 };
 
 function inputSchemaOf(entry: PanelToolEntry): z.ZodType {

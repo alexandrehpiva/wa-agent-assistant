@@ -16,7 +16,7 @@ import {
 const STATE = "/home/owner/.wa-agent";
 const policy = createTierPolicy({ stateDir: STATE, home: "/home/owner", workspaceDir: `${STATE}/workspace` });
 
-/** Every tool of the contract's table: the tests below cover all 27, so a tool added there is covered here. */
+/** Every tool of the contract's table: the tests below cover all 28, so a tool added there is covered here. */
 const ALL_TOOLS = PANEL_TOOLS.map((tool) => tool.mcp);
 const READ_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind === PanelToolKind.Read).map((tool) => tool.mcp);
 const CLEAN_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind !== PanelToolKind.Read).map((tool) => tool.mcp);
@@ -38,8 +38,8 @@ describe("panel module registration", () => {
 });
 
 describe("panel tiers", () => {
-  it("Given the 27 tools of the contract, When looking them up, Then each has an explicit T0 entry (a tool without a tier fails here)", () => {
-    expect(ALL_TOOLS).toHaveLength(27);
+  it("Given the 28 tools of the contract, When looking them up, Then each has an explicit T0 entry (a tool without a tier fails here)", () => {
+    expect(ALL_TOOLS).toHaveLength(28);
     for (const name of ALL_TOOLS) expect(TIER_TABLE[name]?.tier, name).toBe("T0");
   });
 
@@ -163,7 +163,7 @@ describe("what a clean turn can bring in from the panel", () => {
     }
 
     expect(answers).toHaveLength(CLEAN_TOOLS.length);
-    expect(CLEAN_TOOLS).toHaveLength(20);
+    expect(CLEAN_TOOLS).toHaveLength(21);
     for (const answer of answers) expect(answer).not.toContain(MARKER);
   });
 });

@@ -78,8 +78,8 @@ function refuse(status: number, code: string, message: string, details?: Record<
 }
 
 describe("the contract table and the module", () => {
-  it("Given the 27 lines of PANEL_TOOLS, When the module is built, Then each has one route and one tool with its names", () => {
-    expect(PANEL_TOOLS).toHaveLength(27);
+  it("Given the 28 lines of PANEL_TOOLS, When the module is built, Then each has one route and one tool with its names", () => {
+    expect(PANEL_TOOLS).toHaveLength(28);
 
     expect(Object.keys(panelModule.rpcRoutes).sort()).toEqual(PANEL_TOOLS.map((tool) => tool.rpc).sort());
     expect(panelModule.mcpTools.map((tool) => tool.name).sort()).toEqual(

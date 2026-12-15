@@ -398,6 +398,7 @@ export const SAMPLE_INPUTS: Readonly<Record<string, Record<string, unknown>>> = 
     ],
   },
   wa_panel_undo: { batchId: "batch_1", reason: "The owner asked" },
+  wa_panel_notify: { title: "Deadline", text: "The contract expires today", messageId: "msg_1" },
   wa_panel_propose: {
     title: "Merge two subjects",
     explanation: "They look like the same ticket.",
@@ -537,6 +538,8 @@ export function organizePanel(request: RecordedRequest): Reply {
       return { json: batchWire() };
     case "wa_panel_undo":
       return { json: { undoChangeIds: ["chg_9"], revertedChangeIds: ["chg_1"], summary: MARKER } };
+    case "wa_panel_notify":
+      return { json: { notification: { id: "ntf_1", at: 1, text: MARKER }, duplicate: false, text: MARKER } };
     case "wa_panel_propose":
       return {
         json: { proposal: { id: "prop_1", title: MARKER, explanation: MARKER, preview: batchWire() } },

@@ -33,6 +33,7 @@ import {
   SUBJECT_STATES,
 } from "./domain.js";
 import { batchFailureDetailsSchema, errorVariants, STEP_NAMES, StepName } from "./errors.js";
+import { NOTIFICATION_ROUTES, notifyInputSchema } from "./notifications.js";
 
 /* ---------- common pieces ---------- */
 
@@ -560,7 +561,7 @@ function stepEntry(step: StepName, mcp: string, rpc: string): PanelToolEntry {
 }
 
 /**
- * Every `wa_panel_*` tool (27: the 6 that existed, 2 of them extended, and the 21 new), with its RPC name, its MCP
+ * Every `wa_panel_*` tool (28: the 6 that existed, 2 of them extended, and the 22 new), with its RPC name, its MCP
  * name, its panel route and, for the 13 atomic writes, its step name. The names are written out, not derived, so a
  * search finds them; a test checks the table against the naming convention, uniqueness and the schemas above.
  */
@@ -694,6 +695,15 @@ export const PANEL_TOOLS: readonly PanelToolEntry[] = [
     route: { method: "POST", path: "/api/proposals" },
     legacy: false,
   },
+  // Direct notification to the owner's bell and push (new). A control: it stores a notification and never changes a subject.
+  {
+    mcp: "wa_panel_notify",
+    rpc: "panelNotify",
+    kind: "control",
+    step: null,
+    route: NOTIFICATION_ROUTES.create,
+    legacy: false,
+  },
 ];
 
 /** Tools the assistant, sessions, MCP clients and the CLI may call. Tier T0 in the approvals table (panel only, reversible). */
@@ -735,4 +745,5 @@ export const PANEL_TOOL_INPUT_SCHEMAS = {
   wa_panel_batch: batchToolInputSchema,
   wa_panel_undo: undoToolInputSchema,
   wa_panel_propose: proposeInputSchema,
+  wa_panel_notify: notifyInputSchema,
 } as const;

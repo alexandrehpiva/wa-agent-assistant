@@ -110,6 +110,22 @@ describe("persona section of the duty (AC-O-55)", () => {
     },
   );
 
+  it.each(SUPPORTED_LOCALES)(
+    "Given %s, when the persona is built, then it says when to notify the owner directly, that the notice is apart from the reply and that the tool is limited",
+    (locale) => {
+      const persona = withLocale(locale, () => assistantPersona());
+      const notify = withLocale(locale, () => t("panel.duty.persona.notify"));
+      const mcp = withLocale(locale, () => t("panel.duty.mcp"));
+
+      expect(persona).toContain(notify);
+      expect(notify).toContain("wa_panel_notify");
+      expect(notify).toContain("messageId");
+      expect(mcp).toContain("wa_panel_notify");
+      // The attention text above it is still there, unchanged in meaning.
+      expect(persona).toContain(withLocale(locale, () => t("panel.duty.persona.attention")));
+    },
+  );
+
   it("Given the persona texts, when the tools they name are listed, then every one is a tool of the contract table", () => {
     for (const locale of SUPPORTED_LOCALES) {
       const text = withLocale(locale, () =>
@@ -214,8 +230,8 @@ describe("rotation of the session when the duty text changes (AC-O-59)", () => {
    * the text updates the fingerprint and bumps `PERSONA_VERSION` in the same commit.
    */
   const RECORDED = {
-    personaVersion: 38,
-    sha256: "5ae681fec1fbd2c9837162311f74ffcaf195a2eec84e15def2f56827e926687d",
+    personaVersion: 39,
+    sha256: "278e861fcf08b6a2dab98b87675664b724abf52ec78df33d1267708c28bf79ec",
   };
 
   it("Given the duty section, when its fingerprint is compared with the one recorded for this version, then they match", () => {
