@@ -19,6 +19,7 @@ export {
 } from "./web-context.js";
 export {
   type GateCardEvent,
+  submitCodeToGate,
   WebGate,
   type WebGateHost,
   type WebGateOptions,

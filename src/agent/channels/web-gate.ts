@@ -123,6 +123,83 @@ interface Tracked {
 /** Pause between a locked gate and the next chance, as the contract wants it in `details.retryAfterSec`. */
 const MIN_RETRY_SEC = 1;
 
+/** The part of a gate host the submit needs (the options of `WebGate` and `WebGateHost` both have it). */
+type CodeSubmitHost = Pick<WebGateHost, "maxAttempts" | "dispatch"> & { gate: WebGateSource };
+
+function deniedCode(attemptsLeft: number): WaError {
+  return new WaError("POLICY_DENIED", "That code was not accepted.", {
+    reason: ChatReason.GateDenied,
+    attemptsLeft,
+  });
+}
+
+function lockedGate(lockedUntil: number | null, now: number): WaError {
+  const retryAfterSec =
+    lockedUntil === null ? null : Math.max(MIN_RETRY_SEC, Math.ceil((lockedUntil - now) / 1000));
+  return new WaError("RATE_LIMITED", "The code gate is not taking codes now.", {
+    reason: ChatReason.GateLocked,
+    attemptsLeft: 0,
+    retryAfterSec,
+  });
+}
+
+function attemptsLeftOf(host: CodeSubmitHost): number {
+  return Math.max(0, host.maxAttempts - host.gate.status().failedCount);
+}
+
+/**
+ * Hands a code typed in the panel to the authenticator gate of the request `requestId` and the outcome (never the code) to
+ * the module that owns it, exactly as a code typed on WhatsApp does: one pending request, the gate's own limit and lockout,
+ * a code that was used is refused. A request that is not the open one is `not_found`. Throws the refusals above.
+ */
+export function submitCodeToGate(
+  host: CodeSubmitHost,
+  input: { requestId: string; code: string },
+  now: number,
+): { result: ChatGateResult; attemptsLeft: number } {
+  if (host.gate.pendingRequest(now)?.id !== input.requestId) {
+    throw new WaError("NOT_FOUND", "That code request is not open.", { reason: ChatReason.NotFound });
+  }
+  const result = host.gate.submitSync({ proposalId: input.requestId, code: input.code, at: now });
+  // The module that owns the request answers the owner the way it does for a code typed on WhatsApp.
+  const event: GateCodeOutcome = {
+    requestId: result.requestId,
+    outcome: result.outcome,
+    chatJid: "web",
+    messageId: `web-gate-${randomUUID()}`,
+    ...(result.failedCount !== undefined ? { failedCount: result.failedCount } : {}),
+    ...(result.attemptsLeft !== undefined ? { attemptsLeft: result.attemptsLeft } : {}),
+    ...(result.lockedUntil !== undefined ? { lockedUntil: result.lockedUntil } : {}),
+    ...(result.justLocked !== undefined ? { justLocked: result.justLocked } : {}),
+  };
+  queueMicrotask(() => {
+    try {
+      host.dispatch(event);
+    } catch {
+      // The outcome is already decided; a failure of the owner module is its own to report.
+    }
+  });
+  switch (result.outcome) {
+    case "accepted":
+      return { result: ChatGateResult.Accepted, attemptsLeft: host.maxAttempts };
+    case "wrong":
+      if (result.justLocked === true) throw lockedGate(result.lockedUntil ?? null, now);
+      throw deniedCode(result.attemptsLeft ?? attemptsLeftOf(host));
+    case "malformed":
+    case "replayed":
+      throw deniedCode(attemptsLeftOf(host));
+    case "locked":
+      throw lockedGate(result.lockedUntil ?? null, now);
+    case "not_enrolled":
+    case "unavailable":
+      // The gate cannot take a code at all: the chat treats it as a gate that stopped taking codes.
+      throw lockedGate(null, now);
+    case "expired":
+    case "no_request":
+      throw new WaError("NOT_FOUND", "That code request is not open.", { reason: ChatReason.NotFound });
+  }
+}
+
 export class WebGate {
   private tracked: Tracked | null = null;
   private stopObserving: (() => void) | null = null;
@@ -173,69 +250,11 @@ export class WebGate {
     if (!this.tracked || this.tracked.id !== input.gateId || open?.id !== input.gateId) {
       throw new WaError("NOT_FOUND", "That code request is not open.", { reason: ChatReason.NotFound });
     }
-    const result = this.opts.gate.submitSync({ proposalId: input.gateId, code: input.code, at: now });
-    // The module that owns the request answers the owner the way it does for a code typed on WhatsApp.
-    const event: GateCodeOutcome = {
-      requestId: result.requestId,
-      outcome: result.outcome,
-      chatJid: "web",
-      messageId: `web-gate-${randomUUID()}`,
-      ...(result.failedCount !== undefined ? { failedCount: result.failedCount } : {}),
-      ...(result.attemptsLeft !== undefined ? { attemptsLeft: result.attemptsLeft } : {}),
-      ...(result.lockedUntil !== undefined ? { lockedUntil: result.lockedUntil } : {}),
-      ...(result.justLocked !== undefined ? { justLocked: result.justLocked } : {}),
-    };
-    queueMicrotask(() => {
-      try {
-        this.opts.dispatch(event);
-      } catch {
-        // The outcome is already decided; a failure of the owner module is its own to report.
-      }
-    });
-    return this.answerOf(result, now);
-  }
-
-  private answerOf(result: GateAnswer, now: number): { result: ChatGateResult; attemptsLeft: number } {
-    switch (result.outcome) {
-      case "accepted":
-        return { result: ChatGateResult.Accepted, attemptsLeft: this.opts.maxAttempts };
-      case "wrong":
-        if (result.justLocked === true) throw this.locked(result.lockedUntil ?? null, now);
-        throw this.denied(result.attemptsLeft ?? this.attemptsLeft());
-      case "malformed":
-      case "replayed":
-        throw this.denied(this.attemptsLeft());
-      case "locked":
-        throw this.locked(result.lockedUntil ?? null, now);
-      case "not_enrolled":
-      case "unavailable":
-        // The gate cannot take a code at all: the chat treats it as a gate that stopped taking codes.
-        throw this.locked(null, now);
-      case "expired":
-      case "no_request":
-        throw new WaError("NOT_FOUND", "That code request is not open.", { reason: ChatReason.NotFound });
-    }
-  }
-
-  private denied(attemptsLeft: number): WaError {
-    return new WaError("POLICY_DENIED", "That code was not accepted.", {
-      reason: ChatReason.GateDenied,
-      attemptsLeft,
-    });
-  }
-
-  private locked(lockedUntil: number | null, now: number): WaError {
-    const retryAfterSec =
-      lockedUntil === null ? null : Math.max(MIN_RETRY_SEC, Math.ceil((lockedUntil - now) / 1000));
-    return new WaError("RATE_LIMITED", "The code gate is not taking codes now.", {
-      reason: ChatReason.GateLocked,
-      attemptsLeft: 0,
-      retryAfterSec,
-    });
+    return submitCodeToGate(this.opts, { requestId: input.gateId, code: input.code }, now);
   }
 
   private attemptsLeft(): number {
-    return Math.max(0, this.opts.maxAttempts - this.opts.gate.status().failedCount);
+    return attemptsLeftOf(this.opts);
   }
 
   /** A request cancelled at its own deadline (the owner module's timer fires first) is an expiry, not a refusal. */
