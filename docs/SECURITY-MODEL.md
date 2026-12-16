@@ -16,10 +16,11 @@ Related documents: [ARCHITECTURE.md](ARCHITECTURE.md), [CONFIGURATION.md](CONFIG
 5. [What the product does not do](#what-the-product-does-not-do)
 6. [Residual risks](#residual-risks)
 7. [How secrets are stored](#how-secrets-are-stored)
-8. [What is logged and what never is](#what-is-logged-and-what-never-is)
-9. [Operational recommendations](#operational-recommendations)
-10. [Reporting a vulnerability](#reporting-a-vulnerability)
-11. [Index: protection to source and test](#index-protection-to-source-and-test)
+8. [Linux and WSL2](#linux-and-wsl2)
+9. [What is logged and what never is](#what-is-logged-and-what-never-is)
+10. [Operational recommendations](#operational-recommendations)
+11. [Reporting a vulnerability](#reporting-a-vulnerability)
+12. [Index: protection to source and test](#index-protection-to-source-and-test)
 
 ## The boundary in one paragraph
 
@@ -417,7 +418,7 @@ Explicit non-goals, so nobody relies on a protection that is not there:
 - It does **not** provide network security: the daemon listens on no network interface, and it does not defend a Mac whose user account is compromised.
 - It does **not** audit third-party tools it can call (transcribers, speech engines, model CLIs). They run with your user's rights.
 - It does **not** secure WhatsApp itself, the phone, or the other linked devices.
-- Off macOS, the human gate defaults to off and there is no Keychain integration.
+- Off macOS, the human gate defaults to off and secrets live in files, not in a keychain ([Linux and WSL2](#linux-and-wsl2)).
 
 ## Residual risks
 
@@ -433,6 +434,16 @@ Explicit non-goals, so nobody relies on a protection that is not there:
 - **Newer client versions.** The sandbox and permission-rule syntax were verified against a specific `claude` version; later versions may behave differently, and some rules are covered by profile unit tests only.
 - **Account ban** cannot be prevented.
 
+## Linux and WSL2
+
+The daemon, the CLI, the MCP server and the panel also run on Linux and on Ubuntu inside WSL2 (setup: [WSL2.md](WSL2.md)). Every macOS behavior is unchanged. What differs on Linux and WSL2:
+
+- **Secrets are files, not Keychain items.** The authenticator seed, the database master key and the optional 9router key are written to `<state>/secrets/` (`totp.seed`, `db.key`, `ninerouter.key`): the directory is 0700, each file 0600, and the content has the same text format the Keychain holds (base32 for the seed and the database key, base64 for the 9router key). The files are **not encrypted at rest**: any process running as your Linux user can read them, and a copy of the whole state directory carries the seed and the database key with the data. Commands that write a secret print a notice saying so. A file more open than 0600 is tightened on the next read, and `wa doctor` reports the modes of the directory and of the files. Secrets never go through argv, logs or error messages, as on macOS. Encrypting the databases (`wa db encrypt`) still protects a database file that leaves the machine alone; it does not protect against a process of your user, which can read the key next to it.
+- **The boundary is the Windows machine, not the Linux user (WSL2 only).** Under WSL2 the panel (`127.0.0.1:4310`) and MongoDB (`127.0.0.1:27027`) are reachable from every Windows process on the computer through localhost forwarding, and the Linux files are reachable from Windows as `\\wsl$\<distribution>` by processes of the same Windows user. The panel still demands its owner token or cookie, and MongoDB has a password, but a hostile Windows program of your user is inside the boundary in a way a separate Linux account would not be. Treat the whole Windows account as the trusted unit, and keep the clone and the state directories on the Linux disk (never under `/mnt/c`, where permissions do not apply). This follows from how WSL2 works and was not tested on Windows.
+- **`policy.humanGate` is `off` by default** outside macOS, as before; the default did not change. Two actions ask for the authenticator code regardless of the setting: changing the assistant settings and turning the panel chat on. With the gate `off`, the actions listed under [Human approval gate](#human-approval-gate) pass without a code. To turn the gate on, enroll first (`wa totp setup`, which stores the seed in `totp.seed`), then run `wa policy set humanGate dialog`; the value name is historical, the popup exists only on macOS, and the channel on Linux is your code typed in the terminal or sent in your own WhatsApp chat. Turning it on is the stricter direction and asks for no code.
+- **The assistant's deny rules are per platform.** The shell patterns and file paths that keep the assistant away from credentials, browser profiles and service definitions name macOS locations on macOS (`launchctl`, `security`, `~/Library/...`). On Linux and WSL2 the same protections are written with the Linux equivalents: the browser profile folders under `~/.config` and `~/.mozilla`, the systemd user units, `systemctl`, `secret-tool` and the secrets directory above. The state directory stays denied on every platform.
+- **The sandbox needs `bubblewrap` and `socat`.** The assistant runs its child with the Claude Code sandbox and `failIfUnavailable`; on Linux that sandbox needs `bubblewrap` and `socat` and does not run on WSL1. When they are missing the assistant does not start (it fails closed), and `wa doctor` says what to install. Nothing relaxes this.
+
 ## How secrets are stored
 
 | Secret                         | Storage                                                           | Never in                                                                                 |
@@ -444,7 +455,7 @@ Explicit non-goals, so nobody relies on a protection that is not there:
 | MCP HTTP bearer token          | `<state>/mcp-http.token` (0600), or `WA_MCP_TOKEN`                | logs                                                                                     |
 | Per-run and notify tokens      | Daemon memory (hashed); passed to a child through its environment | logs, config, argv                                                                       |
 
-Keychain writes use `security -i` reading the command from stdin so a secret never appears in the process list. Error messages never carry stdout, stderr or the secret. The tools never ask for secrets in chat.
+On Linux and WSL2 the authenticator seed, the database master key and the model-gateway key are files in `<state>/secrets/` instead, so the "files" in the last column applies to macOS only ([Linux and WSL2](#linux-and-wsl2)). Keychain writes use `security -i` reading the command from stdin so a secret never appears in the process list. Error messages never carry stdout, stderr or the secret. The tools never ask for secrets in chat.
 
 ## What is logged and what never is
 
