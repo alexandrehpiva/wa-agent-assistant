@@ -310,3 +310,166 @@ export async function requestsPhase(
   );
   await audit(view, "request already answered");
 }
+
+const QUEUE_TITLES = {
+  question: "A sessão Projeto Alfa fez uma pergunta",
+  card: "O assistente espera sua resposta",
+  code: "Liberar o envio de mensagens por 30 minutos",
+} as const;
+
+/** Opens one invented request of `kind` that expires in `minutes`, as the daemon does. */
+async function holdQueued(
+  world: BrowserWorld,
+  key: string,
+  kind: keyof typeof QUEUE_TITLES,
+  minutes: number,
+  text: string,
+): Promise<void> {
+  const fake = world.chat;
+  if (fake === null) throw new Error("the queue needs the world with a chat");
+  const detail = detailOf({
+    key,
+    kind,
+    title: QUEUE_TITLES[kind],
+    expiresAt: Date.now() + minutes * MINUTE,
+    content: { text, untrusted: true },
+    actions: { approve: false, deny: false, code: kind === "code", adjust: kind !== "code", answerOn: null },
+  });
+  fake.ownerRequests.set(key, detail);
+  const response = await world.server.asAgent({
+    method: "POST",
+    url: NOTIFICATION_ROUTES.requestOpen.path,
+    payload: { key, kind, text, expiresAt: detail.expiresAt },
+  });
+  if (response.statusCode !== 200) throw new Error(`could not open ${key}: ${response.body}`);
+}
+
+/** The most the panel holds open at once: thirty cards of the daemon that expire within the hour (the worst case). */
+export async function seedManyShort(world: BrowserWorld): Promise<void> {
+  for (let index = 0; index < 30; index += 1) {
+    await holdQueued(
+      world,
+      `card:fila${index}`,
+      "card",
+      9 + index * 1.5,
+      `Responder à mensagem ${index + 1} do grupo Equipe Alfa`,
+    );
+  }
+}
+
+/** What the owner really had: many session questions with a day left and one code that expires in minutes. */
+export async function seedManyLong(world: BrowserWorld): Promise<void> {
+  for (let index = 0; index < 24; index += 1) {
+    await holdQueued(
+      world,
+      `question:longa${index}`,
+      "question",
+      60 * (11 + index / 2),
+      `Pergunta ${index + 1} da sessão Projeto Alfa`,
+    );
+  }
+  await holdQueued(world, "code:curto", "code", 8, "Liberar o envio de mensagens por 30 minutos");
+}
+
+async function heightOf(locator: Locator): Promise<number> {
+  const box = await locator.boundingBox();
+  return box === null ? 0 : Math.round(box.height);
+}
+
+const BANNER = "Pedidos que esperam você e vencem";
+
+/** Thirty short requests: the banner is one line, opens on demand inside a height of its own, and folds on Abrir. */
+export async function manyShortPhase(
+  view: RequestsView,
+  world: BrowserWorld,
+  kit: RequestsKit,
+): Promise<void> {
+  const { page, tag } = view;
+  const { check, press, audit } = kit;
+  await page.goto(world.loginUrl);
+  const banner = page.getByRole("region", { name: BANNER });
+  await banner.waitFor({ state: "visible" });
+  const viewport = page.viewportSize()?.height ?? 800;
+
+  await audit(view, "queue of 30 short: banner compact");
+  check(
+    `${tag}: 30 short requests, the banner shows the count`,
+    (await banner.innerText()).includes("30 pedidos"),
+  );
+  check(`${tag}: the compact banner is short (${await heightOf(banner)} px)`, (await heightOf(banner)) <= 96);
+  check(`${tag}: the compact banner lists no row`, (await banner.locator(".urgent-row").count()) === 0);
+
+  await press(view, banner.getByRole("button", { name: "Ver os pedidos" }));
+  await banner.locator(".urgent-row").first().waitFor({ state: "visible" });
+  await audit(view, "queue of 30 short: banner opened");
+  const opened = await heightOf(banner);
+  check(
+    `${tag}: the open banner stays under half the screen (${opened} of ${viewport} px)`,
+    opened <= viewport / 2,
+  );
+  check(
+    `${tag}: the open list scrolls inside`,
+    await page.evaluate(() => {
+      const list = document.querySelector(".urgent-list");
+      return list !== null && list.scrollHeight > list.clientHeight;
+    }),
+  );
+  check(
+    `${tag}: the soonest is in evidence`,
+    (await banner.locator(".urgent-row").first().getAttribute("data-first")) === "true",
+  );
+
+  await press(view, banner.getByRole("button", { name: "Abrir" }).first());
+  await page.getByRole("article").waitFor({ state: "visible" });
+  check(`${tag}: Abrir led to the detail`, page.url().includes("#/notificacao/"));
+  await audit(view, "queue of 30 short: detail open, banner reduced to a line");
+  check(
+    `${tag}: on the detail the banner is a single short line (${await heightOf(banner)} px)`,
+    (await banner.getAttribute("data-mode")) === "line" && (await heightOf(banner)) <= 60,
+  );
+
+  await page.evaluate(() => {
+    window.location.hash = "#/";
+  });
+  await banner.waitFor({ state: "visible" });
+  check(
+    `${tag}: back on the list the banner is compact again`,
+    (await banner.getAttribute("data-mode")) === "compact",
+  );
+}
+
+/** Many long questions and one code in minutes: only the code is urgent; the questions wait quietly in the bell. */
+export async function manyLongPhase(
+  view: RequestsView,
+  world: BrowserWorld,
+  kit: RequestsKit,
+): Promise<void> {
+  const { page, tag } = view;
+  const { check, press, audit } = kit;
+  await page.goto(world.loginUrl);
+  const banner = page.getByRole("region", { name: BANNER });
+  await banner.waitFor({ state: "visible" });
+  check(`${tag}: only the short one is urgent`, (await banner.innerText()).includes("1 pedido esperando"));
+  await audit(view, "one really urgent request among 24 long questions");
+
+  const bell = page.getByRole("button", { name: /^Notificações/ });
+  await press(view, bell);
+  await page.locator(".bell-item").first().waitFor({ state: "visible" });
+  check(`${tag}: the bell still lists all of them`, (await page.locator(".bell-item").count()) >= 25);
+  check(
+    `${tag}: a waiting question shows its deadline in the bell`,
+    (await page.locator(".bell-item-deadline").count()) >= 24,
+  );
+  await audit(view, "bell with the long questions, discreet");
+  await press(view, bell);
+
+  await press(view, banner.getByRole("button", { name: "Ver os pedidos" }));
+  await audit(view, "the urgent one opened");
+  await press(view, banner.getByRole("button", { name: "Abrir" }).first());
+  await page.getByRole("article").waitFor({ state: "visible" });
+  check(
+    `${tag}: with only the long ones left, no banner shows`,
+    (await page.getByRole("region", { name: BANNER }).count()) === 0,
+  );
+  await audit(view, "detail of the urgent one, nothing else above it");
+}

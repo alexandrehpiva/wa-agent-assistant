@@ -25,7 +25,14 @@ import {
 } from "./audit.js";
 import { installCheck } from "./install.js";
 import { DESKTOP, launchBrowser, newContext, PIXEL_7, SMALL_PHONE } from "./launch.js";
-import { requestsPhase, seedRequests } from "./requests.js";
+import {
+  manyLongPhase,
+  manyShortPhase,
+  requestsPhase,
+  seedManyLong,
+  seedManyShort,
+  seedRequests,
+} from "./requests.js";
 import { type BrowserWorld, startBrowserWorld } from "./world.js";
 
 const SHOTS = process.env.WA_PANEL_SHOTS ?? join(tmpdir(), "wa-panel-browser-shots");
@@ -2784,6 +2791,41 @@ async function main(): Promise<void> {
               .catch(() => undefined);
           },
         );
+      }
+    }
+    if (phase("requests")) {
+      // Two more panels: thirty short requests (the worst case) and many long questions with one short code.
+      const shortWorld = await startBrowserWorld({ chat: true });
+      const longWorld = await startBrowserWorld({ chat: true });
+      try {
+        await seedManyShort(shortWorld);
+        await seedManyLong(longWorld);
+        for (const [viewport, touch, tag] of [
+          [{ width: 390, height: 844 }, true, "phone390"],
+          [DESKTOP, false, "desktop1280"],
+        ] as const) {
+          for (const [name, held, run] of [
+            ["queue-short", shortWorld, manyShortPhase],
+            ["queue-long", longWorld, manyLongPhase],
+          ] as const) {
+            const view = await open(viewport, touch, `${tag}-${name}`, held.loginUrl);
+            await run({ ...view, tag: `${tag}-${name}` }, held, { audit, press, check }).catch(
+              async (error: unknown) => {
+                check(
+                  `${name} ${tag}`,
+                  false,
+                  error instanceof Error ? error.message.split("\n").slice(0, 3).join(" | ") : String(error),
+                );
+                await view.page
+                  .screenshot({ path: join(SHOTS, `${tag}-${name}--FAILED.png`) })
+                  .catch(() => undefined);
+              },
+            );
+          }
+        }
+      } finally {
+        await shortWorld.stop();
+        await longWorld.stop();
       }
     }
     if (phase("chat-history")) {

@@ -120,4 +120,4 @@ unnoticed.
 
 ## Owner requests (`requests` phase)
 
-Seeds fictional requests (group send with attachments, approval, authenticator code, session question, plain notice, an already answered request) and walks the banner, the bell, the detail page of each, the confirmation with the code field (wrong code), "Ajustar com o assistente" (chip, `ownerRequestKey` reaching the fake daemon, chip back to the detail) and the ended state, at 390px and 1280px.
+Seeds fictional requests (group send with attachments, approval, authenticator code, session question, plain notice, an already answered request) and walks the banner, the bell, the detail page of each, the confirmation with the code field (wrong code), "Ajustar com o assistente" (chip, `ownerRequestKey` reaching the fake daemon, chip back to the detail) and the ended state, at 390px and 1280px. It also seeds two more panels: thirty short requests (the banner is one line, opens inside a height of its own, folds to one line on the detail and is compact again on return) and 24 session questions with a day left plus one code in minutes (only the code is urgent; the questions wait in the bell with their deadline).
