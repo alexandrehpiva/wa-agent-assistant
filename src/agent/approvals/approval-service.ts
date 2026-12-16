@@ -195,6 +195,8 @@ const RECENT_APPROVALS_SCANNED = 200;
 
 /** Short label (no line breaks) of a request, for the ambiguity question. */
 const LABEL_MAX_CHARS = 60;
+/** The line the panel shows for an open request: longer than a label of a question, still one line. */
+const OPEN_REQUEST_LABEL_CHARS = 160;
 
 /** Result of `matchOwnerReply`: that of `matchReply` plus what the newer routes need to tell the owner. */
 export type OwnerReplyMatch =
@@ -398,16 +400,16 @@ function sameHash(a: string, b: string): boolean {
 }
 
 /** One line, no controls, cut at the limit: the request summary already comes sanitized and redacted by the daemon. */
-function normalizeLabel(summary: string): string {
+function normalizeLabel(summary: string, max: number = LABEL_MAX_CHARS): string {
   const flat = summary
     .replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   const chars = Array.from(flat);
-  return chars.length <= LABEL_MAX_CHARS
+  return chars.length <= max
     ? flat
     : `${chars
-        .slice(0, LABEL_MAX_CHARS - 1)
+        .slice(0, max - 1)
         .join("")
         .trimEnd()}...`;
 }
@@ -1625,6 +1627,27 @@ export class DefaultApprovalService implements ApprovalService {
         this.opts.revival?.forget(entry.record.id);
       }
     }
+  }
+
+  openRequests(): { id: string; label: string; expiresAt: number; revival: boolean }[] {
+    const now = this.opts.clock.now();
+    this.prune(now);
+    const approvals = [...this.entries.values()]
+      .filter((e) => e.record.status === "pending" && e.web === null)
+      .map((e) => ({
+        id: e.record.id,
+        label:
+          normalizeLabel(e.record.summary, OPEN_REQUEST_LABEL_CHARS) || t("ownerRequests.approvalFallback"),
+        expiresAt: e.record.expiresAt,
+        revival: false,
+      }));
+    const revivals = (this.opts.revival?.openAsks() ?? []).map((ask) => ({
+      id: ask.approvalId,
+      label: t("ownerRequests.revival"),
+      expiresAt: ask.expiresAt,
+      revival: true,
+    }));
+    return [...approvals, ...revivals];
   }
 
   listPending(): ApprovalRecord[] {

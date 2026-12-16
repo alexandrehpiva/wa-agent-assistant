@@ -13,6 +13,7 @@ import installOps from "./install-ops.js";
 import lang from "./lang.js";
 import memory from "./memory.js";
 import misc from "./misc.js";
+import ownerRequests from "./owner-requests.js";
 import panel from "./panel.js";
 import panelTools from "./panel-tools.js";
 import personas from "./personas.js";
@@ -43,6 +44,7 @@ export const ptBR = {
   webChannel,
   sessions,
   sessionsNotify,
+  ownerRequests,
   inboxUnlock,
   unlockSecrets,
   groupAssistant,

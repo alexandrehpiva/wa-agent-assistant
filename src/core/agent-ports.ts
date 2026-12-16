@@ -658,6 +658,12 @@ export interface ApprovalService {
    * While at least one subscriber exists, such a request goes to the chat and NOT to WhatsApp until `sendCardToWhatsApp`.
    */
   observeCards?(listener: (event: ApprovalCardEvent) => void): () => void;
+  /**
+   * Optional: the requests that wait for the owner on WhatsApp (not the ones a chat tab shows as a card): the id, one line
+   * of what is asked (the summary the daemon wrote, no code) and the deadline. Includes the second confirmation asked
+   * after a request had expired. The panel mirror reads it to notify the owner, who cannot be notified by WhatsApp.
+   */
+  openRequests?(): { id: string; label: string; expiresAt: number; revival: boolean }[];
   /** Optional: the owner pressed Approve or Reject on the card of a chat approval. Never throws for a state it does not know. */
   decideByButton?(input: { approvalId: string; approve: boolean }): ApprovalButtonResult;
   /**

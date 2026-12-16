@@ -523,6 +523,28 @@ describe("OwnerChannelBroker: deadline, cancellation and shutdown", () => {
   });
 });
 
+describe("OwnerChannelBroker: the requests the panel mirror lists", () => {
+  it("Given an open request, When the mirror asks, Then it gets the id, the provider label and the deadline and nothing the program wrote", async () => {
+    const r = rig();
+    r.broker.bind(r.ports);
+    const opened = await r.open({ ttlSeconds: 120 });
+
+    expect(r.broker.openRequests(NOW)).toEqual([
+      { requestId: opened.requestId, providerLabel: "Teams", expiresAt: NOW + 120_000 },
+    ]);
+    r.broker.cancelRequest(opened.requestId);
+    expect(r.broker.openRequests(NOW)).toEqual([]);
+  });
+
+  it("Given a request past its deadline, When the mirror asks, Then it is not listed", async () => {
+    const r = rig();
+    r.broker.bind(r.ports);
+    await r.open({ ttlSeconds: 60 });
+
+    expect(r.broker.openRequests(NOW + 60_001)).toEqual([]);
+  });
+});
+
 describe("OwnerChannelBroker: what goes to the log", () => {
   it("Given a full flow, When logged, Then only providerId, kind, shortCode and outcome appear (no title, lines, item or code)", async () => {
     const r = rig();

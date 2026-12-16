@@ -39,6 +39,8 @@ import { type ActorKind, type PolicyConfig, WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import { DAEMON_MODULES } from "../modules.js";
 import { OwnerChannel } from "../owner-channel/channel.js";
+import type { OwnerRequestSink } from "../panel/owner-request-mirror.js";
+import { createPanelOwnerRequestSink } from "../panel/owner-request-sink.js";
 import {
   type AssistantConfig,
   type BackendSpec,
@@ -160,6 +162,11 @@ export interface StartDaemonOptions {
    * WhatsApp. Production default: `~/.owner-channel/owner-channel.sock`; under test, disabled.
    */
   ownerChannelSocket?: string;
+  /**
+   * Where what waits for the owner is also told: the panel, as an urgent notification (WhatsApp does not notify a message he
+   * sent to himself). Production default: the installed panel, if any; under test, disabled.
+   */
+  ownerRequestSink?: OwnerRequestSink;
   /** Test: forces the popup channel on (or off) without going through `policy.humanGateMacDialog`. */
   macDialog?: boolean;
   /** Test: how long the startup escalation waits for WhatsApp before asking for the code (default 180 s). */
@@ -193,7 +200,7 @@ function productionDefaults(
   userHome: string = homedir(),
 ): Pick<
   StartDaemonOptions,
-  "keychain" | "humanPresence" | "vaultConnector" | "ownerChannelSocket" | "notify"
+  "keychain" | "humanPresence" | "vaultConnector" | "ownerChannelSocket" | "notify" | "ownerRequestSink"
 > {
   const vaultSocket = readEnv(EnvKey.AgentVaultSocket) ?? join(userHome, ".agent-vault", "agent-vault.sock");
   return {
@@ -203,6 +210,7 @@ function productionDefaults(
     ownerChannelSocket:
       readEnv(EnvKey.OwnerChannelSocket) ?? join(userHome, ".owner-channel", "owner-channel.sock"),
     notify: notifyMac,
+    ownerRequestSink: createPanelOwnerRequestSink(),
   };
 }
 
@@ -494,6 +502,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       gateCode: gateBridge,
       ...(vaultBridge ? { vaultBridge } : {}),
       ...(ownerChannel ? { ownerChannel } : {}),
+      ...(options.ownerRequestSink ? { ownerRequestSink: options.ownerRequestSink } : {}),
       ...(secretLinkSender ? { secretLinkSender } : {}),
       openList: {
         current: () => assistantConfig.inbox.openSessions,

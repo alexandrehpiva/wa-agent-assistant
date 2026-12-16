@@ -2,7 +2,11 @@
  * Registry of group send cards, isolated from `WaService` (limits, failures and card texts).
  */
 import { describe, expect, it, vi } from "vitest";
-import { GroupSendCards, groupCardText } from "../../../src/agent/group-send/group-send-cards.js";
+import {
+  GROUP_CARD_TTL_MS,
+  GroupSendCards,
+  groupCardText,
+} from "../../../src/agent/group-send/group-send-cards.js";
 import type { GroupSendConfirmRequest } from "../../../src/core/agent-ports.js";
 import { FakeClock } from "../../helpers/fake-clock.js";
 
@@ -278,5 +282,39 @@ describe("GroupSendCards: media preview", () => {
       "I will send this to the group Acme & Partners:",
       "Warning: another group or chat has the same name.",
     ]);
+  });
+
+  it("Given a card in the owner's chat, when the panel mirror asks, then it is listed with a one-line header (no content) and its deadline", async () => {
+    const { cards, clock } = cardsWith(ok);
+    void cards.confirm(request({ body: '"Segredo do contrato"' }));
+    await tick();
+
+    const [open] = cards.openRequests();
+
+    expect(cards.openRequests()).toHaveLength(1);
+    expect(open?.label).toBe("I will send this to the group Acme & Partners");
+    expect(open?.label).not.toContain("Segredo");
+    expect(open?.expiresAt).toBe(clock.now() + GROUP_CARD_TTL_MS);
+  });
+
+  it("Given a card still being sent, or already answered or expired, then it is not listed", async () => {
+    const { cards } = cardsWith(() => new Promise(() => undefined));
+    void cards.confirm(request());
+    await tick();
+    expect(cards.openRequests()).toEqual([]);
+
+    const sent = cardsWith(ok);
+    const verdict = sent.cards.confirm(request());
+    await tick();
+    const id = sent.cards.briefs()[0]?.id as string;
+    sent.cards.answer(id, { kind: "no" });
+    await verdict;
+    expect(sent.cards.openRequests()).toEqual([]);
+
+    const lapsing = cardsWith(ok);
+    void lapsing.cards.confirm(request());
+    await tick();
+    lapsing.clock.advance(GROUP_CARD_TTL_MS + 1);
+    expect(lapsing.cards.openRequests()).toEqual([]);
   });
 });

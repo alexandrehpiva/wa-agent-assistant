@@ -152,3 +152,16 @@ describe("undo cards", () => {
     expect(parseCardVerdict('{"card":"undo-1","choice":"adjust"}', cards)).toEqual({ kind: "none" });
   });
 });
+
+describe("the schedule undo cards the panel mirror lists", () => {
+  it("given an open card, when the mirror asks, then it gets the id and a deadline of the card's lifetime, and an expired card leaves", () => {
+    let now = 1_000;
+    const cards = new ScheduleUndoCards(() => now);
+    const id = cards.open({ routine: ROUTINE, before: "08:00", after: "03:00" } as never);
+
+    expect(cards.openRequests()).toEqual([{ id, expiresAt: 1_000 + SCHEDULE_UNDO_TTL_MS }]);
+
+    now += SCHEDULE_UNDO_TTL_MS + 1;
+    expect(cards.openRequests()).toEqual([]);
+  });
+});

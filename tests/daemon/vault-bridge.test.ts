@@ -65,6 +65,20 @@ describe("VaultBridge", () => {
     expect(r.bridge.openCodes(NOW)).toEqual(["KQE"]);
   });
 
+  it("Given an open approval, When the panel mirror asks, Then it gets the short code and the deadline and no item, reason or code", async () => {
+    const r = rig();
+    r.bound();
+    await r.settle();
+    r.vault.announce(r.vault.request());
+
+    const open = r.bridge.openRequests(NOW);
+
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ id: "KQE", site: false });
+    expect(open[0]?.expiresAt).toBeGreaterThan(NOW);
+    expect(Object.keys(open[0] ?? {}).sort()).toEqual(["expiresAt", "id", "site"]);
+  });
+
   it("Given a second request while one is open, When announced, Then the message asks for the request code in front", async () => {
     const r = rig();
     r.bound();

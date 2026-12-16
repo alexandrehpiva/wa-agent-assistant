@@ -83,6 +83,8 @@ interface OpenCard {
   sentAt: number | null;
   /** The requesting run read third-party content: only an answer quoting the card counts. */
   tainted: boolean;
+  /** When the card expires (epoch ms); `null` until the card is in the owner's chat and its timer runs. */
+  expiresAt: number | null;
   settle(verdict: GroupSendVerdict): void;
 }
 
@@ -189,6 +191,7 @@ export class GroupSendCards implements GroupSendConfirmer {
       messageId,
       sentAt: null,
       tainted,
+      expiresAt: null,
       settle: (v) => {
         if (settled) return;
         settled = true;
@@ -230,6 +233,7 @@ export class GroupSendCards implements GroupSendConfirmer {
       return verdict;
     }
     if (settled) return verdict;
+    card.expiresAt = this.deps.clock.now() + this.ttlMs;
     cancelTimer = this.deps.clock.setTimer(() => {
       if (!this.open.has(id)) return;
       card.settle({ kind: "expired" });
@@ -249,6 +253,20 @@ export class GroupSendCards implements GroupSendConfirmer {
   /** Open cards (for the interpreter and the daemon's card count). */
   briefs(): { id: string; messageId: string }[] {
     return [...this.open.values()].map((c) => ({ id: c.id, messageId: c.messageId }));
+  }
+
+  /**
+   * The cards that wait for the owner (already in his chat, with their deadline), as one line of what the daemon will do
+   * (the same header the card opens with, without the content) for the panel mirror, which notifies him.
+   */
+  openRequests(): { id: string; label: string; expiresAt: number }[] {
+    const out: { id: string; label: string; expiresAt: number }[] = [];
+    for (const card of this.open.values()) {
+      if (card.expiresAt === null) continue;
+      const header = HEADERS[card.request.action](card.request.groupLabel);
+      out.push({ id: card.id, label: header.replace(/[:.]\s*$/, ""), expiresAt: card.expiresAt });
+    }
+    return out;
   }
 
   count(): number {

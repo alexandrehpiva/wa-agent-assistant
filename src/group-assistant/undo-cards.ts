@@ -47,6 +47,11 @@ export class ScheduleUndoCards {
     return this.live().map((e) => ({ id: e.id, routine: e.routine }));
   }
 
+  /** Open cards with their deadline, for the panel mirror (the words are the daemon's own, not the routine's name). */
+  openRequests(): { id: string; expiresAt: number }[] {
+    return this.live().map((e) => ({ id: e.id, expiresAt: e.at + SCHEDULE_UNDO_TTL_MS }));
+  }
+
   count(): number {
     return this.live().length;
   }

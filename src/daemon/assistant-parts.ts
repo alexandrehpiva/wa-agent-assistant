@@ -184,6 +184,8 @@ import { bindDaemonRestart, bindTotpStatus } from "../ops/module.js";
 import type { OwnerChannel } from "../owner-channel/channel.js";
 import { createPanelBlockSource } from "../panel/block.js";
 import { bindViewPublished } from "../panel/descriptor.js";
+import { OwnerRequestMirror, type OwnerRequestSink } from "../panel/owner-request-mirror.js";
+import { ownerRequestViews } from "../panel/owner-request-sources.js";
 import {
   accountConfigDirs,
   assistantWorkspaceDir,
@@ -306,6 +308,11 @@ export interface AssistantPartsOptions {
   gateCode?: GateCodeBridge;
   /** Bridge for the credential vault (agent-vault) over WhatsApp; connected while the assistant runs. */
   vaultBridge?: VaultBridge;
+  /**
+   * Where what waits for the owner is also told (the panel: an urgent notification for each request that expires, since
+   * WhatsApp does not notify a message he sent to himself). The daemon gives the real panel; absent, nothing is mirrored.
+   */
+  ownerRequestSink?: OwnerRequestSink;
   /** Owner channel: a local socket for the owner's own programs to ask for a code over WhatsApp; connected while the assistant runs. */
   ownerChannel?: OwnerChannel;
   /** Tests: how to launch the sessions' browser server (default: local install or a pinned `npx`). */
@@ -3298,6 +3305,53 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       // A code request left in the database by a previous start has nowhere to be accepted anymore.
       chatGrant.cancelStalePending();
       restart?.cancelPending();
+      // Everything that waits for the owner and expires is also told to the panel as an urgent notification (see
+      // `panel/owner-request-mirror.ts`). It reads the owners' own lists and answers, decides and stores nothing.
+      if (options.ownerRequestSink) {
+        // A code request that the panel chat shows as a card is notified by the chat itself: the same moment and the
+        // same rule the chat uses to show it (a chat turn is running), so the two never notify the same request.
+        const shownInChat = new Set<string>();
+        const stopObservingGate = totpGate.observe((event) => {
+          if (event.phase === "opened") {
+            if (ctx.pipeline()?.webQueue().running != null) shownInChat.add(event.id);
+          } else shownInChat.delete(event.id);
+        });
+        const ownerRequests = new OwnerRequestMirror({
+          list: (now) =>
+            ownerRequestViews(
+              {
+                approvals: () => approvals?.openRequests() ?? [],
+                groupSends: () => groupCardsRef?.openRequests() ?? [],
+                code: () => totpGate.pendingRequest(now) ?? null,
+                codeShownInChat: (id) => shownInChat.has(id),
+                ownerChannel: (at) => ownerChannel?.broker.openRequests(at) ?? [],
+                vault: (at) => vaultBridge?.openRequests(at) ?? [],
+                questions: (at) =>
+                  (notifyStoreRef?.openQuestions(at - notifyIngestTtlMs) ?? []).map((q) => ({
+                    id: q.id,
+                    sessionName: q.sessionName,
+                    expiresAt: q.receivedAt + notifyIngestTtlMs,
+                  })),
+                watch: () => watchParts?.pendingCard() ?? null,
+                teamsReplies: () => watchParts?.teamsReplies?.openRequests() ?? [],
+                unlockConfirm: () => chatGrantRef?.pendingConfirmCard() ?? null,
+                resend: () => resendCardsRef?.card() ?? null,
+                lateMessages: () => lateCards.card(),
+                openAdd: () => openAddCardsRef?.card() ?? null,
+                scheduleUndo: () => groupParts?.undoCards.openRequests() ?? [],
+              },
+              now,
+            ),
+          sink: options.ownerRequestSink,
+          now: () => deps.clock.now(),
+          logger: deps.logger,
+        });
+        ownerRequests.start();
+        cleanups.push(() => {
+          ownerRequests.stop();
+          stopObservingGate();
+        });
+      }
       cancelHook = () => {
         options.gateCode?.cancelAll();
         options.vaultBridge?.cancelAll();

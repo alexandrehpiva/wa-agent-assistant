@@ -25,7 +25,11 @@ import {
   notifyReceiptSchema,
   OrganizeActor,
   type OrganizeWriteResponse,
+  type OwnerRequestOpen,
+  type OwnerRequestSettle,
+  type OwnerRequestSettleReceipt,
   organizeStepResponseSchemas,
+  ownerRequestSettleReceiptSchema,
   type PanelChangeView,
   PanelErrorCode,
   type PanelEvent,
@@ -241,6 +245,18 @@ export class PanelClient {
   /** `wa_panel_notify`: one direct notification to the owner's bell and push. */
   async notify(body: NotifyInput): Promise<NotifyReceipt> {
     return this.call("POST", NOTIFICATION_ROUTES.create.path, notifyReceiptSchema, { body });
+  }
+
+  /** A request of the daemon that waits for the owner and expires: an urgent entry in the bell and an urgent push. */
+  async openOwnerRequest(body: OwnerRequestOpen): Promise<NotifyReceipt> {
+    return this.call("POST", NOTIFICATION_ROUTES.requestOpen.path, notifyReceiptSchema, { body });
+  }
+
+  /** The request ended (answered, expired or cancelled). */
+  async settleOwnerRequest(body: OwnerRequestSettle): Promise<OwnerRequestSettleReceipt> {
+    return this.call("POST", NOTIFICATION_ROUTES.requestSettle.path, ownerRequestSettleReceiptSchema, {
+      body,
+    });
   }
 
   async propose(body: ProposeInput): Promise<ProposalReceipt> {

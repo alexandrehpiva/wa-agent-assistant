@@ -247,6 +247,15 @@ export class VaultBridge implements VaultIntakePort {
     return [...this.siteRecent.keys()];
   }
 
+  /** The requests open now, for the panel mirror: which kind and the deadline; never an item name, a reason or a code. */
+  openRequests(now: number): { id: string; site: boolean; expiresAt: number }[] {
+    this.expireLocal(now);
+    return [
+      ...[...this.open.values()].map((r) => ({ id: r.shortCode, site: false, expiresAt: r.expiresAt })),
+      ...[...this.siteOpen.values()].map((r) => ({ id: r.shortCode, site: true, expiresAt: r.expiresAt })),
+    ];
+  }
+
   openedAt(shortCode: string, site: boolean): number | null {
     return (site ? this.siteOpen : this.open).get(shortCode)?.openedAt ?? null;
   }
