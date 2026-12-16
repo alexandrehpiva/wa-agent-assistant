@@ -192,8 +192,17 @@
   font-size: var(--text-sm);
 }
 
+.detail-warnings {
+  list-style: disc;
+}
+
 .detail-warnings li {
+  margin-top: 6px;
   color: var(--attention);
+}
+
+.detail-warnings li:first-child {
+  margin-top: 0;
 }
 
 /* The actions: big targets, one decision at a time. */
@@ -300,6 +309,7 @@
 
 .chat-request-ref {
   display: flex;
+  margin-top: 8px;
   flex-direction: column;
   gap: 1px;
   width: 100%;
