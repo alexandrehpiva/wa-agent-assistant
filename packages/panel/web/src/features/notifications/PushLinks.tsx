@@ -7,6 +7,8 @@ import { startPresenceReporter } from "./push-presence.js";
 
 /** A message the service worker sends a window that is already open when the owner taps a push. */
 export const PUSH_OPEN_MESSAGE = "wa-panel-push-open";
+/** Sent to a window that is open but out of sight when an urgent push arrives: a notification cannot play the alarm. */
+export const URGENT_SOUND_MESSAGE = "wa-panel-urgent-sound";
 
 /**
  * What the page does for Web Push besides the toggle in the bell: it takes the owner where a tapped push points (the
@@ -16,7 +18,7 @@ export const PUSH_OPEN_MESSAGE = "wa-panel-push-open";
  * on opening, so a server that lost it learns it. It renders nothing.
  */
 export function PushLinks() {
-  const { store, push } = useNotificationServices();
+  const { store, push, settings, alerter } = useNotificationServices();
   const chat = useChatSheet();
   const chatRef = useRef(chat);
   chatRef.current = chat;
@@ -49,6 +51,10 @@ export function PushLinks() {
 
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: unknown; url?: unknown } | null;
+      if (data?.type === URGENT_SOUND_MESSAGE) {
+        if (settings.get().sound) alerter.playUrgentSound();
+        return;
+      }
       if (data?.type !== PUSH_OPEN_MESSAGE || typeof data.url !== "string") return;
       const url = new URL(data.url, window.location.origin);
       const opened = decodePushTarget(url.searchParams.get(PUSH_TARGET_PARAM));
@@ -61,7 +67,7 @@ export function PushLinks() {
       navigator.serviceWorker?.removeEventListener("message", onMessage);
       stopReporting();
     };
-  }, [push]);
+  }, [push, settings, alerter]);
 
   const available = chat.available;
   useEffect(() => {

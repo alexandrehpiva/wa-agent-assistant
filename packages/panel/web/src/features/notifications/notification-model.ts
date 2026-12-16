@@ -1,5 +1,18 @@
+import type { OwnerRequestKind } from "@wa-agent/contracts";
+
 /** What the bell lists: one line per thing that waits for the owner, with where a click goes. */
-export type NotificationKind = "message" | "file" | "approval" | "gate" | "pending";
+export type NotificationKind = "message" | "file" | "approval" | "gate" | "pending" | "request";
+
+/**
+ * What makes a notification urgent: it waits for an action and expires. `expiresAt` is the deadline (epoch ms) and
+ * `settled` is true once it ended (answered, expired or cancelled), so it is no longer urgent. `kind` is what it asks
+ * of the owner (the closed list of the contract); absent on a request of the chat itself (an approval or a code).
+ */
+export interface Urgency {
+  expiresAt: number;
+  settled: boolean;
+  kind?: OwnerRequestKind;
+}
 
 export type NotificationTarget =
   /** The chat, at a message when one is known. */
@@ -16,7 +29,13 @@ export interface AppNotification {
   at: number;
   read: boolean;
   target: NotificationTarget;
+  /** Present on what waits for an action and expires; the page shows it apart and alerts louder. */
+  urgent?: Urgency;
 }
+
+/** True while an urgent notification still waits: not settled and its deadline not reached. */
+export const isWaiting = (item: Pick<AppNotification, "urgent">, now: number): boolean =>
+  item.urgent !== undefined && !item.urgent.settled && now < item.urgent.expiresAt;
 
 export interface NotificationState {
   /** Newest first. */
@@ -53,7 +72,13 @@ const isTarget = (value: unknown): value is NotificationTarget => {
   );
 };
 
-const KINDS: readonly string[] = ["message", "file", "approval", "gate", "pending"];
+const KINDS: readonly string[] = ["message", "file", "approval", "gate", "pending", "request"];
+
+const isUrgency = (value: unknown): value is Urgency => {
+  if (typeof value !== "object" || value === null) return false;
+  const urgency = value as Record<string, unknown>;
+  return typeof urgency.expiresAt === "number" && typeof urgency.settled === "boolean";
+};
 
 const isNotification = (value: unknown): value is AppNotification => {
   if (typeof value !== "object" || value === null) return false;
@@ -66,7 +91,8 @@ const isNotification = (value: unknown): value is AppNotification => {
     typeof item.body === "string" &&
     typeof item.at === "number" &&
     typeof item.read === "boolean" &&
-    isTarget(item.target)
+    isTarget(item.target) &&
+    (item.urgent === undefined || isUrgency(item.urgent))
   );
 };
 

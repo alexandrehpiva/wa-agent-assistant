@@ -14,6 +14,8 @@ export interface NotificationStore {
   /** Adds one; `false` when that id was already seen (nothing changes). `read` is for what the owner is looking at. */
   add(notification: Omit<AppNotification, "read">, options?: { read?: boolean }): boolean;
   markRead(id: string): void;
+  /** An urgent request ended (answered, expired or cancelled): it is read and no longer urgent. Does nothing for any other id. */
+  settle(id: string): void;
   markAllRead(): void;
   subscribe(listener: () => void): () => void;
   getSnapshot(): NotificationState;
@@ -73,6 +75,16 @@ export function createNotificationStore(): NotificationStore {
     markRead(id) {
       if (!items.some((item) => item.id === id && !item.read)) return;
       items = items.map((item) => (item.id === id ? { ...item, read: true } : item));
+      commit(true);
+    },
+    settle(id) {
+      const found = items.find((item) => item.id === id);
+      if (found?.urgent === undefined || (found.urgent.settled && found.read)) return;
+      items = items.map((item) =>
+        item.id === id && item.urgent !== undefined
+          ? { ...item, read: true, urgent: { ...item.urgent, settled: true } }
+          : item,
+      );
       commit(true);
     },
     markAllRead() {

@@ -39,6 +39,7 @@ export function candidateOfChatEvent(data: ChatSseData): Candidate | null {
         body: excerptOf(data.summary) || t.notifications.approvalFallback,
         at: data.at,
         target: { kind: "chat", messageId: data.messageId },
+        urgent: { expiresAt: data.expiresAt, settled: false },
       };
     case ChatEventType.GateRequested:
       return {
@@ -48,6 +49,7 @@ export function candidateOfChatEvent(data: ChatSseData): Candidate | null {
         body: t.notifications.gateBody,
         at: data.at,
         target: { kind: "chat", messageId: null },
+        urgent: { expiresAt: data.expiresAt, settled: false },
       };
     default:
       return null;
@@ -85,6 +87,18 @@ export function candidateOfPending(event: PanelEvent, now: number): Candidate | 
  * Tapping it opens the message it points at, or the chat.
  */
 export function candidateOfNotification(notification: PanelNotification): Candidate {
+  const { request } = notification;
+  if (request !== undefined) {
+    return {
+      id: notification.id,
+      kind: "request",
+      title: t.notifications.request[request.kind],
+      body: excerptOf(notification.text),
+      at: notification.at,
+      target: { kind: "chat", messageId: null },
+      urgent: { expiresAt: request.expiresAt, settled: request.state !== "open", kind: request.kind },
+    };
+  }
   return {
     id: `notify:${notification.id}`,
     kind: "message",

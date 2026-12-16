@@ -11,6 +11,7 @@ import { OrganizeToasts } from "./features/groups/OrganizeToasts.js";
 import { NotificationWatcher } from "./features/notifications/NotificationWatcher.js";
 import { NotificationsProvider } from "./features/notifications/notifications-context.js";
 import { PushLinks } from "./features/notifications/PushLinks.js";
+import { UrgentRequests } from "./features/notifications/UrgentRequests.js";
 import { ProposalNotices } from "./features/proposals/ProposalNotices.js";
 import { SettingsArea } from "./features/settings/SettingsArea.js";
 import { StatusBar } from "./features/status/StatusBar.js";
@@ -61,7 +62,10 @@ function Shell() {
       data-chat={chat.docked ? "docked" : undefined}
       inert={chat.modal}
     >
-      <StatusBar />
+      <div className="top-stack">
+        <StatusBar />
+        <UrgentRequests />
+      </div>
       {route.kind === "settings" ? (
         <SettingsArea route={route} />
       ) : (

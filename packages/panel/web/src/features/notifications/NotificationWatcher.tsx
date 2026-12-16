@@ -42,13 +42,22 @@ export function NotificationWatcher() {
     if (!store.add(candidate, { read: seenByOwner })) return;
     if (seenByOwner) return;
     const choices = settings.get();
-    if (choices.sound) alerter.playSound();
-    if (choices.vibration) alerter.vibrate();
+    // What waits for an action and expires gets the alarm, the long vibration and a notification that stays.
+    const urgent = candidate.urgent !== undefined && !candidate.urgent.settled;
+    if (choices.sound) {
+      if (urgent) alerter.playUrgentSound();
+      else alerter.playSound();
+    }
+    if (choices.vibration) {
+      if (urgent) alerter.vibrateUrgent();
+      else alerter.vibrate();
+    }
     if (choices.browser && !looking()) {
       alerter.showBrowser({
         title: candidate.title,
         body: candidate.body,
         tag: candidate.id,
+        urgent,
         onClick: () => openNotification(candidate, store, chatRef.current),
       });
     }
@@ -68,12 +77,16 @@ export function NotificationWatcher() {
         const parsed = chatSseDataSchema.safeParse(value);
         if (!parsed.success) return;
         const settled = settledIdOf(parsed.data);
-        if (settled !== null) store.markRead(settled);
+        if (settled !== null) {
+          store.markRead(settled);
+          store.settle(settled);
+          alerter.closeBrowser(settled);
+        }
         const candidate = candidateOfChatEvent(parsed.data);
         if (candidate === null) return;
         deliverRef.current(candidate, looking() && chatRef.current.isOpen);
       }),
-    [bus, store],
+    [bus, store, alerter],
   );
 
   const pending = usePendingEvents(ALL_SUBJECTS_SCOPE, "pending_open");
@@ -112,13 +125,21 @@ export function NotificationWatcher() {
     const before = seenDirect.current ?? new Set<string>();
     seenDirect.current = before;
     for (const notification of [...notifications].reverse()) {
+      const candidate = candidateOfNotification(notification);
+      if (candidate.urgent?.settled === true) {
+        // The request ended (answered, expired or cancelled): it stops being urgent here and on the system tray.
+        before.add(notification.id);
+        store.add(candidate, { read: true });
+        store.settle(notification.id);
+        alerter.closeBrowser(notification.id);
+        continue;
+      }
       if (before.has(notification.id)) continue;
       before.add(notification.id);
-      const candidate = candidateOfNotification(notification);
       if (first) store.add(candidate, { read: false });
       else deliverRef.current(candidate, looking() && chatRef.current.isOpen);
     }
-  }, [notifications, store]);
+  }, [notifications, store, alerter]);
 
   return null;
 }

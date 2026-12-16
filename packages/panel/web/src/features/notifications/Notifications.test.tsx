@@ -15,6 +15,8 @@ import {
 
 /** The oscillators started, by frequency: a chime is two notes. */
 const started: number[] = [];
+/** The wave of each oscillator started: a chime is a sine, the alarm of an urgent request is a square. */
+const waves: string[] = [];
 
 class FakeAudio {
   state = "running";
@@ -28,8 +30,22 @@ class FakeAudio {
     };
   }
   createOscillator() {
-    const note = { type: "", frequency: { value: 0 }, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
-    note.start = vi.fn(() => started.push(note.frequency.value));
+    const note = {
+      type: "",
+      frequency: {
+        value: 0,
+        setValueAtTime: (hz: number) => {
+          note.frequency.value = hz;
+        },
+      },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    };
+    note.start = vi.fn(() => {
+      started.push(note.frequency.value);
+      waves.push(note.type);
+    });
     return note;
   }
 }
@@ -38,6 +54,7 @@ const vibrate = vi.fn(() => true);
 
 beforeEach(() => {
   started.length = 0;
+  waves.length = 0;
   vibrate.mockClear();
   vi.stubGlobal("AudioContext", FakeAudio);
   Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
@@ -578,5 +595,158 @@ describe("direct notifications of the assistant", () => {
 
     await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações"));
     expect(screen.queryByRole("dialog", { name: "Lista de notificações" })).toBeNull();
+  });
+});
+
+describe("urgent requests", () => {
+  type Direct = {
+    id: string;
+    text: string;
+    messageId: string | null;
+    at: number;
+    request?: {
+      key: string;
+      kind: string;
+      expiresAt: number;
+      state: "open" | "answered" | "expired" | "cancelled";
+      settledAt: number | null;
+    };
+  };
+  const urgent = (key: string, extra: Partial<NonNullable<Direct["request"]>> = {}): Direct => ({
+    id: `req:${key}`,
+    text: "Enviar uma mensagem ao grupo da família",
+    messageId: null,
+    at: Date.now(),
+    request: {
+      key,
+      kind: "group_send",
+      expiresAt: Date.now() + 15 * 60_000,
+      state: "open",
+      settledAt: null,
+      ...extra,
+    },
+  });
+  const withDirect = (items: Direct[]) => {
+    const held = { items };
+    const chat = createFakeChat({ messages: [] });
+    chat.routes["GET /api/notifications"] = () => json({ notifications: held.items });
+    return { chat, held };
+  };
+  const announce = (id: string) =>
+    act(() => FakeEventSource.last().emitChange({ type: "notification", notificationId: id }));
+  const banner = () => screen.queryByRole("region", { name: "Pedidos que esperam você e vencem" });
+
+  it("Given a request arrives while the panel is open, Then the alarm sounds with a long vibration and the banner says what, how long is left and where to answer", async () => {
+    hiddenTab();
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+
+    held.items = [urgent("group_send:g1")];
+    announce("req:group_send:g1");
+
+    await waitFor(() => expect(banner()).not.toBeNull());
+    const region = banner() as HTMLElement;
+    // Once in the row and once in the line announced to a screen reader.
+    expect(within(region).getAllByText("URGENTE: confirme o envio em grupo")).toHaveLength(2);
+    expect(within(region).getByText("Enviar uma mensagem ao grupo da família")).toBeTruthy();
+    expect(within(region).getByText(/Responda no seu chat do WhatsApp/)).toBeTruthy();
+    expect(within(region).getByText(/Faltam 1[45] min/)).toBeTruthy();
+    expect(waves).toEqual(["square", "square", "square"]);
+    expect(vibrate).toHaveBeenCalledWith([600, 200, 600, 200, 600, 200, 1000]);
+  });
+
+  it("Given an ordinary notification, Then it keeps the chime and the short vibration and no banner shows", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(flagged(5, "O orçamento do marceneiro chegou."));
+
+    expect(waves).toEqual(["sine", "sine"]);
+    expect(vibrate).toHaveBeenCalledWith([120, 70, 120]);
+    expect(banner()).toBeNull();
+  });
+
+  it("Given the daemon says the request ended, When the list is read again, Then the banner goes and nothing sounds", async () => {
+    hiddenTab();
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+    held.items = [urgent("approval:a1", { kind: "approval" })];
+    announce("req:approval:a1");
+    await waitFor(() => expect(banner()).not.toBeNull());
+    waves.length = 0;
+
+    held.items = [urgent("approval:a1", { kind: "approval", state: "answered", settledAt: Date.now() })];
+    announce("req:approval:a1");
+
+    await waitFor(() => expect(banner()).toBeNull());
+    expect(waves).toEqual([]);
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+  });
+
+  it("Given a request whose deadline passes, Then the banner goes by itself", async () => {
+    hiddenTab();
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+    held.items = [urgent("code:c1", { kind: "code", expiresAt: Date.now() + 1500 })];
+    announce("req:code:c1");
+    await waitFor(() => expect(banner()).not.toBeNull());
+
+    await waitFor(() => expect(banner()).toBeNull(), { timeout: 4000 });
+  });
+
+  it("Given the panel opens with a request still waiting, Then it shows in the banner and makes no sound", async () => {
+    hiddenTab();
+    const { chat } = withDirect([urgent("group_send:g2")]);
+    await ready(chat);
+
+    await waitFor(() => expect(banner()).not.toBeNull());
+    expect(waves).toEqual([]);
+  });
+
+  it("Given an approval of the chat, Then it is urgent too: alarm, banner with the chat button, and gone once decided", async () => {
+    hiddenTab();
+    const page = await ready();
+    page.push(
+      event(7, {
+        type: "approval.requested",
+        approvalId: "ap2",
+        summary: "Enviar a proposta ao cliente",
+        destination: null,
+        expiresAt: Date.now() + 10 * 60_000,
+        messageId: "m7",
+      } as never),
+    );
+
+    expect(waves).toEqual(["square", "square", "square"]);
+    expect(within(banner() as HTMLElement).getByRole("button", { name: "Abrir o chat" })).toBeTruthy();
+    expect(within(banner() as HTMLElement).getByText(/Responda no chat do painel/)).toBeTruthy();
+
+    page.push(
+      event(8, {
+        type: "approval.resolved",
+        approvalId: "ap2",
+        decision: "approved",
+        via: "whatsapp",
+      } as never),
+    );
+    expect(banner()).toBeNull();
+  });
+
+  it("Given sound is turned off, When an urgent request arrives, Then the alarm stays quiet but the banner still shows", async () => {
+    hiddenTab();
+    window.localStorage.setItem(
+      "wa-panel-notification-settings",
+      JSON.stringify({ sound: false, vibration: true, browser: false }),
+    );
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+    held.items = [urgent("group_send:g3")];
+    announce("req:group_send:g3");
+
+    await waitFor(() => expect(banner()).not.toBeNull());
+    expect(waves).toEqual([]);
   });
 });

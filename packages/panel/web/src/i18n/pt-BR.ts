@@ -1329,6 +1329,28 @@ export const t = {
     },
     gateBody: "Abra o chat para responder.",
     approvalFallback: "Um pedido aguarda a sua decisão.",
+    /** O título de um pedido urgente do assistente, por aquilo que ele pede (as mesmas chaves do contrato). */
+    request: {
+      approval: "URGENTE: aprove ou negue uma ação",
+      group_send: "URGENTE: confirme o envio em grupo",
+      code: "URGENTE: o código do autenticador",
+      question: "URGENTE: uma sessão espera sua resposta",
+      card: "URGENTE: o assistente espera sua resposta",
+    },
+    urgent: {
+      regionLabel: "Pedidos que esperam você e vencem",
+      urgentMark: "URGENTE",
+      answerOnWhatsapp: "Responda no seu chat do WhatsApp (conversa com você mesmo).",
+      answerInChat: "Responda no chat do painel.",
+      remaining: (text: string) => `Faltam ${text}`,
+      untilClock: (clock: string) => `Responda até ${clock}`,
+      expired: "O prazo acabou",
+      endedAnswered: "Respondido",
+      endedExpired: "Prazo encerrado",
+      endedCancelled: "Cancelado",
+      openChat: "Abrir o chat",
+      more: (n: number) => (n === 1 ? "e mais 1 pedido esperando" : `e mais ${n} pedidos esperando`),
+    },
   },
 
   proposals: {
