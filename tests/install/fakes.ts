@@ -6,6 +6,8 @@ import type {
   LaunchctlPort,
   LaunchctlState,
   McpRegistration,
+  SystemctlPort,
+  SystemctlUnitState,
 } from "../../src/install/ports.js";
 
 export class FakeLaunchctl implements LaunchctlPort {
@@ -117,4 +119,68 @@ export function makeFakeEnv(overrides: Partial<InstallEnv> = {}): FakeEnvBundle 
     ...overrides,
   };
   return { env, launchctl, claude, fs };
+}
+
+/** Fake `systemctl --user`: records the calls and keeps a tiny model of one unit. */
+export class FakeSystemctl implements SystemctlPort {
+  calls: string[] = [];
+  sessionAvailable = true;
+  enabled = false;
+  active = false;
+  mainPid: number | null = null;
+  async userSessionAvailable(): Promise<boolean> {
+    return this.sessionAvailable;
+  }
+  async daemonReload(): Promise<void> {
+    this.calls.push("daemon-reload");
+  }
+  async enableNow(unit: string): Promise<void> {
+    this.calls.push(`enable --now ${unit}`);
+    this.enabled = true;
+    this.active = true;
+    this.mainPid = 4242;
+  }
+  async disableNow(unit: string): Promise<void> {
+    this.calls.push(`disable --now ${unit}`);
+    this.enabled = false;
+    this.active = false;
+    this.mainPid = null;
+  }
+  async start(unit: string): Promise<void> {
+    this.calls.push(`start ${unit}`);
+    this.active = true;
+  }
+  async restart(unit: string): Promise<void> {
+    this.calls.push(`restart ${unit}`);
+    this.active = true;
+  }
+  async show(): Promise<SystemctlUnitState | null> {
+    if (!this.sessionAvailable) return null;
+    return {
+      loadState: "loaded",
+      activeState: this.active ? "active" : "inactive",
+      unitFileState: this.enabled ? "enabled" : "disabled",
+      mainPid: this.mainPid,
+    };
+  }
+}
+
+export interface FakeSystemdBundle extends FakeEnvBundle {
+  systemctl: FakeSystemctl;
+}
+
+/** Environment of a Linux machine: the systemd branch of the installer, with `launchctl` left untouched. */
+export function makeFakeSystemdEnv(overrides: Partial<InstallEnv> = {}): FakeSystemdBundle {
+  const systemctl = new FakeSystemctl();
+  const bundle = makeFakeEnv({
+    nodePath: "/usr/bin/node",
+    stateDir: "/home/alice/.wa-agent",
+    configPath: "/home/alice/.wa-agent/config.json",
+    claudePath: "/home/alice/.local/bin/claude",
+    serviceManager: "systemd",
+    systemctl,
+    userUnitsDir: "/home/alice/.config/systemd/user",
+    ...overrides,
+  });
+  return { ...bundle, systemctl };
 }

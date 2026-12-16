@@ -11,7 +11,9 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { EnvKey, readEnv } from "../core/env.js";
+import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import { isLinuxLike, platformKind } from "../core/platform.js";
+import { createSystemctlPort, ServiceManager, userUnitsDirFor } from "../core/systemd.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
 import { t } from "../i18n/index.js";
 import type {
@@ -190,11 +192,16 @@ export interface RealInstallEnvOptions {
   home?: string;
   daemonRunning: () => Promise<boolean>;
   exec?: Exec;
+  /** Platform and environment used to choose the service manager; default: the real ones. */
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
 }
 
 /** Real installer environment. Only the CLI calls this, never the tests. */
 export async function createRealInstallEnv(options: RealInstallEnvOptions): Promise<InstallEnv> {
   const paths = resolveDaemonPaths({ homeDir: options.home });
+  const env = options.env ?? processEnv();
+  const kind = platformKind(options.platform, env);
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const cliEntry = join(root, "dist", "cli", "main.js");
   const mcpEntry = join(root, "dist", "mcp", "main.js");
@@ -216,5 +223,14 @@ export async function createRealInstallEnv(options: RealInstallEnvOptions): Prom
     launchAgentsDir: join(homedir(), "Library", "LaunchAgents"),
     uid: process.getuid?.() ?? 0,
     daemonRunning: options.daemonRunning,
+    ...(isLinuxLike(kind)
+      ? {
+          serviceManager: ServiceManager.Systemd,
+          systemctl: createSystemctlPort(options.exec ?? realExec),
+          userUnitsDir: userUnitsDirFor(env),
+          inWsl: kind === "wsl",
+          readProcVersion: () => readFile("/proc/version", "utf8").catch(() => null),
+        }
+      : {}),
   };
 }

@@ -122,7 +122,8 @@ export default {
     nothingToUninstall: "nothing to uninstall",
   },
   installModule: {
-    installDescription: "install the daemon as a LaunchAgent (login + KeepAlive) and register the MCP server",
+    installDescription:
+      "install the daemon as a background service (macOS LaunchAgent, or a systemd user unit on Linux and WSL2) that starts at login and restarts on failure, and register the MCP server",
     withAssistantOption: "enable the assistant in config.json",
     noMcpInstallOption: "do not register the MCP server in Claude Code",
     labelOption: "launchd label",

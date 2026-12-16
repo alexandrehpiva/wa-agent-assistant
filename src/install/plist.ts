@@ -98,6 +98,15 @@ function dirOf(path: string): string {
   return path.slice(0, Math.max(path.lastIndexOf("/"), 0)) || "/";
 }
 
+/** PATH directories of the service (launchd and systemd do not have the shell's PATH). */
+export function servicePathDirs(env: Pick<InstallEnv, "nodePath" | "claudePath">): string[] {
+  return dedupePathDirs([
+    ...SYSTEM_PATH,
+    dirOf(env.nodePath),
+    ...(env.claudePath ? [dirOf(env.claudePath)] : []),
+  ]);
+}
+
 /** Desired plist and its path; pure, depends only on the discovered environment. */
 export function desiredPlist(
   env: InstallEnv,
@@ -105,11 +114,7 @@ export function desiredPlist(
 ): { path: string; content: string; hash: string } {
   // System directories first: the one holding `claude` is usually user-writable (`~/.local/bin`) and must not
   // shadow `/usr/bin` with a binary of the same name.
-  const pathDirs = dedupePathDirs([
-    ...SYSTEM_PATH,
-    dirOf(env.nodePath),
-    ...(env.claudePath ? [dirOf(env.claudePath)] : []),
-  ]);
+  const pathDirs = servicePathDirs(env);
   const content = buildPlist({
     label,
     nodePath: env.nodePath,

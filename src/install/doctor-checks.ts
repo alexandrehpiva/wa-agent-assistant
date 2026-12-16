@@ -4,10 +4,12 @@
  * concatenated to that of `runDoctor`.
  */
 import type { DoctorCheck } from "../cli/doctor.js";
+import { ServiceManager } from "../core/systemd.js";
 import { t } from "../i18n/index.js";
 import { desiredPlist, plistHash } from "./plist.js";
 import type { ClaudeCliPort, InstallEnv } from "./ports.js";
 import { checkSandboxDeps, type SandboxDepsPorts } from "./sandbox-deps.js";
+import { systemdDoctorChecks } from "./systemd-doctor.js";
 
 /** Default minimum `claude` version (adjustable by configuration). */
 export const DEFAULT_MIN_CLAUDE_VERSION = "2.0.0";
@@ -222,51 +224,55 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
     );
   }
 
-  // launchd
-  out.push(
-    ...(await guarded("LaunchAgent", async () => {
-      const plist = desiredPlist(install, env.label);
-      const existing = await install.fs.readText(plist.path);
-      const checks: DoctorCheck[] = [];
-      if (existing === null) {
-        checks.push({
-          name: t("installOps.doctorChecks.plistName"),
-          status: "warn",
-          detail: t("installOps.doctorChecks.plistNotInstalled", { path: plist.path }),
-          fix: t("installOps.doctorChecks.runWaInstall"),
-        });
-      } else if (plistHash(existing) !== plist.hash) {
-        checks.push({
-          name: t("installOps.doctorChecks.plistName"),
-          status: "warn",
-          detail: t("installOps.doctorChecks.plistDiffers"),
-          fix: t("installOps.doctorChecks.runWaInstallRefresh"),
-        });
-      } else {
-        checks.push({
-          name: t("installOps.doctorChecks.plistName"),
-          status: "ok",
-          detail: t("installOps.doctorChecks.upToDateSha", { hash: plist.hash.slice(0, 12) }),
-        });
-      }
-      const state = await install.launchctl.print(`gui/${install.uid}`, env.label);
-      checks.push(
-        state.loaded
-          ? {
-              name: t("installOps.doctorChecks.launchdStateName"),
-              status: "ok",
-              detail: `${state.state ?? "loaded"}${state.pid ? ` (pid ${state.pid})` : ""}`,
-            }
-          : {
-              name: t("installOps.doctorChecks.launchdStateName"),
-              status: "warn",
-              detail: t("installOps.doctorChecks.notLoaded"),
-              fix: t("installOps.doctorChecks.runWaInstall"),
-            },
-      );
-      return checks;
-    })),
-  );
+  // Service: the systemd user unit (Linux and WSL2) or, as always, the LaunchAgent
+  if (install.serviceManager === ServiceManager.Systemd) {
+    out.push(...(await guarded("systemd", () => systemdDoctorChecks(install, env.label))));
+  } else {
+    out.push(
+      ...(await guarded("LaunchAgent", async () => {
+        const plist = desiredPlist(install, env.label);
+        const existing = await install.fs.readText(plist.path);
+        const checks: DoctorCheck[] = [];
+        if (existing === null) {
+          checks.push({
+            name: t("installOps.doctorChecks.plistName"),
+            status: "warn",
+            detail: t("installOps.doctorChecks.plistNotInstalled", { path: plist.path }),
+            fix: t("installOps.doctorChecks.runWaInstall"),
+          });
+        } else if (plistHash(existing) !== plist.hash) {
+          checks.push({
+            name: t("installOps.doctorChecks.plistName"),
+            status: "warn",
+            detail: t("installOps.doctorChecks.plistDiffers"),
+            fix: t("installOps.doctorChecks.runWaInstallRefresh"),
+          });
+        } else {
+          checks.push({
+            name: t("installOps.doctorChecks.plistName"),
+            status: "ok",
+            detail: t("installOps.doctorChecks.upToDateSha", { hash: plist.hash.slice(0, 12) }),
+          });
+        }
+        const state = await install.launchctl.print(`gui/${install.uid}`, env.label);
+        checks.push(
+          state.loaded
+            ? {
+                name: t("installOps.doctorChecks.launchdStateName"),
+                status: "ok",
+                detail: `${state.state ?? "loaded"}${state.pid ? ` (pid ${state.pid})` : ""}`,
+              }
+            : {
+                name: t("installOps.doctorChecks.launchdStateName"),
+                status: "warn",
+                detail: t("installOps.doctorChecks.notLoaded"),
+                fix: t("installOps.doctorChecks.runWaInstall"),
+              },
+        );
+        return checks;
+      })),
+    );
+  }
 
   // workspace permissions
   const workspace = await install.fs.stat(env.workspaceDir);
@@ -296,7 +302,7 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
   }
 
   // TCC: the test runs in the terminal's process, not under launchd (so it may differ from the daemon's access)
-  if (env.tccProbeDir) {
+  if (env.tccProbeDir && install.serviceManager !== ServiceManager.Systemd) {
     const result = await env.probeRead(env.tccProbeDir).catch(() => "denied" as const);
     out.push(
       result === "ok"

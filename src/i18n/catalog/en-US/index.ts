@@ -11,6 +11,7 @@ import fileSecrets from "./file-secrets.js";
 import groupAssistant from "./group-assistant.js";
 import inboxUnlock from "./inbox-unlock.js";
 import installOps from "./install-ops.js";
+import installSystemd from "./install-systemd.js";
 import lang from "./lang.js";
 import memory from "./memory.js";
 import misc from "./misc.js";
@@ -59,4 +60,5 @@ export const enUS = {
   settings,
   installOps,
   sandboxDeps,
+  installSystemd,
 } as const;

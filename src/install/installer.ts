@@ -11,7 +11,21 @@ import { bootstrapConfig } from "./bootstrap.js";
 import { checkClaudeVersion, DEFAULT_MIN_CLAUDE_VERSION, nodeMajor } from "./doctor-checks.js";
 import { desiredMcpRegistration, registerMcp, sameRegistration, unregisterMcp } from "./mcp-register.js";
 import { desiredPlist, plistHash, plistPathFor } from "./plist.js";
-import { DEFAULT_LABEL, type InstallEnv, MCP_SERVER_NAME } from "./ports.js";
+import {
+  DEFAULT_LABEL,
+  type InstallEnv,
+  MCP_SERVER_NAME,
+  ServiceManager,
+  type ServiceManagerKind,
+} from "./ports.js";
+import {
+  assertSystemdAvailable,
+  installSystemdUnit,
+  planSystemdSteps,
+  systemdServiceStatus,
+  uninstallSystemdUnit,
+  usesSystemd,
+} from "./systemd-service.js";
 
 /**
  * How Claude Code is billed, which decides the default of the daily dollar limit in a NEW configuration:
@@ -110,8 +124,6 @@ export interface PlanStep {
 
 /** Plan shown by `--dry-run`: it calls no side-effect port. */
 export function planInstall(env: InstallEnv, options: InstallOptions): PlanStep[] {
-  const plist = desiredPlist(env, options.label);
-  const domain = `gui/${env.uid}`;
   const steps: PlanStep[] = [
     { description: t("installOps.installer.prerequisites") },
     {
@@ -123,6 +135,25 @@ export function planInstall(env: InstallEnv, options: InstallOptions): PlanStep[
         ),
       }),
     },
+  ];
+  steps.push(...(usesSystemd(env) ? planSystemdSteps(env, options.label) : planLaunchdSteps(env, options)));
+  if (options.registerMcp) {
+    const mcp = desiredMcpRegistration(env.nodePath, env.mcpEntry, env.customHome);
+    const envFlags = Object.entries(mcp.env)
+      .map(([k, v]) => ` --env ${k}=${v}`)
+      .join("");
+    steps.push({
+      description: t("installOps.installer.registerMcpPlan"),
+      command: `claude mcp add --scope user ${MCP_SERVER_NAME}${envFlags} -- ${[mcp.command, ...mcp.args].join(" ")}`,
+    });
+  }
+  return steps;
+}
+
+function planLaunchdSteps(env: InstallEnv, options: InstallOptions): PlanStep[] {
+  const plist = desiredPlist(env, options.label);
+  const domain = `gui/${env.uid}`;
+  return [
     {
       description: t("installOps.installer.writePlist", { path: plist.path, hash: plist.hash.slice(0, 12) }),
     },
@@ -139,17 +170,6 @@ export function planInstall(env: InstallEnv, options: InstallOptions): PlanStep[
       command: `launchctl kickstart ${domain}/${options.label}`,
     },
   ];
-  if (options.registerMcp) {
-    const mcp = desiredMcpRegistration(env.nodePath, env.mcpEntry, env.customHome);
-    const envFlags = Object.entries(mcp.env)
-      .map(([k, v]) => ` --env ${k}=${v}`)
-      .join("");
-    steps.push({
-      description: t("installOps.installer.registerMcpPlan"),
-      command: `claude mcp add --scope user ${MCP_SERVER_NAME}${envFlags} -- ${[mcp.command, ...mcp.args].join(" ")}`,
-    });
-  }
-  return steps;
 }
 
 export interface InstallReport {
@@ -158,6 +178,8 @@ export interface InstallReport {
   plistPath: string;
   plistChanged: boolean;
   mcp: "added" | "replaced" | "unchanged" | "skipped";
+  /** Absent = launchd. With `systemd`, `plistPath` and `plistChanged` describe the user unit file. */
+  serviceManager?: ServiceManagerKind;
 }
 
 export async function runInstall(env: InstallEnv, options: InstallOptions): Promise<InstallReport> {
@@ -174,6 +196,7 @@ export async function runInstall(env: InstallEnv, options: InstallOptions): Prom
       `Build output not found at ${env.cliEntry}. Run \`pnpm build\` first.`,
     );
   }
+  if (usesSystemd(env)) await assertSystemdAvailable(env);
   let mcpEnabled = options.registerMcp;
   if (!env.claude) {
     if (options.withAssistant) {
@@ -205,30 +228,10 @@ export async function runInstall(env: InstallEnv, options: InstallOptions): Prom
   });
   actions.push(...boot.actions);
 
-  // 3. plist + launchd
-  const domain = `gui/${env.uid}`;
-  const plist = desiredPlist(env, options.label);
-  const existing = await env.fs.readText(plist.path);
-  const identical = existing !== null && plistHash(existing) === plist.hash;
-  const state = await env.launchctl.print(domain, options.label);
-  if (!identical) {
-    await env.fs.mkdir(env.launchAgentsDir, 0o755).catch(() => undefined);
-    await env.fs.writeText(plist.path, plist.content, 0o644);
-    actions.push(t("installOps.installer.wrotePlist", { path: plist.path }));
-    if (state.loaded) {
-      await env.launchctl.bootout(domain, options.label);
-      actions.push(t("installOps.installer.bootoutPlistChanged"));
-    }
-    await env.launchctl.bootstrap(domain, plist.path);
-    await env.launchctl.kickstart(domain, options.label, true);
-    actions.push("launchctl bootstrap + kickstart");
-  } else if (!state.loaded) {
-    await env.launchctl.bootstrap(domain, plist.path);
-    await env.launchctl.kickstart(domain, options.label, false);
-    actions.push(t("installOps.installer.bootstrapNotLoaded"));
-  } else {
-    actions.push(t("installOps.installer.alreadyUpToDate"));
-  }
+  // 3. service: systemd user unit (Linux and WSL2) or plist + launchd (macOS)
+  const service = usesSystemd(env)
+    ? await installSystemdUnit(env, options.label, actions)
+    : await installLaunchdService(env, options.label, actions);
 
   // 4. MCP
   let mcp: InstallReport["mcp"] = "skipped";
@@ -240,7 +243,46 @@ export async function runInstall(env: InstallEnv, options: InstallOptions): Prom
         : t(mcp === "added" ? "installOps.installer.mcpAdded" : "installOps.installer.mcpReplaced"),
     );
   }
-  return { actions, warnings, plistPath: plist.path, plistChanged: !identical, mcp };
+  return {
+    actions,
+    warnings,
+    plistPath: service.path,
+    plistChanged: service.changed,
+    mcp,
+    ...(usesSystemd(env) ? { serviceManager: ServiceManager.Systemd } : {}),
+  };
+}
+
+/** plist + launchd (the macOS steps of `runInstall`). */
+async function installLaunchdService(
+  env: InstallEnv,
+  label: string,
+  actions: string[],
+): Promise<{ path: string; changed: boolean }> {
+  const domain = `gui/${env.uid}`;
+  const plist = desiredPlist(env, label);
+  const existing = await env.fs.readText(plist.path);
+  const identical = existing !== null && plistHash(existing) === plist.hash;
+  const state = await env.launchctl.print(domain, label);
+  if (!identical) {
+    await env.fs.mkdir(env.launchAgentsDir, 0o755).catch(() => undefined);
+    await env.fs.writeText(plist.path, plist.content, 0o644);
+    actions.push(t("installOps.installer.wrotePlist", { path: plist.path }));
+    if (state.loaded) {
+      await env.launchctl.bootout(domain, label);
+      actions.push(t("installOps.installer.bootoutPlistChanged"));
+    }
+    await env.launchctl.bootstrap(domain, plist.path);
+    await env.launchctl.kickstart(domain, label, true);
+    actions.push("launchctl bootstrap + kickstart");
+  } else if (!state.loaded) {
+    await env.launchctl.bootstrap(domain, plist.path);
+    await env.launchctl.kickstart(domain, label, false);
+    actions.push(t("installOps.installer.bootstrapNotLoaded"));
+  } else {
+    actions.push(t("installOps.installer.alreadyUpToDate"));
+  }
+  return { path: plist.path, changed: !identical };
 }
 
 export interface UninstallReport {
@@ -252,16 +294,20 @@ export async function runUninstall(
   options: { label: string; purgeConfig: boolean; registerMcp: boolean },
 ): Promise<UninstallReport> {
   const actions: string[] = [];
-  const domain = `gui/${env.uid}`;
-  const state = await env.launchctl.print(domain, options.label);
-  if (state.loaded) {
-    await env.launchctl.bootout(domain, options.label);
-    actions.push("launchctl bootout");
-  }
-  const path = plistPathFor(env.launchAgentsDir, options.label);
-  if ((await env.fs.readText(path)) !== null) {
-    await env.fs.remove(path);
-    actions.push(t("installOps.installer.removedPath", { path }));
+  if (usesSystemd(env)) {
+    await uninstallSystemdUnit(env, options.label, actions);
+  } else {
+    const domain = `gui/${env.uid}`;
+    const state = await env.launchctl.print(domain, options.label);
+    if (state.loaded) {
+      await env.launchctl.bootout(domain, options.label);
+      actions.push("launchctl bootout");
+    }
+    const path = plistPathFor(env.launchAgentsDir, options.label);
+    if ((await env.fs.readText(path)) !== null) {
+      await env.fs.remove(path);
+      actions.push(t("installOps.installer.removedPath", { path }));
+    }
   }
   if (options.registerMcp && env.claude) {
     if ((await unregisterMcp(env.claude)) === "removed") actions.push(t("installOps.installer.mcpRemoved"));
@@ -281,15 +327,18 @@ export interface InstallStatus {
   plistUpToDate: boolean;
   launchd: { loaded: boolean; state?: string; pid?: number };
   daemonHealthy: boolean;
+  /** Absent = launchd. With `systemd`, the plist fields and `launchd` describe the user unit. */
+  serviceManager?: ServiceManagerKind;
   mcp: { registered: boolean; upToDate: boolean } | "unknown";
   assistantEnabled: boolean | "unknown";
 }
 
 export async function installStatus(env: InstallEnv, label: string): Promise<InstallStatus> {
+  const systemd = usesSystemd(env) ? await systemdServiceStatus(env, label) : null;
   const domain = `gui/${env.uid}`;
-  const plist = desiredPlist(env, label);
-  const existing = await env.fs.readText(plist.path);
-  const launchd = await env.launchctl.print(domain, label);
+  const plist = systemd ? null : desiredPlist(env, label);
+  const existing = plist ? await env.fs.readText(plist.path) : null;
+  const launchd = systemd ? systemd.service : await env.launchctl.print(domain, label);
   let mcp: InstallStatus["mcp"] = "unknown";
   if (env.claude) {
     const current = await env.claude.mcpGet(MCP_SERVER_NAME);
@@ -312,10 +361,13 @@ export async function installStatus(env: InstallEnv, label: string): Promise<Ins
   } else assistantEnabled = false;
   return {
     label,
-    plistPath: plist.path,
-    plistPresent: existing !== null,
-    plistUpToDate: existing !== null && plistHash(existing) === plist.hash,
+    plistPath: systemd ? systemd.path : (plist?.path ?? ""),
+    plistPresent: systemd ? systemd.present : existing !== null,
+    plistUpToDate: systemd
+      ? systemd.upToDate
+      : existing !== null && plist !== null && plistHash(existing) === plist.hash,
     launchd,
+    ...(systemd ? { serviceManager: ServiceManager.Systemd } : {}),
     daemonHealthy: await env.daemonRunning(),
     mcp,
     assistantEnabled,

@@ -123,7 +123,8 @@ const ptBR: Shape<typeof en> = {
     nothingToUninstall: "nada para desinstalar",
   },
   installModule: {
-    installDescription: "instala o daemon como LaunchAgent (login + KeepAlive) e registra o servidor MCP",
+    installDescription:
+      "instala o daemon como serviço em segundo plano (LaunchAgent no macOS, ou unidade systemd de usuário no Linux e no WSL2) que sobe no login e reinicia em falha, e registra o servidor MCP",
     withAssistantOption: "liga o assistente no config.json",
     noMcpInstallOption: "não registra o servidor MCP no Claude Code",
     labelOption: "rótulo do launchd",

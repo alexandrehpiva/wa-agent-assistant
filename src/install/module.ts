@@ -6,11 +6,13 @@
 import type { Command } from "commander";
 import { type CliContext, UsageError } from "../cli/context.js";
 import type { AssistantModuleDescriptor } from "../core/agent-ports.js";
+import { ServiceManager } from "../core/systemd.js";
 import { t } from "../i18n/index.js";
 import { resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
 import {
   defaultInstallOptions,
   defaultQueue,
+  type InstallStatus,
   installStatus,
   type LoginKind,
   planInstall,
@@ -29,6 +31,42 @@ const realEnv: EnvResolver = (ctx) =>
     home: ctx.deps.mcp.home,
     daemonRunning: async () => (await ctx.deps.daemon.status()).running,
   });
+
+/** The service lines of `wa install status`: the launchd ones as they always were, or the systemd user unit. */
+function serviceStatusLines(status: InstallStatus): string[] {
+  if (status.serviceManager === ServiceManager.Systemd) {
+    return [
+      t("installSystemd.status.unit", {
+        state: status.plistPresent
+          ? t(status.plistUpToDate ? "installSystemd.status.upToDate" : "installSystemd.status.differs")
+          : t("installOps.installModule.plistNotInstalled"),
+        path: status.plistPath,
+      }),
+      t("installSystemd.status.service", {
+        state: status.launchd.loaded
+          ? `${t("installSystemd.status.enabled")}${status.launchd.state ? ` (${status.launchd.state})` : ""}${status.launchd.pid ? `, pid ${status.launchd.pid}` : ""}`
+          : t("installSystemd.status.notEnabled"),
+      }),
+    ];
+  }
+  return [
+    t("installOps.installModule.statusPlist", {
+      state: status.plistPresent
+        ? t(
+            status.plistUpToDate
+              ? "installOps.installModule.plistPresentUpToDate"
+              : "installOps.installModule.plistPresentDiffers",
+          )
+        : t("installOps.installModule.plistNotInstalled"),
+      path: status.plistPath,
+    }),
+    t("installOps.installModule.statusLaunchd", {
+      state: status.launchd.loaded
+        ? `${t("installOps.installModule.loaded")}${status.launchd.state ? ` (${status.launchd.state})` : ""}${status.launchd.pid ? `, pid ${status.launchd.pid}` : ""}`
+        : t("installOps.installModule.notLoaded"),
+    }),
+  ];
+}
 
 /** Creates the descriptor with an environment resolver (tests inject the fake). */
 export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDescriptor<CliRegistrar> {
@@ -97,21 +135,7 @@ export function createInstallModule(resolveEnv: EnvResolver): AssistantModuleDes
         const status = await installStatus(env, String(call.opts.label ?? DEFAULT_LABEL));
         await ctx.emit(call, status, () =>
           [
-            t("installOps.installModule.statusPlist", {
-              state: status.plistPresent
-                ? t(
-                    status.plistUpToDate
-                      ? "installOps.installModule.plistPresentUpToDate"
-                      : "installOps.installModule.plistPresentDiffers",
-                  )
-                : t("installOps.installModule.plistNotInstalled"),
-              path: status.plistPath,
-            }),
-            t("installOps.installModule.statusLaunchd", {
-              state: status.launchd.loaded
-                ? `${t("installOps.installModule.loaded")}${status.launchd.state ? ` (${status.launchd.state})` : ""}${status.launchd.pid ? `, pid ${status.launchd.pid}` : ""}`
-                : t("installOps.installModule.notLoaded"),
-            }),
+            ...serviceStatusLines(status),
             t("installOps.installModule.statusDaemon", {
               state: t(
                 status.daemonHealthy
