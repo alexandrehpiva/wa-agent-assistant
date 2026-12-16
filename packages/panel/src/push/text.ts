@@ -8,6 +8,7 @@ import {
   type ChatEvent,
   ChatEventType,
   ChatRole,
+  isStrongAlert,
   type PanelNotification,
   type PushPayload,
   pushOpenUrl,
@@ -29,8 +30,8 @@ const TEXT = {
     approval: "URGENTE: aprove ou negue uma ação",
     group_send: "URGENTE: confirme o envio em grupo",
     code: "URGENTE: o código do autenticador",
-    question: "URGENTE: uma sessão espera sua resposta",
-    card: "URGENTE: o assistente espera sua resposta",
+    question: "Uma sessão espera sua resposta",
+    card: "O assistente espera sua resposta",
   },
   requestSettled: "Pedido encerrado",
   requestSettledBody: "Não precisa mais responder.",
@@ -76,8 +77,9 @@ function candidate(
   body: string,
   at: number,
   expiresAt?: number,
+  /** Whether it gets the strong alert; a request of the daemon with hours left does not (see `isStrongAlert`). */
+  urgent: boolean = kind === "approval" || kind === "gate" || kind === "request",
 ): PushCandidate {
-  const urgent = kind === "approval" || kind === "gate" || kind === "request";
   return {
     payload: {
       v: 1,
@@ -187,6 +189,7 @@ export function candidateOfNotification(notification: PanelNotification): PushCa
       excerptOf(notification.text),
       notification.at,
       request.expiresAt,
+      isStrongAlert(request.kind, request.expiresAt, notification.at),
     );
   }
   return candidate(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isStrongAlert,
   NOTIFY_LIMITS,
   notificationsQuerySchema,
   notifyInputSchema,
@@ -9,6 +10,7 @@ import {
   ownerRequestSettleSchema,
   panelChangeSchema,
   panelNotificationSchema,
+  STRONG_ALERT_WINDOW_MS,
 } from "../src/index.js";
 
 describe("the direct notification contract", () => {
@@ -101,5 +103,30 @@ describe("the urgent owner request contract", () => {
       request: { key: "approval:a1", kind: "approval", expiresAt: 9_000, state: "open", settledAt: null },
     });
     expect(parsed.request?.state).toBe("open");
+  });
+});
+
+describe("the strong alert rule of an owner request", () => {
+  const now = 1_000_000;
+
+  it("Given a decision of sending, approving or a code, When it has a day left, Then it is still strong", () => {
+    for (const kind of ["approval", "group_send", "code"] as const) {
+      expect(isStrongAlert(kind, now + 24 * 3_600_000, now)).toBe(true);
+    }
+  });
+
+  it("Given a request of the chat itself (no kind), Then it is strong", () => {
+    expect(isStrongAlert(undefined, now + 24 * 3_600_000, now)).toBe(true);
+  });
+
+  it("Given a session question or a card, When it has hours left, Then it is not strong", () => {
+    expect(isStrongAlert("question", now + 24 * 3_600_000, now)).toBe(false);
+    expect(isStrongAlert("card", now + STRONG_ALERT_WINDOW_MS + 1, now)).toBe(false);
+  });
+
+  it("Given a session question or a card, When it has the window or less left, Then it is strong", () => {
+    expect(isStrongAlert("question", now + STRONG_ALERT_WINDOW_MS, now)).toBe(true);
+    expect(isStrongAlert("card", now + 5 * 60_000, now)).toBe(true);
+    expect(isStrongAlert("card", now - 1, now)).toBe(true);
   });
 });

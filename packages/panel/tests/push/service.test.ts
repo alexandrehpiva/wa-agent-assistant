@@ -596,6 +596,37 @@ describe("push service: urgent requests of the daemon", () => {
     });
   });
 
+  it("Given a session question with a day left, When it is stored, Then the push is an ordinary one: no urgent flag, no deadline, normal urgency", async () => {
+    const { push, transport } = world({
+      readNotification: async () =>
+        request({ key: "question:q1", kind: "question", expiresAt: NOW + 24 * 3_600_000 }),
+    });
+    await push.subscribe(fakeSubscription());
+
+    push.onChange(noticeOf);
+    await settle();
+
+    expect(transport.sent).toHaveLength(1);
+    expect(transport.sent[0]?.options).toMatchObject({ urgency: "normal" });
+    expect(transport.sent[0]?.payload).toMatchObject({ title: "Uma sessão espera sua resposta" });
+    expect(transport.sent[0]?.payload.urgent).toBeUndefined();
+    expect(transport.sent[0]?.payload.expiresAt).toBeUndefined();
+  });
+
+  it("Given a session question with 30 minutes left, When it is stored, Then the push is urgent with the deadline", async () => {
+    const { push, transport } = world({
+      readNotification: async () =>
+        request({ key: "question:q2", kind: "question", expiresAt: NOW + 30 * 60_000 }),
+    });
+    await push.subscribe(fakeSubscription());
+
+    push.onChange(noticeOf);
+    await settle();
+
+    expect(transport.sent[0]?.options).toMatchObject({ urgency: "high", ttlSeconds: 1800 });
+    expect(transport.sent[0]?.payload).toMatchObject({ urgent: true, expiresAt: NOW + 30 * 60_000 });
+  });
+
   it("Given a request with more than an hour left, Then the push is kept for an hour at most", async () => {
     const { push, transport } = world({
       readNotification: async () => request({ expiresAt: NOW + 12 * 3_600_000 }),

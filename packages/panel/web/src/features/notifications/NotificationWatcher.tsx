@@ -6,6 +6,7 @@ import { useQuery } from "../../data/use-query.js";
 import { useRoute } from "../../routes.js";
 import { useChatSheet } from "../chat/ChatProvider.js";
 import { usePendingEvents } from "../subject/use-events.js";
+import { isStrongWaiting } from "./notification-model.js";
 import { useNotificationServices } from "./notifications-context.js";
 import { openNotification } from "./open-notification.js";
 import {
@@ -42,8 +43,9 @@ export function NotificationWatcher() {
     if (!store.add(candidate, { read: seenByOwner })) return;
     if (seenByOwner) return;
     const choices = settings.get();
-    // What waits for an action and expires gets the alarm, the long vibration and a notification that stays.
-    const urgent = candidate.urgent !== undefined && !candidate.urgent.settled;
+    // What waits for an action and expires soon gets the alarm, the long vibration and a notification that stays.
+    // A request with hours left (a session question) is listed and pushed quietly; only the short ones sound the alarm.
+    const urgent = isStrongWaiting(candidate, Date.now());
     if (choices.sound) {
       if (urgent) alerter.playUrgentSound();
       else alerter.playSound();

@@ -1,3 +1,4 @@
+import { isStrongAlert, type OwnerRequestKind } from "@wa-agent/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { ApiRequestError } from "../../../api/errors.js";
 import type { OwnerRequestDecision, OwnerRequestDetail, PanelNotification } from "../../../api/types.js";
@@ -48,7 +49,7 @@ function placeOf(item: AppNotification | null, stored: PanelNotification | null)
   return null;
 }
 
-function Countdown({ expiresAt }: { expiresAt: number }) {
+function Countdown({ expiresAt, kind }: { expiresAt: number; kind: OwnerRequestKind | undefined }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((count) => count + 1), TICK_MS);
@@ -56,7 +57,9 @@ function Countdown({ expiresAt }: { expiresAt: number }) {
   }, []);
   return (
     <p className="detail-deadline">
-      <span className="detail-urgent">{text.urgentMark}</span>
+      {isStrongAlert(kind, expiresAt, Date.now()) ? (
+        <span className="detail-urgent">{text.urgentMark}</span>
+      ) : null}
       <strong>{text.answerUntil(formatClock(expiresAt))}</strong>
       <span className="detail-remaining" aria-hidden="true">
         {text.remaining(formatCountdown(expiresAt - Date.now()))}
@@ -171,7 +174,9 @@ export function NotificationDetail({ id }: { id: string }) {
   return (
     <article className="notification-detail" aria-labelledby="notification-detail-title">
       <header className="detail-head">
-        {isRequest && open && expiresAt !== null ? <Countdown expiresAt={expiresAt} /> : null}
+        {isRequest && open && expiresAt !== null ? (
+          <Countdown expiresAt={expiresAt} kind={detail?.kind ?? request?.kind} />
+        ) : null}
         <h2 id="notification-detail-title">{title ?? text.notFoundTitle}</h2>
         <p className="detail-meta">
           {stored === null && item === null ? null : (

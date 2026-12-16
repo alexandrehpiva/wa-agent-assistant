@@ -1,8 +1,9 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
+import { formatClock } from "../../i18n/time.js";
 import { TimeStamp } from "../../ui/TimeStamp.js";
 import { useChatSheet } from "../chat/ChatProvider.js";
-import type { AppNotification } from "./notification-model.js";
+import { type AppNotification, isWaiting } from "./notification-model.js";
 import {
   useNotificationList,
   useNotificationServices,
@@ -145,8 +146,14 @@ function SettingsGroup() {
 }
 
 function Row({ item, onOpen }: { item: AppNotification; onOpen: (item: AppNotification) => void }) {
+  const now = Date.now();
+  const deadline = item.urgent?.expiresAt;
   return (
-    <li className="bell-row" data-unread={item.read ? undefined : "true"}>
+    <li
+      className="bell-row"
+      data-unread={item.read ? undefined : "true"}
+      data-waiting={isWaiting(item, now) ? "true" : undefined}
+    >
       <button
         type="button"
         className="bell-item"
@@ -158,6 +165,11 @@ function Row({ item, onOpen }: { item: AppNotification; onOpen: (item: AppNotifi
           {item.title}
         </span>
         <span className="bell-item-body">{item.body}</span>
+        {deadline !== undefined && isWaiting(item, now) ? (
+          <span className="bell-item-deadline">
+            {t.notifications.detail.answerUntil(formatClock(deadline))}
+          </span>
+        ) : null}
         <span className="bell-item-time">
           <TimeStamp at={item.at} />
         </span>

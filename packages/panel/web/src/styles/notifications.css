@@ -105,6 +105,16 @@
   background: var(--accent-soft);
 }
 
+/* A request that still waits but has hours left: a discreet accent, no alarm. */
+.bell-row[data-waiting="true"] .bell-item {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.bell-item-deadline {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
 .bell-item:hover {
   background: var(--surface-2);
 }
@@ -237,12 +247,44 @@
   font-size: var(--text-sm);
 }
 
+/* The summary line that stands for the banner: one line where it fits, wrapping on a narrow phone. */
+.urgent-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 12px;
+}
+
+.urgent-summary {
+  flex: 1 1 0;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.urgent-shortest {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The open list has a height of its own and scrolls inside: it never pushes the content off the screen. */
 .urgent-list {
   display: flex;
   flex-direction: column;
+  max-height: min(42vh, 340px);
   margin: 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
+  border-top: 1px solid rgb(255 255 255 / 35%);
+}
+
+/* The one that expires first is in evidence. */
+.urgent-row[data-first="true"] {
+  background: rgb(0 0 0 / 22%);
+  box-shadow: inset 4px 0 0 #fff;
 }
 
 .urgent-row {
@@ -250,7 +292,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 14px;
-  padding: 10px 20px;
+  padding: 10px 12px;
 }
 
 .urgent-row + .urgent-row {
@@ -292,11 +334,6 @@
   color: var(--danger);
   border-color: #fff;
   font-weight: 700;
-}
-
-.urgent-more {
-  margin: 0;
-  padding: 0 20px 10px;
 }
 
 @keyframes urgent-pulse {

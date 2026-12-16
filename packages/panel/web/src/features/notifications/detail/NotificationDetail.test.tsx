@@ -618,6 +618,7 @@ describe("the banner of urgent requests", () => {
     const { user } = page(chat, "");
     const banner = await screen.findByRole("region", { name: "Pedidos que esperam você e vencem" });
 
+    await user.click(within(banner).getByRole("button", { name: "Ver os pedidos" }));
     await user.click(within(banner).getByRole("button", { name: "Abrir" }));
 
     expect(window.location.hash).toBe(DETAIL_HASH);
@@ -626,5 +627,26 @@ describe("the banner of urgent requests", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Pedidos que esperam você e vencem" })).toBeNull(),
     );
+  });
+
+  it("Given another request waits, When a notification is open, Then the banner is a single line that leads back to the list, and it folds the list", async () => {
+    const detail = ownerRequestDetail();
+    const chat = worldWith(detail, [
+      storedFor(detail.key, detail.kind),
+      { ...storedFor("approval:other", "approval"), id: "req:approval:other" },
+    ]);
+    const { user } = page(chat, "");
+    const banner = await screen.findByRole("region", { name: "Pedidos que esperam você e vencem" });
+    await user.click(within(banner).getByRole("button", { name: "Ver os pedidos" }));
+    expect(banner.querySelectorAll(".urgent-row")).toHaveLength(2);
+
+    window.location.hash = DETAIL_HASH;
+
+    await waitFor(() => expect(banner.getAttribute("data-mode")).toBe("line"));
+    expect(banner.querySelectorAll(".urgent-row")).toHaveLength(0);
+    expect(within(banner).getByText(/pedido.* esperando resposta/)).toBeTruthy();
+    await user.click(within(banner).getByRole("button", { name: "Ver na lista" }));
+    expect(window.location.hash).toBe("#/");
+    await waitFor(() => expect(banner.getAttribute("data-mode")).toBe("open"));
   });
 });

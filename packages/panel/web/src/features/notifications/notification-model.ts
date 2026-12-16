@@ -1,4 +1,4 @@
-import type { OwnerRequestKind } from "@wa-agent/contracts";
+import { isStrongAlert, type OwnerRequestKind } from "@wa-agent/contracts";
 
 /** What the bell lists: one line per thing that waits for the owner, with where a click goes. */
 export type NotificationKind = "message" | "file" | "approval" | "gate" | "pending" | "request";
@@ -48,6 +48,16 @@ export interface AppNotification {
 /** True while an urgent notification still waits: not settled and its deadline not reached. */
 export const isWaiting = (item: Pick<AppNotification, "urgent">, now: number): boolean =>
   item.urgent !== undefined && !item.urgent.settled && now < item.urgent.expiresAt;
+
+/**
+ * True while a request waits and also deserves the strong alert (see `isStrongAlert`: a decision of sending, approving
+ * or a code, or a deadline within an hour). A waiting one that is not strong (a session question with a day left) is
+ * only an ordinary notification of the bell, with its deadline on its page.
+ */
+export const isStrongWaiting = (item: Pick<AppNotification, "urgent">, now: number): boolean =>
+  isWaiting(item, now) &&
+  item.urgent !== undefined &&
+  isStrongAlert(item.urgent.kind, item.urgent.expiresAt, now);
 
 export interface NotificationState {
   /** Newest first. */

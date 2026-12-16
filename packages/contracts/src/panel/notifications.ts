@@ -54,6 +54,26 @@ export type NotifyInput = z.infer<typeof notifyInputSchema>;
 export const OWNER_REQUEST_KINDS = ["approval", "group_send", "code", "question", "card"] as const;
 export type OwnerRequestKind = (typeof OWNER_REQUEST_KINDS)[number];
 
+/**
+ * Up to this much time left, a request of any kind is urgent for the owner: the strong alert (red banner, alarm, long
+ * vibration, push that stays) is worth it. A request with more time left (a question of a work session lasts a day)
+ * only waits in the bell, as an ordinary unread notification.
+ */
+export const STRONG_ALERT_WINDOW_MS = 60 * 60_000;
+
+/** The kinds whose answer is always a decision of the owner on something that is about to happen, whatever the deadline. */
+const ALWAYS_STRONG_KINDS: readonly OwnerRequestKind[] = ["approval", "group_send", "code"];
+
+/**
+ * Whether a request that waits for the owner deserves the strong alert at `now`: it is a decision of sending, approving
+ * or a code, or its deadline is within `STRONG_ALERT_WINDOW_MS`. `kind` absent is a request of the chat itself (an
+ * approval or a code), always strong. The same rule serves the panel (banner, alarm) and the push of the server.
+ */
+export function isStrongAlert(kind: OwnerRequestKind | undefined, expiresAt: number, now: number): boolean {
+  if (kind === undefined || ALWAYS_STRONG_KINDS.includes(kind)) return true;
+  return expiresAt - now <= STRONG_ALERT_WINDOW_MS;
+}
+
 /** How a request that waited for the owner ended. `open` is the only state in which it still waits. */
 export const OWNER_REQUEST_STATES = ["open", "answered", "expired", "cancelled"] as const;
 export type OwnerRequestState = (typeof OWNER_REQUEST_STATES)[number];

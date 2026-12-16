@@ -687,6 +687,10 @@ describe("urgent requests", () => {
 
     await waitFor(() => expect(banner()).not.toBeNull());
     const region = banner() as HTMLElement;
+    // By default the banner is one line: how many wait and the shortest deadline; the list opens on demand.
+    expect(within(region).getByText(/1 pedido esperando resposta/)).toBeTruthy();
+    expect(within(region).queryByRole("button", { name: "Abrir" })).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "Ver os pedidos" }));
     // Once in the row and once in the line announced to a screen reader.
     expect(within(region).getAllByText("URGENTE: confirme o envio em grupo")).toHaveLength(2);
     expect(within(region).getByText("Enviar uma mensagem ao grupo da família")).toBeTruthy();
@@ -746,17 +750,71 @@ describe("urgent requests", () => {
     expect(waves).toEqual([]);
   });
 
-  it("Given a long-lived request of WhatsApp in the banner, When the owner presses Entendi, Then it leaves the banner", async () => {
+  it("Given a short request of WhatsApp in the banner, When the owner presses Entendi, Then it leaves the banner", async () => {
     hiddenTab();
-    const { chat } = withDirect([
-      urgent("late:l1", { kind: "card", expiresAt: Date.now() + 11 * 3_600_000 }),
-    ]);
+    const { chat } = withDirect([urgent("late:l1", { kind: "card", expiresAt: Date.now() + 40 * 60_000 })]);
     await ready(chat);
     await waitFor(() => expect(banner()).not.toBeNull());
+    fireEvent.click(within(banner() as HTMLElement).getByRole("button", { name: "Ver os pedidos" }));
 
     fireEvent.click(within(banner() as HTMLElement).getByRole("button", { name: "Entendi" }));
 
     await waitFor(() => expect(banner()).toBeNull());
+  });
+
+  it("Given a session question with a day left, When it arrives, Then there is no banner, no alarm and no long vibration, and the bell lists it unread with its deadline", async () => {
+    hiddenTab();
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+
+    held.items = [urgent("question:q1", { kind: "question", expiresAt: Date.now() + 24 * 3_600_000 })];
+    announce("req:question:q1");
+
+    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida"));
+    expect(banner()).toBeNull();
+    expect(waves).toEqual(["sine", "sine"]);
+    expect(vibrate).toHaveBeenCalledWith([120, 70, 120]);
+    fireEvent.click(bell());
+    expect(await screen.findByText("Uma sessão espera sua resposta")).toBeTruthy();
+    expect(screen.getByText(/Responda até/)).toBeTruthy();
+  });
+
+  it("Given a session question with 30 minutes left, When it arrives, Then it is urgent: alarm and banner", async () => {
+    hiddenTab();
+    const { chat, held } = withDirect([]);
+    const page = await ready(chat);
+    await waitFor(() => expect(page.fake.count("GET /api/notifications")).toBe(1));
+
+    held.items = [urgent("question:q2", { kind: "question", expiresAt: Date.now() + 30 * 60_000 })];
+    announce("req:question:q2");
+
+    await waitFor(() => expect(banner()).not.toBeNull());
+    expect(waves).toEqual(["square", "square", "square"]);
+  });
+
+  it("Given thirty requests waiting, Then the banner is one line with the count and the shortest deadline, and the list opens on demand with the soonest first", async () => {
+    hiddenTab();
+    const items = Array.from({ length: 30 }, (_, index) =>
+      urgent(`card:c${index}`, { kind: "card", expiresAt: Date.now() + (50 - index) * 60_000 }),
+    );
+    const { chat } = withDirect(items);
+    await ready(chat);
+    await waitFor(() => expect(banner()).not.toBeNull());
+    const region = banner() as HTMLElement;
+
+    expect(within(region).getByText(/30 pedidos esperando resposta/)).toBeTruthy();
+    expect(within(region).getByText(/prazo mais curto: 2[01] min/)).toBeTruthy();
+    expect(region.querySelectorAll(".urgent-row")).toHaveLength(0);
+
+    fireEvent.click(within(region).getByRole("button", { name: "Ver os pedidos" }));
+    const rows = region.querySelectorAll(".urgent-row");
+    expect(rows).toHaveLength(30);
+    expect(rows[0]?.getAttribute("data-first")).toBe("true");
+    expect(rows[1]?.getAttribute("data-first")).toBeNull();
+    expect(within(rows[0] as HTMLElement).getByText(/Faltam 2[01] min/)).toBeTruthy();
+    fireEvent.click(within(region).getByRole("button", { name: "Recolher" }));
+    expect(region.querySelectorAll(".urgent-row")).toHaveLength(0);
   });
 
   it("Given an approval of the chat, Then it is urgent too: alarm, banner with the open button, and gone once decided", async () => {
@@ -774,6 +832,7 @@ describe("urgent requests", () => {
     );
 
     expect(waves).toEqual(["square", "square", "square"]);
+    fireEvent.click(within(banner() as HTMLElement).getByRole("button", { name: "Ver os pedidos" }));
     expect(within(banner() as HTMLElement).getByRole("button", { name: "Abrir" })).toBeTruthy();
     expect(within(banner() as HTMLElement).getByText("Abra para ver o pedido completo.")).toBeTruthy();
 
