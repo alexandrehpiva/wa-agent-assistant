@@ -346,6 +346,18 @@ describe("persona 24: group sends wait for the owner's card", () => {
   });
 });
 
+describe("persona 43: find the message the owner means before asking", () => {
+  it("Given persona 43, when read, then a reference without an id is looked up in his own chat first, asking only with several candidates, and deleting uses the restricted tool", () => {
+    expect(PERSONA_VERSION).toBeGreaterThanOrEqual(43);
+    const persona = assistantPersona();
+    expect(persona).toContain("do NOT answer that you do not know which one it is");
+    expect(persona).toContain("call wa_list_owner_messages");
+    expect(persona).toContain("Ask only when two or more candidates are plausible");
+    expect(persona).toContain("call wa_delete_owner_message with that id");
+    expect(persona).toContain("wa_delete_message stays unavailable to you");
+  });
+});
+
 describe("persona 25: read anything in the history", () => {
   it("Given persona 25, when read, then a media the owner mentions is read with wa_read_message before answering, never guessed, and an expired one is reported as unavailable", () => {
     expect(PERSONA_VERSION).toBeGreaterThanOrEqual(25);

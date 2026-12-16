@@ -13,7 +13,7 @@ import { isoLocal } from "../core/text.js";
 import { getLocale, type Locale, SUPPORTED_LOCALES, t } from "../i18n/index.js";
 
 /** Bumped when the persona changes: the Claude session is rotated so the new persona takes effect. */
-export const PERSONA_VERSION = 42;
+export const PERSONA_VERSION = 43;
 
 /**
  * The persona version in a language. The Claude session is rotated when it changes, so a language change takes effect
@@ -83,6 +83,7 @@ export function assistantPersona(options: { ccaAccounts?: boolean } = {}): strin
     t("personas.agentPrompt.persona.selfContained"),
     t("personas.agentPrompt.persona.imagesAndQuotes"),
     t("personas.agentPrompt.persona.readHistory"),
+    t("personas.agentPrompt.persona.findOwnMessage"),
     t("personas.agentPrompt.persona.voiceReplies"),
     t("personas.agentPrompt.persona.cannotDo"),
     t("personas.agentPrompt.persona.harnessSplit"),
