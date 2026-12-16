@@ -98,8 +98,8 @@ import { applyLanguage } from "./language-config.js";
 import { acquireDaemonLock } from "./lock.js";
 import { createDaemonLogger } from "./logging.js";
 import { type LoopLagMonitor, startLoopLagMonitor } from "./loop-lag.js";
-import { notifyMac } from "./mac-notify.js";
 import { openListAlreadyApplied } from "./open-list-stale.js";
+import { notifyOwnerOs } from "./os-notify.js";
 import { type DaemonPaths, ensureStateDirs, resolveDaemonPaths, restrictFile } from "./paths.js";
 import { ReloadablePolicy } from "./reloadable-policy.js";
 import { RunTokenRegistry } from "./run-tokens.js";
@@ -211,7 +211,7 @@ function productionDefaults(
     vaultConnector: socketConnector(vaultSocket),
     ownerChannelSocket:
       readEnv(EnvKey.OwnerChannelSocket) ?? join(userHome, ".owner-channel", "owner-channel.sock"),
-    notify: notifyMac,
+    notify: (title, body) => void notifyOwnerOs(title, body),
     ownerRequestSink: createPanelOwnerRequestSink(),
   };
 }
