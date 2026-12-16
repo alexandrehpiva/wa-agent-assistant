@@ -83,6 +83,7 @@ Details: [docs/ASSISTANT.md](docs/ASSISTANT.md).
 - Node.js 24 or newer and pnpm 11 (pinned in `packageManager`; `corepack enable` provides it).
 - A WhatsApp account on a phone, to scan the QR code.
 - macOS for the installer, the Keychain-backed secrets and the assistant layer. The daemon, CLI and MCP server also run on other systems, but there `policy.humanGate` defaults to `off` (see [Security](#security)).
+- Windows is supported through WSL2 (Ubuntu 24.04), and plain Linux works the same way: see [docs/WSL2.md](docs/WSL2.md). Native Windows is not supported.
 - Optional, for the assistant: a logged-in [Claude Code](https://claude.com/claude-code) CLI (`claude`), plus `ffmpeg` and `whisper-cpp` for voice notes.
 
 ## Installation
@@ -296,6 +297,7 @@ More symptoms and assistant problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOO
 | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)         | Policy matrix, tiers, human gate, isolation, residual risks.                                   |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)             | Local tools that notify you or use the daemon (`wa notify --source`); optional external tools. |
 | [docs/ENCRYPTION-RUNBOOK.md](docs/ENCRYPTION-RUNBOOK.md) | Backup, encrypting databases and the session, rollback.                                        |
+| [docs/WSL2.md](docs/WSL2.md)                             | Running the daemon and the panel on Windows with WSL2, or on Linux.                            |
 | [docs/OWNER-CHANNEL.md](docs/OWNER-CHANNEL.md)           | Asking the owner for an authenticator code over WhatsApp.                                      |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)               | Setup, scripts, layout, tests, adding tools and commands.                                      |
 | [docs/BRANCH-PROTECTION.md](docs/BRANCH-PROTECTION.md)   | Branch and review rules for the repository.                                                    |

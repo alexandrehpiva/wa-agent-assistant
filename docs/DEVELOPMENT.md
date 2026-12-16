@@ -24,6 +24,8 @@ export WA_AGENT_HOME=$(mktemp -d /tmp/wa.XXXX)   # keep it short: unix socket pa
 
 Tests never touch the real Keychain: stores open without a key unless a test passes a key provider (`staticDbKey`, `FakeDbKeyStore`).
 
+To develop or run from source on Windows, use Ubuntu inside WSL2 and keep the clone on the Linux disk (not under `/mnt/c`): see [WSL2.md](WSL2.md) for the prerequisites. Tests never touch the real secret files of Linux either; they use temporary directories.
+
 ## Scripts
 
 | Script               | What it does                                                          |

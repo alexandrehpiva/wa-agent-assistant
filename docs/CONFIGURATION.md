@@ -23,7 +23,7 @@ wa policy disallow 5511900000000        # remove them
 
 `wa policy set` accepts list values comma-separated or space-separated, and booleans as `true|false|on|off|yes|no`. If the daemon is not running the change applies at next start. The `assistant` key has no generic CLI setter; its registered keys (see "Changing the limits") change with `wa agent set <key> <value>`, the others by editing the file, then reload with `kill -HUP <pid>` (pid from `wa daemon status`) or `wa daemon restart`.
 
-Environment variables: `WA_AGENT_LANG` (language, see below), `WA_AGENT_HOME` (state directory), `WA_MCP_TOKEN` (bearer token for `wa-mcp --http`, at least 24 characters), `WA_GROUP_BROWSER` (browser executable for the group assistant). `WA_RUN_TOKEN` and `WA_NOTIFY_TOKEN` are set by the daemon for the assistant's child processes and are not for you to set.
+Environment variables: `WA_AGENT_LANG` (language, see below), `WA_AGENT_HOME` (state directory), `XDG_CONFIG_HOME` (Linux and WSL2: where the systemd user units are written, `$XDG_CONFIG_HOME/systemd/user`, default `~/.config/systemd/user`), `WA_MCP_TOKEN` (bearer token for `wa-mcp --http`, at least 24 characters), `WA_GROUP_BROWSER` (browser executable for the group assistant). `WA_RUN_TOKEN` and `WA_NOTIFY_TOKEN` are set by the daemon for the assistant's child processes and are not for you to set.
 
 ## Language
 
