@@ -8,9 +8,10 @@ import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { DaemonClient, ensureDaemon } from "../client/daemon-client.js";
-import { launchdState, startLaunchdJob } from "../client/launchd-managed.js";
+import { defaultManagedService } from "../client/service-managed.js";
 import type { McpProfile } from "../core/agent-ports.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import { platformKind } from "../core/platform.js";
 import type { ActorKind } from "../core/types.js";
 import { loadAssistantConfig } from "../daemon/config.js";
 import { HOME_ENV_VAR, resolveDaemonPaths } from "../daemon/paths.js";
@@ -200,10 +201,10 @@ async function main(argv: string[]): Promise<void> {
           // With launchd in the picture the MCP server only waits; it never creates a second daemon.
           ...(args.home === undefined && !readEnv(EnvKey.AgentHome)
             ? {
-                launchd: {
-                  state: () => launchdState(),
-                  start: () => startLaunchdJob({ allowBootstrap: false }),
-                },
+                launchd: (() => {
+                  const service = defaultManagedService(platformKind(), false);
+                  return { manager: service.manager, state: service.state, start: service.start };
+                })(),
               }
             : {}),
         }),
