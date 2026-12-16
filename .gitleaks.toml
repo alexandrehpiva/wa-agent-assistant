@@ -9,3 +9,11 @@ paths = [
   '''tests/sessions/redact\.test\.ts''',
   '''tests/policy/assistant-config-schema\.test\.ts''',
 ]
+
+[[allowlists]]
+description = "Obviously fake Web Push subscription keys (sequential digits) used as contract test fixtures"
+paths = [
+  '''packages/contracts/tests/push\.test\.ts''',
+  '''packages/contracts/tests/every-schema-roundtrip\.test\.ts''',
+]
+regexes = ['''BP-0123456789abcdef''', '''0123456789ab''']
