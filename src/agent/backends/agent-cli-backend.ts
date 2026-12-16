@@ -1,7 +1,7 @@
-import { dirname } from "node:path";
 /**
  * Factory for the `BackendRouter`: dispatches `claude-cli`, `agent-cli` and `openai-http` backends.
  */
+import { dirname } from "node:path";
 import type { ClaudeRunResult, Clock } from "../../core/agent-ports.js";
 import {
   type AgentCliBackendSpec,
