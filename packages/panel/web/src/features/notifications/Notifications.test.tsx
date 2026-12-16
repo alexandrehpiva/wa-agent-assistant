@@ -705,6 +705,19 @@ describe("urgent requests", () => {
     expect(waves).toEqual([]);
   });
 
+  it("Given a long-lived request of WhatsApp in the banner, When the owner presses Entendi, Then it leaves the banner", async () => {
+    hiddenTab();
+    const { chat } = withDirect([
+      urgent("late:l1", { kind: "card", expiresAt: Date.now() + 11 * 3_600_000 }),
+    ]);
+    await ready(chat);
+    await waitFor(() => expect(banner()).not.toBeNull());
+
+    fireEvent.click(within(banner() as HTMLElement).getByRole("button", { name: "Entendi" }));
+
+    await waitFor(() => expect(banner()).toBeNull());
+  });
+
   it("Given an approval of the chat, Then it is urgent too: alarm, banner with the chat button, and gone once decided", async () => {
     hiddenTab();
     const page = await ready();

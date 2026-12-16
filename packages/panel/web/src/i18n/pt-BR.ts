@@ -1349,6 +1349,7 @@ export const t = {
       endedExpired: "Prazo encerrado",
       endedCancelled: "Cancelado",
       openChat: "Abrir o chat",
+      dismiss: "Entendi",
       more: (n: number) => (n === 1 ? "e mais 1 pedido esperando" : `e mais ${n} pedidos esperando`),
     },
   },
