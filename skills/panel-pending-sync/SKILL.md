@@ -1,4 +1,5 @@
 ---
+
 name: panel-pending-sync
 description: Audita as pendências do painel de assuntos do assistente (wa_panel_*) de um tema e as deixa certas - fecha as já resolvidas com prova, edita, move ou mescla as desatualizadas ou duplicadas e abre as que faltam. Usar quando o dono disser "atualiza as pendências do painel", "vê se isso já foi resolvido e atualiza o painel", "organiza as pendências de <tema>", "/panel-pending-sync <tema>".
 argument-hint: "Tema ou assunto do painel a auditar"

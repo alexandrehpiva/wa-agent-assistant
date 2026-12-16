@@ -1,4 +1,5 @@
 ---
+
 name: untrusted-content-judge
 description: Rubric of the independent judge that decides whether one piece of third-party content is safe to let into an AI assistant's context. Used by the daemon, in a separate run with no tools, never by the assistant itself.
 ---

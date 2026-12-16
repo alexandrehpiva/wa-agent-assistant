@@ -12,7 +12,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - "Adjust with the assistant": a panel chat message can carry `ownerRequestKey`; the daemon validates it, stores the reference on the message, and gives the turn a `<daemon_request>` block built in code from its record (data, never an instruction). The assistant cancels the original with the new tool `wa_owner_request_cancel` (T0, only the key bound to that turn, only while open) and opens a new request; a group-send requester receives a fixed instruction from the daemon (new verdict `adjust_with_assistant`, reason `group_send_owner_adjusting`). `PERSONA_VERSION` 44.
 - `wa_panel_notify` accepts `detail` (up to 4000 characters) with the full context, shown when the notification is opened.
 
-
 ### Changed
 
 - The urgent banner no longer takes the screen. It is one line by default (how many wait and the shortest deadline) and opens a list of its own height that scrolls inside; on the detail page of a notification it shrinks to a single line, and "Abrir" folds it. The strong alert (banner, alarm, long vibration, push that stays) now goes only to what expires soon: a send, an approval or a code, and any other request with 60 minutes or less left. A session question with hours left waits as an ordinary unread notification in the bell with its deadline. Nothing was removed: the bell, the detail page and "Entendi" are unchanged. No new setting.
