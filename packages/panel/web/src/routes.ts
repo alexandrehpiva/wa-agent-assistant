@@ -19,6 +19,8 @@ const PROPOSALS_HASH = "#/sugestoes";
 
 export const subjectHref = (id: string, from?: string) =>
   `${SUBJECT_PREFIX}${encodeURIComponent(id)}${from ? `?${FROM_PARAM}=${encodeURIComponent(from)}` : ""}`;
+const NOTIFICATION_PREFIX = "#/notificacao/";
+export const notificationHref = (id: string) => `${NOTIFICATION_PREFIX}${encodeURIComponent(id)}`;
 export const UNPLACED_HREF = UNPLACED_HASH;
 export const HOME_HREF = "#/";
 export const HEALTH_HREF = HEALTH_HASH;

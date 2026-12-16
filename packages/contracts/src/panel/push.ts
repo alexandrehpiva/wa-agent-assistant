@@ -82,15 +82,18 @@ export type PushKeyResponse = z.infer<typeof pushKeyResponseSchema>;
 /** Where a notification leads; the same two places as the bell (`NotificationTarget` of the page). */
 export type PushTarget =
   | { kind: "chat"; messageId: string | null }
-  | { kind: "pending"; eventId: string; subjectId: string | null };
+  | { kind: "pending"; eventId: string; subjectId: string | null }
+  /** The detail page of a notification of the bell (any kind): what a click on a notification or on its push opens. */
+  | { kind: "notification"; notificationId: string };
 
 /** The query parameter of the panel address that carries a push target (`/?push=...`). */
 export const PUSH_TARGET_PARAM = "push";
 
 const NONE = "-";
 
-/** `chat` / `chat:<messageId>` / `pending:<eventId>:<subjectId or ->`, each id percent-encoded. */
+/** `chat` / `chat:<messageId>` / `pending:<eventId>:<subjectId or ->` / `notification:<id>`, each id percent-encoded. */
 export function encodePushTarget(target: PushTarget): string {
+  if (target.kind === "notification") return `notification:${encodeURIComponent(target.notificationId)}`;
   if (target.kind === "chat") {
     return target.messageId === null ? "chat" : `chat:${encodeURIComponent(target.messageId)}`;
   }
@@ -106,6 +109,9 @@ export function decodePushTarget(value: string | null | undefined): PushTarget |
     if (rest.length > 0) return null;
     if (kind === "chat" && second === undefined) {
       return { kind: "chat", messageId: first === undefined ? null : decodeURIComponent(first) };
+    }
+    if (kind === "notification" && first !== undefined && first !== "" && second === undefined) {
+      return { kind: "notification", notificationId: decodeURIComponent(first) };
     }
     if (kind === "pending" && first !== undefined && first !== "" && second !== undefined && second !== "") {
       return {

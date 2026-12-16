@@ -23,6 +23,10 @@ export const ChatReason = {
   /** The gate or approval named does not exist or belongs to no open request. */
   NotFound: "not_found",
   InvalidInput: "invalid_input",
+  /** A decision on a request that needs the authenticator code came without it. */
+  CodeRequired: "code_required",
+  /** The request exists but the panel cannot decide it (it is answered on WhatsApp). */
+  NotDecidable: "not_decidable",
 } as const;
 export type ChatReason = (typeof ChatReason)[keyof typeof ChatReason];
 export const CHAT_REASONS = Object.values(ChatReason) as [ChatReason, ...ChatReason[]];
@@ -43,4 +47,6 @@ export const CHAT_REASON_TO_ERROR: Readonly<Record<ChatReason, { code: PanelErro
   gate_locked: { code: PanelErrorCode.RateLimited },
   not_found: { code: PanelErrorCode.NotFound },
   invalid_input: { code: PanelErrorCode.InvalidInput },
+  code_required: { code: PanelErrorCode.InvalidInput },
+  not_decidable: { code: PanelErrorCode.InvalidInput },
 };

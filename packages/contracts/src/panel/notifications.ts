@@ -21,6 +21,8 @@ export const NOTIFICATION_ROUTES = {
 export const NOTIFY_LIMITS = {
   /** The optional heading, shown instead of the default one. */
   title: 80,
+  /** The optional full context of a direct notification, shown on its detail page. */
+  detail: 4000,
   /** The reason or text of the notification: one short line. */
   text: PANEL_LIMITS.attentionReason * 2,
   /** At most this many notifications in any `windowSec` seconds; one more is refused with `rate_limited`. */
@@ -39,6 +41,8 @@ export const notifyInputSchema = z.strictObject({
   text: z.string().trim().min(1).max(NOTIFY_LIMITS.text),
   /** A message of the chat; the notification opens it. Absent: the notification opens the chat. */
   messageId: chatIdSchema.optional(),
+  /** The full context the owner reads when he opens the notification: what it is, who asked, the exact text, what it affects. */
+  detail: z.string().trim().min(1).max(NOTIFY_LIMITS.detail).optional(),
 });
 export type NotifyInput = z.infer<typeof notifyInputSchema>;
 
@@ -106,6 +110,8 @@ export const panelNotificationSchema = z.object({
   title: z.string().min(1).max(NOTIFY_LIMITS.title).optional(),
   text: z.string().min(1).max(NOTIFY_LIMITS.text),
   messageId: chatIdSchema.nullable(),
+  /** The full context the assistant gave a direct notification; absent when it gave none. */
+  detail: z.string().min(1).max(NOTIFY_LIMITS.detail).optional(),
   at: epochMsSchema,
   /** Present on an urgent request of the daemon (it waits for the owner and expires). */
   request: ownerRequestInfoSchema.optional(),

@@ -296,6 +296,8 @@ export const chatMessageSchema = z.object({
    * existed, or any ordinary answer, stays in the chat.
    */
   attention: attentionSchema.optional(),
+  /** The request of the daemon this message of the owner is about (he is adjusting it with the assistant). */
+  ownerRequest: z.object({ key: z.string().min(1).max(100), title: z.string().min(1).max(200) }).optional(),
   at: epochMsSchema,
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;

@@ -1,4 +1,4 @@
-import { subjectHref, UNPLACED_HREF } from "../../routes.js";
+import { notificationHref, subjectHref, UNPLACED_HREF } from "../../routes.js";
 import type { ChatSheetApi } from "../chat/ChatProvider.js";
 import type { AppNotification } from "./notification-model.js";
 import type { NotificationStore } from "./notification-store.js";
@@ -39,6 +39,11 @@ export function openNotification(
   const { target } = notification;
   if (target.kind === "chat") {
     chat.openAt(target.messageId);
+    return;
+  }
+  if (target.kind === "notification") {
+    const detail = notificationHref(target.notificationId);
+    if (window.location.hash !== detail) window.location.hash = detail;
     return;
   }
   const href = target.subjectId === null ? UNPLACED_HREF : subjectHref(target.subjectId);

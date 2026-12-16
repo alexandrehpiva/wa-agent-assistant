@@ -18,7 +18,9 @@ export type NotificationTarget =
   /** The chat, at a message when one is known. */
   | { kind: "chat"; messageId: string | null }
   /** A pending item, on the page of its subject (`null` = not placed in any subject yet). */
-  | { kind: "pending"; eventId: string; subjectId: string | null };
+  | { kind: "pending"; eventId: string; subjectId: string | null }
+  /** The detail page of a notification (any kind). */
+  | { kind: "notification"; notificationId: string };
 
 export interface AppNotification {
   /** Stable per source (`msg:<id>`, `approval:<id>`, `pending:<id>`): the same one never enters twice. */
@@ -65,6 +67,7 @@ const isTarget = (value: unknown): value is NotificationTarget => {
   if (typeof value !== "object" || value === null) return false;
   const target = value as Record<string, unknown>;
   if (target.kind === "chat") return target.messageId === null || typeof target.messageId === "string";
+  if (target.kind === "notification") return typeof target.notificationId === "string";
   return (
     target.kind === "pending" &&
     typeof target.eventId === "string" &&

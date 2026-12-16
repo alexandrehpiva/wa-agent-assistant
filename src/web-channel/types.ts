@@ -37,6 +37,8 @@ const CODE_BY_REASON: Readonly<Record<ChatReason, WaError["code"]>> = {
   gate_locked: "RATE_LIMITED",
   not_found: "NOT_FOUND",
   invalid_input: "INVALID_INPUT",
+  code_required: "INVALID_INPUT",
+  not_decidable: "INVALID_INPUT",
 };
 
 /** A refusal of a chat route: `details.reason` is the machine reason the panel maps to its own code and words. */

@@ -9,6 +9,7 @@ export * from "./panel/api.js";
 export * from "./panel/domain.js";
 export * from "./panel/errors.js";
 export * from "./panel/notifications.js";
+export * from "./panel/owner-requests.js";
 export * from "./panel/pending-context.js";
 export * from "./panel/push.js";
 export * from "./panel/tools.js";

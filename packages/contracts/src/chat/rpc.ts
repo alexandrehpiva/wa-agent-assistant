@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { entityIdSchema } from "../panel/domain.js";
+import { ownerRequestKeySchema } from "../panel/notifications.js";
 import {
   CHAT_LIMITS,
   chatFlagSchema,
@@ -73,6 +74,11 @@ export const chatSendInputSchema = z.strictObject({
   replyToIds: z.array(chatIdSchema).max(CHAT_LIMITS.quotesMax).optional(),
   attachmentIds: z.array(chatIdSchema).max(CHAT_LIMITS.attachmentsMax).optional(),
   pendingRefs: chatSendPendingRefsSchema.optional(),
+  /**
+   * The request of the daemon (see `panel/owner-requests.ts`) the owner is adjusting with the assistant. The daemon checks
+   * it against its own records and gives the turn the full context of the request and the instruction to handle it.
+   */
+  ownerRequestKey: ownerRequestKeySchema.optional(),
 });
 export type ChatSendInput = z.infer<typeof chatSendInputSchema>;
 /** `duplicate` is true when the `clientId` was already taken: the same message comes back and no new turn starts. */

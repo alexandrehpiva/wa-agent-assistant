@@ -1367,6 +1367,22 @@
             "required": ["reason"],
             "additionalProperties": false
           },
+          "ownerRequest": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": ["key", "title"]
+          },
           "at": {
             "type": "integer",
             "minimum": 0,
@@ -8911,6 +8927,22 @@
                 "required": ["reason"],
                 "additionalProperties": false
               },
+              "ownerRequest": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["key", "title"]
+              },
               "at": {
                 "type": "integer",
                 "minimum": 0,
@@ -9795,6 +9827,22 @@
                 },
                 "required": ["reason"],
                 "additionalProperties": false
+              },
+              "ownerRequest": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["key", "title"]
               },
               "at": {
                 "type": "integer",
@@ -11755,6 +11803,22 @@
               "required": ["reason"],
               "additionalProperties": false
             },
+            "ownerRequest": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": ["key", "title"]
+            },
             "at": {
               "type": "integer",
               "minimum": 0,
@@ -12463,6 +12527,22 @@
         "required": ["reason"],
         "additionalProperties": false
       },
+      "ownerRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": ["key", "title"]
+      },
       "at": {
         "type": "integer",
         "minimum": 0,
@@ -12548,6 +12628,12 @@
           },
           "required": ["eventId", "title"]
         }
+      },
+      "ownerRequestKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
       }
     },
     "required": ["clientId", "text"],
@@ -12953,6 +13039,22 @@
             },
             "required": ["reason"],
             "additionalProperties": false
+          },
+          "ownerRequest": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": ["key", "title"]
           },
           "at": {
             "type": "integer",
@@ -13403,6 +13505,22 @@
               },
               "required": ["reason"],
               "additionalProperties": false
+            },
+            "ownerRequest": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": ["key", "title"]
             },
             "at": {
               "type": "integer",
@@ -14147,6 +14265,12 @@
           },
           "required": ["eventId", "title"]
         }
+      },
+      "ownerRequestKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
       }
     },
     "required": ["clientId", "text"],
@@ -14552,6 +14676,22 @@
             },
             "required": ["reason"],
             "additionalProperties": false
+          },
+          "ownerRequest": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": ["key", "title"]
           },
           "at": {
             "type": "integer",
@@ -15521,6 +15661,22 @@
                     "required": ["reason"],
                     "additionalProperties": false
                   },
+                  "ownerRequest": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": ["key", "title"]
+                  },
                   "at": {
                     "type": "integer",
                     "minimum": 0,
@@ -16423,6 +16579,22 @@
                     },
                     "required": ["reason"],
                     "additionalProperties": false
+                  },
+                  "ownerRequest": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": ["key", "title"]
                   },
                   "at": {
                     "type": "integer",
@@ -17938,6 +18110,22 @@
                 "required": ["reason"],
                 "additionalProperties": false
               },
+              "ownerRequest": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["key", "title"]
+              },
               "at": {
                 "type": "integer",
                 "minimum": 0,
@@ -18822,6 +19010,22 @@
                 },
                 "required": ["reason"],
                 "additionalProperties": false
+              },
+              "ownerRequest": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["key", "title"]
               },
               "at": {
                 "type": "integer",
@@ -22739,6 +22943,22 @@
             "required": ["reason"],
             "additionalProperties": false
           },
+          "ownerRequest": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": ["key", "title"]
+          },
           "at": {
             "type": "integer",
             "minimum": 0,
@@ -23268,6 +23488,11 @@
                 }
               ]
             },
+            "detail": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
             "at": {
               "type": "integer",
               "minimum": 0,
@@ -23335,6 +23560,11 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 128
+      },
+      "detail": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
       }
     },
     "required": ["text"],
@@ -23462,6 +23692,527 @@
     "required": ["id", "subjectId", "text", "status", "reason", "runId", "createdAt"],
     "additionalProperties": false
   },
+  "ownerRequestActionsSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approve": {
+        "type": "boolean"
+      },
+      "deny": {
+        "type": "boolean"
+      },
+      "code": {
+        "type": "boolean"
+      },
+      "adjust": {
+        "type": "boolean"
+      },
+      "answerOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": ["whatsapp"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["approve", "deny", "code", "adjust", "answerOn"]
+  },
+  "ownerRequestAttachmentSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "kind": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32
+      },
+      "sizeBytes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["name", "kind", "sizeBytes"]
+  },
+  "ownerRequestCancelInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
+      }
+    },
+    "required": ["key"],
+    "additionalProperties": false
+  },
+  "ownerRequestCancelOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "result": {
+        "type": "string",
+        "enum": ["cancelled", "not_open"]
+      },
+      "messageId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "required": ["result"]
+  },
+  "ownerRequestDecideInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
+      },
+      "decision": {
+        "type": "string",
+        "enum": ["approve", "deny"]
+      },
+      "code": {
+        "type": "string",
+        "pattern": "^\\d{6}$"
+      }
+    },
+    "required": ["key", "decision"],
+    "additionalProperties": false
+  },
+  "ownerRequestDecideOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": ["approved", "denied"]
+      }
+    },
+    "required": ["state"]
+  },
+  "ownerRequestDetailInputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
+      }
+    },
+    "required": ["key"],
+    "additionalProperties": false
+  },
+  "ownerRequestDetailOutputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "detail": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["approval", "group_send", "code", "question", "card"]
+              },
+              "state": {
+                "type": "string",
+                "enum": ["open", "ended"]
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "origin": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "destination": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "content": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
+                      },
+                      "untrusted": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["text", "untrusted"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "options": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
+                }
+              },
+              "attachments": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "sizeBytes": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["name", "kind", "sizeBytes"]
+                }
+              },
+              "ifApprove": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "ifDeny": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "unknown": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "warnings": {
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 600
+                }
+              },
+              "tainted": {
+                "type": "boolean"
+              },
+              "actions": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "deny": {
+                    "type": "boolean"
+                  },
+                  "code": {
+                    "type": "boolean"
+                  },
+                  "adjust": {
+                    "type": "boolean"
+                  },
+                  "answerOn": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["whatsapp"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["approve", "deny", "code", "adjust", "answerOn"]
+              }
+            },
+            "required": [
+              "key",
+              "kind",
+              "state",
+              "expiresAt",
+              "title",
+              "origin",
+              "destination",
+              "content",
+              "ifApprove",
+              "ifDeny",
+              "unknown",
+              "warnings",
+              "tainted",
+              "actions"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": ["detail"]
+  },
+  "ownerRequestDetailSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
+      },
+      "kind": {
+        "type": "string",
+        "enum": ["approval", "group_send", "code", "question", "card"]
+      },
+      "state": {
+        "type": "string",
+        "enum": ["open", "ended"]
+      },
+      "expiresAt": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "origin": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600
+      },
+      "destination": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 600
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "content": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000
+              },
+              "untrusted": {
+                "type": "boolean"
+              }
+            },
+            "required": ["text", "untrusted"]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "options": {
+        "default": [],
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        }
+      },
+      "attachments": {
+        "default": [],
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "kind": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "sizeBytes": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["name", "kind", "sizeBytes"]
+        }
+      },
+      "ifApprove": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "ifDeny": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "unknown": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 600
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "warnings": {
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        }
+      },
+      "tainted": {
+        "type": "boolean"
+      },
+      "actions": {
+        "type": "object",
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "deny": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "boolean"
+          },
+          "adjust": {
+            "type": "boolean"
+          },
+          "answerOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["whatsapp"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["approve", "deny", "code", "adjust", "answerOn"]
+      }
+    },
+    "required": [
+      "key",
+      "kind",
+      "state",
+      "expiresAt",
+      "title",
+      "origin",
+      "destination",
+      "content",
+      "ifApprove",
+      "ifDeny",
+      "unknown",
+      "warnings",
+      "tainted",
+      "actions"
+    ]
+  },
   "ownerRequestInfoSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -23534,6 +24285,24 @@
     },
     "required": ["key", "kind", "text", "expiresAt"],
     "additionalProperties": false
+  },
+  "ownerRequestRefSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[A-Za-z0-9._:-]+$"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "required": ["key", "title"]
   },
   "ownerRequestSettleReceiptSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -24409,6 +25178,11 @@
             "type": "null"
           }
         ]
+      },
+      "detail": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
       },
       "at": {
         "type": "integer",
