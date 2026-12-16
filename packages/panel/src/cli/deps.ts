@@ -5,8 +5,18 @@ export interface CliIo {
   err(line: string): void;
 }
 
-/** Runs a program with the terminal attached and resolves with its exit code. */
-export type CommandRunner = (command: string, args: string[], env: NodeJS.ProcessEnv) => Promise<number>;
+/** `quiet`: the program writes nothing to the terminal (a probe: only its exit code matters). */
+export interface RunOptions {
+  quiet?: boolean;
+}
+
+/** Runs a program with the terminal attached (unless `quiet`) and resolves with its exit code. */
+export type CommandRunner = (
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  options?: RunOptions,
+) => Promise<number>;
 
 export interface CliDeps {
   io: CliIo;

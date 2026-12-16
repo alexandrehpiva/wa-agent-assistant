@@ -48,6 +48,9 @@ export function registerService(program: Command, deps: CliDeps): void {
   const env = childProcessEnv({});
   const systemctl = (...args: string[]): Promise<number> =>
     deps.runner("systemctl", ["--user", ...args], env);
+  /** A probe: only the exit code matters, so the program prints nothing to the terminal. */
+  const probeSystemctl = (...args: string[]): Promise<number> =>
+    deps.runner("systemctl", ["--user", ...args], env, { quiet: true });
   /** The exit code, or -1 when the program is missing: a service that cannot be asked is not running. */
   const quietly = (run: Promise<number>): Promise<number> => run.catch(() => -1);
 
@@ -56,7 +59,7 @@ export function registerService(program: Command, deps: CliDeps): void {
       throw new Error("Run `pnpm build` and install the service from the built CLI (dist/cli/main.js).");
     }
     const state = loadState(deps.environment);
-    if ((await quietly(systemctl("show-environment"))) !== 0) throw new Error(SYSTEMD_UNAVAILABLE_HELP);
+    if ((await quietly(probeSystemctl("show-environment"))) !== 0) throw new Error(SYSTEMD_UNAVAILABLE_HELP);
     const unitPath = unitPathOf(deps);
     mkdirSync(join(unitPath, ".."), { recursive: true });
     mkdirSync(state.paths.logs, { recursive: true, mode: 0o700 });
