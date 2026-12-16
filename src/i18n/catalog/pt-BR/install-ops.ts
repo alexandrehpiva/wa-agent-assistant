@@ -70,6 +70,7 @@ const ptBR: Shape<typeof en> = {
     unsetApiKey: "Remova o ANTHROPIC_API_KEY do ambiente do daemon, a menos que isso seja intencional.",
     notSet: "não definido",
     installFfmpeg: "Instale o ffmpeg (brew install ffmpeg) para as notas de voz.",
+    installFfmpegApt: "Instale o ffmpeg (sudo apt install ffmpeg) para as notas de voz.",
     transcriberName: "Transcritor",
     installTranscriber:
       "Instale o whisper-cpp e o modelo dele (docs/ASSISTANT.md, seção 7) ou confira assistant.audio.transcriber.*.",

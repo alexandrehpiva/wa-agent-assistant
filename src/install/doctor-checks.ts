@@ -4,6 +4,7 @@
  * concatenated to that of `runDoctor`.
  */
 import type { DoctorCheck } from "../cli/doctor.js";
+import { isLinuxLike, type PlatformKind } from "../core/platform.js";
 import { ServiceManager } from "../core/systemd.js";
 import { t } from "../i18n/index.js";
 import { desiredPlist, plistHash } from "./plist.js";
@@ -82,6 +83,8 @@ export interface InstallDoctorEnv {
   selftest?: () => Promise<{ ok: boolean; detail: string }>;
   /** Linux/WSL sandbox dependencies (`bwrap`, `socat`). Absent = skipped (macOS needs none). */
   sandboxDeps?: SandboxDepsPorts;
+  /** Selects the install hints (apt on Linux and WSL); absent = macOS texts. */
+  platform?: PlatformKind;
 }
 
 function octal(mode: number): string {
@@ -169,7 +172,9 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
               name: "ffmpeg",
               status: "warn" as const,
               detail: ffmpeg.detail,
-              fix: t("installOps.doctorChecks.installFfmpeg"),
+              fix: isLinuxLike(env.platform ?? "macos")
+                ? t("installOps.doctorChecks.installFfmpegApt")
+                : t("installOps.doctorChecks.installFfmpeg"),
             },
       ];
     })),

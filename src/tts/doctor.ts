@@ -12,6 +12,7 @@ import { constants, createReadStream } from "node:fs";
 import { access, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { minimalEnv } from "../audio/run-process.js";
+import { isLinuxLike, type PlatformKind } from "../core/platform.js";
 import { t } from "../i18n/index.js";
 import { PIPER_VOICES, TTS_MODELS, type TtsConfig } from "./config.js";
 import { defaultWorkerPath, modelCacheDir, modelShortName } from "./mlx-audio-synthesizer.js";
@@ -37,6 +38,8 @@ export interface TtsDoctorDeps {
   sha256File?: (path: string) => Promise<string>;
   /** Runs `python -I -c <code>` and returns stdout (default: `execFile` with 10 s). */
   runPython?: (python: string, code: string) => Promise<string>;
+  /** Selects the install hint for ffmpeg (apt on Linux and WSL); absent = macOS text. */
+  platform?: PlatformKind;
 }
 
 export interface TtsDoctorReport {
@@ -264,7 +267,9 @@ export async function ttsDoctorReport(config: TtsConfig, deps: TtsDoctorDeps): P
   if (encoder.ok) facts.push(t("voice.doctor.ffmpegWithLibopus"));
   else {
     problems.push(encoder.detail);
-    fix = t("voice.doctor.installFfmpegLibopus", { fix });
+    fix = isLinuxLike(deps.platform ?? "macos")
+      ? t("voice.doctor.installFfmpegLibopusApt", { fix })
+      : t("voice.doctor.installFfmpegLibopus", { fix });
   }
 
   if (problems.length === 0) return { ok: true, detail: facts.join("; ") };

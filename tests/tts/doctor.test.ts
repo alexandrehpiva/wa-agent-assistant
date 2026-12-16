@@ -125,6 +125,18 @@ describe("ttsDoctorReport", () => {
     expect(report.fix).toContain("brew install ffmpeg");
   });
 
+  it("Given ffmpeg missing on Linux, when checking, then the hint is apt and not brew", async () => {
+    const report = await ttsDoctorReport(config(), {
+      ...deps(),
+      ffmpeg: join(dir, "no-ffmpeg"),
+      platform: "linux",
+    });
+
+    expect(report.ok).toBe(false);
+    expect(report.fix).toContain("sudo apt install ffmpeg");
+    expect(report.fix).not.toContain("brew");
+  });
+
   it("Given the say engine with its voice installed, when checking, then it is ok without probing Python", async () => {
     const report = await ttsDoctorReport(config({ engine: "say" }), deps());
     expect(report.ok).toBe(true);

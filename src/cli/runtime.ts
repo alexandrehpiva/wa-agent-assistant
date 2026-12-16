@@ -576,6 +576,7 @@ export async function assistantDoctorChecks(
     label: DEFAULT_LABEL,
     minClaudeVersion: DEFAULT_MIN_CLAUDE_VERSION,
     apiKeyPresent: Boolean(readEnv(EnvKey.AnthropicApiKey)),
+    platform: platformKind(),
     ffmpeg: async () => {
       const found = await findExecutable("ffmpeg", processEnv(), ["/opt/homebrew/bin", "/usr/local/bin"]);
       if (!found) return { ok: false, detail: t("cliCore.runtime.ffmpegNotFound") };
@@ -593,6 +594,7 @@ export async function assistantDoctorChecks(
             env: processEnv(),
             home: readEnv(EnvKey.Home) ?? homedir(),
             findExecutable,
+            platform: platformKind(),
           });
           const result = await transcriber.available();
           const tempo =
@@ -612,6 +614,7 @@ export async function assistantDoctorChecks(
       ttsDoctorReport(ttsConfigOf(config), {
         home: readEnv(EnvKey.Home) ?? homedir(),
         ffmpeg: await findExecutable("ffmpeg", processEnv(), ["/opt/homebrew/bin", "/usr/local/bin"]),
+        platform: platformKind(),
       }),
     workspaceDir: assistantWorkspaceDir(config, paths.stateDir),
     tccProbeDir: null,

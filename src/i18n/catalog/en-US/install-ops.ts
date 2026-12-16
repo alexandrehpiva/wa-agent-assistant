@@ -70,6 +70,7 @@ export default {
     unsetApiKey: "Unset ANTHROPIC_API_KEY for the daemon environment unless that is intended.",
     notSet: "not set",
     installFfmpeg: "Install ffmpeg (brew install ffmpeg) for voice notes.",
+    installFfmpegApt: "Install ffmpeg (sudo apt install ffmpeg) for voice notes.",
     transcriberName: "Transcriber",
     installTranscriber:
       "Install whisper-cpp and its model (docs/ASSISTANT.md section 7) or check assistant.audio.transcriber.*.",

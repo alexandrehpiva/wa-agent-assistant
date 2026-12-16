@@ -4268,6 +4268,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               env: parentEnv,
               home,
               findExecutable,
+              platform: platformKind(),
               onFallback: (notice) =>
                 logger.warn(notice, "whisper.cpp failed; voice note sent to the fallback"),
             }),
