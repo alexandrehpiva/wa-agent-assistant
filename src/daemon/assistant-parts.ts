@@ -114,6 +114,7 @@ import { platformKind } from "../core/platform.js";
 import { sanitizeOutboundText } from "../core/sanitize-outbound.js";
 import type { SqlDatabase } from "../core/sql.js";
 import type { Store } from "../core/store.js";
+import { systemdUnitFile, systemdUnitNameFor, userUnitsDirFor } from "../core/systemd.js";
 import { isoLocal } from "../core/text.js";
 import { type Message, WaError } from "../core/types.js";
 import { bindCursorSessions } from "../cursor-sessions/descriptor.js";
@@ -1846,6 +1847,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               const last = readJson(lastPath);
               return typeof last?.at === "number" ? last.at : null;
             },
+            // Linux: the restart goes through the systemd user unit, so it only exists when the unit does.
+            systemdUnitExists: () =>
+              existsSync(
+                join(
+                  userUnitsDirFor(parentEnv, home),
+                  systemdUnitFile(systemdUnitNameFor(config.restart.launchdLabel)),
+                ),
+              ),
           },
           config: () => ({
             launchdLabel: config.restart.launchdLabel,
