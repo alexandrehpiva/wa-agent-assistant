@@ -69,6 +69,24 @@ Every non-OK line of `wa doctor` prints a fix. Never paste QR codes, pairing cod
 | A watch does not fire                                             | Paused, outside its active hours, or in a failure pause.                                                                                  | `wa watch list --all`, `wa watch fires NAME`, `wa doctor`.                                                                                                                                                          |
 | Routines features fail                                            | The external scheduler CLI (`amesh`) is not installed or not found ([contract](INTEGRATIONS.md#optional-external-tools)).                 | Install it on one of `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`.                                                                                                                               |
 
+## Windows and WSL2
+
+Setup and background: [WSL2.md](WSL2.md). Run every command inside the Ubuntu distribution unless it says PowerShell.
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `http://<IP of the VM>:4310` does not open | The panel answers only to loopback hosts, by design. | Open `http://localhost:4310` in the Windows browser. |
+| `http://localhost:4310` stops answering, WhatsApp is disconnected, `docker ps` shows nothing | Windows stopped the WSL2 virtual machine because nothing was using it. | Open an Ubuntu terminal to wake it, and keep it awake with the scheduled task in [WSL2.md](WSL2.md#2-keep-the-wsl2-virtual-machine-awake). |
+| `systemctl --user` fails, or `wa-panel service install` says the systemd user manager is not running | systemd is off in the distribution. | Add `[boot]` and `systemd=true` to `/etc/wsl.conf`, run `wsl --shutdown` in PowerShell, reopen Ubuntu. Without systemd, run `wa daemon start` and `wa-panel serve` by hand. |
+| `wa-panel setup` or `wa doctor` warns that a path is under `/mnt/` | The state is on a Windows drive, which has no 0600/0700 permissions and no unix sockets. | Keep the clone and the state directories in your Linux home (for example `/home/alice`). |
+| `wa-panel open` says no program could open the browser | None of `wslview`, `explorer.exe` and `xdg-open` is reachable (Windows interop off, or `wslu` missing). | `wa-panel open --print` and paste the URL into the browser; or `sudo apt-get install -y wslu`. |
+| `permission denied` on the Docker socket | Your user is not in the `docker` group, or the group has not applied yet. | `sudo usermod -aG docker "$USER"`, then close and reopen the terminal (or `wsl --shutdown`). |
+| `wa-panel db up` cannot reach Docker | The Docker Engine service is not running, or Docker Desktop is closed. | `sudo systemctl enable --now docker`; with Docker Desktop, start it and check the WSL integration for your distribution. |
+| The assistant does not start and the message mentions the sandbox | `bubblewrap` or `socat` is missing, or the distribution is WSL1. | `sudo apt-get install -y bubblewrap socat`; `wsl -l -v` must show version 2. The assistant refuses to run unsandboxed on purpose. |
+| The service cannot find `claude` or `docker` | The unit has the `PATH` of the terminal that installed it; Node, Claude Code or Docker moved since. | Fix your `PATH`, then run `wa-panel service install` again. |
+| `wa totp setup` prints a notice about files | On Linux the authenticator seed is a 0600 file in `~/.wa-agent/secrets`, not in a keychain. | Expected. See [SECURITY-MODEL.md](SECURITY-MODEL.md#linux-and-wsl2). |
+| No push notification on Windows | The browser is fully closed, "Do not disturb" or focus assist is on, or the permission was refused. | Keep Chrome or Edge running in the background, check the Windows notification settings, and allow the site again. |
+
 ## Development
 
 | Symptom                                    | Cause                                                                                                      | Fix                                                                                               |
