@@ -1,4 +1,10 @@
-import type { ChatEvent, ChatMessage, ChatSseData, ChatStateOutput } from "@wa-agent/contracts";
+import type {
+  ChatEvent,
+  ChatMessage,
+  ChatSseData,
+  ChatStateOutput,
+  OwnerRequestDetail,
+} from "@wa-agent/contracts";
 import type { ChatHistoryOutput } from "../../api/types.js";
 
 /** Invented data for the tests of the chat: a message, the state, a page, and events with their envelope. */
@@ -20,6 +26,29 @@ export function message(overrides: Partial<ChatMessage> & Pick<ChatMessage, "id"
     attachments: [],
     pendingRefs: [],
     at: AT + overrides.seq,
+    ...overrides,
+  };
+}
+
+/** A request of the daemon that waits for the owner, with invented content (a send to a group, with a file). */
+export function ownerRequestDetail(overrides: Partial<OwnerRequestDetail> = {}): OwnerRequestDetail {
+  return {
+    key: "group_send:g1",
+    kind: "group_send",
+    state: "open",
+    expiresAt: Date.now() + 15 * 60_000,
+    title: "Enviar uma mensagem ao grupo Equipe Alfa",
+    origin: "A sessão Projeto Alfa pediu",
+    destination: "Grupo Equipe Alfa",
+    content: { text: "Bom dia, equipe.\nA reunião passou para quinta, às 15h.", untrusted: true },
+    options: [],
+    attachments: [{ name: "pauta.pdf", kind: "document", sizeBytes: 20_480 }],
+    ifApprove: "A mensagem e o arquivo seguem para o grupo.",
+    ifDeny: "Nada é enviado e a sessão recebe a negativa.",
+    unknown: "Não se sabe se a sessão leu algo de terceiros antes de pedir.",
+    warnings: ["O texto veio de uma sessão de trabalho."],
+    tainted: true,
+    actions: { approve: true, deny: true, code: false, adjust: true, answerOn: null },
     ...overrides,
   };
 }

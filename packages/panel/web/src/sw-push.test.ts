@@ -1,4 +1,5 @@
 /** The push half of `public/sw.js`, run against a stand-in for the worker scope (the file is plain JavaScript). */
+import { pushOpenUrl } from "@wa-agent/contracts";
 import { describe, expect, it, vi } from "vitest";
 import SOURCE from "../public/sw.js?raw";
 
@@ -55,7 +56,7 @@ const PAYLOAD = {
   kind: "message",
   title: "Nova mensagem do assistente",
   body: "Pronto.",
-  url: "/?push=chat%3Am-1&n=msg%3Am-1",
+  url: pushOpenUrl({ kind: "notification", notificationId: "msg:m-1" }, "msg:m-1"),
 };
 
 const client = (overrides: Partial<FakeClient> = {}): FakeClient => ({

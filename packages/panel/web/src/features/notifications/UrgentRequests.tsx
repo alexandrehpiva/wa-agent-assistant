@@ -11,9 +11,8 @@ const TICK_MS = 1000;
 
 /**
  * What still waits for the owner and expires, kept in front of him under the top bar until it is answered, cancelled or
- * its deadline passes: the request, how much time is left and where to answer. A request the assistant asked on
- * WhatsApp is answered there (this panel shows it, it does not decide it); one of the chat is answered in the chat.
- * A chat one stays whether or not it was read, so it cannot be lost by closing the bell. A WhatsApp one can live for
+ * its deadline passes: the request, how much time is left and a button that opens its detail page, where the owner
+ * reads everything and answers (or is told where it is answered). A chat one stays whether or not it was read, so it cannot be lost by closing the bell. A WhatsApp one can live for
  * hours (a late-messages card, a session question), so the owner dismisses it with "Entendi" and it leaves the banner.
  */
 export function UrgentRequests() {
@@ -78,30 +77,28 @@ function Row({
   onDismiss: () => void;
 }) {
   const deadline = item.urgent?.expiresAt ?? now;
-  const onWhatsapp = item.kind === "request";
+  // A long request of the daemon (a late-messages card, a session question) may be left waiting: it can be dismissed.
+  const dismissable = item.kind === "request";
   return (
     <li className="urgent-row">
       <span className="urgent-mark">{t.notifications.urgent.urgentMark}</span>
       <span className="urgent-text">
         <strong>{item.title}</strong>
         <span>{item.body}</span>
-        <span className="urgent-where">
-          {onWhatsapp ? t.notifications.urgent.answerOnWhatsapp : t.notifications.urgent.answerInChat}
-        </span>
+        <span className="urgent-where">{t.notifications.urgent.openHint}</span>
       </span>
       <span className="urgent-time">
         <span aria-hidden="true">{t.notifications.urgent.remaining(formatCountdown(deadline - now))}</span>
         <span className="sr-only">{t.notifications.urgent.untilClock(formatClock(deadline))}</span>
       </span>
-      {onWhatsapp ? (
+      <button type="button" className="btn urgent-open" onClick={onOpen}>
+        {t.notifications.urgent.open}
+      </button>
+      {dismissable ? (
         <button type="button" className="btn urgent-open" onClick={onDismiss}>
           {t.notifications.urgent.dismiss}
         </button>
-      ) : (
-        <button type="button" className="btn urgent-open" onClick={onOpen}>
-          {t.notifications.urgent.openChat}
-        </button>
-      )}
+      ) : null}
     </li>
   );
 }

@@ -7,6 +7,7 @@ import {
   type ChatReplyTo,
   chatSseDataSchema,
   type FileRef,
+  type OwnerRequestRef,
 } from "@wa-agent/contracts";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ApiRequestError, NETWORK_ERROR } from "../../api/errors.js";
@@ -40,6 +41,8 @@ export interface SendInput {
   replyTos?: readonly ChatReplyTo[];
   /** Files already uploaded; the text may be empty when there are some. */
   attachments?: readonly FileRef[];
+  /** The request of the daemon the message is about: the assistant gets its full context and the instruction to handle it. */
+  ownerRequest?: OwnerRequestRef;
 }
 
 /** Reading older messages above the ones shown. */
@@ -241,6 +244,7 @@ export function useChatController(): ChatController {
           ...(item.attachments.length === 0
             ? {}
             : { attachmentIds: item.attachments.map((file) => file.id) }),
+          ...(item.ownerRequest === undefined ? {} : { ownerRequestKey: item.ownerRequest.key }),
         });
         dispatch({ type: "sendAccepted", message });
       } catch (error) {
@@ -273,6 +277,7 @@ export function useChatController(): ChatController {
         pendingRefs: input.pendingRefs,
         replyTos: input.replyTos ?? [],
         attachments: input.attachments ?? [],
+        ...(input.ownerRequest === undefined ? {} : { ownerRequest: input.ownerRequest }),
         at: Date.now(),
         status: "sending",
         failure: null,

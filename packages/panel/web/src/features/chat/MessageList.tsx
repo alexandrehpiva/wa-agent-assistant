@@ -2,8 +2,9 @@ import { ChatCardKind, type ChatFlag, type ChatMessage, ChatRole, type FileRef }
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../i18n/pt-BR.js";
 import { formatClock } from "../../i18n/time.js";
+import { openRequestPage } from "../notifications/open-notification.js";
 import { ApprovalRecord, GateRecord } from "./ChatCards.js";
-import type { JumpRequest } from "./chat-internals.js";
+import { type JumpRequest, useChatInternals } from "./chat-internals.js";
 import {
   type OutboxItem,
   type QuietLine,
@@ -64,6 +65,23 @@ function PendingRefChips({ refs }: { refs: ReadonlyArray<{ title: string }> }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The request of the daemon a message of the owner is about (he was adjusting it): the chip leads to its detail page. */
+function OwnerRequestChip({ request }: { request: { key: string; title: string } | undefined }) {
+  const { phone, close } = useChatInternals();
+  if (request === undefined) return null;
+  return (
+    <button
+      type="button"
+      className="chat-ref-chip chat-request-ref"
+      aria-label={t.chat.ownerRequest.open(request.title)}
+      onClick={() => openRequestPage(request.key, { modal: phone, close })}
+    >
+      <span className="chat-request-ref-label">{t.chat.ownerRequest.refLabel}</span>
+      {request.title}
+    </button>
   );
 }
 
@@ -310,6 +328,7 @@ function MessageView({
             <CardsOf message={message} />
             <FlagList flags={message.flags} />
             {mine ? <PendingRefChips refs={message.pendingRefs} /> : null}
+            {mine ? <OwnerRequestChip request={message.ownerRequest} /> : null}
             <span className="chat-meta">
               {message.pinnedAt === null ? null : (
                 <span className="chat-pinned-badge">{t.chat.pins.badge}</span>
@@ -402,6 +421,7 @@ function OutboxView({
         {item.text === "" ? null : <MessageBody text={item.text} markdown={false} />}
         <FileList files={item.attachments} transcript={null} />
         <PendingRefChips refs={item.pendingRefs} />
+        <OwnerRequestChip request={item.ownerRequest} />
         {failed ? (
           <div className="chat-failed" role="alert">
             <span>

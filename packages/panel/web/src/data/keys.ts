@@ -25,6 +25,8 @@ export const queryKeys = {
   pendingContext: (eventId: string) => `pending-context:${eventId}`,
   /** The direct notifications of the assistant, newest first. */
   notifications: "notifications",
+  /** What the daemon holds about one request that waits for the owner (read on demand, never stored by the panel). */
+  ownerRequest: (key: string) => `owner-request:${key}`,
   settings: "settings",
   /** The panel's own values the screen applies at once (read without the assistant). */
   panelSettings: "settings:panel",
@@ -40,6 +42,7 @@ const CHANGE_QUERIES = "changes:";
 const UNDO_PREVIEWS = "undo-preview:";
 const PROPOSAL_QUERIES = "proposals:";
 const PENDING_CONTEXTS = "pending-context:";
+const OWNER_REQUESTS = "owner-request:";
 
 export const isSubjectList = (id: string) => id.startsWith(SUBJECT_LISTS);
 export const isSubjectDetail = (id: string) => id.startsWith(SUBJECT_DETAILS);
@@ -61,4 +64,6 @@ export const isOrganizationQuery = (id: string) =>
   isChangeQuery(id) ||
   isUndoPreview(id);
 
-export const isNotificationQuery = (id: string) => id === queryKeys.notifications;
+/** A notice about a notification also changes the request it stands for (it was answered, expired or cancelled). */
+export const isNotificationQuery = (id: string) =>
+  id === queryKeys.notifications || id.startsWith(OWNER_REQUESTS);

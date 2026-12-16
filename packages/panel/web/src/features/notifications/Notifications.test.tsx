@@ -291,7 +291,7 @@ describe("the bell", () => {
 });
 
 describe("opening a notification", () => {
-  it("Given a notification of a message, When it is clicked, Then the chat opens at that message and it is marked read", async () => {
+  it("Given a notification of a message, When it is clicked, Then its detail page opens, it is marked read, and the message is one tap away", async () => {
     hiddenTab();
     const chat = createFakeChat({
       messages: [message({ id: "m5", seq: 5, text: "Resposta do marceneiro" })],
@@ -303,13 +303,18 @@ describe("opening a notification", () => {
       screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção\. Outra resposta/ }),
     );
 
-    await screen.findByText("Pronto");
-    await waitFor(() => expect(document.querySelector('[data-message-id="m6"]')).not.toBeNull());
+    expect(window.location.hash).toBe("#/notificacao/msg%3Am6");
+    const detail = await screen.findByRole("article", { name: "O assistente pede sua atenção" });
+    expect(within(detail).getByText("Outra resposta")).toBeTruthy();
     expect(bell().getAttribute("aria-label")).toBe("Notificações");
     expect(screen.queryByRole("dialog", { name: "Lista de notificações" })).toBeNull();
+
+    await page.user.click(within(detail).getByRole("button", { name: "Ver a mensagem no chat" }));
+    await screen.findByText("Pronto");
+    await waitFor(() => expect(document.querySelector('[data-message-id="m6"]')).not.toBeNull());
   });
 
-  it("Given a message that is not loaded, When its notification is clicked, Then the page around it is fetched", async () => {
+  it("Given a message that is not loaded, When its notification is opened and the message asked for, Then the page around it is fetched", async () => {
     hiddenTab();
     const old = message({ id: "m1", seq: 1, text: "Mensagem lá atrás" });
     const chat = createFakeChat({ messages: [message({ id: "m9", seq: 9, text: "Recente" })] });
@@ -318,10 +323,11 @@ describe("opening a notification", () => {
     page.push(flagged(1, "Mensagem lá atrás"));
     await page.user.click(bell());
     await page.user.click(screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção/ }));
+    await page.user.click(await screen.findByRole("button", { name: "Ver a mensagem no chat" }));
     await waitFor(() => expect(document.querySelector('[data-message-id="m1"]')).not.toBeNull());
   });
 
-  it("Given a notification of a pending item, When it is clicked, Then the subject page opens and the item is shown and marked read", async () => {
+  it("Given a notification of a pending item, When it is clicked and the pending item asked for, Then the subject page opens and the item is shown and marked read", async () => {
     hiddenTab();
     const chat = createFakeChat({ messages: [] });
     let open = [] as ReturnType<typeof makeEvent>[];
@@ -350,6 +356,8 @@ describe("opening a notification", () => {
 
     await page.user.click(bell());
     await page.user.click(screen.getByRole("button", { name: /Abrir: Pendência que pede sua atenção/ }));
+    expect(window.location.hash).toBe("#/notificacao/pending%3Ae-new");
+    await page.user.click(await screen.findByRole("button", { name: "Ver a pendência" }));
     expect(window.location.hash).toBe("#/assunto/s-kitchen");
     expect(bell().getAttribute("aria-label")).toBe("Notificações");
     await waitFor(() => expect(document.querySelector('[data-pending-id="e-new"]')).not.toBeNull());
@@ -486,6 +494,35 @@ describe("the settings", () => {
     expect(shown).toHaveBeenCalledWith("O assistente pede sua atenção", { body: "Veja isto", tag: "msg:m5" });
   });
 
+  it("Given the notice of the browser is touched, Then the panel opens the detail page of that notification and marks it read", async () => {
+    const notice: { onclick: (() => void) | null; close: ReturnType<typeof vi.fn> } = {
+      onclick: null,
+      close: vi.fn(),
+    };
+    // A constructor: `new Notification(...)` hands back the notice the test then touches.
+    const shown = vi.fn(function noticeOfTheBrowser() {
+      return notice;
+    });
+    vi.stubGlobal(
+      "Notification",
+      Object.assign(shown, { permission: "granted", requestPermission: vi.fn() }),
+    );
+    window.localStorage.setItem(
+      "wa-panel-notification-settings",
+      JSON.stringify({ sound: true, vibration: true, browser: true }),
+    );
+    hiddenTab();
+    const page = await ready();
+    page.push(flagged(5, "Veja isto"));
+    expect(bell().getAttribute("aria-label")).toBe("Notificações, 1 não lida");
+
+    act(() => notice.onclick?.());
+
+    expect(window.location.hash).toBe("#/notificacao/msg%3Am5");
+    expect(notice.close).toHaveBeenCalled();
+    expect(bell().getAttribute("aria-label")).toBe("Notificações");
+  });
+
   it("Given the browser refuses the permission, Then the option stays off and says why", async () => {
     vi.stubGlobal(
       "Notification",
@@ -568,7 +605,7 @@ describe("direct notifications of the assistant", () => {
     expect(started).toEqual([]);
   });
 
-  it("Given a notification tied to a message, When it is clicked, Then the chat opens at that message and it is marked read", async () => {
+  it("Given a notification tied to a message, When it is clicked, Then its page shows the text and leads to that message, and it is marked read", async () => {
     hiddenTab();
     const { chat } = withDirect([direct("n4", { text: "Veja esta resposta", messageId: "m5" })]);
     chat.messages = [message({ id: "m5", seq: 5, text: "Resposta do marceneiro" })];
@@ -579,12 +616,13 @@ describe("direct notifications of the assistant", () => {
     await page.user.click(
       screen.getByRole("button", { name: /Abrir: O assistente pede sua atenção\. Veja esta resposta/ }),
     );
+    await page.user.click(await screen.findByRole("button", { name: "Ver a mensagem no chat" }));
 
     await waitFor(() => expect(document.querySelector('[data-message-id="m5"]')).not.toBeNull());
     expect(bell().getAttribute("aria-label")).toBe("Notificações");
   });
 
-  it("Given a notification with no message, When it is clicked, Then the chat opens and it is marked read", async () => {
+  it("Given a notification with no message, When it is clicked, Then its page opens, it is marked read, and the chat is one tap away", async () => {
     hiddenTab();
     const { chat } = withDirect([direct("n5")]);
     const page = await ready(chat);
@@ -595,6 +633,8 @@ describe("direct notifications of the assistant", () => {
 
     await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notificações"));
     expect(screen.queryByRole("dialog", { name: "Lista de notificações" })).toBeNull();
+    expect(window.location.hash).toBe("#/notificacao/notify%3An5");
+    expect(await screen.findByRole("button", { name: "Abrir o chat" })).toBeTruthy();
   });
 });
 
@@ -650,7 +690,8 @@ describe("urgent requests", () => {
     // Once in the row and once in the line announced to a screen reader.
     expect(within(region).getAllByText("URGENTE: confirme o envio em grupo")).toHaveLength(2);
     expect(within(region).getByText("Enviar uma mensagem ao grupo da família")).toBeTruthy();
-    expect(within(region).getByText(/Responda no seu chat do WhatsApp/)).toBeTruthy();
+    expect(within(region).getByText("Abra para ver o pedido completo.")).toBeTruthy();
+    expect(within(region).getByRole("button", { name: "Abrir" })).toBeTruthy();
     expect(within(region).getByText(/Faltam 1[45] min/)).toBeTruthy();
     expect(waves).toEqual(["square", "square", "square"]);
     expect(vibrate).toHaveBeenCalledWith([600, 200, 600, 200, 600, 200, 1000]);
@@ -718,7 +759,7 @@ describe("urgent requests", () => {
     await waitFor(() => expect(banner()).toBeNull());
   });
 
-  it("Given an approval of the chat, Then it is urgent too: alarm, banner with the chat button, and gone once decided", async () => {
+  it("Given an approval of the chat, Then it is urgent too: alarm, banner with the open button, and gone once decided", async () => {
     hiddenTab();
     const page = await ready();
     page.push(
@@ -733,8 +774,8 @@ describe("urgent requests", () => {
     );
 
     expect(waves).toEqual(["square", "square", "square"]);
-    expect(within(banner() as HTMLElement).getByRole("button", { name: "Abrir o chat" })).toBeTruthy();
-    expect(within(banner() as HTMLElement).getByText(/Responda no chat do painel/)).toBeTruthy();
+    expect(within(banner() as HTMLElement).getByRole("button", { name: "Abrir" })).toBeTruthy();
+    expect(within(banner() as HTMLElement).getByText("Abra para ver o pedido completo.")).toBeTruthy();
 
     page.push(
       event(8, {

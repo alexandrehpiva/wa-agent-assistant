@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { pushOpenUrl } from "@wa-agent/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEventSource } from "../../test/fakes.js";
 import { act, createFakeChat, message, renderChat } from "../chat/chat-test-kit.js";
@@ -127,6 +128,38 @@ describe("tapping a push", () => {
 
     await waitFor(() => expect(document.querySelector('[data-message-id="m5"]')).not.toBeNull());
     expect(window.location.search).toBe("");
+  });
+
+  it("Given the panel was opened by the tap on a push of any kind, Then the detail page of that notification opens, the address is clean and the notification is read", async () => {
+    const id = "req:group_send:g1";
+    window.history.replaceState(
+      null,
+      "",
+      `/?${new URLSearchParams({ push: `notification:${encodeURIComponent(id)}`, n: id })}#/`,
+    );
+    renderChat(createFakeChat({ messages: [] }));
+
+    await waitFor(() => expect(window.location.hash).toBe("#/notificacao/req%3Agroup_send%3Ag1"));
+    expect(window.location.search).toBe("");
+  });
+
+  it("Given the panel was already open, When the service worker relays the tap on a push, Then it goes to the detail page of that notification", async () => {
+    const worker = new EventTarget();
+    Object.defineProperty(navigator, "serviceWorker", { value: worker, configurable: true });
+    renderChat(createFakeChat({ messages: [] }));
+
+    act(() => {
+      worker.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: PUSH_OPEN_MESSAGE,
+            url: pushOpenUrl({ kind: "notification", notificationId: "notify:n1" }, "notify:n1"),
+          },
+        }),
+      );
+    });
+
+    await waitFor(() => expect(window.location.hash).toBe("#/notificacao/notify%3An1"));
   });
 
   it("Given the panel was opened by the tap on a pending item, Then the subject page opens", async () => {
