@@ -62,11 +62,22 @@ The assistant can notify you on purpose, apart from any answer, with `wa_panel_n
 What waits for you and expires is urgent. On WhatsApp your own chat is a chat with yourself, so those requests never notify you there; the daemon mirrors them to the panel (`POST /api/agent/owner-requests`, agent token, tier T0: it only alerts you) and the panel shows each one with its deadline:
 
 - **What is mirrored.** Tool approvals and "are you sure?" asks, group-send cards, authenticator-code requests (settings, drafts, restart, unlock), owner-channel and vault code requests, session questions (`wa notify --kind question`), and the watch, Teams-reply, open-add, resend, late-messages, undo and unlock-confirmation cards. A request of the panel chat itself is urgent too.
-- **What the panel does.** It shows and notifies; it does not decide. A WhatsApp request is answered on WhatsApp, a chat one in the chat. The authenticator code is typed only where it always was, and the panel never sees it. It shows the daemon's short wording (for example "Confirm sending to the group"), never the message or file.
+- **What the panel does.** Tapping a notification (or the banner) opens that request in the panel with its full context (see "Detail and decision" below). The mirror itself only alerts; every decision goes through the daemon's own gates.
 - **The banner.** A red banner under the top bar lists up to 3 with a countdown and "Responda até HH:MM"; a request of WhatsApp that lasts hours can be dismissed with "Entendi".
 - **Push and sound.** Urgent pushes use high urgency, stay until you act (`requireInteraction`), vibrate long and say the deadline. A browser cannot play a custom sound from a push, so a panel window that is open but hidden plays a stronger alarm (synthesized in the page); ordinary messages keep the short chime. When the request is answered, expires or is cancelled, a quiet push with the same tag replaces the urgent one and closes by itself.
 - **Closing.** The daemon tells the panel when each request ends (answered, expired, cancelled); the panel also expires it at the deadline on its own. At most 30 stay open; they do not count against the 3 notifications per minute.
 - **Off.** There is no setting: it works only when the panel is installed (the daemon reads `agent.json`).
+
+## Detail and decision
+
+Each urgent request opens in a window with what you need to decide, built by the daemon from its own record (never from the panel): what it is, who asked (the assistant, or a work session by its name), to whom or where it goes, the exact text or caption, the files by name and size, what happens if you approve and if you deny, what the daemon does not know, and warnings (the text came from third-party content, the request came from a session, a redaction). What someone else wrote is marked as untrusted data.
+
+- **Approve or deny.** For a tool approval and a group-send card the window has Approve and Deny. They call the same check as answering on WhatsApp (pending, not expired, same gates), then the daemon sends a short notice to your own chat and the request leaves the list. A late "yes" on WhatsApp does nothing.
+- **Code requests.** For an authenticator-code request (settings, drafts, restart, unlock) you type the six digits in the window; they go once to the authenticator gate, with its usual attempt limit and lockout, and are never stored or shown again. There is no Deny: the request ends by itself.
+- **Adjust with the assistant.** "Ajustar com o assistente" attaches the request to a chat message (`ownerRequestKey` of `chatSend`; the message shows a chip with its title). The assistant gets the request's detail as data, reads your words, cancels the original with `wa_owner_request_cancel` (only the one you attached, only while it is open) and opens a new request with the adjusted text, which asks you again. The requester is told by the daemon to wait; nothing original is sent. An unknown key is refused as `not_found`, a kind that cannot be adjusted as `not_decidable`.
+- **Ended requests.** A request that ended in the last hour (the last 50, in memory) still opens read-only as `ended`; you can still adjust it, in which case the assistant opens a new one without cancelling anything.
+- **Not decidable in the panel.** Session questions, owner-channel and vault code requests, and the watch, Teams-reply, open-add, resend, late-messages, undo and unlock-confirmation cards show their line and say they are answered on WhatsApp. A session question can still be taken to the assistant.
+- **Direct notifications** may carry a `detail` (up to 4000 characters, written by the assistant and not verified) with the full context, shown when you open the notification.
 
 ## Flags on messages
 
