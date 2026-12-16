@@ -33,6 +33,14 @@ export const EnvKey = {
   SshConnection: "SSH_CONNECTION",
   SshTty: "SSH_TTY",
   SshClient: "SSH_CLIENT",
+  /** Set by WSL2 inside every distribution; its presence is how this project recognizes WSL. */
+  WslDistroName: "WSL_DISTRO_NAME",
+  /** Set by WSL2 when Windows interop is on (`wslpath`, `powershell.exe`, `explorer.exe` reachable). */
+  WslInterop: "WSL_INTEROP",
+  /** Per-user systemd runtime directory (`/run/user/<uid>`); present when a user systemd session exists. */
+  XdgRuntimeDir: "XDG_RUNTIME_DIR",
+  /** Base of the per-user configuration directories (default `~/.config`). */
+  XdgConfigHome: "XDG_CONFIG_HOME",
 } as const;
 
 export type EnvKeyName = (typeof EnvKey)[keyof typeof EnvKey];
