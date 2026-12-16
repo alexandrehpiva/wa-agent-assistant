@@ -28,6 +28,7 @@ import type {
   WaitForMessagesInput,
 } from "../core/api.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import { type ServiceManagerKind, SYSTEMD_DEFAULT_UNIT } from "../core/systemd.js";
 import type {
   ActorKind,
   Alias,
@@ -452,6 +453,8 @@ export interface EnsureDaemonOptions {
    * launchd to start its daemon. With the plist installed the CLI never creates a daemon of its own.
    */
   launchd?: {
+    /** Absent = launchd. `systemd` is the Linux user unit: same states, its own wording and commands. */
+    manager?: ServiceManagerKind;
     state(): Promise<LaunchdState>;
     start(): Promise<LaunchdStartResult>;
   };
@@ -479,6 +482,44 @@ export function defaultDaemonCommand(): string[] {
     : [process.execPath, entry, "daemon", "run"];
 }
 
+/**
+ * The systemd branch of `ensureDaemon`: the unit owns the daemon, so the CLI never starts one of its own. A refusal,
+ * an unreachable user manager or a daemon that does not answer in time is an error with the command to run.
+ */
+async function waitForSystemdUnit(
+  started: LaunchdStartResult,
+  paths: ReturnType<typeof resolveDaemonPaths>,
+  options: EnsureDaemonOptions,
+): Promise<void> {
+  const unit = SYSTEMD_DEFAULT_UNIT;
+  if (started === "not_loaded") {
+    throw new WaError("NOT_CONNECTED", t("installSystemd.client.unitDisabled", { unit }), {
+      reason: "systemd_unit_disabled",
+    });
+  }
+  if (started === "failed") {
+    throw new WaError("NOT_CONNECTED", t("installSystemd.client.startFailed", { unit, log: paths.logPath }), {
+      reason: "systemd_start_failed",
+    });
+  }
+  options.onWaitingForLaunchd?.(
+    started === "bootstrapped"
+      ? t("installSystemd.client.enabled", { unit })
+      : t("installSystemd.client.started", { unit }),
+  );
+  const waitFor = options.waitMs ?? LAUNCHD_WAIT_MS;
+  const until = Date.now() + waitFor;
+  while (Date.now() < until) {
+    if (await probeHealth(paths.socketPath)) return;
+    await new Promise((r) => setTimeout(r, SPAWN_POLL_MS));
+  }
+  throw new WaError(
+    "NOT_CONNECTED",
+    t("installSystemd.client.notReady", { unit, ms: waitFor, log: paths.logPath }),
+    { reason: "systemd_not_ready" },
+  );
+}
+
 /** Ensures a daemon is up: if stopped and `spawn` is set, starts it detached and waits for /health. */
 export async function ensureDaemon(options: EnsureDaemonOptions): Promise<void> {
   const paths = resolveDaemonPaths({ homeDir: options.homeDir });
@@ -500,6 +541,10 @@ export async function ensureDaemon(options: EnsureDaemonOptions): Promise<void> 
   const launchd = options.launchd ? await options.launchd.state() : "absent";
   if (options.launchd && launchd !== "absent") {
     const started = await options.launchd.start();
+    if (options.launchd.manager === "systemd") {
+      await waitForSystemdUnit(started, paths, options);
+      return;
+    }
     if (started === "not_loaded") {
       // The migration path to the daemon uses `bootout` (job unloaded): no ordinary command starts another one.
       throw new WaError(

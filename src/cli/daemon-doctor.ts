@@ -4,6 +4,7 @@
  * rebuild plus `launchctl kickstart -k` never reaches it. All I/O goes through `SupervisionEnv`.
  */
 import type { LaunchdState } from "../client/launchd-managed.js";
+import { ServiceManager, type ServiceManagerKind, systemdUnitNameFor } from "../core/systemd.js";
 import { t } from "../i18n/index.js";
 import type { DoctorCheck } from "./doctor.js";
 
@@ -15,6 +16,8 @@ export interface DaemonHealth {
 }
 
 export interface SupervisionEnv {
+  /** Absent = launchd. `systemd` reads `launchd()` and `jobPid()` as the state and `MainPID` of the user unit. */
+  manager?: ServiceManagerKind;
   health(): Promise<DaemonHealth | null>;
   launchd(): Promise<LaunchdState>;
   jobPid(): Promise<number | null>;
@@ -31,14 +34,51 @@ export interface SupervisionEnv {
 /** Slack for clock skew and file copies: a smaller difference does not count as a newer build. */
 const BUILD_SLACK_MS = 2000;
 
+async function systemdSupervisorCheck(
+  env: SupervisionEnv,
+  state: LaunchdState,
+  pid: number,
+  unit: string,
+  restart: string,
+): Promise<DoctorCheck> {
+  const name = t("cliCore.daemonDoctor.supervisor");
+  if (state === "absent") {
+    return { name, status: "ok", detail: t("installSystemd.supervisor.noUnit", { pid }) };
+  }
+  const jobPid = await env.jobPid().catch(() => null);
+  if (jobPid === pid)
+    return { name, status: "ok", detail: t("installSystemd.supervisor.systemdPid", { pid }) };
+  const job =
+    state === "not_loaded"
+      ? t("installSystemd.supervisor.disabled")
+      : jobPid === null
+        ? t("installSystemd.supervisor.notRunning")
+        : t("installSystemd.supervisor.jobPid", { jobPid });
+  return {
+    name,
+    status: "fail",
+    detail: t("installSystemd.supervisor.outsideSystemd", { pid, job, restart }),
+    fix:
+      state === "not_loaded"
+        ? t("installSystemd.supervisor.stopAndEnable", { pid, unit })
+        : t("installSystemd.supervisor.restartUnit", { restart, pid }),
+  };
+}
+
 export async function daemonSupervisionChecks(env: SupervisionEnv): Promise<DoctorCheck[]> {
   const health = await env.health().catch(() => null);
   if (health === null || typeof health.pid !== "number") return [];
   const pid = health.pid;
   const checks: DoctorCheck[] = [];
   const state = await env.launchd().catch((): LaunchdState => "absent");
-  const kick = `launchctl kickstart -k gui/$(id -u)/${env.label}`;
-  if (state === "absent") {
+  const systemd = env.manager === ServiceManager.Systemd;
+  const unit = systemd ? systemdUnitNameFor(env.label) : env.label;
+  const kick = systemd
+    ? `systemctl --user restart ${unit}`
+    : `launchctl kickstart -k gui/$(id -u)/${env.label}`;
+  if (systemd) {
+    checks.push(await systemdSupervisorCheck(env, state, pid, unit, kick));
+  } else if (state === "absent") {
     checks.push({
       name: t("cliCore.daemonDoctor.supervisor"),
       status: "ok",

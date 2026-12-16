@@ -11,10 +11,11 @@ import { runsSummaryLine, summarizeRuns } from "../agent/run-trace.js";
 import { createTranscriber } from "../audio/transcriber-factory.js";
 import { browserDoctorChecks, createRealBrowserSetupDeps, resolveBrowserSetup } from "../browser/index.js";
 import { DaemonClient, ensureDaemon, isDaemonRunning } from "../client/daemon-client.js";
-import { launchdJobPid, launchdState, startLaunchdJob } from "../client/launchd-managed.js";
+import { defaultManagedService } from "../client/service-managed.js";
 import type { RunRecord } from "../core/agent-ports.js";
 import type { WaApi } from "../core/api.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import { type PlatformKind, platformKind } from "../core/platform.js";
 import { type PolicyConfig, WaError } from "../core/types.js";
 import { findExecutable } from "../daemon/assistant-parts.js";
 import { queryRunningBackends, runBackendDoctor } from "../daemon/backend-doctor.js";
@@ -287,7 +288,10 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
         // The decision is "is this process the launchd job?" (the pid from `launchctl print` is mine).
         const jobPid = await (
           deps.launchdJobPid ??
-          (() => (home === undefined && !readEnv(EnvKey.AgentHome) ? launchdJobPid() : Promise.resolve(null)))
+          (() =>
+            home === undefined && !readEnv(EnvKey.AgentHome)
+              ? defaultManagedService(platformKind(), false).jobPid()
+              : Promise.resolve(null))
         )().catch(() => null);
         const self = deps.selfPid ?? process.pid;
         if (jobPid !== self) {
@@ -330,9 +334,11 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
 export function defaultLaunchd(
   home: string | undefined,
   allowBootstrap: boolean,
+  kind: PlatformKind = platformKind(),
 ): NonNullable<Parameters<typeof ensureDaemon>[0]["launchd"]> | undefined {
   if (home !== undefined || readEnv(EnvKey.AgentHome)) return undefined;
-  return { state: () => launchdState(), start: () => startLaunchdJob({ allowBootstrap }) };
+  const service = defaultManagedService(kind, allowBootstrap);
+  return { manager: service.manager, state: service.state, start: service.start };
 }
 
 /** Builds the real dependencies. `home` comes from `--home` (or the environment, handled in `resolveDaemonPaths`). */
@@ -349,6 +355,7 @@ export function createRealDeps(home: string | undefined): CliDeps {
     }).then(() => cliClient(home));
     return client;
   };
+  const managed = defaultManagedService(platformKind(), false);
   const doctorEnv: DoctorEnv = {
     nodeVersion: process.version,
     stateDir: paths.stateDir,
@@ -400,9 +407,10 @@ export function createRealDeps(home: string | undefined): CliDeps {
       daemonSupervisionChecks({
         health: () => fetchHealth(paths.socketPath),
         // With a custom home launchd manages another directory: only the default one counts.
+        manager: managed.manager,
         launchd: () =>
-          home === undefined && !readEnv(EnvKey.AgentHome) ? launchdState() : Promise.resolve("absent"),
-        jobPid: () => launchdJobPid(),
+          home === undefined && !readEnv(EnvKey.AgentHome) ? managed.state() : Promise.resolve("absent"),
+        jobPid: () => managed.jobPid(),
         label: DEFAULT_LABEL,
         fileMtime: async (file) => {
           try {
