@@ -4,10 +4,17 @@
  * memory is version 2, the extras come after it and the `batch1` step closes the list.
  */
 
+import { dirname, join } from "node:path";
+import type { Clock } from "../../core/agent-ports.js";
+import { type DbKeyProvider, DbPurpose, NO_DB_KEY } from "../../core/db-key.js";
 import type { SqlDatabase } from "../../core/sql.js";
 import { TOTP_STATE_SQL } from "../../core/totp-state.js";
+import { WaError } from "../../core/types.js";
 import { memoryMigrations } from "../../memory/schema.js";
+import { BackupError, backupDatabases } from "../../store/db-backup.js";
 import { type Migration, rollbackQuietly } from "../../store/migrations.js";
+
+export { rollbackQuietly };
 
 export const AGENT_SCHEMA_V1 = `
 CREATE TABLE agent_state (
@@ -254,6 +261,84 @@ function backendStateTablesComplete(db: SqlDatabase): boolean {
   return row.n === BACKEND_STATE_OBJECTS.length;
 }
 
+/**
+ * Adds `agent_runs.panel_write_calls` (the number of panel write or control tools the turn called, for the duty
+ * measurement of ADR 0007). Idempotent: it runs as a migration at the end of `laterMigrations` (the numbered step an
+ * existing database goes through, inside the transaction of `runMigrations`, so a failure leaves nothing half done) and
+ * on every open, so a database opened without that list (tests) has the column too. Existing rows read 0.
+ */
+export function ensurePanelWriteCallsColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "agent_runs")) return;
+  if (columnNames(db, "agent_runs").has("panel_write_calls")) return;
+  db.exec("ALTER TABLE agent_runs ADD COLUMN panel_write_calls INTEGER NOT NULL DEFAULT 0");
+}
+
+/**
+ * `channel_files.recorded` (1 for audio the owner recorded with the panel's microphone). A database that already had the
+ * table gets the column on open; existing rows read 0, so a file stored before it is never taken for the owner's voice.
+ */
+export function ensureChannelFilesRecordedColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_files")) return;
+  if (columnNames(db, "channel_files").has("recorded")) return;
+  db.exec("ALTER TABLE channel_files ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0");
+}
+
+/**
+ * `channel_messages.attention_reason`: the short reason the assistant gave when it marked a message as worth the
+ * owner's special attention (bell and push). `NULL` is the normal message, so every row stored before the column
+ * existed keeps reading as one that does not notify.
+ */
+export function ensureChannelMessagesAttentionColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("attention_reason")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN attention_reason TEXT");
+}
+
+/**
+ * `channel_messages.reply_tos_json`: the list of quoted messages (JSON array of `{ id, excerpt }`, in the order the owner
+ * chose). `reply_to_id` and `reply_excerpt` keep the first one, so the previous version of the assistant still reads a
+ * quote. A database that already had the table gets the column on open and every row that quoted a message is filled
+ * with its old pair; a row written later by a previous version has `NULL` there and the reader falls back to the pair.
+ */
+export function ensureChannelMessagesReplyTosColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("reply_tos_json")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN reply_tos_json TEXT");
+  db.exec(
+    `UPDATE channel_messages
+        SET reply_tos_json = json_array(json_object('id', reply_to_id, 'excerpt', COALESCE(reply_excerpt, '')))
+      WHERE reply_to_id IS NOT NULL`,
+  );
+}
+
+/**
+ * `channel_messages.flags_json`: the flags the owner put on a message (JSON array of values of `CHAT_FLAGS`). A database
+ * that already had the table gets the column on open; every existing row reads `[]`, and the previous version of the
+ * assistant ignores the column.
+ */
+export function ensureChannelMessagesFlagsColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("flags_json")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN flags_json TEXT NOT NULL DEFAULT '[]'");
+}
+
+/**
+ * `channel_messages.owner_request_json`: the request of the daemon (`{ key, title }`) a message of the owner is about, when he
+ * is adjusting it with the assistant. `NULL` is an ordinary message, so every row stored before the column existed reads as
+ * one that points at nothing, and the previous version of the assistant ignores the column.
+ */
+export function ensureChannelMessagesOwnerRequestColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("owner_request_json")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN owner_request_json TEXT");
+}
+
+/** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
+export const panelWriteCallsMigration: ModuleMigration = {
+  name: "panel-write-calls",
+  up: ensurePanelWriteCallsColumn,
+};
+
 /** A step contributed by a module (memory, sessions): same shape as `MemoryMigration`. */
 export interface ModuleMigration {
   name: string;
@@ -281,4 +366,187 @@ export function buildAgentMigrations(
     ...later,
   ];
   return steps.map((step, index) => ({ version: index + 1, up: step.up }));
+}
+
+/**
+ * Conversations and the web channel's tables (ADR 0006). Created on every open with `IF NOT EXISTS`, outside the
+ * numbered list, like `main_sessions` and the account tables: a numbered step would raise `user_version`, and the
+ * previous version of the assistant refuses a database whose version it does not know. This way the previous version
+ * opens the database, ignores the new tables and finds its own `agent_state` as it left it (the `whatsapp`
+ * conversation is mirrored there on every write). Before the first creation on an existing installation, the
+ * database is copied with the usual backup.
+ */
+export const CONVERSATIONS_SQL = `
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  claude_session_id TEXT,
+  session_started_at INTEGER,
+  turns_in_session INTEGER NOT NULL DEFAULT 0,
+  session_last_total_cost REAL NOT NULL DEFAULT 0,
+  persona_version INTEGER NOT NULL DEFAULT 1,
+  memory_hash_sent TEXT,
+  last_activity_at INTEGER,
+  instructions_hash TEXT,
+  tainted INTEGER NOT NULL DEFAULT 0,
+  context_percent REAL,
+  summary_text TEXT,
+  summary_at INTEGER,
+  summary_edited INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS channel_messages (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  text TEXT NOT NULL,
+  reply_to_id TEXT,
+  reply_excerpt TEXT,
+  reply_tos_json TEXT,
+  pinned_at INTEGER,
+  flags_json TEXT NOT NULL DEFAULT '[]',
+  subject_id TEXT,
+  client_id TEXT,
+  turn_id TEXT,
+  cards_json TEXT NOT NULL DEFAULT '[]',
+  attachments_json TEXT NOT NULL DEFAULT '[]',
+  pending_refs_json TEXT NOT NULL DEFAULT '[]',
+  attention_reason TEXT,
+  owner_request_json TEXT,
+  at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_messages_seq ON channel_messages (conversation_id, seq);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_messages_client
+  ON channel_messages (conversation_id, client_id) WHERE client_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_channel_messages_pinned
+  ON channel_messages (conversation_id, pinned_at) WHERE pinned_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS channel_events (
+  conversation_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (conversation_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_channel_events_at ON channel_events (at);
+CREATE TABLE IF NOT EXISTS channel_files (
+  id TEXT PRIMARY KEY,
+  sha256 TEXT,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  message_id TEXT,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  available INTEGER NOT NULL DEFAULT 1,
+  recorded INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_channel_files_conversation ON channel_files (conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_channel_files_hash ON channel_files (sha256);
+`;
+
+const CONVERSATION_TABLES = ["conversations", "channel_messages", "channel_events", "channel_files"];
+
+export interface ConversationTablesOptions {
+  /** Path of `agent.sqlite`, or `:memory:`. */
+  path: string;
+  keyProvider?: DbKeyProvider;
+  clock: Clock;
+  /** True when the database already existed before this open (it had `agent_state`). */
+  existing: boolean;
+  /**
+   * Told when the copy that precedes the first creation failed. With it the creation goes on (it is additive, and the
+   * previous version of the assistant ignores the new tables, so nothing is lost and WhatsApp keeps working); without
+   * it the failure stops the open.
+   */
+  onBackupFailed?: (error: WaError) => void;
+}
+
+/** Whether an existing installation still has to go through the creation of the conversation tables. */
+export function conversationTablesPending(db: SqlDatabase): boolean {
+  return tableExists(db, "agent_state") && !tableExists(db, "conversations");
+}
+
+/**
+ * Copies `agent.sqlite` into `<state>/backups/pre-conversations-<date>/` with the same routine `wa db backup` uses
+ * (encrypted copy, verified by reopening). An in-memory database has nothing to copy. A failed backup throws; the
+ * caller decides whether that stops the open (`ensureConversationTables`).
+ */
+export function backupBeforeConversations(options: {
+  path: string;
+  keyProvider?: DbKeyProvider;
+  now: number;
+}): string | null {
+  if (options.path === ":memory:") return null;
+  const stamp = new Date(options.now).toISOString().replace(/[:.]/g, "-");
+  const destDir = join(dirname(options.path), "backups", `pre-conversations-${stamp}`);
+  try {
+    backupDatabases({
+      targets: [{ name: "agent", path: options.path, purpose: DbPurpose.Agent }],
+      destDir,
+      keyProvider: options.keyProvider ?? NO_DB_KEY,
+      daemonRunning: true,
+      now: () => new Date(options.now),
+    });
+  } catch (error) {
+    const reason = error instanceof BackupError ? error.message : String(error);
+    throw new WaError(
+      "INTERNAL",
+      `Could not back up the database before the conversation tables: ${reason}`,
+      {
+        destDir,
+      },
+    );
+  }
+  return destDir;
+}
+
+/**
+ * Creates the tables (idempotent) and, the first time on an existing installation, turns the session fields of
+ * `agent_state` into the `whatsapp` conversation. Runs under a write lock that re-checks, so two processes opening the
+ * database together do not seed twice.
+ */
+export function ensureConversationTables(db: SqlDatabase, options: ConversationTablesOptions): void {
+  if (
+    CONVERSATION_TABLES.every((name) => tableExists(db, name)) &&
+    db.prepare("SELECT 1 FROM conversations WHERE id = 'whatsapp'").get()
+  )
+    return;
+  if (options.existing && conversationTablesPending(db)) {
+    try {
+      backupBeforeConversations({
+        path: options.path,
+        ...(options.keyProvider ? { keyProvider: options.keyProvider } : {}),
+        now: options.clock.now(),
+      });
+    } catch (error) {
+      // The step only adds tables and reads `agent_state`; rolling back to the previous version ignores them. A full
+      // disk or a permission problem must not take WhatsApp down, so the owner of the store is told and the step runs.
+      if (options.onBackupFailed === undefined || !(error instanceof WaError)) throw error;
+      options.onBackupFailed(error);
+    }
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(CONVERSATIONS_SQL);
+    if (db.prepare("SELECT 1 FROM conversations WHERE id = 'whatsapp'").get() === undefined) {
+      db.prepare(
+        `INSERT INTO conversations
+           (id, channel, claude_session_id, session_started_at, turns_in_session, session_last_total_cost,
+            persona_version, memory_hash_sent, last_activity_at)
+         SELECT 'whatsapp', 'whatsapp', claude_session_id, session_started_at, session_turns,
+                session_last_total_cost, persona_version, memory_hash_sent,
+                COALESCE((SELECT ended_at FROM agent_runs ORDER BY started_at DESC, rowid DESC LIMIT 1),
+                         session_started_at)
+         FROM agent_state WHERE id = 1`,
+      ).run();
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollbackQuietly(db);
+    throw error;
+  }
 }

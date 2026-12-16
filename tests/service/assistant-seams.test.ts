@@ -32,6 +32,16 @@ describe("WaService.sendSelfText", () => {
     expect(h.driver.callsTo("sendText")[0]?.args[0]).toBe(OWN_JID);
   });
 
+  it("given a quoted message the daemon has, when sending, then the driver gets the quote; given one it does not have, then the reply still goes out without it", async () => {
+    setup();
+    h.store.upsertMessages([incoming(OWN_JID, "the question", { id: "OWNERMSG1" })]);
+    await h.service.sendSelfText({ text: "🤖 a", messageId: "3EB0DDDD4444", quotedId: "OWNERMSG1" });
+    await h.service.sendSelfText({ text: "🤖 b", messageId: "3EB0EEEE5555", quotedId: "GHOST" });
+    const [quoted, unknown] = h.driver.callsTo("sendText");
+    expect(quoted?.args[2]).toMatchObject({ quotedId: "OWNERMSG1" });
+    expect(unknown?.args[2]).not.toHaveProperty("quotedId");
+  });
+
   it("given a send, when it succeeds, then it is audited as assistant_reply by the assistant actor and stored locally", async () => {
     setup();
     await h.service.sendSelfText({ text: "🤖 hi", messageId: "3EB0BBBB2222" });

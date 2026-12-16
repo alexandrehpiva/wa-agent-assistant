@@ -13,7 +13,7 @@ import { isoLocal } from "../core/text.js";
 import { getLocale, type Locale, SUPPORTED_LOCALES, t } from "../i18n/index.js";
 
 /** Bumped when the persona changes: the Claude session is rotated so the new persona takes effect. */
-export const PERSONA_VERSION = 34;
+export const PERSONA_VERSION = 44;
 
 /**
  * The persona version in a language. The Claude session is rotated when it changes, so a language change takes effect
@@ -21,6 +21,26 @@ export const PERSONA_VERSION = 34;
  */
 export function personaVersionFor(locale: Locale = getLocale()): number {
   return PERSONA_VERSION + SUPPORTED_LOCALES.indexOf(locale) * 100000;
+}
+
+/**
+ * The panel duty (ADR 0007, layer 1): what the subjects panel is, when to update and reorganize it, the method and the
+ * error branches. Part of the fixed instructions of every channel; it does not depend on the panel being up. Changing
+ * any of these texts changes what the session was started with, so `PERSONA_VERSION` must be bumped with it.
+ */
+export const PANEL_DUTY_PERSONA_KEYS = [
+  "panel.duty.persona.what",
+  "panel.duty.persona.whenToUpdate",
+  "panel.duty.persona.whenToReorganize",
+  "panel.duty.persona.method",
+  "panel.duty.persona.unsure",
+  "panel.duty.persona.errors",
+  "panel.duty.persona.attention",
+  "panel.duty.persona.notify",
+] as const;
+
+function panelDutyPersona(): string[] {
+  return PANEL_DUTY_PERSONA_KEYS.map((key) => t(key));
 }
 
 /** The assistant's persona, the static system prompt of the owner's session, in the current language. */
@@ -33,6 +53,7 @@ export function assistantPersona(options: { ccaAccounts?: boolean } = {}): strin
     t("personas.agentPrompt.persona.conversationState"),
     t("personas.agentPrompt.persona.intermediary"),
     t("personas.agentPrompt.persona.noCodes"),
+    t("personas.agentPrompt.persona.thirdPartyDraft"),
     t("personas.agentPrompt.persona.passContext"),
     t("personas.agentPrompt.persona.skillsAndCommands"),
     t("personas.agentPrompt.persona.verifyFirst"),
@@ -59,13 +80,16 @@ export function assistantPersona(options: { ccaAccounts?: boolean } = {}): strin
     t("personas.agentPrompt.persona.earlierMessages"),
     t("personas.agentPrompt.persona.deliveryFollowUp"),
     t("personas.agentPrompt.persona.complaints"),
+    t("personas.agentPrompt.persona.selfContained"),
     t("personas.agentPrompt.persona.imagesAndQuotes"),
     t("personas.agentPrompt.persona.readHistory"),
+    t("personas.agentPrompt.persona.findOwnMessage"),
     t("personas.agentPrompt.persona.voiceReplies"),
     t("personas.agentPrompt.persona.cannotDo"),
     t("personas.agentPrompt.persona.harnessSplit"),
     t("personas.agentPrompt.persona.cursorSessions"),
     t("personas.agentPrompt.persona.continueSession"),
+    ...panelDutyPersona(),
     ...(options.ccaAccounts === true ? [t("personas.agentPrompt.persona.ccaAccounts")] : []),
   ].join("\n");
 }
@@ -110,6 +134,12 @@ export interface TurnPromptInput {
   daemonStateBlock?: string;
   /** `<recent_history>` block: only when the conversation restarted; trusted daemon content. */
   historyBlock?: string;
+  /** `<earlier_history>` block: older literal messages next to the summary, for a conversation that keeps its 24-hour window (WhatsApp). */
+  earlierHistoryBlock?: string;
+  /** `<conversation_summary>` block: the continuity summary, only when the conversation starts a new session. */
+  summaryBlock?: string;
+  /** `<other_channel_requests>` block: the owner's last requests on the other channel, built by the daemon. */
+  otherChannelRequestsBlock?: string;
   /** `<conversation_state>` block: the thread of the conversation, built by the daemon every turn. */
   conversationStateBlock?: string;
   /** `<conversation_topics>` block: the assistant's own working memory by subject, built by the daemon. */
@@ -124,6 +154,8 @@ export interface TurnPromptInput {
   quotedBlock?: string;
   /** `<pending_question>` block: the question the last answer ended with. */
   pendingQuestionBlock?: string;
+  /** `<screen_subject>` and `<referenced_pending>`: what the owner had on the screen when he typed in the panel chat. */
+  webContextBlock?: string;
   now: number;
 }
 
@@ -164,7 +196,10 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   if (input.conversationTopicsBlock) parts.push(input.conversationTopicsBlock);
   if (input.subjectsPanelBlock) parts.push(input.subjectsPanelBlock);
   if (input.ownerMessagesBlock) parts.push(input.ownerMessagesBlock);
+  if (input.summaryBlock) parts.push(input.summaryBlock);
   if (input.historyBlock) parts.push(input.historyBlock);
+  if (input.earlierHistoryBlock) parts.push(input.earlierHistoryBlock);
+  if (input.otherChannelRequestsBlock) parts.push(input.otherChannelRequestsBlock);
   if (input.memoryBlock) parts.push(input.memoryBlock);
   if (input.openQuestionsBlock) parts.push(input.openQuestionsBlock);
   if (input.forwarded && input.forwarded.length > 0) {
@@ -177,6 +212,7 @@ export function buildTurnPrompt(input: TurnPromptInput): string {
   }
   if (input.quotedBlock) parts.push(input.quotedBlock);
   if (input.pendingQuestionBlock) parts.push(input.pendingQuestionBlock);
+  if (input.webContextBlock) parts.push(input.webContextBlock);
   for (const request of input.requests) {
     const attrs = [
       `via="${request.origin}"`,

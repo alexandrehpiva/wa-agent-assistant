@@ -219,7 +219,7 @@ describe("wa_read_message: voice and text", () => {
 });
 
 describe("wa_read_message: image, document and video", () => {
-  it("Given an owner photo and no sips, When read, Then the original PNG comes as an image and the run is tainted (images are not the owner's words)", async () => {
+  it("Given an owner photo and no sips, When read, Then the original PNG comes as an image (data) and the run stays clean (he attached it himself)", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
     const t = setup({
       messages: [msg("P1", { kind: "image", media: media("image/png"), text: "look at this" })],
@@ -231,6 +231,39 @@ describe("wa_read_message: image, document and video", () => {
 
     expect(out.image).toEqual({ data: png.toString("base64"), mimeType: "image/png" });
     expect(out.untrusted_text).toBe("look at this");
+    expect(t.tainted).toEqual([]);
+  });
+
+  it("Given a photo from someone else in another chat, When read, Then the run is tainted", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const t = setup({
+      messages: [
+        msg("P2", {
+          chatJid: OTHER,
+          senderJid: OTHER,
+          fromMe: false,
+          kind: "image",
+          media: media("image/png"),
+        }),
+      ],
+      files: { P2: tmpFile("p2.png", png) },
+    });
+
+    await t.reader.read({ chat: OTHER, messageId: "P2" }, signal);
+
+    expect(t.tainted).toHaveLength(1);
+  });
+
+  it("Given a photo forwarded into the owner's own chat, When read, Then the run is tainted", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const t = setup({
+      messages: [msg("P3", { forwarded: true, kind: "image", media: media("image/png") })],
+      rows: [ownerRow("P3", { kind: "image" })],
+      files: { P3: tmpFile("p3.png", png) },
+    });
+
+    await t.reader.read({ messageId: "P3" }, signal);
+
     expect(t.tainted).toHaveLength(1);
   });
 

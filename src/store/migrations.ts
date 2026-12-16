@@ -5,7 +5,16 @@
 
 import type { SqlDatabase } from "../core/sql.js";
 import { WaError } from "../core/types.js";
-import { SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7 } from "./schema.js";
+import {
+  SCHEMA_V1,
+  SCHEMA_V2,
+  SCHEMA_V3,
+  SCHEMA_V4,
+  SCHEMA_V5,
+  SCHEMA_V6,
+  SCHEMA_V7,
+  SCHEMA_V8,
+} from "./schema.js";
 
 export interface Migration {
   /** Resulting version (increasing integer, no gaps, starting at 1). */
@@ -21,6 +30,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, up: (db) => db.exec(SCHEMA_V5) },
   { version: 6, up: (db) => db.exec(SCHEMA_V6) },
   { version: 7, up: (db) => db.exec(SCHEMA_V7) },
+  { version: 8, up: (db) => db.exec(SCHEMA_V8) },
 ];
 
 export function readUserVersion(db: SqlDatabase): number {

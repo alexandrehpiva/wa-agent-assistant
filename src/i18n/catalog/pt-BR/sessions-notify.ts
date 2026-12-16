@@ -68,7 +68,9 @@ const ptBR: Shape<typeof en> = {
     unexpectedError: "erro inesperado",
     commandDescription:
       "De uma sessão delegada: envie ao assistente uma pergunta ou o relatório final (texto pelo stdin)",
-    kindOption: "question ou final_report",
+    ttlOption:
+      "segundos que a mensagem secret_link fica antes de ser apagada para todos (padrão 120, no máximo 600)",
+    kindOption: "question, final_report ou secret_link (link temporário sem redação, veja --ttl)",
     sessionOption: "uma sessão comum sua (sem token de delegação): o id dela",
     sourceOption:
       "uma ferramenta externa local (não é uma sessão do Claude Code), só final_report; não combina com --session. Padrão ^[a-z0-9][a-z0-9._-]{0,39}$",
@@ -103,6 +105,34 @@ const ptBR: Shape<typeof en> = {
       "6. Escreva o texto curto e autossuficiente: ele é lido por outro agente e depois pelo usuário.",
     laterTurns:
       "7. Em qualquer turno posterior que NÃO comece com um cabeçalho novo `[wa-assistant-run <id>]`, NÃO chame a ferramenta nem o comando e não envie nada ao bot: o usuário está falando diretamente com você.",
+  },
+  secretLink: {
+    usage:
+      "Uso: wa notify --kind secret_link --session <id> [--ttl <segundos>] --text - (texto pela entrada padrão: um link e uma frase curta)",
+    attachNotAllowed: "Mensagem secret_link não aceita anexos; nada foi enviado.",
+    ttlNotNumber: "--ttl deve ser um número inteiro de segundos; nada foi enviado.",
+    ttlOnlyForSecretLink: "--ttl só vale para --kind secret_link.",
+    sentOk: "ok (a mensagem é apagada para todos em {ttl} s)",
+    sentRedacted:
+      "ok (a mensagem é apagada para todos em {ttl} s; {count} trecho(s) fora dos links foram mascarados pela redação normal)",
+    dryRun: "ok (simulação: nada foi enviado)",
+    disabled:
+      "Os links secretos temporários estão desligados (assistant.notify.secretLink.enabled); nada foi enviado.",
+    ttlInvalid: "O ttl deve ser um número inteiro de segundos de 1 a {max}; nada foi enviado.",
+    tooLong:
+      "O texto tem {length} caracteres e o limite é {max}. Envie só o link e uma frase curta; nada foi enviado.",
+    noUrl: "O texto precisa ter pelo menos um link http(s); nada foi enviado.",
+    tooManyUrls: "No máximo {max} links por mensagem; nada foi enviado.",
+    otherScheme: "Só links http(s) são aceitos (achei outro tipo de link); nada foi enviado.",
+    badUrl: "Um link não pôde ser lido como URL válida; nada foi enviado.",
+    credentialsInUrl: "Link com usuário ou senha antes do host não é aceito; nada foi enviado.",
+    hostNotAllowed:
+      'O host "{host}" do link não está na lista permitida (assistant.notify.secretLink.allowedHosts); nada foi enviado.',
+    knownSecret:
+      "Um link carrega um segredo que o daemon já conhece (token de execução ou do MCP); nada foi enviado.",
+    sendFailed: "O WhatsApp não aceitou a mensagem ({reason}); nada foi enviado.",
+    deleteFailedNotice:
+      "Não consegui apagar deste chat uma mensagem temporária com link. Apague à mão (segure a mensagem, Apagar, Apagar para todos). Eu nunca guardei o conteúdo, então não consigo repeti-lo.",
   },
   service: {
     attachmentsUnavailable: "Anexos não estão disponíveis neste daemon.",

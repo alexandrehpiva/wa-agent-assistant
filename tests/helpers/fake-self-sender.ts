@@ -9,6 +9,7 @@ export interface SelfSend {
   text: string;
   messageId: string;
   purpose: LedgerPurpose | undefined;
+  quotedId?: string;
   timestamp: number;
 }
 
@@ -64,6 +65,7 @@ export class FakeSelfSender implements SelfChatSender {
     text: string;
     messageId: string;
     purpose?: LedgerPurpose;
+    quotedId?: string;
   }): Promise<{ id: string; timestamp: number }> {
     if (this.jid === null) throw new WaError("NOT_CONNECTED", "not connected");
     this.ledger?.register({
@@ -83,6 +85,7 @@ export class FakeSelfSender implements SelfChatSender {
       text: input.text,
       messageId: input.messageId,
       purpose: input.purpose,
+      ...(input.quotedId !== undefined ? { quotedId: input.quotedId } : {}),
       timestamp: this.clock,
     });
     return { id: input.messageId, timestamp: this.clock };

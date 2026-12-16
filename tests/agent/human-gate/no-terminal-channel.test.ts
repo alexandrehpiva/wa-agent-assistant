@@ -30,7 +30,7 @@ class MemoryOfDenials implements DeniedRequestMemory {
   }
 }
 
-function setup(answers: Answer[] = ["approved"]) {
+function setup(answers: Answer[] = ["approved"], maxDialogs = 100) {
   const clock = new FakeClock();
   const asks: GateOwnerAsk[] = [];
   const audit: GateDecision[] = [];
@@ -52,7 +52,7 @@ function setup(answers: Answer[] = ["approved"]) {
     notify: (text) => notices.push(text),
     recipientName: (entry) => (entry === "5511900009999" ? "Alice" : null),
     deniedRequests: memory,
-    maxDialogs: 100,
+    maxDialogs,
   });
   return { gate, clock, asks, audit, notices, memory };
 }
@@ -235,31 +235,34 @@ describe("human gate for a command without a terminal", () => {
     expect(audit.map((a) => a.outcome)).toEqual(["assistant-denied"]);
   });
 
-  it("Given three asks in the hour, When a fourth comes, Then it is refused without asking until the hour passes", async () => {
-    const { gate, asks, clock } = setup(["denied", "denied", "denied", "approved"]);
+  it("Given 300 asks in the hour, When the 301st comes, Then it is refused without asking until the hour passes", async () => {
+    const limit = 300;
+    const { gate, asks, clock } = setup([...Array<Answer>(limit).fill("denied"), "approved"], limit + 1);
     const ask = (number: string) => {
       const { before, after } = allowing(number);
       return noTerminal(() => gate.requireForConfigChange("policy.update", before, after, "cli"));
     };
+    const numberAt = (i: number) => `55119${String(i + 1000).padStart(8, "0")}`;
 
-    for (const number of ["5511900000011", "5511900000012", "5511900000013"]) await failure(ask(number));
-    const limited = await failure(ask("5511900000014"));
+    for (let i = 0; i < limit; i += 1) await failure(ask(numberAt(i)));
+    const limited = await failure(ask(numberAt(limit)));
     clock.advance(3_600_000);
-    await ask("5511900000014");
+    await ask(numberAt(limit));
 
     expect(limited.details).toMatchObject({ reason: "gate_whatsapp_rate_limited" });
-    expect(asks).toHaveLength(4);
+    expect(asks).toHaveLength(limit + 1);
   });
 
   it("Given asks that found no channel, When counting the hourly limit, Then they do not use it up", async () => {
-    const { gate, asks } = setup(["unavailable", "unavailable", "unavailable", "approved"]);
+    const unused = 300;
+    const { gate, asks } = setup([...Array<Answer>(unused).fill("unavailable"), "approved"], unused + 1);
     const { before, after } = allowing("5511900009999");
     const ask = () => noTerminal(() => gate.requireForConfigChange("policy.update", before, after, "cli"));
 
-    for (let i = 0; i < 3; i += 1) await failure(ask());
+    for (let i = 0; i < unused; i += 1) await failure(ask());
     await ask();
 
-    expect(asks).toHaveLength(4);
+    expect(asks).toHaveLength(unused + 1);
   });
 
   it("Given more numbers than one message can spell out, When requiring, Then it is refused without asking", async () => {

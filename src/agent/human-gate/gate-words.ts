@@ -31,6 +31,8 @@ function actionWords(): Partial<Record<GateAction, string>> {
     "inbox.open.update": t("approvalsFlow.gateWords.actions.changeOpenSessionsList"),
     "doctor.accept.update": t("approvalsFlow.gateWords.actions.changeDoctorDecided"),
     "assistant.groups.update": t("approvalsFlow.gateWords.actions.changeGroupsReplied"),
+    "assistant.webChannel.update": t("approvalsFlow.gateWords.actions.changeWebChannel"),
+    "assistant.settings.update": t("approvalsFlow.gateWords.actions.changeAssistantLimits"),
     "group.browser.session": t("approvalsFlow.gateWords.actions.openBrowserWithCookies"),
     "editor.quit.vscode": t("approvalsFlow.gateWords.actions.quitVsCode"),
     "totp.setup": t("approvalsFlow.gateWords.actions.enrollAuthenticator"),
@@ -57,6 +59,7 @@ function pathWords(): Readonly<Record<string, string>> {
   return {
     "assistant.sessions.delegatedMode": t("approvalsFlow.gateWords.paths.sessionsMode"),
     "assistant.enabled": t("approvalsFlow.gateWords.paths.assistant"),
+    "assistant.webChannel.enabled": t("approvalsFlow.gateWords.paths.webChannel"),
     "assistant.restart.enabled": t("approvalsFlow.gateWords.paths.restartViaWhatsapp"),
     "assistant.inbox.enabled": t("approvalsFlow.gateWords.paths.sessionsInbox"),
     "assistant.groups": t("approvalsFlow.gateWords.paths.groups"),

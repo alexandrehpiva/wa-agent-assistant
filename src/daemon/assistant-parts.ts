@@ -19,10 +19,12 @@ import {
 import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ChannelId } from "@wa-agent/contracts";
 import {
   APPROVAL_AUDIT_OUTCOME,
   type ApprovalAuditEvent,
   type ApprovalAuditKind,
+  approvalTtlMsOf,
   type ChatResolver,
   DefaultApprovalService,
 } from "../agent/approvals/approval-service.js";
@@ -33,7 +35,7 @@ import { sweepPendingAtBoot } from "../agent/approvals/restart-notice.js";
 import { createRevival, createSqliteRevivalStore } from "../agent/approvals/revival.js";
 import type { LaunchInfo } from "../agent/approvals/summary.js";
 import { createTierPolicy, TIER_TABLE, WA_TOOL_PREFIX } from "../agent/approvals/tiers.js";
-import { CcaCliAdvisor } from "../agent/backends/account-advisor.js";
+import { type AccountAdvisor, CcaCliAdvisor } from "../agent/backends/account-advisor.js";
 import {
   defaultAccountRegistryFiles,
   FileAccountIdentityProbe,
@@ -46,6 +48,7 @@ import {
   type CardChoice,
   parseCardVerdict,
 } from "../agent/cards/interpreter.js";
+import { type WebGateHost, WebGateReason } from "../agent/channels/web-gate.js";
 import { bindAliasTool } from "../agent/conversation/alias-tool.js";
 import { type QuoteHop, walkQuoteChain } from "../agent/conversation/quote-chain.js";
 import type { RelayContext } from "../agent/conversation/service.js";
@@ -67,8 +70,11 @@ import {
   recentOwnerVoiceGaps,
 } from "../agent/inbox/owner-messages.js";
 import { createReplyRouter, replyForMatch } from "../agent/inbox/reply-router.js";
+import { WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
 import { bindMessageReader } from "../agent/media-read/module.js";
 import { MessageReader, type MessageReaderPorts } from "../agent/media-read/reader.js";
+import { OwnerMessageDeleter } from "../agent/owner-delete/deleter.js";
+import { bindOwnerMessageDeleter } from "../agent/owner-delete/module.js";
 import { defaultRedactor } from "../agent/reply/redactor.js";
 import { createReplySender, type ReplySenderHandle } from "../agent/reply/reply-sender.js";
 import { createSelfMessageTextReader } from "../agent/reply/self-message-text.js";
@@ -80,6 +86,7 @@ import {
 import { scrubEnv } from "../agent/runner/launch-profile.js";
 import type { AssistantParts, PartsContext } from "../agent/runtime.js";
 import type { AgentStoreEx } from "../agent/store/agent-store.js";
+import { panelWriteCallsMigration } from "../agent/store/migrations.js";
 import { bindAudioPipeline, createTranscriber, FfmpegConverter } from "../audio/index.js";
 import { AudioPipeline } from "../audio/pipeline.js";
 import {
@@ -103,9 +110,11 @@ import type {
 } from "../core/agent-ports.js";
 import { systemClock, TTS_TMP_DIRNAME } from "../core/agent-ports.js";
 import type { WaDriver } from "../core/driver.js";
+import { platformKind } from "../core/platform.js";
 import { sanitizeOutboundText } from "../core/sanitize-outbound.js";
 import type { SqlDatabase } from "../core/sql.js";
 import type { Store } from "../core/store.js";
+import { systemdUnitFile, systemdUnitNameFor, userUnitsDirFor } from "../core/systemd.js";
 import { isoLocal } from "../core/text.js";
 import { type Message, WaError } from "../core/types.js";
 import { bindCursorSessions } from "../cursor-sessions/descriptor.js";
@@ -148,6 +157,8 @@ import { moveNote } from "../inbox/move.js";
 import { resolveHookNodePath } from "../inbox/node-path.js";
 import { OpenAddCards, type OpenAddOffer } from "../inbox/open-add-card.js";
 import { buildOwnerOriginProof, buildOwnerTerminalProof, isOwnerVerbatim } from "../inbox/owner-origin.js";
+import { panelQuoteContext } from "../inbox/panel-quote-context.js";
+import { panelQuoteHops } from "../inbox/panel-quote-hops.js";
 import { boxesToRing, PendingRingTracker, waitingBoxes } from "../inbox/pending-rings.js";
 import { InboxReadMonitor, noteState, type ReadWatch } from "../inbox/read-monitor.js";
 import {
@@ -175,6 +186,11 @@ import { DAEMON_RESTART_REQUEST_PREFIX, DaemonRestartService } from "../ops/daem
 import { bindDaemonRestart, bindTotpStatus } from "../ops/module.js";
 import type { OwnerChannel } from "../owner-channel/channel.js";
 import { createPanelBlockSource } from "../panel/block.js";
+import { bindViewPublished } from "../panel/descriptor.js";
+import { OwnerRequestHub } from "../panel/owner-request-hub.js";
+import { OwnerRequestMirror, type OwnerRequestSink } from "../panel/owner-request-mirror.js";
+import { bindOwnerRequestHub } from "../panel/owner-request-module.js";
+import { ownerRequestViews } from "../panel/owner-request-sources.js";
 import {
   accountConfigDirs,
   assistantWorkspaceDir,
@@ -189,10 +205,10 @@ import {
   resolveAmeshCommand,
 } from "../routines/index.js";
 import type { SeedKeychain } from "../secrets/keychain.js";
-import { MacNineRouterKeychain } from "../secrets/ninerouter-keychain.js";
 import { OwnerChannelSecretScreen } from "../secrets/owner-channel-screen.js";
-import { isLoneCode, TotpSecretScreen } from "../secrets/secret-screen.js";
-import { SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
+import { createNineRouterKeyStore, secretBackendOptions } from "../secrets/secret-backends.js";
+import { type CodeIntakeEvent, isLoneCode, TotpSecretScreen } from "../secrets/secret-screen.js";
+import { MAX_FAILED_ATTEMPTS, SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
 import { chainSecretScreens, VaultSecretScreen } from "../secrets/vault-code-screen.js";
 import type { Logger } from "../service/ports.js";
 import type { WaService } from "../service/wa-service.js";
@@ -219,15 +235,20 @@ import { readSessionActivity } from "../sessions/liveness.js";
 import {
   bindLocalNotify,
   bindNotify,
+  bindSecretLinkNotify,
   createAttachmentStager,
   createExternalNotify,
   createNotifyService,
+  createSecretLinkService,
   DEFAULT_NOTIFY_CONFIG,
+  DEFAULT_SECRET_LINK_CONFIG,
   deliverAttachments,
   type NotifyConfig,
   NotifyTokenRegistry,
   notifyAuditDetail,
+  type SecretLinkConfig,
   SqliteNotifyStore,
+  secretLinkAuditDetail,
 } from "../sessions/notify/index.js";
 import { bindTts } from "../tts/module.js";
 import { sweepTtsTmp } from "../tts/pipeline.js";
@@ -247,14 +268,21 @@ import { SqliteUnlockStore } from "../unlock/store.js";
 import { bindUnlockChat } from "../unlock/unlock-tools.js";
 import { watchMigration, watchTeamsMigration, watchV2Migration } from "../watch/index.js";
 import { watchTeamsReplyMigration } from "../watch/teams/reply-store.js";
+import {
+  ChatFileStore,
+  createWebChannel,
+  type WebChannel,
+  webChannelInstructions,
+} from "../web-channel/index.js";
 import { createDaemonStateSource } from "./daemon-state-source.js";
-import type { GateCodeBridge } from "./gate-code.js";
+import { GATE_REQUEST_PREFIX, type GateCodeBridge } from "./gate-code.js";
 import {
   bindGroupAssistant,
   createGroupAssistantParts,
   type GroupAssistantParts,
 } from "./group-assistant-parts.js";
 import { currentLanguage, readLanguage, saveLanguage } from "./language-config.js";
+import { approvalsPort, codePort, groupSendsPort } from "./owner-request-ports.js";
 import type { VaultBridge } from "./vault-bridge.js";
 import { createWatchForwardDelivery, type WatchForwardDelivery } from "./watch-forward.js";
 import { createWatchParts, type WatchParts } from "./watch-parts.js";
@@ -286,6 +314,11 @@ export interface AssistantPartsOptions {
   gateCode?: GateCodeBridge;
   /** Bridge for the credential vault (agent-vault) over WhatsApp; connected while the assistant runs. */
   vaultBridge?: VaultBridge;
+  /**
+   * Where what waits for the owner is also told (the panel: an urgent notification for each request that expires, since
+   * WhatsApp does not notify a message he sent to himself). The daemon gives the real panel; absent, nothing is mirrored.
+   */
+  ownerRequestSink?: OwnerRequestSink;
   /** Owner channel: a local socket for the owner's own programs to ask for a code over WhatsApp; connected while the assistant runs. */
   ownerChannel?: OwnerChannel;
   /** Tests: how to launch the sessions' browser server (default: local install or a pinned `npx`). */
@@ -295,6 +328,15 @@ export interface AssistantPartsOptions {
    * addition the owner asks for on the card (asks for the authenticator code on WhatsApp; throws if not approved).
    */
   openList?: { current(): string[]; add(sessionId: string): Promise<void> };
+  /**
+   * Sends a temporary unredacted message to the own chat and arms its deletion (`wa notify --kind secret_link`).
+   * Built by the daemon with the ledger and the reaper; absent (a test, a store without the ledger) = unavailable.
+   */
+  secretLinkSender?: (input: { text: string; ttlMs: number; sessionId: string }) => Promise<{
+    messageId: string;
+    expiresAt: number;
+    outcome: "sent" | "dry_run";
+  }>;
 }
 
 export interface AssistantComposition {
@@ -303,6 +345,8 @@ export interface AssistantComposition {
   approvals(): DefaultApprovalService | null;
   /** Marks an assistant run as tainted (server routes that return third-party data). */
   markRunTainted(runId: string): void;
+  /** The account manager's advice (plan usage per account); the Settings area reads it for `accountUsage`. */
+  accountAdvisor: AccountAdvisor;
 }
 
 async function isExecutable(path: string): Promise<boolean> {
@@ -355,6 +399,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   // Group assistant: only exists with `assistant.groups` in the configuration.
   let groupParts: GroupAssistantParts | null = null;
   let audioRef: AudioPipeline | null = null;
+  // The panel chat: its file store (also read by `wa_read_message`) and the channel the quota warning goes through.
+  let chatFilesRef: ChatFileStore | null = null;
+  let webChannelRef: WebChannel | null = null;
+  const outboxDir = join(stateDir, "outbox");
   let pipelineOf: PartsContext["pipeline"] | null = null;
   // Names the owner gave to their sessions (only the own title, never the generated one): vocabulary for the correction.
   let sessionTitlesRef: (() => Promise<string[]>) | null = null;
@@ -398,8 +446,12 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     null;
   // Effective mode and bypass of a session request's target, for the approval card (set in `bindModules`).
   let totpGateRef: TotpGate | null = null;
+  // The code gate as the panel chat uses it: the gate, the dispatch of an outcome to the module that owns the request,
+  // and the machine reason of a request (set in `bindModules`, cleared with the cycle).
+  let webGateSource: WebGateHost | null = null;
   let sessionLaunchOf: ((toolName: string, input: unknown) => LaunchInfo | null) | null = null;
   let routineCardOf: ((toolName: string, input: unknown) => Promise<LaunchInfo | null>) | null = null;
+  let ownerDeleteCardOf: ((toolName: string, input: unknown) => LaunchInfo | null) | null = null;
   let answerQuestion: (
     question: { questionId: string; sessionName: string },
     text: string,
@@ -409,6 +461,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   let chatGrantRef: ChatGrantService | null = null;
   // Group-send confirmation cards (tied to the `WaService` while the assistant runs).
   let groupCardsRef: GroupSendCards | null = null;
+  /** The hub of owner requests, built with the assistant; the panel chat reads it when a message adjusts a request. */
+  let ownerRequestHubRef: OwnerRequestHub | null = null;
 
   const chats: ChatResolver = {
     resolve: async (chat) => {
@@ -424,10 +478,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   // Known name of a session by id (set when the catalog comes up); used by the quoted delivery under a limit.
   let sessionNameById: (id: string) => string | null = () => null;
 
-  // Same deadline as the `ApprovalService` (`approvals.ttlMinutes`): the `wa-perm` client never gives up before the
-  // owner can answer. A config change takes effect on the next cycle (the MCP server is launched per run).
-  const permTtlMs = (ctx: { config: { approvals: { ttlMinutes: number } } }): number =>
-    ctx.config.approvals.ttlMinutes * 60_000;
+  // Same deadline as the `ApprovalService` (`approvals.ttlSec`, read live): the `wa-perm` client never gives up before
+  // the owner can answer. A config change takes effect on the next cycle (the MCP server is launched per run).
+  const permTtlMs = (ctx: { config: { approvals: { ttlSec: number } } }): number =>
+    approvalTtlMsOf(ctx.config.approvals);
   const permissionServer: McpServerSpec = {
     command: mcpLaunch.command,
     args: [...mcpLaunch.args, "--perm"],
@@ -690,7 +744,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       const self = ownerChatOf?.() ?? null;
       if (self) await driver.setTyping(self, state);
     },
-    nineRouterKeychain: new MacNineRouterKeychain(),
+    nineRouterKeychain: createNineRouterKeyStore(secretBackendOptions(stateDir)),
     language: {
       current: async () => {
         const picked = currentLanguage(await readLanguage({ configPath: join(stateDir, "config.json") }));
@@ -734,6 +788,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       groupAssistantMigration,
       watchTeamsMigration,
       watchTeamsReplyMigration,
+      // The duty measurement column of `agent_runs` (ADR 0007).
+      panelWriteCallsMigration,
     ],
     createDiary: (ctx) => diaryFor(ctx.store.db),
     afterStart: async () => {
@@ -767,8 +823,16 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       // Only the sessions persisted as the main conversation: neither the latest runs nor the global session list.
       const isMainConversationSession = (sessionId: string): boolean =>
         agentStore.mainSessions.has(sessionId) || agentStore.mainSessions.has(sessionId.toLowerCase());
-      const hostSend = async (text: string): Promise<{ messageId: string | null }> => {
+      // `originSessionId`: the session whose report the text relays. It is recorded on the ledger row as the output's
+      // target session (the daemon's own fact), so an owner's reply that quotes it is routed to that session.
+      const hostSend = async (
+        text: string,
+        originSessionId?: string,
+      ): Promise<{ messageId: string | null }> => {
         const sent = await deps.host.sendSelfText({ text, messageId: newSelfMessageId(), purpose: "notice" });
+        const self = deps.host.selfJid();
+        if (originSessionId && self && sent.id)
+          ctx.conversation.store.setOutboundTarget(self, sent.id, originSessionId.toLowerCase());
         return { messageId: sent.id };
       };
 
@@ -979,6 +1043,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             mode: input.mode,
             launchMode: decision.mode,
             accountDirs: accountConfigDirs(ctx.config.backends),
+            platform: platformKind(),
             ...(input.browser ? { browser: true } : {}),
           });
           return input.name ? { ...profile, argv: [...profile.argv, "-n", input.name] } : profile;
@@ -1008,7 +1073,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             ? `${event.ownerText}\n\n${stripUntrustedWrapper(event.resultText)}`
             : event.ownerText;
         try {
-          await hostSend(body);
+          await hostSend(body, event.sessionId);
+          void ctx.pipeline()?.mirrorToPanel(body, event.sessionId);
           return true;
         } catch {
           return false;
@@ -1054,7 +1120,13 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       });
       const ingest = createSessionIngest({
         store: notifyStore,
-        relay: { send: hostSend },
+        relay: {
+          send: async (text, originSessionId) => {
+            const sent = await hostSend(text, originSessionId);
+            void ctx.pipeline()?.mirrorToPanel(text, originSessionId);
+            return sent;
+          },
+        },
         wake,
         clock: deps.clock,
         observer: {
@@ -1098,7 +1170,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               if (found && deps.host.sendSelfMedia) {
                 const sendMedia = deps.host.sendSelfMedia.bind(deps.host);
                 await deliverAttachments(
-                  { send: sendMedia, discard: attachmentStager.discard, log: (line) => logger.warn(line) },
+                  {
+                    send: sendMedia,
+                    discard: attachmentStager.discard,
+                    log: (line) => logger.warn(line),
+                    mirror: async (item) => {
+                      await webChannelRef?.service.mirrorFile(item);
+                    },
+                  },
                   found,
                   staged,
                 );
@@ -1120,20 +1199,62 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         service: notifyService,
         isConnected: async () => (await deps.host.status()).state === "connected",
       });
+      // Ordinary owner session by its id (the daemon only accepts a session it knows).
+      const resolveLocalSession = async (
+        session: string,
+      ): Promise<{ sessionId: string; sessionName: string; sessionCode: string }> => {
+        const rows = await sessions.list({ limit: 1000 });
+        const row = rows.find((r) => r.sessionId.toLowerCase() === session.toLowerCase());
+        if (!row) throw new WaError("INVALID_INPUT", "unknown session (use its full id)");
+        const sessionId = row.sessionId.toLowerCase();
+        return {
+          sessionId,
+          sessionName: stripUntrustedWrapper(row.title ?? row.aiTitle ?? "") || unnamedSessionName(sessionId),
+          sessionCode: sessionId.slice(0, 8),
+        };
+      };
+      // Temporary secret link (`wa notify --kind secret_link`): the one unredacted text to the own chat. It bypasses the
+      // notification store, the ingestion and the wake on purpose: nothing but the placeholder is stored and no model
+      // ever reads the text. The same channel as `wa notify --session`; the text is checked (hosts, size) before sending.
+      const secretLinkSender = options.secretLinkSender;
+      if (secretLinkSender) {
+        const secretLink = createSecretLinkService({
+          config: () => secretLinkConfigOf(config.notify),
+          send: async (input) => secretLinkSender(input),
+          store: notifyStore,
+          redact: (text) => defaultRedactor.redact(text),
+          audit: (event) => {
+            appendAuditBestEffort(store, logger, {
+              at: event.at,
+              action: event.event,
+              chatJid: null,
+              actor: "daemon",
+              outcome: event.event === "secret_link_denied" ? "denied" : "ok",
+              detail: secretLinkAuditDetail(event),
+            });
+          },
+          now: () => deps.clock.now(),
+        });
+        bindSecretLinkNotify({
+          send: async ({ session, text, ttlSec }) =>
+            secretLink.send({
+              session: await resolveLocalSession(session),
+              text,
+              ...(ttlSec !== undefined ? { ttlSec } : {}),
+            }),
+        });
+        cleanups.push(() => bindSecretLinkNotify(null));
+      }
       bindLocalNotify({
         notify: async ({ kind, text, session, source, attachments }) => {
           if (source !== undefined) return notifyExternal({ kind, text, source, attachments });
           if (session === undefined) throw new WaError("INVALID_INPUT", "session or source is required");
-          const rows = await sessions.list({ limit: 1000 });
-          const row = rows.find((r) => r.sessionId.toLowerCase() === session.toLowerCase());
-          if (!row) throw new WaError("INVALID_INPUT", "unknown session (use its full id)");
-          const sessionId = row.sessionId.toLowerCase();
+          const { sessionId, sessionName, sessionCode } = await resolveLocalSession(session);
           const token = tokens.issue({
             delegationId: `local:${sessionId}:${randomUUID().slice(0, 8)}`,
             sessionId,
-            sessionName:
-              stripUntrustedWrapper(row.title ?? row.aiTitle ?? "") || unnamedSessionName(sessionId),
-            sessionCode: sessionId.slice(0, 8),
+            sessionName,
+            sessionCode,
             assistantRunId: "",
             depth: 1,
           });
@@ -1394,6 +1515,35 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         maintenance: maintenanceSessionRef,
         // A clean run picks the target from the owner's words; an unknown run counts as tainted.
         runTainted: (runId) => ctx.pipeline()?.runContext(runId)?.tainted ?? true,
+        // What the owner quoted in this turn, from the daemon's own records: the origin session registered for each
+        // quoted output (WhatsApp ledger or panel chat origin) and the texts the assistant wrote, for a session id in them.
+        quotedOf: async (runId) => {
+          const ids = agentStore.runs.get(runId)?.inboxIds ?? [];
+          const self = deps.host.selfJid();
+          const recorded = new Set<string>();
+          const assistantTexts: string[] = [];
+          for (const id of ids) {
+            const quotedId = self ? store.getMessage(self, id)?.quotedMessageId : null;
+            if (!self || !quotedId) continue;
+            const output = ctx.conversation.store.outbound(self, quotedId);
+            if (!output) continue;
+            if (output.targetSession) recorded.add(output.targetSession.toLowerCase());
+            const text = store.getMessage(self, quotedId)?.text;
+            if (text) assistantTexts.push(text);
+          }
+          const panelIds = ids.filter((id) => agentStore.channelMessages.get(ChannelId.Web, id) !== null);
+          for (const hop of panelQuoteHops(panelIds, {
+            message: (id) => agentStore.channelMessages.get(ChannelId.Web, id),
+            turnTainted: () => null,
+          })) {
+            // Only what the owner chose (depth 1), and only what he did not write himself.
+            if (hop.depth !== 1 || !hop.available || hop.author === "owner") continue;
+            const origin = ctx.conversation.store.panelOrigin(hop.id);
+            if (origin) recorded.add(origin);
+            if (hop.text) assistantTexts.push(hop.text);
+          }
+          return { recorded: [...recorded], assistantTexts };
+        },
       });
       const delegations = {
         ...sessions.delegations,
@@ -1407,6 +1557,9 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               if (!direct.allowed) throw new SessionsError("INVALID_REQUEST", direct.message);
               const verdict = await conv.authorizeWrite(req.assistantRunId, req.sessionId);
               if (!verdict.ok) throw new SessionsError("INVALID_REQUEST", verdict.message);
+              // The owner quoted a report from another session: a direct run there is not the owner's request.
+              if (verdict.redirectedFrom)
+                throw new SessionsError("INVALID_REQUEST", t("agentChat.service.quoteOriginConflict"));
               // In a tainted run the model picks the target, but then its text cannot go along: a direct run carries
               // the model's text, so only the inbox (with the owner's words) works for that target.
               if (verdict.basis === "model_choice") {
@@ -1695,6 +1848,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               const last = readJson(lastPath);
               return typeof last?.at === "number" ? last.at : null;
             },
+            // Linux: the restart goes through the systemd user unit, so it only exists when the unit does.
+            systemdUnitExists: () =>
+              existsSync(
+                join(
+                  userUnitsDirFor(parentEnv, home),
+                  systemdUnitFile(systemdUnitNameFor(config.restart.launchdLabel)),
+                ),
+              ),
           },
           config: () => ({
             launchdLabel: config.restart.launchdLabel,
@@ -2125,7 +2286,20 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           location: "location",
           contact: "contact",
         };
-        const ownerQuoteContext = async (messageIds: readonly string[]): Promise<RelayContext | null> => {
+        // The same text for a message the owner typed in the panel chat: there the quote is `replyTos` of the chat's own
+        // store (no WhatsApp `quotedMessageId`), read by the daemon with the same redaction and author marks.
+        const panelQuote = (messageIds: readonly string[]): RelayContext | null =>
+          panelQuoteContext(
+            messageIds,
+            {
+              message: (id) => agentStore.channelMessages.get(ChannelId.Web, id),
+              turnTainted: (turnId) => ctx.pipeline()?.isTurnTainted(turnId) ?? null,
+            },
+            (text) => defaultRedactor.redact(text).text,
+          );
+        const ownerQuoteContext = async (messageIds: readonly string[]): Promise<RelayContext | null> =>
+          mergeDaemonContexts(panelQuote(messageIds), await whatsAppQuoteContext(messageIds));
+        const whatsAppQuoteContext = async (messageIds: readonly string[]): Promise<RelayContext | null> => {
           const self = deps.host.selfJid();
           if (!self) return null;
           const quoting = [...messageIds]
@@ -2182,7 +2356,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         }) => {
           const selfJid = deps.host.selfJid();
           if (!selfJid || messageIds.length === 0) return { ok: false, reason: "no_owner_proof" };
-          const all = messageIds.map((id) => store.getMessage(selfJid, id));
+          const all = messageIds.map((id) => ownerMessageById(agentStore, store, selfJid, id));
           if (all.some((m) => !m?.fromMe || m.forwarded)) return { ok: false, reason: "no_owner_proof" };
           // An image without a caption joined to the turn does not become text in the box (a note is text only); the
           // body is that of the messages with text or voice, and the model's context may describe the image.
@@ -2229,15 +2403,13 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             };
           // The daemon attaches the fact it has (the quoted message) or the last notice this session sent the owner,
           // plus the full text of the messages the owner quoted, in the same daemon block.
+          const ownerQuote = await ownerQuoteContext(carriedIds);
           const plainAttached = mergeDaemonContexts(
             // The command or skill marker comes first so the hook recognizes it.
             commandRequest ? commandRequestContext() : null,
             mergeDaemonContexts(
               pendingAssistantQuestionContext(runId),
-              mergeDaemonContexts(
-                await ownerQuoteContext(carriedIds),
-                daemonContext ?? latestNoticeContext(sessionId),
-              ),
+              mergeDaemonContexts(ownerQuote, daemonContext ?? latestNoticeContext(sessionId)),
             ),
           );
           // Owner images in the request become private copies and the path goes in the daemon block.
@@ -2293,6 +2465,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               hookOk,
               wake,
               contexts: written.contexts,
+              quoted: ownerQuote !== null,
             }),
             readWatch,
           ]
@@ -2586,7 +2759,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         // The confirmation to the owner comes from the DAEMON, built from the real delivery result (readable session
         // name and whether it woke up), not from model text; when the model chose the target, it says how to correct
         // it in one sentence.
-        const confirmedToOwner = async (
+        const confirmedToOwnerBase = async (
           out: {
             ok: true;
             id: string;
@@ -2687,10 +2860,36 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 reason: "unknown_session",
                 ...maintenanceOffer("no session matched that name"),
               };
-            const targetId = resolved.id;
-            // The model picks the target in any run; the daemon only refuses a session that does not exist.
-            const verdict = await ctx.conversation.authorizeWrite(runId, targetId);
-            if (!verdict.ok) return { ok: false, reason: "unknown_session", message: verdict.message };
+            // The model picks the target in any run; the daemon refuses a session that does not exist, and a session
+            // other than the origin of the report the owner quoted (that one takes its place).
+            const verdict = await ctx.conversation.authorizeWrite(runId, resolved.id);
+            if (!verdict.ok)
+              return {
+                ok: false,
+                reason:
+                  verdict.reason === "quote_origin_conflict" ? "quote_origin_conflict" : "unknown_session",
+                message: verdict.message,
+              };
+            const targetId = verdict.session.id;
+            const resolvedName = verdict.session.name;
+            const redirect = verdict.redirectedFrom
+              ? t("daemon.assistantParts.quoteRedirected", {
+                  to: cleanName(verdict.session.name),
+                  from: cleanName(verdict.redirectedFrom.name),
+                })
+              : "";
+            const confirmedToOwner = (
+              out: Parameters<typeof confirmedToOwnerBase>[0],
+              ownerNote: string,
+              chosen: boolean,
+              modelNote: string | null,
+            ): Promise<InboxSendResult> =>
+              confirmedToOwnerBase(
+                out,
+                [ownerNote, redirect].filter((part) => part !== "").join(" "),
+                chosen && redirect === "",
+                [modelNote, redirect].filter((part): part is string => !!part).join(" ") || null,
+              );
             const how = verdict.basis === "untracked" ? "unconfirmed" : verdict.basis;
             const chosenByModel = how === "clean_choice" || how === "model_choice";
             // EARLIER owner messages, by id. The daemon checks each one against facts in its own database and
@@ -2792,7 +2991,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             }
             const selfJid = deps.host.selfJid();
             const sourceId = agentStore.runs.get(runId)?.inboxIds[0] ?? "";
-            const source = selfJid && sourceId ? store.getMessage(selfJid, sourceId) : null;
+            const source =
+              selfJid && sourceId ? ownerMessageById(agentStore, store, selfJid, sourceId) : null;
             // Literal only if the body is the owner's whole message (after normalizing whitespace/quotes); otherwise it is a summary.
             const verbatim = isOwnerVerbatim(source?.text, text);
             const proof = buildOwnerOriginProof({
@@ -2812,7 +3012,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                   ok: true,
                   id: earlierText.noteId,
                   origin,
-                  sessionName: resolved.name.replace(/[<>"]/g, " ").trim(),
+                  sessionName: resolvedName.replace(/[<>"]/g, " ").trim(),
                   sessionActivity: "unknown",
                   deliveryNote: "",
                   duplicateOf: earlierText.at,
@@ -2821,6 +3021,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 false,
                 null,
               );
+            const ownerQuote = await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []);
             const result = writer.write({
               sessionId: targetId.toLowerCase(),
               origin,
@@ -2831,17 +3032,14 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 // The text of the messages the owner quoted in this turn goes along, read by the daemon.
                 mergeDaemonContexts(
                   pendingAssistantQuestionContext(runId),
-                  mergeDaemonContexts(
-                    await ownerQuoteContext(agentStore.runs.get(runId)?.inboxIds ?? []),
-                    latestNoticeContext(targetId),
-                  ),
+                  mergeDaemonContexts(ownerQuote, latestNoticeContext(targetId)),
                 ),
               ],
             });
             if (!result.ok) return result;
             relayDedup.remember(targetId, textKey, result.id);
             const activity = await readSessionActivity(claudeSessionsDir, targetId);
-            const name = resolved.name;
+            const name = resolvedName;
             const shown = name.replace(/[<>"]/g, " ").trim();
             const hookOk = hookInstalledFor(targetId);
             const wake = await boxWake(targetId, result.id, activity, hookOk);
@@ -2861,6 +3059,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 hookOk,
                 wake,
                 contexts: result.contexts,
+                quoted: ownerQuote !== null,
               }),
               readWatch,
             ]
@@ -2910,7 +3109,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 candidates: resolved.names.map(cleanName),
               };
             if (resolved.status !== "found") return { ok: false, reason: "unknown_session" };
-            const verdict = await ctx.conversation.authorizeWrite(runId, resolved.id);
+            // A correction names the right session; the report the owner quoted is what is being corrected.
+            const verdict = await ctx.conversation.authorizeWrite(runId, resolved.id, {
+              quotePrecedence: false,
+            });
             if (!verdict.ok) return { ok: false, reason: "unknown_session", message: verdict.message };
             const wanted = noteId?.trim().toLowerCase() ?? null;
             const note = ctx.conversation.store
@@ -2919,7 +3121,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             if (!note) return { ok: false, reason: "not_found", message: MOVE_NOT_FOUND };
             const ownerIds = agentStore.runs.get(runId)?.inboxIds ?? [];
             const selfJid = deps.host.selfJid();
-            const source = selfJid && ownerIds[0] ? store.getMessage(selfJid, ownerIds[0]) : null;
+            const source =
+              selfJid && ownerIds[0] ? ownerMessageById(agentStore, store, selfJid, ownerIds[0]) : null;
             // The proof comes from the owner's CORRECTION MESSAGE (own chat, own account, not forwarded); the moved body is
             // the one in the envelope the daemon already signed, with no model text.
             if (!source?.fromMe || source.forwarded) return { ok: false, reason: "no_owner_proof" };
@@ -3033,10 +3236,11 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                 const context = runId ? ctx.pipeline()?.runContext(runId) : null;
                 // Only a clean run from the owner's chat becomes the "requester" that the in-flight runs check ignores;
                 // a tainted run or one from another chat must not clear that record before being refused.
-                if (context && !context.tainted && context.trigger === "phone") requesterRunId = runId;
+                const ownerRun = context?.trigger === "phone" || context?.trigger === "web_owner";
+                if (context && !context.tainted && ownerRun) requesterRunId = runId;
                 return restart.request({
                   runTainted: context?.tainted ?? true,
-                  ownerSelfChat: context?.trigger === "phone",
+                  ownerSelfChat: ownerRun,
                 });
               },
             }
@@ -3044,26 +3248,42 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       );
       options.gateCode?.bind({ gate: totpGate, sendToOwner: hostSend });
       cleanups.push(() => options.gateCode?.bind(null));
+      // What happens to the outcome of a code, whether it was typed on WhatsApp or in the panel chat.
+      const onCodeOutcome = (event: CodeIntakeEvent): void => {
+        if (options.gateCode?.owns(event.requestId)) {
+          void options.gateCode.onCodeResult(event).catch(() => {
+            deps.logger.warn({ event: "gate_code_result_failed" }, "could not handle the gate code result");
+          });
+          return;
+        }
+        if (event.requestId?.startsWith(DAEMON_RESTART_REQUEST_PREFIX)) {
+          void restart?.handleIntake(event).catch(() => {
+            deps.logger.warn({ event: "restart_intake_failed" }, "could not handle the restart code");
+          });
+          return;
+        }
+        void chatGrant.onCodeResult(event).catch(() => {
+          deps.logger.warn({ event: "totp_result_failed" }, "could not handle the code result");
+        });
+      };
+      webGateSource = {
+        gate: totpGate,
+        maxAttempts: MAX_FAILED_ATTEMPTS,
+        dispatch: onCodeOutcome,
+        reasonOf: (requestId) =>
+          requestId.startsWith(GATE_REQUEST_PREFIX)
+            ? WebGateReason.SettingsChange
+            : requestId.startsWith(DAEMON_RESTART_REQUEST_PREFIX)
+              ? WebGateReason.DaemonRestart
+              : WebGateReason.Grant,
+      };
+      cleanups.push(() => {
+        webGateSource = null;
+      });
       const screen = new TotpSecretScreen({
         gate: totpGate,
         clock: () => deps.clock.now(),
-        onResult: (event) => {
-          if (options.gateCode?.owns(event.requestId)) {
-            void options.gateCode.onCodeResult(event).catch(() => {
-              deps.logger.warn({ event: "gate_code_result_failed" }, "could not handle the gate code result");
-            });
-            return;
-          }
-          if (event.requestId?.startsWith(DAEMON_RESTART_REQUEST_PREFIX)) {
-            void restart?.handleIntake(event).catch(() => {
-              deps.logger.warn({ event: "restart_intake_failed" }, "could not handle the restart code");
-            });
-            return;
-          }
-          void chatGrant.onCodeResult(event).catch(() => {
-            deps.logger.warn({ event: "totp_result_failed" }, "could not handle the code result");
-          });
-        },
+        onResult: onCodeOutcome,
       });
       // Owner channel: its screen comes BEFORE the vault's and the gate's. While a channel request is
       // open, the vault treats it as a pending gate request (it only claims what carries its own code).
@@ -3102,6 +3322,88 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       // A code request left in the database by a previous start has nowhere to be accepted anymore.
       chatGrant.cancelStalePending();
       restart?.cancelPending();
+      // Everything that waits for the owner and expires is also told to the panel as an urgent notification (see
+      // `panel/owner-request-mirror.ts`), and the hub resolves each one to its full context and to the owner's decision
+      // (see `panel/owner-request-hub.ts`). Both read the owners' own lists; the hub decides only through their own gates.
+      // A code request that the panel chat shows as a card is notified by the chat itself: the same moment and the
+      // same rule the chat uses to show it (a chat turn is running), so the two never notify the same request.
+      const shownInChat = new Set<string>();
+      const stopObservingGate = totpGate.observe((event) => {
+        if (event.phase === "opened") {
+          if (ctx.pipeline()?.webQueue().running != null) shownInChat.add(event.id);
+        } else shownInChat.delete(event.id);
+      });
+      let ownerRequests: OwnerRequestMirror | null = null;
+      const hub = new OwnerRequestHub({
+        now: () => deps.clock.now(),
+        list: (now) =>
+          ownerRequestViews(
+            {
+              approvals: () => approvals?.openRequests() ?? [],
+              groupSends: () => groupCardsRef?.openRequests() ?? [],
+              code: () => totpGate.pendingRequest(now) ?? null,
+              codeShownInChat: (id) => shownInChat.has(id),
+              ownerChannel: (at) => ownerChannel?.broker.openRequests(at) ?? [],
+              vault: (at) => vaultBridge?.openRequests(at) ?? [],
+              questions: (at) =>
+                (notifyStoreRef?.openQuestions(at - notifyIngestTtlMs) ?? []).map((q) => ({
+                  id: q.id,
+                  sessionName: q.sessionName,
+                  expiresAt: q.receivedAt + notifyIngestTtlMs,
+                })),
+              watch: () => watchParts?.pendingCard() ?? null,
+              teamsReplies: () => watchParts?.teamsReplies?.openRequests() ?? [],
+              unlockConfirm: () => chatGrantRef?.pendingConfirmCard() ?? null,
+              resend: () => resendCardsRef?.card() ?? null,
+              lateMessages: () => lateCards.card(),
+              openAdd: () => openAddCardsRef?.card() ?? null,
+              scheduleUndo: () => groupParts?.undoCards.openRequests() ?? [],
+            },
+            now,
+          ),
+        approvals: approvalsPort(() => approvals),
+        groupSends: groupSendsPort(() => groupCardsRef),
+        code: codePort(() => webGateSource),
+        questions: {
+          get: (id) => {
+            const row = notifyStoreRef?.get(id);
+            return row ? { sessionName: row.sessionName, text: row.text } : null;
+          },
+        },
+        keysOfRun: (runId) => ctx.pipeline()?.ownerRequestKeysOfRun(runId) ?? [],
+        notifyOwner: (text) => {
+          void hostSend(text).catch(() => {
+            deps.logger.warn({ event: "owner_request_notice_failed" }, "could not tell the owner");
+          });
+        },
+        refresh: () => void ownerRequests?.refresh(),
+        audit: (entry) =>
+          appendAuditBestEffort(store, deps.logger, {
+            at: deps.clock.now(),
+            action: entry.action,
+            chatJid: null,
+            actor: entry.actor,
+            outcome: entry.outcome,
+            detail: entry.detail,
+          }),
+      });
+      bindOwnerRequestHub(hub);
+      ownerRequestHubRef = hub;
+      cleanups.push(() => {
+        bindOwnerRequestHub(null);
+        ownerRequestHubRef = null;
+        stopObservingGate();
+      });
+      if (options.ownerRequestSink) {
+        ownerRequests = new OwnerRequestMirror({
+          list: (now) => hub.list(now),
+          sink: options.ownerRequestSink,
+          now: () => deps.clock.now(),
+          logger: deps.logger,
+        });
+        ownerRequests.start();
+        cleanups.push(() => ownerRequests?.stop());
+      }
       cancelHook = () => {
         options.gateCode?.cancelAll();
         options.vaultBridge?.cancelAll();
@@ -3269,6 +3571,24 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
                   }
                 : {}),
               tools: await toolsOf(),
+              ...(pipeline.contentJudge()
+                ? { judge: pipeline.contentJudge() as NonNullable<ReturnType<typeof pipeline.contentJudge>> }
+                : {}),
+              chatFile: (id) => {
+                const ref = chatFilesRef?.lookup(id) ?? null;
+                const path = chatFilesRef?.pathOf(id) ?? null;
+                if (!ref || path === null || !ref.available) return null;
+                if (ref.origin === "whatsapp") return null;
+                if (ref.kind !== "image" && ref.kind !== "document" && ref.kind !== "audio") return null;
+                return {
+                  path,
+                  name: ref.name,
+                  mime: ref.mime,
+                  kind: ref.kind,
+                  origin: ref.origin,
+                  ...(ref.recorded === true ? { recorded: true } : {}),
+                };
+              },
               codeRequestPending: () => pipeline.codeRequestPending(),
               markTainted: () => pipeline.markRunTainted(runId),
               logger: { warn: (obj, msg) => logger.warn(obj, msg) },
@@ -3278,6 +3598,38 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         }),
       });
       cleanups.push(() => bindMessageReader(null));
+
+      // Deleting one of the owner's own messages in his own chat (T2): the chat is fixed, the message must be his and
+      // not one the daemon sent, and it goes away on his side only.
+      const ownerDeleter = new OwnerMessageDeleter({
+        selfJid: () => deps.host.selfJid(),
+        message: (chatJid, messageId) => store.getMessage(chatJid, messageId),
+        sentByDaemon: (chatJid, messageId) => agentStore.ledger.has(chatJid, messageId),
+        recent: (chatJid, opts) =>
+          store.queryMessages({
+            chatJid,
+            fromMe: true,
+            ...(opts.kind ? { kind: opts.kind } : {}),
+            limit: opts.limit,
+            order: "desc",
+          }),
+        remove: (messageId) => wa.deleteOwnSelfMessage(messageId),
+        timeZone: () => config.timezone,
+      });
+      bindOwnerMessageDeleter(ownerDeleter);
+      ownerDeleteCardOf = (toolName, input) => {
+        if (!/wa_delete_owner_message$/.test(toolName)) return null;
+        const id =
+          typeof (input as { messageId?: unknown } | null)?.messageId === "string"
+            ? (input as { messageId: string }).messageId
+            : "";
+        const facts = ownerDeleter.describe(id);
+        return facts ? { mode: null, bypass: false, ownerDelete: facts } : null;
+      };
+      cleanups.push(() => {
+        bindOwnerMessageDeleter(null);
+        ownerDeleteCardOf = null;
+      });
 
       // Watches: they only read and only write to the owner, in the own chat.
       const watch = createWatchParts({
@@ -3480,6 +3832,95 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       return handle;
     },
 
+    webGate: () => webGateSource,
+
+    // The panel chat: composed here because only the daemon sees both the agent and the `web-channel` module.
+    createChatFiles: (ctx) => {
+      const files = new ChatFileStore({
+        root: join(stateDir, "files"),
+        stores: ctx.stores,
+        clock: ctx.clock,
+        settings: () => ctx.config(),
+        // A WhatsApp media the chat cites is served from the media folder, never copied.
+        whatsappMedia: (messageId) => {
+          const self = ctx.selfJid();
+          const message = self === null ? null : store.getMessage(self, messageId);
+          const media = message?.media;
+          if (!message || !media?.localPath) return null;
+          const kind =
+            message.kind === "image" || message.kind === "sticker"
+              ? "image"
+              : message.kind === "document"
+                ? "document"
+                : message.kind === "voice" || message.kind === "audio"
+                  ? "audio"
+                  : null;
+          if (kind === null) return null;
+          return {
+            path: media.localPath,
+            name: media.fileName ?? messageId,
+            mime: media.mimetype ?? "application/octet-stream",
+            size: media.sizeBytes ?? 0,
+            kind,
+          };
+        },
+        onQuotaWarning: (usage) => webChannelRef?.service.quotaWarning(usage.percent),
+        logger: ctx.logger,
+      });
+      chatFilesRef = files;
+      // After a restore of the database the rows can point at bytes that are not there (the backup keeps the rows and
+      // their hashes, not the bytes): mark them unavailable so the history shows them as gone instead of failing.
+      // Temporary files a crash left behind (older than a day) go too.
+      void files
+        .reconcile()
+        .then((outcome) => {
+          if (outcome.missing > 0)
+            ctx.logger.warn({ event: "chat_files_missing", ...outcome }, "chat files missing on disk");
+        })
+        .then(() => files.sweepTemporary(24 * 60 * 60 * 1000))
+        .catch((error) =>
+          ctx.logger.warn(
+            {
+              event: "chat_files_reconcile_failed",
+              err: error instanceof Error ? error.message : String(error),
+            },
+            "could not check the chat files",
+          ),
+        );
+      return files;
+    },
+    createWebChannel: (ctx) => {
+      mkdirSync(outboxDir, { recursive: true, mode: 0o700 });
+      const channel = createWebChannel({
+        stores: ctx.stores,
+        turns: ctx.turns,
+        registry: ctx.registry,
+        config: ctx.config,
+        clock: ctx.clock,
+        logger: ctx.logger,
+        isTurnTainted: ctx.isTurnTainted,
+        files: ctx.files,
+        outboxDir,
+        ownerRequests: { detail: (key) => ownerRequestHubRef?.detail(key) ?? null },
+      });
+      webChannelRef = channel;
+      return {
+        start() {
+          channel.start();
+          // A view the assistant publishes in a chat turn becomes a card in that turn.
+          bindViewPublished((runId, view) =>
+            channel.service.viewPublished(runId, { viewId: view.id, title: view.title }),
+          );
+        },
+        stop() {
+          bindViewPublished(null);
+          channel.stop();
+        },
+      };
+    },
+    conversationInstructions: (conversationId) =>
+      conversationId === ChannelId.Web ? webChannelInstructions({ outboxDir }) : null,
+
     createApprovals: (ctx) => {
       const live = registry as RunRegistry;
       // Revival: late reply -> human question -> second confirmation -> revived run with a single-use
@@ -3518,7 +3959,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       const service = new DefaultApprovalService({
         ownerVoice: createOwnerVoice(),
         sessionLaunch: (toolName, input) =>
-          sessionLaunchOf?.(toolName, input) ?? routineCardOf?.(toolName, input) ?? null,
+          sessionLaunchOf?.(toolName, input) ??
+          ownerDeleteCardOf?.(toolName, input) ??
+          routineCardOf?.(toolName, input) ??
+          null,
         revival,
         store: ctx.store,
         sender: ctx.deps.host,
@@ -3529,11 +3973,13 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           stateDir: ctx.deps.stateDir,
           home,
           workspaceDir: assistantWorkspaceDir(ctx.config, ctx.deps.stateDir),
+          platform: platformKind(),
         }),
         ledger: ctx.store.ledger,
         audit: (event) => auditApproval(store, logger, event, ctx.store.db),
         pause: (reason) => ctx.pipeline()?.pause(reason),
-        ttlMs: permTtlMs(ctx),
+        // Read for each request, so a change made on the Settings screen applies to the next card.
+        ttlMs: () => permTtlMs(ctx),
         codeLength: ctx.config.approvals.codeLength,
         lateReplyGraceMs: ctx.config.approvals.reviveWindowHours * 3_600_000,
         lateReply: createLateReplyNotifier({
@@ -3543,6 +3989,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         }),
         plainReplyMaxTier: () => ctx.config.approvals.plainReplyMaxTier,
         reactionApprove: () => ctx.config.approvals.reactionApprove,
+        // A run of the panel chat asks in the chat (a card with buttons); the others ask on WhatsApp.
+        chatOf: (runId) => ctx.pipeline()?.webTurnOfRun(runId)?.conversationId ?? null,
         // With conditional group release and the card enabled, the group card is the confirmation.
         groupSendCardActive: async () => {
           const policy = await wa.getPolicy();
@@ -3821,6 +4269,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
               env: parentEnv,
               home,
               findExecutable,
+              platform: platformKind(),
               onFallback: (notice) =>
                 logger.warn(notice, "whisper.cpp failed; voice note sent to the fallback"),
             }),
@@ -3844,6 +4293,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
     parts,
     approvals: () => approvals,
     markRunTainted: (runId) => pipelineOf?.()?.markRunTainted(runId),
+    accountAdvisor,
   };
 }
 
@@ -3984,6 +4434,26 @@ class LazyTranscriber implements Transcriber {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     }
   }
+}
+
+/** The `assistant.notify.secretLink` section; turning notifications off turns the secret link off too. */
+function secretLinkConfigOf(config: {
+  enabled: boolean;
+  secretLink: {
+    enabled: boolean;
+    allowedHosts: string[];
+    defaultTtlSec: number;
+    maxTtlSec: number;
+    maxChars: number;
+    perSessionPerHour: number;
+    globalPerHour: number;
+  };
+}): SecretLinkConfig {
+  return {
+    ...DEFAULT_SECRET_LINK_CONFIG,
+    ...config.secretLink,
+    enabled: config.enabled && config.secretLink.enabled,
+  };
 }
 
 function notifyConfigOf(config: {
@@ -4159,16 +4629,38 @@ export function earlierOwnerWordsNote(
 }
 
 /**
- * Runs whose origin is the owner's own speech, verified as `fromMe` in the own chat: the request from the phone and the
- * recovery turn for their messages that arrived late. Only these may relay to sessions with the owner's words.
+ * Runs whose origin is the owner's own speech: the request from the phone (verified as `fromMe` in the own chat), the
+ * recovery turn for their messages that arrived late, and a panel chat turn made only of text the signed-in owner typed
+ * there (`web_owner`, decided by the pipeline from the structure of the request; an attached file or a pending item does not
+ * change it). Only these may relay to sessions with the owner's words. A panel turn with a recording stays `web` and
+ * is not the owner.
  */
 export function isOwnerRunTrigger(trigger: RunTriggerKind): boolean {
-  return trigger === "phone" || trigger === "late_recovery";
+  return trigger === "phone" || trigger === "late_recovery" || trigger === "web_owner";
+}
+
+/**
+ * An owner message by id: the own-chat message of the WhatsApp store, or else a message the owner typed in the panel
+ * chat (shaped like an own-chat message; `null` unless the chat store and the pipeline's inbox row both vouch for it).
+ */
+function ownerMessageById(
+  agentStore: Pick<AgentStoreEx, "inbox" | "channelMessages">,
+  messageStore: Pick<Store, "getMessage">,
+  selfJid: string,
+  id: string,
+): Message | null {
+  const own = messageStore.getMessage(selfJid, id);
+  if (own) return own;
+  return webOwnerMessageAsOwn(
+    agentStore.channelMessages.get(ChannelId.Web, id),
+    agentStore.inbox.get(WEB_INBOX_CHAT, id),
+    selfJid,
+  );
 }
 
 /** Daemon sources to verify an earlier owner message (nothing comes from the model). */
 function ownerMessageSources(
-  agentStore: Pick<AgentStoreEx, "inbox" | "ledger" | "voiceTranscripts">,
+  agentStore: Pick<AgentStoreEx, "inbox" | "ledger" | "voiceTranscripts" | "channelMessages">,
   messageStore: Pick<Store, "getMessage">,
   selfJid: string,
   now: number,
@@ -4178,8 +4670,8 @@ function ownerMessageSources(
     selfJid,
     now,
     maxAgeMs: clampTtlHours(ttlHours) * HOUR_MS,
-    message: (id) => messageStore.getMessage(selfJid, id),
-    inboxRow: (id) => agentStore.inbox.get(selfJid, id),
+    message: (id) => ownerMessageById(agentStore, messageStore, selfJid, id),
+    inboxRow: (id) => agentStore.inbox.get(selfJid, id) ?? agentStore.inbox.get(WEB_INBOX_CHAT, id),
     sentByDaemon: (id) => agentStore.ledger.has(selfJid, id),
     voiceText: (id) => agentStore.voiceTranscripts.get(selfJid, id)?.usedText ?? null,
     isLoneCode,

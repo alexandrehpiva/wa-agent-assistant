@@ -264,13 +264,40 @@ This integration is optional and silent when the vault is not running.
 
 ## Subjects panel
 
-The subjects panel is an optional add-on that lives in its own repository, `wa-agent-assistant-panel`. It is a local web page that groups the traffic of your chats and sessions by subject, shows the open pending items of each, and shows views that the assistant publishes (a summary, a report, a presentation). This project does not ship it and does not need it: the `panel` module only adds the `wa_panel_*` tools ([MCP.md](MCP.md#module-tools)) that let the assistant's model, and your MCP clients, work with it:
+The subjects panel is an optional add-on that lives in its own repository, `wa-agent-assistant-panel`. It is a local web page that groups the traffic of your chats and sessions by subject, optionally in folders, shows the open pending items of each, and shows views that the assistant publishes (a summary, a report, a presentation). This project does not ship it and does not need it: the `panel` module only adds the 27 `wa_panel_*` tools ([MCP.md](MCP.md#module-tools)) that let the assistant's model, and your MCP clients, work with it. The names share a prefix by what they touch.
 
-- `wa_panel_subjects` and `wa_panel_events` list the subjects and read the events of one;
-- `wa_panel_post` registers a note or a pending item in an existing or a new subject, and `wa_panel_resolve` marks a pending item as done;
-- `wa_panel_view_publish` and `wa_panel_view_update` publish or change a view, in markdown or in HTML. The panel runs HTML in a sandbox without network access.
+**Reading (7).** All of them change nothing.
 
-The tools only talk to the panel's local HTTP API; they never read or write the panel's database, and they never write to WhatsApp.
+- `wa_panel_subjects` lists subjects, by state, by folder (a folder id, or `none` for subjects outside any folder), with or without the merged ones.
+- `wa_panel_subject_get` reads one subject in full (description, folder, sessions, events by kind, first and last activity, the redirects that point at it, version, lock). Its `version` is the `expectedVersion` of the next write.
+- `wa_panel_events` reads the events of a subject, newest first, filtered by pending state, kind and time; a merged subject is followed to its destination and the answer says `redirectedFrom`.
+- `wa_panel_groups` lists the folders with their subject counts.
+- `wa_panel_compare` puts two subjects side by side: shared and exclusive sessions, how long their activity overlaps or the gap between them, shared source message ids. It gives signals and no verdict.
+- `wa_panel_find_similar` finds candidates for a subject or for a title: structural signals (title token overlap, shared sessions, activity overlap), no score and no verdict.
+- `wa_panel_changes` reads the change history, filtered by subject, folder, batch, actor and time, with whether each change was undone.
+
+**Notes, pending items and views (4).** `wa_panel_post` registers a note or a pending item in an existing or a new subject (a merged subject is followed to its destination); `wa_panel_resolve` marks a pending item as done; `wa_panel_view_publish` and `wa_panel_view_update` publish or change a view, in markdown or in HTML. The panel runs HTML in a sandbox without network access.
+
+**Organizing, one small step each (13).** Every step needs a `reason` of 1 to 200 characters, takes an optional `expectedVersion` (when the panel has a newer version the step fails with `version_conflict` and nothing changes), is recorded with its author and can be undone, and answers only with `{ changeId, target: { kind, id, version } }` plus ids.
+
+- Folders: `wa_panel_group_create`, `wa_panel_group_edit` (one field: title, description, color or order), `wa_panel_group_archive` (refused while the folder has subjects).
+- Subjects: `wa_panel_subject_create`, `wa_panel_subject_rename`, `wa_panel_subject_edit` (status or description; the panel never combines texts, the caller writes the final one), `wa_panel_subject_move` (into or out of a folder), `wa_panel_subject_state` (close or reopen), `wa_panel_subject_redirect` (turn an empty subject into a redirect to another, the last step of a merge).
+- Events and pending items: `wa_panel_events_move` (1 to 50 events to another subject, with their pending items), `wa_panel_pending_rename`.
+- Sessions: `wa_panel_session_link`, `wa_panel_session_unlink`.
+
+**Combining, reverting, suggesting (3).**
+
+- `wa_panel_batch` applies 1 to 50 steps all or nothing. With `dryRun` it changes nothing and answers, step by step, whether each would apply, be refused (with the code and details) or be skipped, plus the final counts. A step that creates a folder or subject may carry an alias (`as`) that later steps cite as `{ "ref": "<as>" }`. The assistant previews first and applies after.
+- `wa_panel_undo` reverts a change or a whole batch. The assistant can undo only what the assistant did; a change that a later change built on is blocked, and the answer names what to undo first.
+- `wa_panel_propose` stores steps as a proposal that changes nothing until the owner applies it on the panel. It is what the assistant uses when it is not sure, when a target is locked or when the hourly limit was reached.
+
+**Telling the owner directly (1).**
+
+- `wa_panel_notify` (`text` required, `title`, `messageId` and `detail` optional; `detail` is up to 4000 characters of full context shown when the notification is opened) sends the owner a notification of its own: it enters the panel's bell on every device (also one that opens later, once, under a stable id) and goes out as a push under the same presence and once-only rules as every other notification. With `messageId` (checked to exist; an unknown id is refused as `not_found` and nothing is sent) tapping it opens that message; without it, tapping opens the chat. The default heading is "O assistente pede sua atenção". It is for what needs the owner's special attention, never for conversation or progress, and it does not post in the chat: the assistant still answers there. The panel accepts at most 3 a minute (`rate_limited` with `retryAfterSec`), and the same title, text and message inside 10 minutes is the same notification (`duplicate: true`, nothing new goes out). Notifications are kept 14 days. Work sessions that use the `wa` MCP server have the tool too.
+
+The owner can lock a subject or a folder on the panel; a locked target refuses every organization step from the assistant and from sessions (`locked`). The assistant and sessions share a limit of steps per hour. The panel refuses with an error code the model branches on (`locked`, `version_conflict`, `rule_violation` with its rule, `undo_blocked`, `rate_limited` with `retryAfterSec`); the tool error carries the text in the owner's language and, in its details, the `panelCode` and the structured details.
+
+The tools only talk to the panel's local HTTP API; they never read or write the panel's database, and they never write to WhatsApp. Calls from the assistant are sent with `X-Panel-Actor: assistant`; calls from MCP clients, sessions and the command line are sent as `session`, which has fewer rights (it can undo only its own changes).
 
 ### Connection file
 
@@ -280,11 +307,11 @@ The tools only talk to the panel's local HTTP API; they never read or write the 
 { "url": "http://127.0.0.1:4310", "token": "<agent token>" }
 ```
 
-The token has the "agent" scope of the panel: it can read subjects and events and publish events and views, and it cannot send messages to the assistant. The module reads the file on every call, so installing, removing or restarting the panel needs no restart of the daemon. It accepts only a plain `http` address on `127.0.0.1` or `localhost`, refuses redirects, asks `GET /api/health` before the first request of a call and gives up after 5 seconds.
+The token has the "agent" scope of the panel: it can read subjects, events, folders and history, organize the panel within the limits above, and publish events and views, and it cannot lock, reactivate a folder, apply a proposal or send messages to the assistant. The module reads the file on every call, so installing, removing or restarting the panel needs no restart of the daemon. It accepts only a plain `http` address on `127.0.0.1` or `localhost`, refuses redirects, asks `GET /api/health` before the first request of a call and gives up after 5 seconds.
 
 ### When the panel is absent
 
-The tools fail closed. A missing file returns `UNSUPPORTED` with a message saying the panel is not installed; an invalid file, an address that is not local, a panel that does not answer, or an answer that does not match the contract each return `UNSUPPORTED` with their own plain message. Errors the panel itself reports keep their meaning (`NOT_FOUND`, `INVALID_INPUT`, `POLICY_DENIED`). No message ever contains the token. Nothing else in the assistant depends on the panel.
+The tools fail closed. A missing file returns `UNSUPPORTED` with a message saying the panel is not installed; an invalid file, an address that is not local, a panel that does not answer, or an answer that does not match the contract each return `UNSUPPORTED` with their own plain message. Errors the panel itself reports keep their meaning (`NOT_FOUND`, `INVALID_INPUT`, `POLICY_DENIED`, and `RATE_LIMITED` for its hourly limit). No message ever contains the token. Nothing else in the assistant depends on the panel.
 
 ### The block in every turn
 
@@ -292,7 +319,7 @@ Besides the tools, the daemon puts a `<subjects_panel>` block in the prompt of e
 
 ### Trust
 
-Summaries in the panel come from an AI classification of your chats, so they can carry text that other people wrote. Only text the owner wrote is returned as plain fields. Everything else comes back in `untrusted_*` fields inside the data envelope, and a run that calls any `wa_panel_*` tool is tainted. The block applies the same rule to its text: what the owner wrote is plain, everything else is neutralized, shortened and marked as unverified data. A turn that only saw the block is neither tainted nor marked as having seen unverified context. The block is read-only and labelled, and in the real panel every subject and pending item is written by the classifier, so marking the turn would block directives on every turn. The defences for directives are unchanged: they must quote real owner messages, and a run that calls a panel tool is still tainted. The writes land only in your own local panel, so they are tier T0 like `wa_topics_save`.
+Summaries in the panel come from an AI classification of your chats, so they can carry text that other people wrote. Only text the owner wrote is returned as plain fields. Everything else (summaries, statuses, descriptions, folder titles, session names, the titles of look-alike candidates, the reasons and the before and after of a change) comes back in `untrusted_*` fields inside the data envelope, and a run that calls a read tool is tainted. The answers of the write and control tools never contain text stored in the panel, only ids, numbers, states and error codes, so a run that only writes to the panel is not tainted and the next message resumes the same conversation. The block applies the same rule to its text: what the owner wrote is plain, everything else is neutralized, shortened and marked as unverified data. A turn that only saw the block is neither tainted nor marked as having seen unverified context. The block is read-only and labelled, and in the real panel every subject and pending item is written by the classifier, so marking the turn would block directives on every turn. The defences for directives are unchanged: they must quote real owner messages, and a run that reads the panel is still tainted. The writes land only in your own local panel, are recorded and can be undone, so they are tier T0 like `wa_topics_save`.
 
 ## Optional external tools
 

@@ -11,10 +11,13 @@ import { runsSummaryLine, summarizeRuns } from "../agent/run-trace.js";
 import { createTranscriber } from "../audio/transcriber-factory.js";
 import { browserDoctorChecks, createRealBrowserSetupDeps, resolveBrowserSetup } from "../browser/index.js";
 import { DaemonClient, ensureDaemon, isDaemonRunning } from "../client/daemon-client.js";
-import { launchdJobPid, launchdState, startLaunchdJob } from "../client/launchd-managed.js";
+import { defaultManagedService, serviceManagerFor } from "../client/service-managed.js";
+import type { SystemdStopResult } from "../client/systemd-managed.js";
 import type { RunRecord } from "../core/agent-ports.js";
 import type { WaApi } from "../core/api.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import { type PlatformKind, platformKind } from "../core/platform.js";
+import { ServiceManager } from "../core/systemd.js";
 import { type PolicyConfig, WaError } from "../core/types.js";
 import { findExecutable } from "../daemon/assistant-parts.js";
 import { queryRunningBackends, runBackendDoctor } from "../daemon/backend-doctor.js";
@@ -38,8 +41,11 @@ import {
 } from "../install/doctor-checks.js";
 import { DEFAULT_LABEL } from "../install/ports.js";
 import { createRealInstallEnv } from "../install/real.js";
+import { realSandboxDepsPorts } from "../install/sandbox-deps.js";
 import type { AssistantConfig } from "../policy/index.js";
 import { assistantWorkspaceDir, DoctorWarningId, ttsConfigOf } from "../policy/index.js";
+import { secretBackendOptions, usesFileSecrets } from "../secrets/secret-backends.js";
+import { describeSecretStorage, SecretCheckStatus } from "../secrets/secret-storage-report.js";
 import { VERSION } from "../service/version.js";
 import { ttsDoctorReport } from "../tts/doctor.js";
 import {
@@ -61,6 +67,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Does the typed answer mean yes? The two words come from the catalog of the owner's language, never from a list here. */
+export function isAffirmative(answer: string): boolean {
+  const typed = answer.trim().toLowerCase();
+  return (
+    typed === t("cliCore.runtime.confirmYesShort").toLowerCase() ||
+    typed === t("cliCore.runtime.confirmYesLong").toLowerCase()
+  );
+}
+
 export function createTerminalIo(): CliIo {
   return {
     out: (text) => void process.stdout.write(text),
@@ -74,8 +89,8 @@ export function createTerminalIo(): CliIo {
     confirm: async (question) => {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
-        const answer = await rl.question(`${question} [y/N] `);
-        return /^y(es)?$/i.test(answer.trim());
+        const answer = await rl.question(`${question} ${t("cliCore.runtime.confirmHint")} `);
+        return isAffirmative(answer);
       } finally {
         rl.close();
       }
@@ -176,6 +191,8 @@ export interface DaemonControlDeps {
   runDaemon?: (options: { homeDir: string | undefined }) => Promise<unknown>;
   /** Pid of the process launchd runs for the daemon label (default: `launchctl print`). */
   launchdJobPid?: () => Promise<number | null>;
+  /** Stops the daemon through the service manager (systemd unit). Default: real, only on Linux and WSL. */
+  managedStop?: () => Promise<SystemdStopResult>;
   /** Pid of this process (default `process.pid`). */
   selfPid?: number;
   /** Terminal message (default: stderr). */
@@ -235,6 +252,21 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
      * socket, the pid file's pid is signaled only if its command line is the daemon's.
      */
     stop: async () => {
+      // With the systemd unit active (or waiting to restart after a crash) the stop goes through systemd: a signal
+      // or a stale pid file would let `Restart=on-failure` bring the daemon back.
+      const managed = await (
+        deps.managedStop ??
+        (() =>
+          home === undefined &&
+          !readEnv(EnvKey.AgentHome) &&
+          serviceManagerFor(platformKind()) === ServiceManager.Systemd
+            ? defaultManagedService(platformKind(), false).stop()
+            : Promise.resolve<SystemdStopResult>("absent"))
+      )().catch(() => "absent" as const);
+      if (managed === "stopped") {
+        await waitStopped(null);
+        return { wasRunning: true };
+      }
       const filePid = await readPidFile(paths.pidPath);
       const health = await fetchHealth(paths.socketPath);
       if (health !== null) {
@@ -277,7 +309,10 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
         // The decision is "is this process the launchd job?" (the pid from `launchctl print` is mine).
         const jobPid = await (
           deps.launchdJobPid ??
-          (() => (home === undefined && !readEnv(EnvKey.AgentHome) ? launchdJobPid() : Promise.resolve(null)))
+          (() =>
+            home === undefined && !readEnv(EnvKey.AgentHome)
+              ? defaultManagedService(platformKind(), false).jobPid()
+              : Promise.resolve(null))
         )().catch(() => null);
         const self = deps.selfPid ?? process.pid;
         if (jobPid !== self) {
@@ -320,9 +355,11 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
 export function defaultLaunchd(
   home: string | undefined,
   allowBootstrap: boolean,
+  kind: PlatformKind = platformKind(),
 ): NonNullable<Parameters<typeof ensureDaemon>[0]["launchd"]> | undefined {
   if (home !== undefined || readEnv(EnvKey.AgentHome)) return undefined;
-  return { state: () => launchdState(), start: () => startLaunchdJob({ allowBootstrap }) };
+  const service = defaultManagedService(kind, allowBootstrap);
+  return { manager: service.manager, state: service.state, start: service.start };
 }
 
 /** Builds the real dependencies. `home` comes from `--home` (or the environment, handled in `resolveDaemonPaths`). */
@@ -339,6 +376,7 @@ export function createRealDeps(home: string | undefined): CliDeps {
     }).then(() => cliClient(home));
     return client;
   };
+  const managed = defaultManagedService(platformKind(), false);
   const doctorEnv: DoctorEnv = {
     nodeVersion: process.version,
     stateDir: paths.stateDir,
@@ -359,7 +397,21 @@ export function createRealDeps(home: string | undefined): CliDeps {
       const accepted = await loadAssistantConfig(paths)
         .then((c) => c.doctor.acceptedWarnings.find((w) => w.id === DoctorWarningId.FileVault))
         .catch(() => undefined);
-      return realDbDoctorChecks(home, accepted);
+      const secretOptions = secretBackendOptions(paths.stateDir);
+      const storage = usesFileSecrets(secretOptions.kind) ? describeSecretStorage(secretOptions) : null;
+      return [
+        ...(await realDbDoctorChecks(home, accepted)),
+        // Only where secrets live in files (Linux, WSL2); nothing is added on macOS.
+        ...(storage
+          ? [
+              {
+                name: t("fileSecrets.storage.doctorName"),
+                status: storage.status === SecretCheckStatus.Ok ? ("ok" as const) : ("warn" as const),
+                detail: storage.checks.map((c) => c.message).join(" "),
+              },
+            ]
+          : []),
+      ];
     },
     groupRunChecks: async () => groupRunsDoctorChecks(paths.stateDir),
     runChecks: async () => {
@@ -390,9 +442,10 @@ export function createRealDeps(home: string | undefined): CliDeps {
       daemonSupervisionChecks({
         health: () => fetchHealth(paths.socketPath),
         // With a custom home launchd manages another directory: only the default one counts.
+        manager: managed.manager,
         launchd: () =>
-          home === undefined && !readEnv(EnvKey.AgentHome) ? launchdState() : Promise.resolve("absent"),
-        jobPid: () => launchdJobPid(),
+          home === undefined && !readEnv(EnvKey.AgentHome) ? managed.state() : Promise.resolve("absent"),
+        jobPid: () => managed.jobPid(),
         label: DEFAULT_LABEL,
         fileMtime: async (file) => {
           try {
@@ -523,6 +576,7 @@ export async function assistantDoctorChecks(
     label: DEFAULT_LABEL,
     minClaudeVersion: DEFAULT_MIN_CLAUDE_VERSION,
     apiKeyPresent: Boolean(readEnv(EnvKey.AnthropicApiKey)),
+    platform: platformKind(),
     ffmpeg: async () => {
       const found = await findExecutable("ffmpeg", processEnv(), ["/opt/homebrew/bin", "/usr/local/bin"]);
       if (!found) return { ok: false, detail: t("cliCore.runtime.ffmpegNotFound") };
@@ -540,6 +594,7 @@ export async function assistantDoctorChecks(
             env: processEnv(),
             home: readEnv(EnvKey.Home) ?? homedir(),
             findExecutable,
+            platform: platformKind(),
           });
           const result = await transcriber.available();
           const tempo =
@@ -559,9 +614,11 @@ export async function assistantDoctorChecks(
       ttsDoctorReport(ttsConfigOf(config), {
         home: readEnv(EnvKey.Home) ?? homedir(),
         ffmpeg: await findExecutable("ffmpeg", processEnv(), ["/opt/homebrew/bin", "/usr/local/bin"]),
+        platform: platformKind(),
       }),
     workspaceDir: assistantWorkspaceDir(config, paths.stateDir),
     tccProbeDir: null,
+    sandboxDeps: realSandboxDepsPorts(true),
     probeRead: async (dir) => {
       try {
         await readdir(dir);

@@ -8,6 +8,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chmod } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { SettingChangeValue } from "@wa-agent/contracts";
 import { bareToolName, TIER_TABLE } from "../agent/approvals/tiers.js";
 import { diffConfigs } from "../agent/human-gate/config-diff.js";
 import { publishGateDenial } from "../agent/human-gate/denial-feed.js";
@@ -31,12 +32,15 @@ import {
 } from "../core/agent-ports.js";
 import type { RawMessageStore, WaDriver } from "../core/driver.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
+import type { EphemeralSecretLedger } from "../core/ephemeral-secret.js";
 import { maskJid } from "../core/log-redaction.js";
 import type { Store } from "../core/store.js";
 import { type ActorKind, type PolicyConfig, WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import { DAEMON_MODULES } from "../modules.js";
 import { OwnerChannel } from "../owner-channel/channel.js";
+import type { OwnerRequestSink } from "../panel/owner-request-mirror.js";
+import { createPanelOwnerRequestSink } from "../panel/owner-request-sink.js";
 import {
   type AssistantConfig,
   type BackendSpec,
@@ -44,15 +48,28 @@ import {
   defaultPolicyConfig,
   parseAssistantConfig,
 } from "../policy/index.js";
-import { MacKeychain, type SeedKeychain } from "../secrets/keychain.js";
+import type { SeedKeychain } from "../secrets/keychain.js";
+import { createSeedStore, secretBackendOptions } from "../secrets/secret-backends.js";
+import {
+  createEphemeralSecretReaper,
+  createEphemeralSecretSender,
+  type EphemeralSecretReaper,
+} from "../service/ephemeral-secret-reaper.js";
 import type { Logger } from "../service/ports.js";
 import { type SecretScrubLedger, WaService } from "../service/wa-service.js";
 import type { ProcessProbe } from "../sessions/delegation-manager.js";
+import { bindSettings } from "../settings/module.js";
+import { SettingsService } from "../settings/service.js";
 import { SqliteStore } from "../store/sqlite-store.js";
 import type { ProcessKiller } from "../unlock/service.js";
 import { bindDaemonAdmin } from "./admin-module.js";
 import { approvedConfigPath, loadApprovedConfig, saveApprovedConfig } from "./approved-config.js";
-import { type AssistantPartsOptions, createAssistantComposition, EMPTY_KEYCHAIN } from "./assistant-parts.js";
+import {
+  type AssistantPartsOptions,
+  appendAuditBestEffort,
+  createAssistantComposition,
+  EMPTY_KEYCHAIN,
+} from "./assistant-parts.js";
 import { raiseBootEscalation } from "./boot-escalation.js";
 import {
   type DaemonConfig,
@@ -63,6 +80,7 @@ import {
   saveAssistantEnabled,
   saveAssistantGroups,
   saveAssistantInboxOpenSessions,
+  saveAssistantWebChannel,
   savePolicyConfig,
 } from "./config.js";
 import {
@@ -80,13 +98,19 @@ import { applyLanguage } from "./language-config.js";
 import { acquireDaemonLock } from "./lock.js";
 import { createDaemonLogger } from "./logging.js";
 import { type LoopLagMonitor, startLoopLagMonitor } from "./loop-lag.js";
-import { notifyMac } from "./mac-notify.js";
 import { openListAlreadyApplied } from "./open-list-stale.js";
+import { notifyOwnerOs } from "./os-notify.js";
 import { type DaemonPaths, ensureStateDirs, resolveDaemonPaths, restrictFile } from "./paths.js";
 import { ReloadablePolicy } from "./reloadable-policy.js";
 import { RunTokenRegistry } from "./run-tokens.js";
 import { createDaemonServer } from "./server.js";
 import { type OpenSessionStore, openSessionStore } from "./session-store.js";
+import {
+  createSettingsDeps,
+  createSettingUpdater,
+  type SettingsPartsOptions,
+  type SettingUpdateResult,
+} from "./settings-parts.js";
 import { VaultBridge } from "./vault-bridge.js";
 import { socketConnector, type VaultConnector } from "./vault-link.js";
 
@@ -139,6 +163,11 @@ export interface StartDaemonOptions {
    * WhatsApp. Production default: `~/.owner-channel/owner-channel.sock`; under test, disabled.
    */
   ownerChannelSocket?: string;
+  /**
+   * Where what waits for the owner is also told: the panel, as an urgent notification (WhatsApp does not notify a message he
+   * sent to himself). Production default: the installed panel, if any; under test, disabled.
+   */
+  ownerRequestSink?: OwnerRequestSink;
   /** Test: forces the popup channel on (or off) without going through `policy.humanGateMacDialog`. */
   macDialog?: boolean;
   /** Test: how long the startup escalation waits for WhatsApp before asking for the code (default 180 s). */
@@ -170,19 +199,25 @@ const UNAVAILABLE_PRESENCE: HumanPresencePort = { confirm: async () => "unavaila
 /** Real dependencies of the production process: Keychain, macOS dialog, vault and Notification Center. */
 function productionDefaults(
   userHome: string = homedir(),
+  homeDir?: string,
 ): Pick<
   StartDaemonOptions,
-  "keychain" | "humanPresence" | "vaultConnector" | "ownerChannelSocket" | "notify"
+  "keychain" | "humanPresence" | "vaultConnector" | "ownerChannelSocket" | "notify" | "ownerRequestSink"
 > {
   const vaultSocket = readEnv(EnvKey.AgentVaultSocket) ?? join(userHome, ".agent-vault", "agent-vault.sock");
   return {
-    keychain: new MacKeychain(),
+    keychain: createSeedStore(secretBackendOptions(resolveDaemonPaths({ homeDir }).stateDir)),
     humanPresence: new OsascriptPresence(),
     vaultConnector: socketConnector(vaultSocket),
     ownerChannelSocket:
       readEnv(EnvKey.OwnerChannelSocket) ?? join(userHome, ".owner-channel", "owner-channel.sock"),
-    notify: notifyMac,
+    notify: (title, body) => void notifyOwnerOs(title, body),
+    ownerRequestSink: createPanelOwnerRequestSink(),
   };
+}
+
+function hasEphemeralLedger(store: Store): store is Store & EphemeralSecretLedger {
+  return typeof (store as Partial<EphemeralSecretLedger>).hasEphemeralSecret === "function";
 }
 
 function newSelfMessageId(): string {
@@ -225,6 +260,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
   let store: Store | undefined;
   let session: OpenSessionStore | null = null;
   let service: WaService | undefined;
+  let ephemeralReaper: EphemeralSecretReaper | null = null;
+  let stopReaper: () => void = () => undefined;
   let server: ReturnType<typeof createDaemonServer> | undefined;
   let pruneTimer: NodeJS.Timeout | undefined;
   let watchdogTimer: NodeJS.Timeout | undefined;
@@ -382,6 +419,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     }
     await saveApprovedConfig(approvedPath, approved);
 
+    const ephemeralLedger = hasEphemeralLedger(openStore) ? openStore : undefined;
     const policy = new ReloadablePolicy((config) => createEnginePolicy(config, openStore), currentPolicy);
     wa = new WaService({
       driver,
@@ -392,9 +430,59 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       humanGate: gate,
       // Store's sweep ledger (only ids and state): without it, redelivery of a message with a code is not recognized.
       scrubLedger: openStore as unknown as SecretScrubLedger,
+      // Ledger of the temporary secret messages (ids and times only); a store without it (a test fake) turns the feature off.
+      ...(ephemeralLedger ? { ephemeralLedger } : {}),
     });
     const host = wa;
     service = host;
+    // Deletes the temporary secret messages for everyone once they expire; the schedule is in the ledger, so it survives a restart.
+    ephemeralReaper = ephemeralLedger
+      ? createEphemeralSecretReaper({
+          ledger: ephemeralLedger,
+          clock: systemClock,
+          revoke: (messageId) => host.revokeOwnSelfMessage(messageId),
+          notifyOwner: (text) =>
+            host.sendSelfText({ text, messageId: newSelfMessageId(), purpose: "notice" }),
+          audit: (event) =>
+            appendAuditBestEffort(openStore, logger, {
+              at: systemClock.now(),
+              action: event.event,
+              chatJid: null,
+              actor: "daemon",
+              outcome: event.event === "secret_link_delete_failed" ? "error" : "ok",
+              detail: [
+                `session=${(event.sessionId ?? "unknown").slice(0, 8)}`,
+                "attempts" in event ? `attempts=${event.attempts}` : undefined,
+                "final" in event && event.final ? "final=true" : undefined,
+              ]
+                .filter((part): part is string => part !== undefined)
+                .join(" "),
+            }),
+          log: (line) => logger.warn({}, line),
+        })
+      : null;
+    const reaperHandle = ephemeralReaper;
+    const secretLinkSender =
+      reaperHandle && ephemeralLedger
+        ? createEphemeralSecretSender({
+            wa: host,
+            ledger: ephemeralLedger,
+            reaper: reaperHandle,
+            clock: systemClock,
+            newMessageId: newSelfMessageId,
+          })
+        : null;
+    const unsubscribeReaper = reaperHandle
+      ? driver.onEvent((event) => {
+          if (event.type === "connection" && event.state === "connected") {
+            reaperHandle.resume({ retryNow: true });
+          }
+        })
+      : null;
+    stopReaper = () => {
+      unsubscribeReaper?.();
+      reaperHandle?.dispose();
+    };
 
     // Assistant: only exists with `assistant.enabled`. A failure creating it is isolated (WhatsApp keeps working).
     const runTokens = new RunTokenRegistry();
@@ -416,6 +504,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       gateCode: gateBridge,
       ...(vaultBridge ? { vaultBridge } : {}),
       ...(ownerChannel ? { ownerChannel } : {}),
+      ...(options.ownerRequestSink ? { ownerRequestSink: options.ownerRequestSink } : {}),
+      ...(secretLinkSender ? { secretLinkSender } : {}),
       openList: {
         current: () => assistantConfig.inbox.openSessions,
         // Owner's request through the daemon card: the code is asked on WhatsApp, saying it was them through the card.
@@ -615,6 +705,53 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       });
     };
 
+    // Same design as `updateGroups`: the panel chat only exists in the new assistant runtime, so it restarts after
+    // writing. Turning it off is the stricter direction and needs no code.
+    const updateWebChannel = async (enabled: boolean): Promise<{ enabled: boolean }> => {
+      const prepared = await serialized(async () => {
+        const current = await loadDaemonConfig(paths);
+        const assistant = parseAssistantConfig({
+          ...current.assistant,
+          webChannel: { ...current.assistant.webChannel, enabled },
+        });
+        return { current, assistant, base: approved ?? candidate };
+      });
+      const { current, assistant, base } = prepared;
+      const next: EffectiveConfig = { policy: current.policy, assistant };
+      const diff = await gate.requireForConfigChange("assistant.webChannel.update", base, next, "cli");
+      const askedOnWhatsApp = diff.requiresGate && currentCallHasNoTerminal();
+      return serialized(async () => {
+        const fresh = await loadDaemonConfig(paths);
+        const unchanged =
+          (approved ?? candidate) === base &&
+          JSON.stringify({ policy: fresh.policy, assistant: fresh.assistant }) ===
+            JSON.stringify({ policy: current.policy, assistant: current.assistant });
+        if (!unchanged) {
+          if (askedOnWhatsApp) {
+            wa?.sendSelfText({
+              text: t("daemon.main.webChannelChangedWhileWaiting"),
+              messageId: newSelfMessageId(),
+              purpose: "notice",
+            }).catch(() =>
+              logger.warn({}, "could not deliver the stale web channel notice to the self chat"),
+            );
+          }
+          throw new WaError(
+            "POLICY_DENIED",
+            "The configuration changed while this update was waiting; nothing was applied. Run it again.",
+            { reason: "web_channel_update_stale" },
+          );
+        }
+        await saveAssistantWebChannel(paths, enabled);
+        assistantConfig = assistant;
+        await adopt({ policy: current.policy, assistant });
+        await stopAssistant();
+        if (assistantConfig.enabled) await startAssistant();
+        logger.info({ enabled }, "assistant web channel updated");
+        return { enabled };
+      });
+    };
+
     // Same design as `updateGroups`, without a restart (the doctor reads the file on every run). The key is `neutral`:
     // the gate records "no escalation" and does not ask for a code.
     const updateAcceptedWarnings = async (requested: unknown[]): Promise<{ acceptedWarnings: unknown[] }> => {
@@ -642,6 +779,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       });
     };
 
+    // Bound after the settings parts exist (further down); the route only runs once the daemon is serving.
+    let settingUpdater: ((key: string, value: SettingChangeValue) => Promise<SettingUpdateResult>) | null =
+      null;
     bindDaemonAdmin({
       // The gate runs OUTSIDE the config queue: the WhatsApp request for a terminal-less command
       // waits up to 10 minutes and must not block reloads and other changes. After the yes, inside the queue, the
@@ -733,8 +873,50 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
       runningBackends: () => (assistant === null ? null : assistantBackends),
       inboxOpenUpdate: (requested) => updateOpenList(requested),
       groupsUpdate: (requested) => updateGroups(requested),
+      webChannelUpdate: (enabled) => updateWebChannel(enabled),
+      settingUpdate: (key, value) => {
+        if (settingUpdater === null) throw new WaError("INTERNAL", "The settings area is not available.");
+        return settingUpdater(key, value);
+      },
       doctorAcceptedUpdate: (requested) => updateAcceptedWarnings(requested),
     });
+
+    // Settings area (owner only, through the panel): the limits are read, tightened or neutral changes applied at once,
+    // and a loosening held until the authenticator code is confirmed. The direction and the code come from the gate.
+    const settingsParts: SettingsPartsOptions = {
+      paths,
+      now: () => systemClock.now(),
+      gate,
+      gateStatus: () => gateAuthenticator.terminalGateStatus?.() ?? Promise.resolve(null),
+      diffOptions: { defaultTierOf },
+      approved: () => approved ?? candidate,
+      serialized,
+      adopt: async (next) => {
+        assistantConfig = next.assistant;
+        await adopt(next);
+      },
+      runtime: () => assistant,
+      accountAdvisor: composition.accountAdvisor,
+      audit: (row) => {
+        try {
+          openStore.appendAudit({
+            at: systemClock.now(),
+            action: row.action,
+            chatJid: null,
+            actor: "cli",
+            outcome: "ok",
+            detail: row.detail,
+          });
+        } catch (error) {
+          logger.error(
+            { err: error instanceof Error ? error.message : String(error) },
+            "settings audit failed",
+          );
+        }
+      },
+    };
+    bindSettings(new SettingsService(createSettingsDeps(settingsParts)));
+    settingUpdater = createSettingUpdater(settingsParts);
 
     if (assistantConfig.enabled) createAssistant();
     // Fixed modules (late-bound) plus the own descriptor of a custom factory (tests).
@@ -846,6 +1028,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         );
       });
     }
+    // Pending deletions of temporary secret messages: re-armed from the ledger (overdue ones are deleted at once).
+    ephemeralReaper?.resume();
     if (assistantConfig.enabled) await startAssistant();
     logger.info({ mode: currentPolicy.mode, assistant: assistant !== null }, "daemon started");
 
@@ -918,7 +1102,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
         loopLag?.stop();
         // The assistant stops first: cancels runs and releases subscriptions before the service and the server exit.
         bindDaemonAdmin(null);
+        bindSettings(null);
         await stopAssistant();
+        stopReaper();
         await host.stop().catch(() => undefined);
         await server?.close();
         if (!options.store) openStore.close();
@@ -933,6 +1119,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<Dae
     clearInterval(watchdogTimer);
     loopLag?.stop();
     bindDaemonAdmin(null);
+    bindSettings(null);
+    stopReaper();
     await (assistant as AssistantRuntime | null)?.stop().catch(() => undefined);
     await service?.stop().catch(() => undefined);
     await server?.close().catch(() => undefined);
@@ -1072,7 +1260,7 @@ export async function runDaemon(options: StartDaemonOptions = {}): Promise<void>
   let requestShutdown = (): void => undefined;
   let restartRequested = false;
   const daemon = await startDaemon({
-    ...productionDefaults(options.userHome),
+    ...productionDefaults(options.userHome, options.homeDir),
     ...options,
     onShutdownRequest: () => requestShutdown(),
     onRestartRequest: () => {

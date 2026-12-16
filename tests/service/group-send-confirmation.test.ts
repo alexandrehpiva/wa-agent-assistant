@@ -231,6 +231,35 @@ describe("the card and the owner's answer", () => {
   });
 });
 
+describe("the owner takes a request to the assistant to adjust it", () => {
+  it("Given the card, when it is cancelled for adjusting, then the requester gets the fixed instruction from the daemon, nothing is sent and a new request opens a new card", async () => {
+    setup();
+
+    const first = h.service.sendText({ chat: GROUP_JID, text: TEXT });
+    first.catch(() => undefined);
+    await cardShown();
+    const [open] = cards.briefs();
+    expect(cards.cancelForAdjust(open?.id ?? "")).toBe(true);
+
+    const error = await first.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(WaError);
+    expect(error).toMatchObject({ code: "POLICY_DENIED", details: { reason: "group_send_owner_adjusting" } });
+    expect((error as WaError).message).toContain("Do not send the original again");
+    expect((error as WaError).message).toContain("do not act on your own");
+    expect(sentTo(GROUP_JID)).toHaveLength(0);
+
+    const second = h.service.sendText({ chat: GROUP_JID, text: "Thanks, Bob!" });
+    await cardShown();
+    expect(ownerTexts().at(-1)).toContain('"Thanks, Bob!"');
+    await answerDigit("1");
+    await expect(second).resolves.toMatchObject({ outcome: "sent" });
+    expect(sentTo(GROUP_JID)).toEqual([[GROUP_JID, "Thanks, Bob!", expect.anything()]]);
+  });
+});
+
 describe("an approval is single use, for that group and that content", () => {
   it("Given a text was approved and sent, when the same text is sent again, then a new card is required", async () => {
     setup();

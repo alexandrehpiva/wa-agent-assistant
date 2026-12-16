@@ -63,8 +63,11 @@ export default {
     driverFix: "Unset WA_DB_DRIVER to use the driver with encryption.",
     checkKey: "Database key",
     keyErrorFix: "Unlock the login Keychain (log in to the Mac) and run `wa db status` again.",
+    keyErrorFixFile: "Check the secrets directory and its permissions, then run `wa db status` again.",
     keyPresentDetail: "in the macOS Keychain (fingerprint {fingerprint})",
+    keyPresentDetailFile: "in the secrets file (fingerprint {fingerprint})",
     keyAbsentDetail: "no key in the macOS Keychain: databases stay in plain text",
+    keyAbsentDetailFile: "no key in the secrets file: databases stay in plain text",
     keyAbsentFix:
       "See docs/SECURITY-MODEL.md (encryption at rest): `wa db key init`, then `wa db key recovery`.",
     databaseNotCreated: "not created yet",
@@ -108,8 +111,11 @@ export default {
     keyAlreadyExists: "A database key already exists in the Keychain.",
     keyAlreadyExistsFix:
       "Nothing was changed. Use `wa db key recovery` to save it, or `wa db key restore` to replace it.",
+    keyAlreadyExistsFile: "A database key already exists in the secrets file.",
     keyCreated:
       "Database key created in the macOS Keychain (fingerprint {fingerprint}).\nNext: run `wa db key recovery` in your own terminal and store the recovery key in your password manager.",
+    keyCreatedFile:
+      "Database key created in the secrets file (fingerprint {fingerprint}).\nNext: run `wa db key recovery` in your own terminal and store the recovery key in your password manager.",
     keyRecoveryDescription: "Show the recovery key once (interactive terminal only) and confirm you saved it",
     noKeyYet: "There is no database key yet.",
     runKeyInitFirst: "Run `wa db key init` first.",
@@ -127,10 +133,14 @@ export default {
     checkPasswordManager: "Check it in your password manager.",
     keychainAlreadyHolds:
       "The Keychain already holds this key (fingerprint {fingerprint}). Nothing was changed.",
+    fileAlreadyHolds:
+      "The secrets file already holds this key (fingerprint {fingerprint}). Nothing was changed.",
     differentKeyInKeychain: "A different database key is in the Keychain.",
+    differentKeyInFile: "A different database key is in the secrets file.",
     forceOnlyIfSure:
       "Re-run with --force only if you are sure the databases were encrypted with the recovery key.",
     keyRestored: "Database key restored to the Keychain (fingerprint {fingerprint}).",
+    keyRestoredFile: "Database key restored to the secrets file (fingerprint {fingerprint}).",
     convertEncryptDescription: "Encrypt the databases from a verified backup (the daemon must be stopped)",
     convertDecryptDescription:
       "Turn encrypted databases back into plain text (rollback; the daemon must be stopped)",
@@ -151,6 +161,7 @@ Examples:
     useMessagesOrAgent: "Use messages or agent.",
     useMessagesAgentOrAuth: "Use messages, agent or auth.",
     noDatabaseKeyInKeychain: "There is no database key in the Keychain.",
+    noDatabaseKeyInFile: "There is no database key in the secrets file.",
     recoveryNotConfirmedForKey: "The recovery key of the current key was not confirmed as saved.",
     recoveryFixSkipCheck: "Run `wa db key recovery` in your own terminal first (or --skip-recovery-check).",
     recoveryFixPlain: "Run `wa db key recovery` in your own terminal first.",
@@ -172,6 +183,8 @@ Examples:
     driverNodeCannotBackup: "WA_DB_DRIVER=node cannot make encrypted backups.",
     keychainError: "Keychain: {error}",
     unlockKeychainRetry: "Unlock the login Keychain and retry.",
+    storageError: "Secret storage: {error}",
+    checkSecretsDirRetry: "Check the secrets directory and its permissions, then retry.",
     restoreDescription: "Put a `wa db backup` folder back (the daemon must be stopped)",
     yesOption: "do not ask for confirmation",
     restoreHelp: `

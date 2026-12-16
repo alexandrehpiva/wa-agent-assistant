@@ -72,3 +72,11 @@ describe("delivery note after leaving a note in a session box", () => {
       );
   });
 });
+
+describe("quoted message note", () => {
+  it("Given the daemon attached the quoted message, When the note is made, Then it says so, and says nothing otherwise", () => {
+    const base = { sessionName: "S", activity: "idle" as const, hookOk: true, contexts: ["daemon" as const] };
+    expect(inboxDeliveryNote({ ...base, quoted: true })).toContain("message the owner quoted");
+    expect(inboxDeliveryNote({ ...base })).not.toContain("message the owner quoted");
+  });
+});

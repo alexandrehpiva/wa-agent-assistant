@@ -289,6 +289,14 @@ describe("who may relay the owner's words to a session", () => {
     expect(isOwnerRunTrigger("late_recovery")).toBe(true);
   });
 
+  it("Given a panel chat turn made only of text the owner typed, When relay is checked, Then it is allowed", () => {
+    expect(isOwnerRunTrigger("web_owner")).toBe(true);
+  });
+
+  it("Given a panel chat turn with a recording or anything else that stays plain web, When relay is checked, Then it is still refused", () => {
+    expect(isOwnerRunTrigger("web")).toBe(false);
+  });
+
   it.each([
     "notify_wake",
     "watch_fire",

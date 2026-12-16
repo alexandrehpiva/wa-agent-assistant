@@ -18,9 +18,11 @@ Requirements: Node.js >= 24 (`.nvmrc` pins 24) and pnpm (pinned in `packageManag
 ```bash
 git clone https://github.com/<you>/wa-agent-assistant.git   # your fork
 cd wa-agent-assistant
-pnpm install            # also installs the git hooks through the `prepare` script
-pnpm build
+pnpm install            # installs every package and the git hooks (the `prepare` script)
+pnpm build              # builds the assistant
 ```
+
+The default installation for someone who only wants to run the assistant is narrower (`pnpm install --frozen-lockfile --filter "wa-agent-assistant..."`, see the README); contributors install everything.
 
 Use a throwaway state directory while developing so you never touch a real WhatsApp session:
 
@@ -31,19 +33,35 @@ pnpm dev status
 
 Tests never touch real WhatsApp or your real home directory. Keep it that way.
 
+## Repository layout
+
+One repository, three packages in a pnpm workspace:
+
+| Package                    | Where                                | What it is                                                                                       |
+| -------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `wa-agent-assistant`       | the root (`src/`, `tests/`, `docs/`) | the daemon, the `wa` CLI and the `wa-mcp` MCP server                                             |
+| `wa-agent-assistant-panel` | `packages/panel`                     | the optional subjects panel: its own server, web interface and MongoDB; command `wa-panel`       |
+| `@wa-agent/contracts`      | `packages/contracts`                 | schemas and types the assistant and the panel share; internal, not published; imports only `zod` |
+
+- One pull request can change both sides. When a shared format changes (a subject, an event, a tool input, a daemon call), change `packages/contracts` and the assistant and the panel in the same commit, so the compiler points at any side that did not follow.
+- The assistant never imports the panel. The panel never imports `src/` of the assistant: it imports `@wa-agent/contracts` and talks to the daemon only through its socket. `tests/architecture/packages.test.ts` enforces both, and also that the contract imports only `zod`.
+- Lint, formatting, commit messages and the git hooks are configured once, at the root, and cover every package.
+- Panel commands run from anywhere with `pnpm --filter wa-agent-assistant-panel <script>`, for example `pnpm --filter wa-agent-assistant-panel run check` (types, cycles and tests; its tests start a MongoDB container, so Docker must be running) and `pnpm --filter wa-agent-assistant-panel run build`.
+
 ## Scripts
 
-| Script               | What it does                                                     |
-| -------------------- | ---------------------------------------------------------------- |
-| `pnpm check`         | lint, typecheck, cycles and tests: the same gates CI runs        |
-| `pnpm lint`          | Biome lint, format and import order check                        |
-| `pnpm format`        | Biome with safe fixes applied                                    |
-| `pnpm typecheck`     | `tsc --noEmit` over `src` and `tests`                            |
-| `pnpm cycles`        | circular-import check with madge                                 |
-| `pnpm test`          | the unit and integration suite (vitest)                          |
-| `pnpm test:coverage` | the suite with v8 coverage and the minimum thresholds            |
-| `pnpm build`         | clean build into `dist/`                                         |
-| `pnpm pack:check`    | build, then `npm pack --dry-run` to list what would be published |
+| Script               | What it does                                                                   |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `pnpm check`         | lint, typecheck, cycles and the tests of every package: the same gates CI runs |
+| `pnpm lint`          | Biome lint, format and import order check                                      |
+| `pnpm format`        | Biome with safe fixes applied                                                  |
+| `pnpm typecheck`     | `tsc --noEmit` over `src` and `tests`, then in each package                    |
+| `pnpm cycles`        | circular-import check with madge, then in each package                         |
+| `pnpm test`          | the assistant unit and integration suite (vitest)                              |
+| `pnpm test:packages` | the suites of `packages/*` (the panel one needs Docker)                        |
+| `pnpm test:coverage` | the suite with v8 coverage and the minimum thresholds                          |
+| `pnpm build`         | clean build into `dist/`                                                       |
+| `pnpm pack:check`    | build, then `npm pack --dry-run` to list what would be published               |
 
 ## Branches
 
@@ -87,7 +105,7 @@ CI runs the same checks, so skipping hooks with `--no-verify` only moves the fai
 
 ## Architecture boundaries
 
-Layers import each other only through `src/core` interfaces, and `tests/architecture/boundaries.test.ts` enforces it. A new cross-module import needs a written reason. Details and the layer list are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Layers import each other only through `src/core` interfaces, and `tests/architecture/boundaries.test.ts` enforces it. A new cross-module import needs a written reason. Between packages the rule is stricter (see [Repository layout](#repository-layout)): `tests/architecture/packages.test.ts` fails on an import of the panel from the assistant, of the assistant from the panel, or of anything but `zod` from the contract, and on a new folder under `packages/` that has no rule. Details and the layer list are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Pull requests
 

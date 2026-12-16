@@ -1,0 +1,120 @@
+import { PANEL_LIMITS } from "@wa-agent/contracts";
+import type { Filter } from "mongodb";
+import { EVENT_DEFAULTS } from "../contracts/domain.js";
+import type { EventRepository } from "../contracts/ports.js";
+import type { Collections } from "./collections.js";
+import { type EventDocument, eventFromDocument, isDuplicateKey, NotFoundError, newId } from "./documents.js";
+import { countOpenPendings, recountSubject } from "./pending-count.js";
+
+function filterOf(query: Parameters<EventRepository["list"]>[0]): Filter<EventDocument> {
+  const filter: Filter<EventDocument> = query.subjectId === undefined ? {} : { subjectId: query.subjectId };
+  if (query.filter === "pending_open") filter["pending.status"] = "open";
+  if (query.filter === "pending_done") filter["pending.status"] = "done";
+  if (query.before === undefined) return filter;
+  if (query.beforeId === undefined) {
+    filter.at = { $lt: query.before };
+    return filter;
+  }
+  // Strictly after the (at, id) cursor in the list order (at desc, _id desc): no skips and no repeats on ties.
+  filter.$or = [{ at: { $lt: query.before } }, { at: query.before, _id: { $lt: query.beforeId } }];
+  return filter;
+}
+
+export function createEventRepository(collections: Collections, now: () => number): EventRepository {
+  const { events } = collections;
+
+  async function require(id: string): Promise<EventDocument> {
+    const document = await events.findOne({ _id: id });
+    if (document === null) throw new NotFoundError("event", id);
+    return document;
+  }
+
+  return {
+    async list(query) {
+      const documents = await events
+        .find(filterOf(query))
+        .sort({ at: -1, _id: -1 })
+        .limit(query.limit)
+        .toArray();
+      return documents.map((document) => eventFromDocument(document));
+    },
+
+    async get(id) {
+      const document = await events.findOne({ _id: id });
+      return document === null ? null : eventFromDocument(document);
+    },
+
+    async insert(event) {
+      const document: EventDocument = { ...event, ...EVENT_DEFAULTS, _id: newId(), createdAt: now() };
+      try {
+        await events.insertOne(document);
+      } catch (error) {
+        if (!isDuplicateKey(error) || event.source.type !== "whatsapp") throw error;
+        const existing = await events.findOne({
+          "source.type": "whatsapp",
+          "source.messageId": event.source.messageId,
+        });
+        if (existing === null) throw error;
+        return eventFromDocument(existing);
+      }
+      if (event.pending?.status === "open") await recountSubject(collections, event.subjectId, now());
+      return eventFromDocument(document);
+    },
+
+    async move(id, subjectId) {
+      const current = await require(id);
+      const updated = await events.findOneAndUpdate(
+        { _id: id },
+        { $set: { subjectId } },
+        { returnDocument: "after" },
+      );
+      if (updated === null) throw new NotFoundError("event", id);
+      await recountSubject(collections, current.subjectId, now());
+      if (subjectId !== current.subjectId) await recountSubject(collections, subjectId, now());
+      return eventFromDocument(updated);
+    },
+
+    async openPendings(limit) {
+      const documents = await events
+        .find({ "pending.status": "open" })
+        .sort({ at: -1, _id: -1 })
+        .limit(limit)
+        .toArray();
+      return documents.map((document) => eventFromDocument(document));
+    },
+
+    async recentlyDone(since, limit) {
+      const documents = await events
+        .find({ "pending.status": "done", "pending.doneAt": { $gte: since } })
+        .sort({ "pending.doneAt": -1, _id: -1 })
+        .limit(limit)
+        .toArray();
+      return documents.map((document) => eventFromDocument(document));
+    },
+
+    countOpenPendings: (subjectId) => countOpenPendings(collections, subjectId),
+
+    async linkOutgoing(eventId, outgoingId) {
+      // One atomic step: the id is there once (a resend moves it to the end) and the list never holds more than the
+      // limit, the oldest links being dropped first.
+      const links = { $ifNull: ["$pending.linkedOutgoingIds", []] };
+      await events.updateOne({ _id: eventId, pending: { $ne: null } }, [
+        {
+          $set: {
+            "pending.linkedOutgoingIds": {
+              $slice: [
+                {
+                  $concatArrays: [
+                    { $filter: { input: links, as: "link", cond: { $ne: ["$$link", outgoingId] } } },
+                    [outgoingId],
+                  ],
+                },
+                -PANEL_LIMITS.pendingLinkedOutgoing,
+              ],
+            },
+          },
+        },
+      ]);
+    },
+  };
+}

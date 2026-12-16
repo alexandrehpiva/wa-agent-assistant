@@ -4,6 +4,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { settingConfigValue, settingEntry } from "@wa-agent/contracts";
 import type { PolicyConfig } from "../core/types.js";
 import { WaError } from "../core/types.js";
 import { type Locale, resolveLocale, SUPPORTED_LOCALES } from "../i18n/locales.js";
@@ -196,6 +197,14 @@ export async function saveAssistantGroups(paths: DaemonPaths, groups: unknown[])
   await saveAssistantPatch(paths, (current) => ({ ...current, groups }));
 }
 
+/** Writes only `assistant.webChannel.enabled`, preserving the rest. The change already went through the human gate. */
+export async function saveAssistantWebChannel(paths: DaemonPaths, enabled: boolean): Promise<void> {
+  await saveAssistantPatch(paths, (current) => ({
+    ...current,
+    webChannel: { ...(isPlainObject(current.webChannel) ? current.webChannel : {}), enabled },
+  }));
+}
+
 /** Writes only `assistant.doctor.acceptedWarnings` (doctor display), preserving the rest of the file. */
 export async function saveAssistantAcceptedWarnings(
   paths: DaemonPaths,
@@ -205,6 +214,41 @@ export async function saveAssistantAcceptedWarnings(
     ...current,
     doctor: { ...(isPlainObject(current.doctor) ? current.doctor : {}), acceptedWarnings },
   }));
+}
+
+/**
+ * Writes the given adjustable limits (dotted path under `assistant`, number or `null`) into the file, creating the
+ * section of a key when the file lacks it and preserving the rest. The change already went through the Settings
+ * service (and, for a loosening, the code gate); here it only validates the whole `assistant` key with the strict
+ * schema and writes atomically.
+ */
+export async function saveAssistantSettings(
+  paths: DaemonPaths,
+  values: Readonly<Record<string, number | null>>,
+): Promise<void> {
+  await saveAssistantPatch(paths, (current) => {
+    const next = structuredClone(current);
+    for (const [key, value] of Object.entries(values)) {
+      const parts = key.split(".").slice(1);
+      const last = parts.pop();
+      if (last === undefined) throw new Error(`"${key}" is not a path under assistant`);
+      let node: Record<string, unknown> = next;
+      for (const part of parts) {
+        const child = node[part];
+        if (isPlainObject(child)) {
+          node = child;
+        } else {
+          const created: Record<string, unknown> = {};
+          node[part] = created;
+          node = created;
+        }
+      }
+      const entry = settingEntry(key);
+      // A switch is the number 1 or 0 on the routes and a boolean in the file.
+      node[last] = entry === undefined ? value : settingConfigValue(entry, value);
+    }
+    return next;
+  });
 }
 
 async function saveAssistantPatch(

@@ -28,6 +28,7 @@ import type {
   GroupSendConfirmer,
   GroupSendConfirmRequest,
   GroupSendVerdict,
+  OpenGroupCardFacts,
   SelfChatSender,
 } from "../../core/agent-ports.js";
 import type { ActorKind } from "../../core/types.js";
@@ -83,6 +84,8 @@ interface OpenCard {
   sentAt: number | null;
   /** The requesting run read third-party content: only an answer quoting the card counts. */
   tainted: boolean;
+  /** When the card expires (epoch ms); `null` until the card is in the owner's chat and its timer runs. */
+  expiresAt: number | null;
   settle(verdict: GroupSendVerdict): void;
 }
 
@@ -128,6 +131,21 @@ const quoteOnlyLine = (): string => t("agentChat.groupSendCards.quoteOnlyLine");
 
 function isAdmin(action: GroupSendAction): boolean {
   return action.startsWith("group_");
+}
+
+/** What the card opens with (the group and the verb), without the closing colon: the title of its page in the panel. */
+export function groupCardTitle(request: Pick<GroupSendConfirmRequest, "action" | "groupLabel">): string {
+  return HEADERS[request.action](request.groupLabel).replace(/[:.]\s*$/, "");
+}
+
+/** Who asked, in the words of the card (what a client itself declared when it is not the assistant). */
+export function groupCardRequester(actor: ActorKind | "daemon"): string {
+  return actorWords(actor);
+}
+
+/** Does the action change the group itself (create, rename, members, leave) rather than send something to it? */
+export function isGroupAdminAction(action: GroupSendAction): boolean {
+  return isAdmin(action);
 }
 
 /** Card text: group (with disambiguator and same-name warning), exact content, who asked and the three answers. */
@@ -189,6 +207,7 @@ export class GroupSendCards implements GroupSendConfirmer {
       messageId,
       sentAt: null,
       tainted,
+      expiresAt: null,
       settle: (v) => {
         if (settled) return;
         settled = true;
@@ -230,6 +249,7 @@ export class GroupSendCards implements GroupSendConfirmer {
       return verdict;
     }
     if (settled) return verdict;
+    card.expiresAt = this.deps.clock.now() + this.ttlMs;
     cancelTimer = this.deps.clock.setTimer(() => {
       if (!this.open.has(id)) return;
       card.settle({ kind: "expired" });
@@ -249,6 +269,37 @@ export class GroupSendCards implements GroupSendConfirmer {
   /** Open cards (for the interpreter and the daemon's card count). */
   briefs(): { id: string; messageId: string }[] {
     return [...this.open.values()].map((c) => ({ id: c.id, messageId: c.messageId }));
+  }
+
+  /**
+   * The cards that wait for the owner (already in his chat, with their deadline), as one line of what the daemon will do
+   * (the same header the card opens with, without the content) for the panel mirror, which notifies him.
+   */
+  openRequests(): { id: string; label: string; expiresAt: number }[] {
+    const out: { id: string; label: string; expiresAt: number }[] = [];
+    for (const card of this.open.values()) {
+      if (card.expiresAt === null) continue;
+      out.push({ id: card.id, label: groupCardTitle(card.request), expiresAt: card.expiresAt });
+    }
+    return out;
+  }
+
+  /** The open card with its real request, for the panel's detail page; `null` when it is not open (or not yet in the chat). */
+  describeOpen(id: string): OpenGroupCardFacts | null {
+    const card = this.open.get(id);
+    if (!card || card.expiresAt === null) return null;
+    return { id, request: card.request, tainted: card.tainted, expiresAt: card.expiresAt };
+  }
+
+  /**
+   * The owner is adjusting the request with the assistant: the requester gets the fixed verdict (nothing was sent, do not
+   * repeat it, wait). `false` when the card is not open.
+   */
+  cancelForAdjust(id: string): boolean {
+    const card = this.open.get(id);
+    if (!card) return false;
+    card.settle({ kind: "adjust_with_assistant" });
+    return true;
   }
 
   count(): number {

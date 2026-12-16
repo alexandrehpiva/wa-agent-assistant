@@ -23,6 +23,8 @@ export default {
       " To release it, reply to THIS message (swipe to reply) with yes; a bare yes or a thumbs up does not count in this case.",
     redactionsNote:
       " Warning: {redactions} secret-like value(s) are hidden in this summary, but will be sent exactly as written.",
+    cancelledForAdjust:
+      "The owner is adjusting this request with the assistant, so it was cancelled. Do not repeat the original, do not act on your own and do not look for another way to do it. Wait for a new request.",
     ownerDenied: "The owner denied this action.",
     requestLabel: "the request",
   },
@@ -97,6 +99,7 @@ export default {
       shutDownDaemon: "shut down the wa daemon",
       turnOnAssistant: "turn on the assistant",
       loosenAssistantConfig: "loosen the assistant configuration",
+      changeAssistantLimits: "change the assistant limits",
       applyLooserConfig: "apply a looser configuration than the approved one",
       changeWaPolicy: "change the wa policy",
       saveContactAlias: "save a contact alias",
@@ -109,6 +112,7 @@ export default {
       resendRefusedNote: "resend to a session a note of yours that was refused",
       changeOpenSessionsList: "change the list of sessions I may open in VSCode to read a note of yours",
       changeDoctorDecided: "change which wa doctor warnings are already decided",
+      changeWebChannel: "turn the panel chat (web channel) of the assistant on or off",
       changeGroupsReplied: "change which WhatsApp groups the assistant replies in",
       openBrowserWithCookies: "open a browser with a copy of your cookies for a group assistant",
       quitVsCode: "quit Visual Studio Code on this Mac",
@@ -128,6 +132,7 @@ export default {
     paths: {
       sessionsMode: "the sessions mode",
       assistant: "the assistant",
+      webChannel: "the panel chat (web channel) of the assistant",
       restartViaWhatsapp: "restart via WhatsApp",
       sessionsInbox: "the sessions inbox",
       groups: "the groups the assistant replies in",

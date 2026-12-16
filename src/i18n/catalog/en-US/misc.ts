@@ -147,6 +147,12 @@ export default {
         thisGroup:
           "The owner did not approve this for this group: he asked for a change, in his own words in details.ownerAdjustment. Rewrite following exactly what he asked and call the same tool again; the new version goes to him as a new confirmation card. Nothing was sent.",
       },
+      ownerAdjusting: {
+        newGroup:
+          "The owner took this request to the assistant to adjust it, so it was cancelled and nothing was sent. Do not send the original again, do not act on your own and do not look for another way to send it. Wait: if the owner still wants it, a new request will come.",
+        thisGroup:
+          "The owner took this request to the assistant to adjust it, so it was cancelled and nothing was sent. Do not send the original again, do not act on your own and do not look for another way to send it. Wait: if the owner still wants it, a new request will come.",
+      },
       declined: {
         newGroup:
           "The owner said no to this send to the new group. Nothing was sent. Do not send it again unless he asks.",
@@ -172,6 +178,7 @@ export default {
     leaveGroupCard: "Leave the group.",
     ownAccountUnknown: "The own account is not known yet, so the self chat cannot be addressed.",
     ownAccountNotConnected: "The own account is not known yet; WhatsApp is not connected.",
+    ephemeralUnavailable: "Temporary secret messages are not available (no ledger), so nothing was sent.",
     ledgerUnavailable: "The outbound ledger is unavailable, so the self chat send was not attempted.",
     auditUnavailable: "The audit log is unavailable, so the action was not attempted.",
     loggedOut: "WhatsApp session is logged out. Call login to link the device again.",

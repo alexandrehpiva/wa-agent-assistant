@@ -234,6 +234,11 @@ export class TeamsReplyCards {
       .map((r) => ({ id: r.id, messageId: r.cardMessageId }));
   }
 
+  /** Open cards with their deadline, for the panel mirror: the words are the daemon's own, never the chat's name or text. */
+  openRequests(): { id: string; expiresAt: number }[] {
+    return this.deps.store.pending(this.deps.clock.now()).map((r) => ({ id: r.id, expiresAt: r.expiresAt }));
+  }
+
   count(): number {
     return this.deps.store.pending(this.deps.clock.now()).length;
   }

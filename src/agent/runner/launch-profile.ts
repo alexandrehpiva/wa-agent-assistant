@@ -22,6 +22,7 @@ import {
   browserSystemPrompt,
 } from "../../core/browser-tools.js";
 import { PROVIDER_ENV_KEYS, type ProviderLaunch } from "../../core/model-provider.js";
+import { isLinuxLike, type PlatformKind } from "../../core/platform.js";
 
 /** Name of the permission tool's MCP server and of the tool (Claude's `mcp__<server>__<tool>` naming). */
 export const PERMISSION_SERVER_NAME = "wa-perm";
@@ -145,6 +146,66 @@ export const ASSISTANT_DENY_RULES: readonly string[] = [
 ];
 
 /**
+ * Extra denials on Linux and WSL, the equivalents of the macOS-only rules above (`launchctl`, `security`, Keychain,
+ * browser profiles, LaunchAgents). They only ADD to `ASSISTANT_DENY_RULES`: the macOS set is unchanged and every
+ * portable rule stays on every platform. Selected by `platformDenyRules`.
+ *
+ * - `systemctl`, `loginctl`: manage services and user sessions (the `launchctl` equivalent: persistence, and
+ *   stopping or replacing the daemon).
+ * - `secret-tool`: reads the desktop keyring through libsecret (the `security` equivalent).
+ * - `notify-send`: raises a desktop notification that looks like it came from the system (the `osascript` rule
+ *   already covers `display notification` on macOS); the daemon notifies the owner through its own dispatcher.
+ * - Browser profiles and `~/.mozilla`: cookies and saved logins. `~/.config/**` is already a `Read` rule, so those
+ *   are explicit duplicates that survive a change of the broad glob; `~/.mozilla` and the keyring are new.
+ * - `~/.config/systemd/user`: where user units live (the `~/Library/LaunchAgents` equivalent), so it is `Edit`.
+ */
+export const LINUX_EXTRA_DENY_RULES: readonly string[] = [
+  "Bash(systemctl *)",
+  "Bash(loginctl *)",
+  "Bash(secret-tool *)",
+  "Bash(notify-send *)",
+  "Read(~/.config/google-chrome/**)",
+  "Read(~/.config/chromium/**)",
+  "Read(~/.config/BraveSoftware/**)",
+  "Read(~/.config/microsoft-edge/**)",
+  "Read(~/.mozilla/**)",
+  "Read(~/.local/share/keyrings/**)",
+  "Edit(~/.config/systemd/user/**)",
+];
+
+/**
+ * Extra denials inside WSL: the interop commands run on the Windows side, outside the Linux sandbox and the
+ * Linux paths above, with the owner's Windows rights (scripts, the clipboard, the browser, `wsl.exe` itself).
+ */
+export const WSL_EXTRA_DENY_RULES: readonly string[] = [
+  "Bash(powershell.exe *)",
+  "Bash(pwsh.exe *)",
+  "Bash(cmd.exe *)",
+  "Bash(explorer.exe *)",
+  "Bash(wsl.exe *)",
+  "Bash(wslview *)",
+];
+
+/** Sandbox read denials added on Linux and WSL, next to `SANDBOX_DENY_READ` (which stays the macOS list). */
+export const LINUX_SANDBOX_DENY_READ: readonly string[] = [
+  "~/.config/google-chrome",
+  "~/.config/chromium",
+  "~/.config/BraveSoftware",
+  "~/.config/microsoft-edge",
+  "~/.mozilla",
+  "~/.local/share/keyrings",
+];
+
+/** Sandbox write denials added on Linux and WSL, next to `~/Library/LaunchAgents`. */
+export const LINUX_SANDBOX_DENY_WRITE: readonly string[] = ["~/.config/systemd/user"];
+
+/** Permission deny rules that only exist on this platform (macOS and unsupported platforms: none). */
+export function platformDenyRules(platform: PlatformKind): readonly string[] {
+  if (platform === "wsl") return [...LINUX_EXTRA_DENY_RULES, ...WSL_EXTRA_DENY_RULES];
+  return isLinuxLike(platform) ? LINUX_EXTRA_DENY_RULES : [];
+}
+
+/**
  * Owner files that an `auto` session (no bypass) never edits, neither through Edit/Write nor through the sandboxed
  * Bash: keys, shell startup files, user configuration and git hooks. Under an owner-granted bypass these do NOT
  * apply (the owner accepted the risk); only the daemon's own protections remain (state, LaunchAgents, mcp-config,
@@ -207,6 +268,11 @@ export interface BaseProfileOptions {
    * own directory outside of these rules.
    */
   accountDirs?: readonly string[];
+  /**
+   * Platform that selects the extra Linux/WSL denials. Absent = `macos`: the rules are exactly the macOS ones.
+   * The callers that run the real daemon pass `platformKind()`.
+   */
+  platform?: PlatformKind;
 }
 
 /** Permission mode of a delegated run: `auto` (default) or `bypass` (only through `resolveLaunchMode`). */
@@ -453,12 +519,17 @@ function denyRules(
   allowWeb = false,
   protectUser = false,
   extraDeny: readonly string[] = [],
+  platform: PlatformKind = "macos",
 ): string[] {
   // `deny` beats `allow` and `--tools` (measured on claude 2.1.330): with WebFetch/WebSearch denied the tool
   // disappears from the model even when pre-approved. Only `auto` and bypass allow them; the others stay denied.
   const rules = ASSISTANT_DENY_RULES.filter((r) => !(allowWeb && (r === "WebFetch" || r === "WebSearch")));
   if (protectUser) rules.push(...AUTO_EXTRA_EDIT_DENY_RULES);
   rules.push(...extraDeny);
+  rules.push(...platformDenyRules(platform));
+  // The daemon secrets directory (Linux file-backed secrets). `<state>/**` already covers it, also with a custom
+  // `WA_AGENT_HOME`; the explicit rule keeps it denied if the state rules are ever narrowed.
+  if (isLinuxLike(platform)) rules.push(`Read(${permissionRulePath(stateDir)}/secrets/**)`);
   const defaultState = `${home}/.wa-agent`;
   if (stateDir !== defaultState) {
     const p = permissionRulePath(stateDir);
@@ -477,13 +548,28 @@ function sandboxSettings(
   accountDirs: readonly string[],
   allowWrite: string[],
   extraDenyWrite: readonly string[] = [],
+  platform: PlatformKind = "macos",
 ): Record<string, unknown> {
+  const linux = isLinuxLike(platform);
   // The state directory also covers the runtime directory (`<state>/runtime`, where mcp.json lives).
-  const denyRead = dedupe([...SANDBOX_DENY_READ, stateDir, ...accountDirs].map((p) => expandTilde(p, home)));
+  const denyRead = dedupe(
+    [
+      ...SANDBOX_DENY_READ,
+      ...(linux ? [...LINUX_SANDBOX_DENY_READ, `${stateDir}/secrets`] : []),
+      stateDir,
+      ...accountDirs,
+    ].map((p) => expandTilde(p, home)),
+  );
   const denyWrite = dedupe(
-    ["~/.wa-agent", "~/Library/LaunchAgents", "~/.claude", stateDir, ...accountDirs, ...extraDenyWrite].map(
-      (p) => expandTilde(p, home),
-    ),
+    [
+      "~/.wa-agent",
+      "~/Library/LaunchAgents",
+      ...(linux ? LINUX_SANDBOX_DENY_WRITE : []),
+      "~/.claude",
+      stateDir,
+      ...accountDirs,
+      ...extraDenyWrite,
+    ].map((p) => expandTilde(p, home)),
   );
   return {
     enabled: true,
@@ -502,13 +588,16 @@ function commonSettings(
   allowWeb = false,
   protect: { user: boolean; gitHooksOf?: string } = { user: false },
   extraDeny: readonly string[] = [],
+  platform: PlatformKind = "macos",
 ): Record<string, unknown> {
   const extraDenyWrite = protect.user
     ? [...AUTO_PROTECTED_HOME_PATHS, ...(protect.gitHooksOf ? [`${protect.gitHooksOf}/.git/hooks`] : [])]
     : [];
   return {
-    permissions: { deny: denyRules(stateDir, home, accountDirs, allowWeb, protect.user, extraDeny) },
-    sandbox: sandboxSettings(stateDir, home, accountDirs, allowWrite, extraDenyWrite),
+    permissions: {
+      deny: denyRules(stateDir, home, accountDirs, allowWeb, protect.user, extraDeny, platform),
+    },
+    sandbox: sandboxSettings(stateDir, home, accountDirs, allowWrite, extraDenyWrite, platform),
     // Defense in depth: `--setting-sources ""` already loads no hook.
     disableAllHooks: true,
     // No message from another session enters a daemon run (`--settings` takes precedence over the user's).
@@ -543,7 +632,16 @@ export function buildAssistantProfile(opts: AssistantProfileOptions): LaunchProf
     kind: "assistant",
     launchMode: "auto",
     argv,
-    settings: commonSettings(opts.stateDir, opts.home, opts.accountDirs ?? [], [opts.workspaceDir]),
+    settings: commonSettings(
+      opts.stateDir,
+      opts.home,
+      opts.accountDirs ?? [],
+      [opts.workspaceDir],
+      false,
+      { user: false },
+      [],
+      opts.platform,
+    ),
     env: buildChildEnv(opts.parentEnv, withMcpTimeout(opts.extraEnv), opts.home),
   };
 }
@@ -581,6 +679,7 @@ export function buildGroupProfile(opts: GroupProfileOptions): LaunchProfile {
       true,
       { user: false },
       GROUP_EXTRA_DENY_RULES,
+      opts.platform,
     ),
     env: buildChildEnv(opts.parentEnv, withMcpTimeout(opts.extraEnv), opts.home),
   };
@@ -637,6 +736,7 @@ export function buildDelegatedProfile(opts: DelegatedProfileOptions): LaunchProf
       // An auto session without bypass protects the owner's files; under bypass only the daemon's protections apply.
       { user: opts.mode === "auto" && launchMode !== "bypass", gitHooksOf: opts.sessionCwd },
       browser ? BROWSER_DENIED_TOOLS : [],
+      opts.platform,
     ),
     env: buildChildEnv(opts.parentEnv, withMcpTimeout(opts.extraEnv), opts.home),
   };

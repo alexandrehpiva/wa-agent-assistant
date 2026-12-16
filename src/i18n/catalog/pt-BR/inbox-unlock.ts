@@ -149,6 +149,7 @@ const ptBR: Shape<typeof en> = {
         "Foi junto um bloco de contexto anexado pelo daemon (o último aviso da sessão ou a mensagem respondida).",
       none: "Foi sem bloco de contexto.",
     },
+    quotedAttached: "Foi junto, anexado pelo daemon, o texto completo da mensagem que o dono citou.",
     left: 'Deixei na caixa da sessão "{session}".',
     hookNotInstalled:
       'Deixei na caixa da sessão "{session}", mas não consegui confirmar que o hook da caixa está instalado nela, então ela pode não ver o recado.',

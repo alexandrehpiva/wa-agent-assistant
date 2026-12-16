@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS session_aliases (
   alias_norm TEXT NOT NULL, session_id TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL,
   PRIMARY KEY (alias_norm, session_id)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS conversation_panel_origins (
+  message_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL
+) WITHOUT ROWID;
 `);
     this.ensureColumn("agent_outbound", "target_session", "TEXT");
     // Transcript echo: the voice note it came from (links the echo parts to each other and to the note).
@@ -389,6 +392,26 @@ CREATE TABLE IF NOT EXISTS session_aliases (
       .run(targetSession, chatJid, messageId);
   }
 
+  /**
+   * Provenance of a message the assistant put in the panel chat: the session whose report it relays. The panel keeps
+   * its own message ids (no WhatsApp ledger row), so the daemon records the origin here, at delivery time.
+   */
+  setPanelOrigin(messageId: string, sessionId: string, at: number): void {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO conversation_panel_origins (message_id, session_id, at) VALUES (?, ?, ?)",
+      )
+      .run(messageId, sessionId.toLowerCase(), at);
+  }
+
+  /** The session a panel chat message relays, as recorded by the daemon, or `null`. */
+  panelOrigin(messageId: string): string | null {
+    const r = this.db
+      .prepare("SELECT session_id FROM conversation_panel_origins WHERE message_id = ?")
+      .get(messageId) as Row | undefined;
+    return r ? String(r.session_id) : null;
+  }
+
   /** The assistant output with this id, with the taint state of the run that produced it. */
   outbound(chatJid: string, messageId: string): OutboundInfo | null {
     const r = this.db
@@ -492,6 +515,7 @@ CREATE TABLE IF NOT EXISTS session_aliases (
       "conversation_deliveries",
       "conversation_questions",
       "session_aliases",
+      "conversation_panel_origins",
     ]) {
       removed += Number(this.db.prepare(`DELETE FROM ${table} WHERE at < ?`).run(old).changes);
     }

@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ASSISTANT_SETTING_KEYS, settingConfigValue, settingEntry } from "@wa-agent/contracts";
 import type { AudioPipeline } from "../audio/pipeline.js";
 import type {
   AgentStatus,
@@ -29,7 +30,11 @@ import type {
   RunTrace,
   SimulateResult,
 } from "../core/agent-ports.js";
+import type { ChannelRegistry, ChatTurnPort, ConversationId } from "../core/channel-ports.js";
+import type { ChannelStores } from "../core/channel-store.js";
 import { processEnv } from "../core/env.js";
+import type { FileStore } from "../core/file-store.js";
+import { platformKind } from "../core/platform.js";
 import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
@@ -37,11 +42,14 @@ import {
   type AssistantConfig,
   accountConfigDirs,
   assistantWorkspaceDir,
+  sessionsWorkDir,
 } from "../policy/assistant-config-schema.js";
+import { setConfigPath } from "../policy/config-path.js";
 import type { OpenAiKeyProbe } from "./backend-login-probe.js";
 import type { AccountAdvisor } from "./backends/account-advisor.js";
 import type { AccountIdentityProbe, AccountRegistryReader } from "./backends/account-registry.js";
 import { BackendQueue, createClaudeCliRouter } from "./backends/index.js";
+import { bindWebChannelHost, WebGate, type WebGateHost, WebTurn } from "./channels/index.js";
 import { ConversationService } from "./conversation/service.js";
 import { DefaultTriggerPolicy, InboxWatcher, LateMessages, LoopGuard } from "./inbox/index.js";
 import { LATE_MAX_AGE_MS } from "./inbox/late-types.js";
@@ -54,10 +62,13 @@ import { buildRunTrace } from "./run-trace.js";
 import { buildAssistantProfile, buildGroupProfile, type McpServerSpec } from "./runner/index.js";
 import { CCA_READ_TOOLS } from "./runner/launch-profile.js";
 import { type AgentStoreEx, type ModuleMigration, SqliteAgentStore } from "./store/index.js";
+import { judgeSettingsFrom, TaintJudge } from "./taint-judge/judge.js";
+import { loadRubric, type Rubric } from "./taint-judge/rubric.js";
 import { buildTopicsBlockResult } from "./topics/block.js";
 import { bindTopics, unbindTopics } from "./topics/tool.js";
 import { FIX_MEMORY_BUDGET_CHARS, FIX_TOOL_NAMES, TranscriptFixer } from "./transcript-fix.js";
 import { HISTORY_MAX_AGE_MS } from "./trusted-history.js";
+import { alertThresholdsOf, FileAlertMemory, UsageAlerts } from "./usage-alerts.js";
 import { createQueueUsageProbe } from "./usage-queue.js";
 import { UsageWaitResumer } from "./usage-wait.js";
 import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
@@ -65,6 +76,40 @@ import { REFRESH_MESSAGES, VoiceVocabulary } from "./voice-vocabulary.js";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_LIST_LIMIT = 20;
+
+/** What the panel chat's composition needs of the runtime: the stores, the way into the pipeline and the way out. */
+export interface WebChannelContext {
+  stores: ChannelStores;
+  /** The chat's way into the pipeline (`submit`, `cancel`, `state`, approvals and code requests). */
+  turns: ChatTurnPort;
+  /** How the chat's adapter becomes known to the pipeline (it also starts carrying approvals and code requests). */
+  registry: ChannelRegistry;
+  /** The live `assistant.webChannel` settings. */
+  config: () => AssistantConfig["webChannel"];
+  clock: AssistantRuntimeDeps["clock"];
+  logger: AssistantRuntimeDeps["logger"];
+  /** Did the run that answered this chat turn read third-party text? `null`: unknown (read as tainted). */
+  isTurnTainted: (turnId: string) => boolean | null;
+  /** The chat's file store, the same one the turn port and the reader use. */
+  files: FileStore;
+}
+
+/** What the daemon needs to build the chat's file store. */
+export interface ChatFilesContext {
+  stores: ChannelStores;
+  clock: AssistantRuntimeDeps["clock"];
+  logger: AssistantRuntimeDeps["logger"];
+  /** The live `assistant.webChannel` settings (the limits and the quota are read at each call). */
+  config: () => AssistantConfig["webChannel"];
+  /** The owner's own chat (where the WhatsApp media the chat cites lives), or `null` while WhatsApp is not connected. */
+  selfJid: () => string | null;
+}
+
+/** The panel chat once composed: it binds its routes and registers its adapter on `start`, and undoes both on `stop`. */
+export interface WebChannelHandle {
+  start(): void;
+  stop(): void;
+}
 
 /** What the runtime hands to the parts when creating them. */
 export interface PartsContext {
@@ -122,6 +167,25 @@ export interface AssistantParts {
   /** Observer of the run lifecycle (the record the `ApprovalService` consults). */
   createRunObserver?(ctx: PartsContext): NonNullable<PipelineDeps["runObserver"]>;
   createApprovals?(ctx: PartsContext): ApprovalService;
+  /**
+   * The code gate as the panel chat uses it (read after `bindModules`, when the gate exists): the chat shows the code
+   * request of one of its turns as a card and hands the typed code to that same gate. Absent or `null`: no code card.
+   */
+  webGate?(): WebGateHost | null;
+  /**
+   * The panel chat's composition (the daemon supplies it: the module `web-channel` is not visible to the agent). The
+   * runtime builds the turn port and hands it over; it starts the result once the pipeline is up and stops it with the
+   * assistant. Whether the chat is on is `assistant.webChannel.enabled`, read when the assistant starts.
+   */
+  createWebChannel?(ctx: WebChannelContext): WebChannelHandle;
+  /** The chat's file store (built once per start; also used by the reader of `wa_read_message`). */
+  createChatFiles?(ctx: ChatFilesContext): FileStore;
+  /**
+   * The instructions only one conversation has (the chat's pack for `web`, none for `whatsapp`): the text goes after the
+   * fixed instructions of that conversation's turns and its hash is stored with the session, so a changed pack starts a
+   * new session.
+   */
+  conversationInstructions?(conversationId: ConversationId): { text: string; hash: string } | null;
   /** Router of the owner's replies (depends on the approvals already created). */
   createReplyRouter?(ctx: PartsContext): PipelineDeps["replyRouter"];
   createOwnerIntents?(ctx: PartsContext): PipelineDeps["ownerIntents"];
@@ -177,6 +241,11 @@ export interface AssistantParts {
   setTyping?: (state: "composing" | "paused") => Promise<unknown>;
 }
 
+/** The fixed instructions, followed by the instructions of the channel the turn came from (when it has any). */
+function withExtraInstructions(persona: string, extra: string | undefined): string {
+  return extra === undefined || extra === "" ? persona : `${persona}\n\n${extra}`;
+}
+
 export function createAssistantRuntimeFactory(
   parts: AssistantParts,
 ): AssistantRuntimeFactory<AssistantConfig> {
@@ -196,11 +265,27 @@ class AgentRuntime implements AssistantRuntime {
   private teardown: (() => void)[] = [];
   private cancelPrune: (() => void) | null = null;
   private partsContext: PartsContext | null = null;
+  private webChannel: WebChannelHandle | null = null;
 
   constructor(
     private readonly deps: AssistantRuntimeDeps<AssistantConfig>,
     private readonly parts: AssistantParts,
   ) {}
+
+  applyLiveSettings(values: Readonly<Record<string, number | null>>): void {
+    const registered = new Set<string>(ASSISTANT_SETTING_KEYS);
+    for (const [key, value] of Object.entries(values)) {
+      if (!registered.has(key)) continue;
+      const entry = settingEntry(key);
+      // A switch travels as 1 or 0 and lives in the configuration as a boolean.
+      setConfigPath(
+        this.deps.config,
+        "assistant",
+        key,
+        entry === undefined ? value : settingConfigValue(entry, value),
+      );
+    }
+  }
 
   async start(): Promise<void> {
     if (this.started) return;
@@ -213,6 +298,11 @@ class AgentRuntime implements AssistantRuntime {
     const store = new SqliteAgentStore({
       path: join(deps.stateDir, "agent.sqlite"),
       clock: deps.clock,
+      onBackupFailed: (error) =>
+        deps.logger.error(
+          { err: error.message, event: "conversation_tables_backup_failed" },
+          "the backup before creating the conversation tables failed; creating them without it",
+        ),
       ...(parts.extraMigrations ? { extraMigrations: parts.extraMigrations } : {}),
       ...(parts.laterMigrations ? { laterMigrations: parts.laterMigrations } : {}),
     });
@@ -229,6 +319,8 @@ class AgentRuntime implements AssistantRuntime {
       // again in the background, now and every 15 minutes.
       pipeline.voice.start();
       await (this.watcher as InboxWatcher).start();
+      // The chat's routes open only now: a request that arrives finds the pipeline recovered and the inbox running.
+      this.webChannel?.start();
       if (parts.afterStart && this.partsContext) {
         await parts
           .afterStart(this.partsContext)
@@ -288,6 +380,36 @@ class AgentRuntime implements AssistantRuntime {
       outcome: handle.outcome.then((o) => ({ ok: o.status === "completed", text: o.text ?? "" })),
       cancel: () => handle.cancel(),
     };
+  }
+
+  /**
+   * One judgment of the content judge: a run WITHOUT tools, ephemeral, untainted, on its own model; the rubric is its only
+   * instruction (no persona, no memory, no conversation). Only its text goes back to the judge, which validates it.
+   */
+  private startJudgeRun(input: {
+    prompt: string;
+    rubric: string;
+    signal: AbortSignal;
+  }): Promise<{ ok: true; text: string } | { ok: false }> {
+    const current = this.pipeline;
+    if (!current) return Promise.resolve({ ok: false });
+    const judge = this.deps.config.taintJudge;
+    const handle = current.startDetached({
+      prompt: input.prompt,
+      kind: "taint_judge",
+      tainted: false,
+      returnText: true,
+      quiet: true,
+      judgeRubric: input.rubric,
+      model: judge.model,
+      effort: judge.effort,
+    });
+    input.signal.addEventListener("abort", () => handle.cancel(), { once: true });
+    return handle.outcome
+      .then((o) =>
+        o.status === "completed" && o.text ? { ok: true as const, text: o.text } : { ok: false as const },
+      )
+      .catch(() => ({ ok: false as const }));
   }
 
   // ---- composition -----------------------------------------------------------------------------
@@ -380,7 +502,19 @@ class AgentRuntime implements AssistantRuntime {
     const audio = parts.createAudio?.(ctx);
     const runObserver = parts.createRunObserver?.(ctx);
 
+    // Informational alerts (plan usage, replies of the day): said once, never block (see `usage-alerts.ts`).
+    const usageAlerts = new UsageAlerts({
+      thresholds: () => alertThresholdsOf(config),
+      advisor: parts.accountAdvisor,
+      runsSince: (since) => store.runs.countSince(since),
+      clock: deps.clock,
+      timeZone: () => config.timezone,
+      memory: new FileAlertMemory(deps.stateDir),
+      announce: (text) => this.pipeline?.announceOwner(text) ?? Promise.resolve(),
+      logger: log,
+    });
     const limiter = new RunLimiter({
+      onRunEnded: () => usageAlerts.afterRun(),
       config: () => config.limits,
       runs: store.runs,
       state: store.state,
@@ -412,6 +546,19 @@ class AgentRuntime implements AssistantRuntime {
         maxBytes: () => config.audio.maxBytes,
         maxSeconds: () => config.audio.maxSeconds,
       },
+    });
+
+    // The independent judge of third-party content (off by default; see docs/SECURITY-MODEL.md).
+    let rubric: Promise<Rubric | null> | null = null;
+    const taintJudge = new TaintJudge({
+      runner: { run: (input) => this.startJudgeRun(input) },
+      rubric: () => {
+        rubric ??= loadRubric();
+        return rubric;
+      },
+      settings: () => judgeSettingsFrom(config.taintJudge),
+      now: () => deps.clock.now(),
+      logger: log,
     });
 
     // Voice transcript correction. Only the owner's data goes in (verified notes and their messages from the
@@ -501,6 +648,9 @@ class AgentRuntime implements AssistantRuntime {
       clock: deps.clock,
       logger: log,
       workspaceDir,
+      ...(parts.conversationInstructions
+        ? { conversationInstructions: (id: ConversationId) => parts.conversationInstructions?.(id) ?? null }
+        : {}),
       buildLaunch: (_runId, token, launchOptions) =>
         launchOptions?.group
           ? {
@@ -516,6 +666,7 @@ class AgentRuntime implements AssistantRuntime {
                   launchOptions.groupList === true,
                 ),
                 accountDirs: accountConfigDirs(config.backends),
+                platform: platformKind(),
                 ...(launchOptions.groupBrowser ? { browser: true } : {}),
                 ...(launchOptions.groupList ? { list: true } : {}),
               }),
@@ -533,9 +684,15 @@ class AgentRuntime implements AssistantRuntime {
                 builtinTools: launchOptions?.noTools ? [] : config.runner.builtinTools,
                 allowBash: launchOptions?.noTools ? false : config.runner.allowBash,
                 allowedTools: [...(parts.allowedTools ?? []), ...(parts.ccaServer?.() ? CCA_READ_TOOLS : [])],
-                appendSystemPrompt: assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
+                appendSystemPrompt:
+                  launchOptions?.judgeRubric ??
+                  withExtraInstructions(
+                    assistantPersona({ ccaAccounts: parts.ccaServer?.() != null }),
+                    launchOptions?.extraInstructions,
+                  ),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
+                platform: platformKind(),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
               }),
               ...(parts.permissionServer
@@ -567,6 +724,7 @@ class AgentRuntime implements AssistantRuntime {
             },
       ...(audio ? { audio } : {}),
       ...(transcriptFixer ? { transcriptFixer } : {}),
+      taintJudge,
       ...(runObserver ? { runObserver } : {}),
       memoryInjector,
       ...(approvals ? { approvals } : {}),
@@ -607,6 +765,9 @@ class AgentRuntime implements AssistantRuntime {
       // A directive only with the owner's words and never with the shape of a secret (the reply redactor's patterns).
       ...(ownerWords ? { ownerWords } : {}),
       sawUnverifiedContext: (runId) => pipeline.sawUnverifiedContext(runId),
+      // The owner's messages that started the run, from the daemon's record: a turn that read third-party content may
+      // still save a directive made only of his literal words of this turn (`ownerQuote`).
+      currentTurnOwnerIds: (runId) => store.runs.get(runId)?.inboxIds ?? [],
       looksSecret: (text) => defaultRedactor.redact(text).redactions > 0,
     });
     this.teardown.push(() => unbindMemory());
@@ -636,6 +797,67 @@ class AgentRuntime implements AssistantRuntime {
     });
 
     bindAgent(this.api(store, pipeline));
+
+    // The panel chat's way into the pipeline. The web channel module reaches it through the late binding; it is on
+    // only while this runtime runs (the module itself checks `assistant.webChannel.enabled`).
+    const gateHost = parts.webGate?.() ?? null;
+    let webTurn: WebTurn | null = null;
+    const webGate = gateHost
+      ? new WebGate({
+          gate: gateHost.gate,
+          maxAttempts: gateHost.maxAttempts,
+          clock: deps.clock,
+          runningTurn: () => pipeline.webQueue().running,
+          reasonOf: gateHost.reasonOf,
+          dispatch: gateHost.dispatch,
+          onEvent: (event) => webTurn?.enqueueGateCard(event),
+        })
+      : null;
+    const chatFiles = parts.createChatFiles?.({
+      stores: store,
+      clock: deps.clock,
+      logger: log,
+      config: () => config.webChannel,
+      selfJid: () => deps.host.selfJid(),
+    });
+    const port = new WebTurn({
+      pipeline,
+      approvals: approvals ?? null,
+      gate: webGate,
+      conversations: store.conversations,
+      files: chatFiles ?? null,
+      clock: deps.clock,
+      config: () => config,
+      skillDirs: () =>
+        config.webChannel.skillDirs.length > 0
+          ? config.webChannel.skillDirs
+          : [join(sessionsWorkDir(config, deps.stateDir), ".claude", "skills")],
+    });
+    webTurn = port;
+    bindWebChannelHost({ turn: port, registerChannel: (adapter) => port.registerChannel(adapter) });
+    this.teardown.push(() => {
+      bindWebChannelHost(null);
+      webGate?.stop();
+    });
+    const webChannel =
+      parts.createWebChannel && chatFiles
+        ? parts.createWebChannel({
+            stores: store,
+            turns: port,
+            registry: {
+              register: (adapter) => port.registerChannel(adapter),
+              get: (id) => pipeline.channelFor(id),
+            },
+            config: () => config.webChannel,
+            clock: deps.clock,
+            logger: log,
+            isTurnTainted: (turnId) => pipeline.isTurnTainted(turnId),
+            files: chatFiles,
+          })
+        : null;
+    this.webChannel = webChannel;
+    // After the pipeline stopped: its approvals are already cancelled, so unregistering the adapter sends nothing to WhatsApp.
+    if (webChannel) this.teardown.push(() => webChannel.stop());
   }
 
   private defaultRunner(store: AgentStoreEx): ClaudeRunner {
@@ -702,6 +924,7 @@ class AgentRuntime implements AssistantRuntime {
         return { ran: report.ran, skipped: report.skipped.length };
       },
       agentRuns: async (input): Promise<RunRecord[]> => store.runs.list(input?.limit ?? DEFAULT_LIST_LIMIT),
+      agentTurnStats: async (input) => ({ turns: store.runs.turnStatsBetween(input.since, input.until) }),
       // Trace per run (tools, duration, reply sent), with no message content.
       agentTraces: async (input): Promise<RunTrace[]> => {
         const limit = input?.limit ?? DEFAULT_LIST_LIMIT;
@@ -746,13 +969,15 @@ class AgentRuntime implements AssistantRuntime {
               }
             : null,
           source: "simulated",
+          conversationId: "whatsapp",
         };
         const capture = input.replyMode === "capture" ? [] : undefined;
         const result = pipeline.ingest(candidate, {
           ...(input.audioPath ? { audioPath: input.audioPath } : {}),
           ...(capture ? { capture } : {}),
         });
-        await result.done;
+        // The panel asks not to wait: the decision is already known and the run goes on in the background.
+        if (input.wait !== false) await result.done;
         const row = store.inbox.get(self, messageId);
         return {
           decision: result.decision,

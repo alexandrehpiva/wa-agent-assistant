@@ -6,6 +6,7 @@
  */
 import { join } from "node:path";
 import type { Transcriber } from "../core/agent-ports.js";
+import { isLinuxLike, type PlatformKind } from "../core/platform.js";
 import { t } from "../i18n/index.js";
 import { type FallbackNotice, FallbackTranscriber, UnavailableTranscriber } from "./fallback-transcriber.js";
 import { TranscribeCliTranscriber } from "./transcribe-cli-transcriber.js";
@@ -38,6 +39,8 @@ export interface TranscriberFactoryDeps {
   home: string;
   findExecutable(name: string, env: NodeJS.ProcessEnv, extraDirs?: readonly string[]): Promise<string | null>;
   onFallback?: (notice: FallbackNotice) => void;
+  /** Selects the install hint of the missing-binary message (Linux and WSL); absent = macOS text. */
+  platform?: PlatformKind;
 }
 
 /** Where the GGML model lives by default (outside the repository and the state directory). */
@@ -76,7 +79,9 @@ async function whisperCpp(settings: TranscriberSettings, deps: TranscriberFactor
   if (!command)
     return new UnavailableTranscriber(
       `whisper-cpp:${cpp.model}`,
-      t("voice.transcriberFactory.whisperCppNotInstalled", { model: cpp.model }),
+      isLinuxLike(deps.platform ?? "macos")
+        ? t("voice.transcriberFactory.whisperCppNotInstalledManual", { model: cpp.model })
+        : t("voice.transcriberFactory.whisperCppNotInstalled", { model: cpp.model }),
     );
   return new WhisperCppTranscriber({
     command,

@@ -10,10 +10,16 @@ import { createInterface } from "node:readline/promises";
 import { promisify } from "node:util";
 import { isDaemonRunning } from "../../client/daemon-client.js";
 import type { AssistantModuleDescriptor } from "../../core/agent-ports.js";
+import { type PlatformKind, platformKind } from "../../core/platform.js";
 import { acquireDaemonLock } from "../../daemon/lock.js";
 import { resolveDaemonPaths } from "../../daemon/paths.js";
 import { t } from "../../i18n/index.js";
-import { MacDbKeychain } from "../../secrets/db-keychain.js";
+import {
+  createDbKeyStore,
+  lazyStore,
+  secretBackendOptions,
+  storageNotice,
+} from "../../secrets/secret-backends.js";
 import { type DaemonGuard, findPlaintextCopies } from "../../store/db-encrypt.js";
 import type { DoctorCheck } from "../doctor.js";
 import { extractHome, readHidden } from "../terminal-input.js";
@@ -40,7 +46,8 @@ async function promptLine(question: string): Promise<string> {
   }
 }
 
-export async function probeFileVault(): Promise<FileVaultState> {
+export async function probeFileVault(kind: PlatformKind = platformKind()): Promise<FileVaultState> {
+  if (kind !== "macos") return FileVaultState.NotApplicable;
   try {
     const { stdout } = await promisify(execFile)("fdesetup", ["status"], { timeout: 5_000 });
     if (/FileVault is On/i.test(stdout)) return FileVaultState.On;
@@ -108,12 +115,14 @@ export function createRealDbDeps(home: string | undefined): DbCliDeps {
       authDir: daemon.authDir,
     };
   };
+  const secretOptions = () => secretBackendOptions(resolveDaemonPaths({ homeDir: home }).stateDir);
   const recordPath = () => join(paths().stateDir, DB_CRYPTO_RECORD_FILE);
   return {
     paths,
-    keychain: new MacDbKeychain(),
+    keychain: lazyStore(() => createDbKeyStore(secretOptions())),
+    storageNotice: () => storageNotice(secretOptions()),
     guard: () => realGuard(home),
-    fileVault: probeFileVault,
+    fileVault: () => probeFileVault(),
     readRecord: async (): Promise<DbCryptoRecord> => {
       try {
         const parsed = JSON.parse(await readFile(recordPath(), "utf8")) as Partial<DbCryptoRecord>;
@@ -156,7 +165,9 @@ export async function realDbDoctorChecks(
   acceptedFileVault?: AcceptedFileVault,
 ): Promise<DoctorCheck[]> {
   try {
-    return dbDoctorChecks(await collectDbStatus(createRealDbDeps(home)), acceptedFileVault);
+    const deps = createRealDbDeps(home);
+    const fileBackedKey = (deps.storageNotice?.() ?? null) !== null;
+    return dbDoctorChecks(await collectDbStatus(deps), acceptedFileVault, fileBackedKey);
   } catch (error) {
     return [
       {

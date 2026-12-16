@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SpawnClaudeRunner, unavailableMcpServers } from "../../../src/agent/runner/claude-runner.js";
 import { buildAssistantProfile, buildDelegatedProfile } from "../../../src/agent/runner/launch-profile.js";
-import type { ClaudeEvent, ClaudeRunRequest, LaunchProfile } from "../../../src/core/agent-ports.js";
+import type {
+  ClaudeEvent,
+  ClaudeRunRequest,
+  LaunchProfile,
+  TextDelta,
+} from "../../../src/core/agent-ports.js";
 import { ev, FakeClaudeProcess, type FakeScenario, scenarios } from "../../helpers/fake-claude-runner.js";
 import { FakeClock } from "../../helpers/fake-clock.js";
 
@@ -123,6 +128,37 @@ describe("SpawnClaudeRunner success path", () => {
     const { argv } = fake.record();
     expect(argv).not.toContain("--max-budget-usd");
     expect(argv[argv.indexOf("--max-turns") + 1]).toBe("7");
+  });
+
+  it("given no text callback, when running, then the invocation keeps the flags it always had (no partial messages)", async () => {
+    await run(scenarios.success());
+    expect(fake.record().argv).not.toContain("--include-partial-messages");
+  });
+
+  it("given a text callback, when running, then partial messages are on and the deltas arrive through it", async () => {
+    const deltas: TextDelta[] = [];
+    const lines = readFileSync(join(import.meta.dirname, "fixtures", "partial-text.jsonl"), "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "");
+    const result = await run(
+      { steps: lines.map((line) => ({ emit: JSON.parse(line) as Record<string, unknown> })) },
+      request({ onTextDelta: (d) => deltas.push(d) }),
+    );
+    expect(fake.record().argv).toContain("--include-partial-messages");
+    expect(result).toMatchObject({ ok: true, text: "Here is the **summary**:\n- one\n- two" });
+    expect(deltas.map((d) => d.text).join("")).toBe(result.text);
+  });
+
+  it("given a text callback and a backend that sends no partial text, when running, then the answer is whole and nothing fails", async () => {
+    const deltas: TextDelta[] = [];
+    const events: ClaudeEvent[] = [];
+    const result = await run(
+      scenarios.success("whole block"),
+      request({ onTextDelta: (d) => deltas.push(d), onEvent: (e) => events.push(e) }),
+    );
+    expect(result).toMatchObject({ ok: true, text: "whole block" });
+    expect(deltas).toEqual([]);
+    expect(events).toContainEqual({ type: "text", text: "whole block" });
   });
 
   it("given a new session, when running, then --session-id is used with the limits and the isolation flags", async () => {

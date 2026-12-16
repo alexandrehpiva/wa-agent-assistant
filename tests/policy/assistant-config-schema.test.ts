@@ -136,7 +136,7 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
       reviveT3WithTotp: false,
       plainReplyMaxTier: "T2",
       reactionApprove: false,
-      ttlSec: 600,
+      ttlSec: 3600,
     });
     expect(config.sessions).toMatchObject({ maxTurnsPerRun: 250, stuckNoticeMin: 20, whenLive: "warn" });
     expect(config.timezone).toBeNull();
@@ -189,6 +189,47 @@ describe("batch 1 keys (approvals revival, voice, sessions, timezone)", () => {
     expect(config.approvals.reviveMaxTier).toBe("T1");
     expect(config.sessions.whenLive).toBe("refuse");
     expect(config.humanVoice.enabled).toBe(true);
+  });
+});
+
+describe("assistant.approvals deadline: ttlSec is the key, ttlMinutes still works", () => {
+  it("Given no deadline in the file, When parsing, Then the effective deadline is 3600 s (60 min) in both keys", () => {
+    const approvals = parseAssistantConfig({}).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 3600, ttlMinutes: 60 });
+  });
+
+  it("Given an older file that has only ttlMinutes, When parsing, Then its deadline keeps applying", () => {
+    const approvals = parseAssistantConfig({ approvals: { ttlMinutes: 120 } }).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 7200, ttlMinutes: 120 });
+  });
+
+  it("Given only ttlSec, When parsing, Then the minutes are the same deadline rounded up", () => {
+    const approvals = parseAssistantConfig({ approvals: { ttlSec: 900 } }).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 900, ttlMinutes: 15 });
+    expect(parseAssistantConfig({ approvals: { ttlSec: 61 } }).approvals.ttlMinutes).toBe(2);
+  });
+
+  it("Given both keys, When parsing, Then ttlSec wins (it is the key of the Settings screen)", () => {
+    const approvals = parseAssistantConfig({ approvals: { ttlSec: 300, ttlMinutes: 120 } }).approvals;
+
+    expect(approvals).toMatchObject({ ttlSec: 300, ttlMinutes: 5 });
+  });
+
+  it("Given the Settings screen reading the key, When the file has no deadline or an older one, Then the value shown is the effective one", async () => {
+    const { stateOf } = await import("../../src/settings/values.js");
+
+    expect(stateOf(parseAssistantConfig({}))["assistant.approvals.ttlSec"]).toMatchObject({
+      value: 3600,
+      default: 3600,
+    });
+    expect(
+      stateOf(parseAssistantConfig({ approvals: { ttlMinutes: 20 } }))["assistant.approvals.ttlSec"],
+    ).toMatchObject({
+      value: 1200,
+    });
   });
 });
 
@@ -420,5 +461,87 @@ describe("doctor.acceptedWarnings", () => {
         .length,
     ).toBeGreaterThan(0);
     expect(problemsOf({ doctor: { typo: [] } })).toContain("assistant.doctor");
+  });
+});
+
+describe("assistant.notify.secretLink", () => {
+  it("Given no configuration, when parsing, then the defaults are the tailnet and loopback, 120 s, 600 s and 300 characters", () => {
+    expect(parseAssistantConfig({}).notify.secretLink).toEqual({
+      enabled: true,
+      allowedHosts: ["*.ts.net", "127.0.0.1", "localhost", "100.64.0.0/10"],
+      defaultTtlSec: 120,
+      maxTtlSec: 600,
+      maxChars: 300,
+      perSessionPerHour: 10,
+      globalPerHour: 30,
+    });
+  });
+
+  it("Given host rules in any case, when parsing, then they are lowercased", () => {
+    const parsed = parseAssistantConfig({
+      notify: { secretLink: { allowedHosts: ["Panel.Example.COM", "*.TS.net"] } },
+    });
+    expect(parsed.notify.secretLink.allowedHosts).toEqual(["panel.example.com", "*.ts.net"]);
+  });
+
+  it.each([
+    ["a bare wildcard", "*"],
+    ["a wildcard over a public suffix", "*.com"],
+    ["a scheme", "https://a.ts.net"],
+    ["a path", "a.ts.net/x"],
+    ["a port", "a.ts.net:10000"],
+    ["a CIDR with a bad prefix", "100.64.0.0/40"],
+    ["spaces", "a b"],
+    ["empty", ""],
+  ])("Given %s as a host rule, when parsing, then it is rejected", (_label, rule) => {
+    expect(problemsOf({ notify: { secretLink: { allowedHosts: [rule] } } })).toContain(
+      "assistant.notify.secretLink.allowedHosts",
+    );
+  });
+
+  it("Given a default ttl above the maximum, or a maximum above an hour, when parsing, then it is rejected", () => {
+    expect(problemsOf({ notify: { secretLink: { defaultTtlSec: 700 } } })).toContain("defaultTtlSec");
+    expect(problemsOf({ notify: { secretLink: { maxTtlSec: 3601 } } })).toContain("maxTtlSec");
+  });
+
+  it("Given an unknown key inside the section, when parsing, then it is rejected (strict)", () => {
+    expect(problemsOf({ notify: { secretLink: { redact: false } } })).toContain(
+      "assistant.notify.secretLink",
+    );
+  });
+});
+
+describe("roomy ceilings of the adjustable limits", () => {
+  it("Given the new maximums, When parsing, Then each is accepted and one above is refused, and the defaults are unchanged", () => {
+    const ceilings: [string, string, number][] = [
+      ["limits", "runsPerHour", 2000],
+      ["limits", "repliesPerMinute", 600],
+      ["limits", "circuitBreakerFailures", 100],
+      ["runner", "wallClockSec", 7200],
+      ["runner", "idleSec", 1800],
+      ["runner", "maxTurns", 2000],
+      ["alerts", "dailyTurns", 20000],
+      ["trigger", "maxQueue", 100],
+      ["trigger", "maxRequestAgeSec", 86400],
+    ];
+    const rawAt = (section: string, key: string, value: number) => ({ [section]: { [key]: value } });
+
+    const ok = ceilings.every(([section, key, max]) => problemsOf(rawAt(section, key, max)) === "");
+    const refused = ["maxTurns", "dailyTurns"].map((key) => {
+      const [section, , max] = ceilings.find(([, name]) => name === key) ?? ["", "", 0];
+      return problemsOf(rawAt(section, key, max + 1));
+    });
+
+    expect(ok).toBe(true);
+    expect(refused.every((message) => message.length > 0)).toBe(true);
+    const defaults = parseAssistantConfig({});
+    expect(defaults.limits).toMatchObject({
+      runsPerHour: 20,
+      repliesPerMinute: 12,
+      circuitBreakerFailures: 3,
+    });
+    expect(defaults.runner).toMatchObject({ wallClockSec: 600, idleSec: 120, maxTurns: 250 });
+    expect(defaults.alerts.dailyTurns).toBe(150);
+    expect(defaults.trigger).toMatchObject({ maxQueue: 5, maxRequestAgeSec: 300 });
   });
 });

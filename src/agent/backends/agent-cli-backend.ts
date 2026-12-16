@@ -1,6 +1,7 @@
 /**
  * Factory for the `BackendRouter`: dispatches `claude-cli`, `agent-cli` and `openai-http` backends.
  */
+import { dirname } from "node:path";
 import type { ClaudeRunResult, Clock } from "../../core/agent-ports.js";
 import {
   type AgentCliBackendSpec,
@@ -9,7 +10,12 @@ import {
   isNineRouterBackend,
   isOpenAiHttpBackend,
 } from "../../policy/assistant-config-schema.js";
-import { MacNineRouterKeychain, type NineRouterKeyStore } from "../../secrets/ninerouter-keychain.js";
+import type { NineRouterKeyStore } from "../../secrets/ninerouter-keychain.js";
+import {
+  createNineRouterKeyStore,
+  defaultStateDir,
+  secretBackendOptions,
+} from "../../secrets/secret-backends.js";
 import { GatewayRelay } from "../providers/gateway-relay.js";
 import { NineRouterProvider } from "../providers/ninerouter-provider.js";
 import { type AgentCliRunnerOptions, SpawnAgentCliRunner } from "../runner/agent-cli-runner.js";
@@ -65,7 +71,11 @@ export interface BackendRouterFactoryInput {
 
 /** Full queue: Claude Code accounts, `agent-cli` backends and 9router (`openai-http`). */
 export function createBackendRouter(input: BackendRouterFactoryInput): BackendRouter {
-  const keychain = input.nineRouterKeychain ?? new MacNineRouterKeychain();
+  const keychain =
+    input.nineRouterKeychain ??
+    createNineRouterKeyStore(
+      secretBackendOptions(input.providersDir ? dirname(input.providersDir) : defaultStateDir()),
+    );
   let relay = input.relay ?? null;
   return new BackendRouter({
     queue: new BackendQueue({

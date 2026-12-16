@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildQuoteChainBlock,
   QUOTE_CHAIN_MAX_DEPTH,
+  QUOTE_HOP_MAX_CHARS,
   type QuoteChainSources,
   walkQuoteChain,
 } from "../../../src/agent/conversation/quote-chain.js";
@@ -204,6 +205,21 @@ describe("quote chain", () => {
     const chain = await walkQuoteChain(SELF, "P", src, new Set(["P"]));
     expect(src.downloads).toEqual([]);
     expect(chain.hops[0]?.image).toBeUndefined();
+  });
+
+  it("Given a quoted text above the hop limit, when built, then the hop is a reference with no text, and a short one stays whole", async () => {
+    const src = sources(
+      [
+        msg({ id: "P", text: "short follow-up", quotedMessageId: "LONG" }),
+        msg({ id: "LONG", text: `START${"z".repeat(QUOTE_HOP_MAX_CHARS)}END` }),
+      ],
+      { rows: { P: ownerRow("P"), LONG: ownerRow("LONG") } },
+    );
+    const block = buildQuoteChainBlock(await walkQuoteChain(SELF, "P", src), NOW, () => null) ?? "";
+    expect(block).toContain("short follow-up");
+    expect(block).toContain(`NOT included (${QUOTE_HOP_MAX_CHARS + 8} characters`);
+    expect(block).toContain("messageId LONG");
+    expect(block).not.toMatch(/START|zzzz|END/);
   });
 
   it("Given a download that fails and a voice note with no transcript, when built, then both say so", async () => {

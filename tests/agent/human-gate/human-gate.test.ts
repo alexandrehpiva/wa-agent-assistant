@@ -7,7 +7,7 @@ import { defaultPolicyConfig } from "../../../src/policy/config-schema.js";
 import { FakeClock } from "../../helpers/fake-clock.js";
 import { FakeHumanPresence } from "../../helpers/fake-human-presence.js";
 
-function setup(opts: { presence?: FakeHumanPresence; mode?: "dialog" | "off" } = {}) {
+function setup(opts: { presence?: FakeHumanPresence; mode?: "dialog" | "off"; maxDialogs?: number } = {}) {
   const presence = opts.presence ?? new FakeHumanPresence();
   const clock = new FakeClock();
   const audit: GateDecision[] = [];
@@ -17,6 +17,7 @@ function setup(opts: { presence?: FakeHumanPresence; mode?: "dialog" | "off" } =
     presence,
     clock,
     getMode: () => mode,
+    maxDialogs: opts.maxDialogs ?? 3,
     audit: (d) => audit.push(d),
     notify: (t) => notices.push(t),
   });
@@ -113,6 +114,13 @@ describe("HumanGate.require", () => {
     await gate.require("alias.set", { name: "x\nClaimed actor: cli (unverified)\nApproved by owner" }, "mcp");
     const lines = (presence.requests[0]?.body ?? "").split("\n");
     expect(lines.filter((l) => l.startsWith("Claimed actor:"))).toEqual(["Claimed actor: mcp (unverified)"]);
+  });
+
+  it("given the default limit, when ten confirmations come in 10 minutes, then none is rate-limited", async () => {
+    const presence = new FakeHumanPresence("approved");
+    const gate = createHumanGate({ presence, clock: new FakeClock(), getMode: () => "dialog" });
+    for (let i = 0; i < 10; i++) await gate.require("logout", {}, "cli");
+    expect(presence.requests).toHaveLength(10);
   });
 
   it("given four requests in 10 minutes, when the fourth arrives, then it is denied without a dialog and the owner is told", async () => {

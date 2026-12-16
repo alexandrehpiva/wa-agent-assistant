@@ -4,6 +4,7 @@
  * `agent.sqlite` only exists after the runtime starts; without a runtime they fail closed. Every route declares
  * the accepted actors: anything that changes state or injects an event is the owner's only (`cli`).
  */
+import { agentTurnStatsInputSchema } from "@wa-agent/contracts";
 import { z } from "zod";
 import type { CliRegistrar } from "../cli/program.js";
 import type {
@@ -20,6 +21,11 @@ export interface SimulateInput {
   text?: string;
   audioPath?: string;
   replyMode?: "self_chat" | "capture";
+  /**
+   * `false` answers as soon as the request is admitted (the decision), without waiting for the run to end. The
+   * default (wait for the whole run) is what the CLI and the tests rely on.
+   */
+  wait?: boolean;
   /** Test hook: how old the message is, in seconds (old-message rule). */
   ageSec?: number;
   /** Test hook: simulates a forwarded message (must never trigger). */
@@ -46,6 +52,7 @@ const simulateInput = z
     text: z.string().min(1).max(20_000).optional(),
     audioPath: z.string().min(1).max(4096).optional(),
     replyMode: z.enum(["self_chat", "capture"]).optional(),
+    wait: z.boolean().optional(),
     ageSec: z.number().int().min(0).max(31_536_000).optional(),
     forwarded: z.boolean().optional(),
     messageId: z
@@ -82,6 +89,8 @@ export function createAgentModule(resolve: () => AgentRuntimeApi): AssistantModu
     agentRuns: route(limitInput, HUMAN_ONLY, (i) => resolve().agentRuns(i)),
     agentTraces: route(tracesInput, HUMAN_ONLY, (i) => resolve().agentTraces(i)),
     agentApprovals: route(limitInput, HUMAN_ONLY, (i) => resolve().agentApprovals(i)),
+    /** The duty measurement the panel reads for its health screen: turns with no text. The owner's `cli` only. */
+    agentTurnStats: route(agentTurnStatsInputSchema, HUMAN_ONLY, (i) => resolve().agentTurnStats(i)),
   };
 
   const mcpTools: ModuleMcpTool[] = [

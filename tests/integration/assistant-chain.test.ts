@@ -136,6 +136,8 @@ async function boot(
         enabled: true,
         runner: { command: "/bin/true" },
         trigger: { coalesceWindowMs: 0 },
+        // The suite scripts the model call by call and describes WhatsApp without the summarizing turn of a rotation.
+        continuity: { inWhatsapp: false },
         ...assistant,
       },
     }),
@@ -159,6 +161,9 @@ async function boot(
     ...extra,
     assistantParts: (base) => ({
       ...base,
+      // The real account manager (`cca`) of the machine running the tests must not be asked: its usage would turn
+      // into notices in the chat under test.
+      accountAdvisor: { read: () => null, refresh: async () => {} },
       createRunner: () => runner,
       createAudio: (ctx) =>
         new AudioPipeline({
@@ -3433,17 +3438,17 @@ describe("the thread of the conversation survives rotation", () => {
     // Turn 2 received the tainted reply of turn 1 as data, so it became tainted too.
     expect(prompt3).toContain("written by you (an earlier answer of yours); untrusted");
     expect(prompt3).toContain(`target_session: "${ACME_NAME}" (session_id ${ACME_ID})`);
-    // The MCP session was a model choice in a tainted turn: it passes, but only with the owner's words, and the
-    // daemon confirmation carries the name and the correction hint.
-    expect(third.mcp).toMatchObject({ ok: true, origin: "owner_chat" });
+    // The MCP session was a model choice in a tainted turn, but the owner replied to a report of the Acme session:
+    // the daemon routes the note to the session the quoted report came from and says so (and how to move it back),
+    // so nothing lands in the box of the model's pick.
+    expect(third.mcp).toMatchObject({ ok: true, sessionName: ACME_NAME });
+    expect(String((third.mcp as { deliveryNote: string }).deliveryNote)).toContain(
+      `You replied to a report from the session "${ACME_NAME}", so I passed your message to it, not to "${MCP_NAME}"`,
+    );
     expect(third.acme).toMatchObject({ ok: true });
-    expect(spool(MCP_ID)).toBe(1);
+    expect(spool(MCP_ID)).toBe(0);
+    // The same "hi" sent to Acme twice (once redirected, once direct) is one note: the box drops the duplicate.
     expect(spool(ACME_ID)).toBe(2);
-    expect(
-      sentTexts(e).some(
-        (m) => m.text.includes(`"${MCP_NAME}"`) && m.text.includes("If that was not the right session"),
-      ),
-    ).toBe(true);
   });
 
   it("Given a tainted turn where the model picks the wrong session, When the owner says it was the other one, Then the daemon moves the note there with no second delivery and tells him; a direct run to the model's pick is refused", async () => {

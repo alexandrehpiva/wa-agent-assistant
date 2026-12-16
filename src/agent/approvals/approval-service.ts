@@ -2,7 +2,7 @@
  * `ApprovalService`: single-use codes over WhatsApp.
  *
  * Guarantees: the code is random (crypto) from an unambiguous alphabet; it is bound to the hash of the canonical
- * input, to the run and to the `tool_use_id`; it is valid once, within a TTL (600 s) and only while the run is
+ * input, to the run and to the `tool_use_id`; it is valid once, within a TTL (3600 s) and only while the run is
  * active; the reply must come after the request; the summary is built by the daemon from the real input; a request
  * that does not match a `tool_use` seen in the run stream is fabricated (denied and audited); at most 3 pending
  * per run and 6 per hour; 5 wrong codes in 10 minutes pause the assistant.
@@ -11,18 +11,24 @@
  * WhatsApp never satisfies a gate action, and the gate actions are T3 for the assistant.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { basename } from "node:path";
 import type {
   AgentStore,
+  ApprovalButtonResult,
+  ApprovalCardEvent,
   ApprovalDecision,
   ApprovalMatch,
+  ApprovalPanelResult,
   ApprovalRecord,
   ApprovalRequest,
   ApprovalService,
   Clock,
+  OpenApprovalFacts,
   OutboundLedger,
   SelfChatSender,
   Tier,
 } from "../../core/agent-ports.js";
+import type { ConversationId } from "../../core/channel-ports.js";
 import { jidKind } from "../../core/jid.js";
 import { t } from "../../i18n/index.js";
 import { defaultRedactor, type Redactor } from "../reply/redactor.js";
@@ -40,6 +46,7 @@ import type { Revival } from "./revival.js";
 import {
   buildApprovalParts,
   buildApprovalSummary,
+  describeChat,
   type LaunchInfo,
   type ResolvedChat,
   type SummaryTargets,
@@ -61,8 +68,13 @@ export const GROUP_CARD_TOOLS: Readonly<Record<string, "chat" | "toChat">> = {
   wa_react: "chat",
 };
 
-/** Default request deadline: 60 min (`assistant.approvals.ttlMinutes`). */
+/** Default request deadline: 60 min (`assistant.approvals.ttlSec`, which the Settings screen shows). */
 export const DEFAULT_TTL_MS = 3_600_000;
+
+/** The request deadline in ms of an approvals section: `ttlSec`, the key of the Settings screen. */
+export function approvalTtlMsOf(approvals: { readonly ttlSec: number }): number {
+  return approvals.ttlSec * 1000;
+}
 /** How long a late reply is still recognized after the request ended. */
 export const DEFAULT_LATE_REPLY_GRACE_MS = 1_800_000;
 
@@ -101,6 +113,8 @@ export type ApprovalAuditKind =
   | "send_failed"
   /** The `wa-perm` connection closed with the request pending (the request was cancelled). */
   | "cancelled_by_caller"
+  /** The owner is adjusting the request with the assistant: it ended denied, with the instruction to wait for a new one. */
+  | "cancelled_for_adjust"
   /** The run died (or the daemon restarted) with the request pending; it stays answerable until the deadline. */
   | "orphaned"
   | "daemon_restarted"
@@ -142,6 +156,7 @@ export const APPROVAL_AUDIT_OUTCOME: Readonly<
   stale_reply: "denied",
   send_failed: "error",
   cancelled_by_caller: "denied",
+  cancelled_for_adjust: "denied",
   orphaned: "denied",
   daemon_restarted: "denied",
   late_reply: "denied",
@@ -165,6 +180,10 @@ export enum ApprovalReplyRoute {
   Reaction = "reaction",
   /** Call approved by a single-use pre-authorization created by the second confirmation. */
   Revival = "revival",
+  /** The Approve or Reject button on the card shown in the panel chat. */
+  Button = "button",
+  /** The Approve or Deny button on the panel's page of a request that waits on WhatsApp. */
+  Panel = "panel",
 }
 
 /** Fixed value or reader (the configuration may change while the daemon is running). */
@@ -184,6 +203,8 @@ const RECENT_APPROVALS_SCANNED = 200;
 
 /** Short label (no line breaks) of a request, for the ambiguity question. */
 const LABEL_MAX_CHARS = 60;
+/** The line the panel shows for an open request: longer than a label of a question, still one line. */
+const OPEN_REQUEST_LABEL_CHARS = 160;
 
 /** Result of `matchOwnerReply`: that of `matchReply` plus what the newer routes need to tell the owner. */
 export type OwnerReplyMatch =
@@ -272,7 +293,8 @@ export interface ApprovalServiceOptions {
   audit?: (event: ApprovalAuditEvent) => void;
   /** Called when there are too many wrong codes (pauses the assistant). */
   pause?: (reason: string) => void;
-  ttlMs?: number;
+  /** Request deadline in ms, or a function read for every request (the setting can change while running). */
+  ttlMs?: number | (() => number);
   codeLength?: number;
   maxPendingPerRun?: number;
   maxPerHour?: number;
@@ -312,6 +334,11 @@ export interface ApprovalServiceOptions {
    * request is waiting. Without it the plain English card applies (unit tests).
    */
   ownerVoice?: OwnerVoice;
+  /**
+   * Which chat conversation a run belongs to, or `null` for a run that answers on WhatsApp. A request of a chat run is
+   * shown as a card in the chat (see `observeCards`) instead of going to WhatsApp, as long as someone is subscribed.
+   */
+  chatOf?: (runId: string) => ConversationId | null;
 }
 
 interface Entry {
@@ -330,6 +357,20 @@ interface Entry {
    * decides it (never a bare "yes" nor a reaction).
    */
   strictRoute: boolean;
+  /** Set for a request of a chat run that was shown in the chat: the conversation it belongs to. */
+  web: { conversationId: ConversationId; destination: string | null } | null;
+  /** The text of the WhatsApp card (code always shown), kept for `sendCardToWhatsApp`. Only for chat requests. */
+  whatsappText: string | null;
+  /** The card already went to WhatsApp. */
+  whatsappSent: boolean;
+  /** What the daemon resolved for the card (kept for the panel's detail page): destinations, session launch, redactions. */
+  facts: {
+    targets: SummaryTargets;
+    launch: LaunchInfo | null;
+    redactions: number;
+    tainted: boolean;
+    delegated: boolean;
+  };
 }
 
 /** Canonical JSON (sorted keys) for the input hash. */
@@ -375,18 +416,31 @@ function sameHash(a: string, b: string): boolean {
 }
 
 /** One line, no controls, cut at the limit: the request summary already comes sanitized and redacted by the daemon. */
-function normalizeLabel(summary: string): string {
+function normalizeLabel(summary: string, max: number = LABEL_MAX_CHARS): string {
   const flat = summary
     .replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   const chars = Array.from(flat);
-  return chars.length <= LABEL_MAX_CHARS
+  return chars.length <= max
     ? flat
     : `${chars
-        .slice(0, LABEL_MAX_CHARS - 1)
+        .slice(0, max - 1)
         .join("")
         .trimEnd()}...`;
+}
+
+/** Where a decision came from, as the chat shows it: the button, the owner's WhatsApp, or nobody. */
+function viaOf(route: ApprovalReplyRoute | undefined, decidedBy: string | null): "web" | "whatsapp" | null {
+  if (route === ApprovalReplyRoute.Button || route === ApprovalReplyRoute.Panel) return "web";
+  if (route === undefined) return decidedBy === null || decidedBy === "local" ? null : "whatsapp";
+  return "whatsapp";
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 function deny(message: string): ApprovalDecision {
@@ -406,12 +460,13 @@ function newMessageId(): string {
 
 export class DefaultApprovalService implements ApprovalService {
   private readonly entries = new Map<string, Entry>();
+  private readonly cardObservers = new Set<(event: ApprovalCardEvent) => void>();
   private readonly usedToolUses = new Set<string>();
   private createdAt: number[] = [];
   private wrongAttempts: number[] = [];
   private lockedUntil = 0;
   private readonly redactor: Redactor;
-  private readonly ttlMs: number;
+  private readonly ttlMsOf: () => number;
   private readonly codeLength: number;
   private readonly maxPendingPerRun: number;
   private readonly maxPerHour: number;
@@ -423,7 +478,8 @@ export class DefaultApprovalService implements ApprovalService {
 
   constructor(private readonly opts: ApprovalServiceOptions) {
     this.redactor = opts.redactor ?? defaultRedactor;
-    this.ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
+    const ttl = opts.ttlMs ?? DEFAULT_TTL_MS;
+    this.ttlMsOf = typeof ttl === "function" ? ttl : () => ttl;
     this.codeLength = opts.codeLength ?? 4;
     this.maxPendingPerRun = opts.maxPendingPerRun ?? 3;
     this.maxPerHour = opts.maxPerHour ?? 6;
@@ -613,6 +669,7 @@ export class DefaultApprovalService implements ApprovalService {
   ): Promise<ApprovalDecision> {
     const { clock, store, sender } = this.opts;
     const now = clock.now();
+    const ttlMs = this.ttlMsOf();
     this.prune(now);
 
     if (now < this.lockedUntil) {
@@ -644,7 +701,7 @@ export class DefaultApprovalService implements ApprovalService {
       summary: "",
       status: "pending",
       createdAt: now,
-      expiresAt: now + this.ttlMs,
+      expiresAt: now + ttlMs,
       decidedAt: null,
       requestMessageId: null,
       decidedByMessageId: null,
@@ -652,7 +709,7 @@ export class DefaultApprovalService implements ApprovalService {
     const decision = new Promise<ApprovalDecision>((resolve) => {
       const cancelTimer = clock.setTimer(
         () => this.settle(id, "expired", deny(APPROVAL_END_TEXT.expired)),
-        this.ttlMs,
+        ttlMs,
       );
       this.entries.set(id, {
         record,
@@ -664,6 +721,16 @@ export class DefaultApprovalService implements ApprovalService {
         cancelTimer,
         detachCaller: () => undefined,
         strictRoute: tainted || req.context?.delegatedSessionId !== undefined,
+        web: null,
+        whatsappText: null,
+        whatsappSent: false,
+        facts: {
+          targets: { chat: null, toChat: null },
+          launch: null,
+          redactions: 0,
+          tainted,
+          delegated: req.context?.delegatedSessionId !== undefined,
+        },
       });
     });
     this.watchCaller(id, signal);
@@ -674,7 +741,10 @@ export class DefaultApprovalService implements ApprovalService {
     const launchRaw = this.opts.sessionLaunch?.(req.toolName, req.input) ?? null;
     const launch = launchRaw instanceof Promise ? await launchRaw : launchRaw;
     const pinned = this.entries.get(id);
-    if (pinned) pinned.approvedInput = pinResolvedChats(req.input, targets);
+    if (pinned) {
+      pinned.approvedInput = pinResolvedChats(req.input, targets);
+      pinned.facts = { ...pinned.facts, targets, launch };
+    }
     const summarized = this.redactor.redact(
       buildApprovalSummary({
         toolName: req.toolName,
@@ -686,6 +756,7 @@ export class DefaultApprovalService implements ApprovalService {
       }),
     );
     if (record.status !== "pending") return decision; // closed during destination resolution
+    if (pinned) pinned.facts.redactions = summarized.redactions;
     // Redaction protects the chat from secrets, but it must not hide from the owner what will be sent: warn.
     const summaryText =
       summarized.redactions > 0
@@ -695,10 +766,28 @@ export class DefaultApprovalService implements ApprovalService {
           })
         : summarized.text;
     record.summary = summaryText;
-    const ttlMin = Math.round(this.ttlMs / 60_000);
-    const text = this.opts.ownerVoice
-      ? this.humanCard(id, code, req, targets, tainted, summarized.redactions, launch)
-      : t("approvalsFlow.approvalService.fallbackCard", { code, summary: summaryText, ttlMin });
+    const ttlMin = Math.round(ttlMs / 60_000);
+    const cardText = (showCode: boolean): string =>
+      this.opts.ownerVoice
+        ? this.humanCard(id, code, req, targets, tainted, summarized.redactions, launch, showCode)
+        : t("approvalsFlow.approvalService.fallbackCard", { code, summary: summaryText, ttlMin });
+    const text = cardText(false);
+
+    const conversationId = this.opts.chatOf?.(req.runId) ?? null;
+    if (conversationId !== null && this.cardObservers.size > 0) {
+      return this.askInChat(
+        id,
+        record,
+        req,
+        conversationId,
+        targets,
+        cardText(true),
+        audit,
+        summarized.redactions,
+        decision,
+        tainted,
+      );
+    }
 
     const messageId = newMessageId();
     record.requestMessageId = messageId;
@@ -727,6 +816,163 @@ export class DefaultApprovalService implements ApprovalService {
     return decision;
   }
 
+  /**
+   * A request of a chat run: it is stored and shown as a card in the chat. Nothing goes to WhatsApp now; that is
+   * `sendCardToWhatsApp`, called by the chat turn when no tab is open or the card was not answered in time.
+   */
+  private askInChat(
+    id: string,
+    record: ApprovalRecord,
+    req: ApprovalRequest,
+    conversationId: ConversationId,
+    targets: SummaryTargets,
+    whatsappText: string,
+    audit: { runId: string; toolUseId: string; toolName: string; tier: Tier },
+    redactions: number,
+    decision: Promise<ApprovalDecision>,
+    tainted: boolean,
+  ): Promise<ApprovalDecision> {
+    const entry = this.entries.get(id);
+    if (!entry) return decision;
+    const target = targets.toChat ?? targets.chat;
+    const destination = target ? describeChat(target.jid, target) : null;
+    entry.web = { conversationId, destination };
+    entry.whatsappText = whatsappText;
+    try {
+      this.opts.store.approvals.insert({ ...record }, entry.codeHash);
+      this.opts.revival?.rememberOriginal({
+        approvalId: id,
+        input: req.input,
+        tainted: entry.strictRoute,
+        originRunId: req.runId,
+        pinned: { chat: targets.chat?.jid ?? null, toChat: targets.toChat?.jid ?? null },
+      });
+    } catch {
+      this.audit({ kind: "send_failed", ...audit, approvalId: id });
+      this.settle(id, "cancelled", deny(APPROVAL_END_TEXT.send_failed), null, null);
+      this.opts.revival?.forget(id);
+      return decision;
+    }
+    this.audit({ kind: "requested", ...audit, approvalId: id, redactions });
+    this.log("info", "approval_requested", {
+      approvalId: id,
+      runId: req.runId,
+      tier: audit.tier,
+      chat: true,
+    });
+    this.emitCard({
+      phase: "requested",
+      approvalId: id,
+      runId: req.runId,
+      conversationId,
+      summary: record.summary,
+      destination,
+      expiresAt: record.expiresAt,
+      // The same facts the WhatsApp card words as notes: the chat words them from its own catalog.
+      thirdPartyContext: tainted,
+      delegatedSession: req.context?.delegatedSessionId !== undefined,
+      strictRoute: entry.strictRoute,
+    });
+    return decision;
+  }
+
+  private emitCard(event: ApprovalCardEvent): void {
+    for (const listener of [...this.cardObservers]) {
+      try {
+        listener(event);
+      } catch {
+        // An observer that fails must not change what the service decides.
+      }
+    }
+  }
+
+  observeCards(listener: (event: ApprovalCardEvent) => void): () => void {
+    this.cardObservers.add(listener);
+    return () => {
+      this.cardObservers.delete(listener);
+    };
+  }
+
+  /** The Approve or Reject button of a chat card: same checks as a typed reply, except the code (the button is the proof). */
+  decideByButton(input: { approvalId: string; approve: boolean }): ApprovalButtonResult {
+    const entry = this.entries.get(input.approvalId);
+    if (!entry?.web) return { outcome: "not_found" };
+    const { record } = entry;
+    const ended = this.endedStateOf(record.status);
+    if (ended) return { outcome: "already_resolved", state: ended };
+    const now = this.opts.clock.now();
+    if (now >= record.expiresAt) {
+      this.settle(record.id, "expired", deny(APPROVAL_END_TEXT.expired), null, null);
+      return { outcome: "already_resolved", state: "expired" };
+    }
+    if (!this.opts.runs.getRun(record.runId)?.active) {
+      this.orphan(record.id, APPROVAL_END.runEnded);
+      return { outcome: "already_resolved", state: "expired" };
+    }
+    if (input.approve) {
+      this.settle(
+        record.id,
+        "approved",
+        { behavior: "allow", updatedInput: entry.approvedInput },
+        "web",
+        undefined,
+        ApprovalReplyRoute.Button,
+      );
+      return { outcome: "decided", state: "approved" };
+    }
+    this.settle(
+      record.id,
+      "denied",
+      deny(t("approvalsFlow.approvalService.ownerDenied")),
+      "web",
+      undefined,
+      ApprovalReplyRoute.Button,
+    );
+    return { outcome: "decided", state: "rejected" };
+  }
+
+  private endedStateOf(status: ApprovalRecord["status"]): "approved" | "rejected" | "expired" | null {
+    if (status === "approved") return "approved";
+    if (status === "denied") return "rejected";
+    if (status === "pending") return null;
+    return "expired";
+  }
+
+  /** The same card, with the same code, to the owner's WhatsApp. `false` when there is nothing to send or it failed. */
+  async sendCardToWhatsApp(approvalId: string): Promise<boolean> {
+    const entry = this.entries.get(approvalId);
+    if (
+      entry?.record.status !== "pending" ||
+      !entry.web ||
+      entry.whatsappSent ||
+      entry.whatsappText === null
+    ) {
+      return false;
+    }
+    entry.whatsappSent = true;
+    const messageId = newMessageId();
+    try {
+      const sent = await this.opts.sender.sendSelfText({
+        text: entry.whatsappText,
+        messageId,
+        purpose: "approval_request",
+      });
+      if (sent.outcome === "dry_run") throw new Error("dry run: the approval request was not delivered");
+      entry.record.requestMessageId = messageId;
+      entry.requestTimestamp = sent.timestamp;
+      try {
+        this.opts.store.approvals.update(approvalId, { requestMessageId: messageId });
+      } catch {
+        // Without persistence the in-memory state still holds.
+      }
+      return true;
+    } catch {
+      entry.whatsappSent = false;
+      this.log("warn", "approval_send_failed", { approvalId, runId: entry.record.runId, chat: true });
+      return false;
+    }
+  }
+
   /** The request card: action as a natural sentence, third-party warning and the code only when there are 2 or more. */
   private humanCard(
     id: string,
@@ -736,6 +982,7 @@ export class DefaultApprovalService implements ApprovalService {
     tainted: boolean,
     redactions: number,
     launch: LaunchInfo | null,
+    showCode = false,
   ): string {
     const voice = this.opts.ownerVoice as OwnerVoice;
     const action = this.redactor.redact(
@@ -751,7 +998,7 @@ export class DefaultApprovalService implements ApprovalService {
     let text = voice.render(PromptSituation.ApprovalRequest, {
       requestId: id,
       params: { action },
-      ...(pending >= 2 ? { code } : {}),
+      ...(pending >= 2 || showCode ? { code } : {}),
     });
     if (req.context?.delegatedSessionId) text += t("approvalsFlow.approvalService.delegatedNote");
     if (tainted) text += t("approvalsFlow.approvalService.taintedNote");
@@ -819,8 +1066,24 @@ export class DefaultApprovalService implements ApprovalService {
       status,
       ...(route ? { route } : {}),
     });
+    this.emitResolved(entry, status, route);
     entry.settle(decision);
     return true;
+  }
+
+  /** Tells the chat a card ended, and how: approved or rejected (and where), or expired (no decision). */
+  private emitResolved(entry: Entry, status: ApprovalRecord["status"], route?: ApprovalReplyRoute): void {
+    if (!entry.web) return;
+    const state = this.endedStateOf(status);
+    if (state === null) return;
+    this.emitCard({
+      phase: "resolved",
+      approvalId: entry.record.id,
+      runId: entry.record.runId,
+      conversationId: entry.web.conversationId,
+      state,
+      via: state === "expired" ? null : viaOf(route, entry.record.decidedByMessageId),
+    });
   }
 
   /** The caller (`wa-perm`) closed the connection: cancels the request, or leaves it orphaned if the run already died. */
@@ -867,6 +1130,7 @@ export class DefaultApprovalService implements ApprovalService {
       detail: end,
     });
     this.log("info", "approval_orphaned", { approvalId: id, runId: entry.record.runId, end });
+    this.emitResolved(entry, "orphaned");
     entry.settle(deny(APPROVAL_END_TEXT[end]));
     return true;
   }
@@ -1377,6 +1641,109 @@ export class DefaultApprovalService implements ApprovalService {
     return "denied";
   }
 
+  /** The facts of a request that waits on WhatsApp, for the panel's detail page (see `OpenApprovalFacts`). */
+  describeOpen(approvalId: string): OpenApprovalFacts | null {
+    const entry = this.entries.get(approvalId);
+    if (entry?.record.status !== "pending" || entry.web !== null) return null;
+    const { targets, launch, redactions, tainted, delegated } = entry.facts;
+    const input = asObject(entry.approvedInput);
+    const inner = asObject(input.input);
+    const raw = [input.text, input.caption, input.question, inner.text, inner.caption].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    );
+    const content = raw === undefined ? null : this.redactor.redact(raw);
+    const action = this.redactor.redact(
+      buildApprovalParts({ toolName: entry.record.toolName, input: entry.input, targets, tainted, launch }),
+    );
+    const toChat = targets.toChat ? describeChat(input.toChat, targets.toChat) : null;
+    const destination = targets.chat
+      ? describeChat(input.chat, targets.chat)
+      : typeof input.chat === "string"
+        ? describeChat(input.chat, null)
+        : null;
+    const path = typeof input.path === "string" && input.path !== "" ? input.path : null;
+    return {
+      approvalId,
+      toolName: bareToolName(entry.record.toolName),
+      summary: action.text,
+      content: content?.text ?? null,
+      destination: destination !== null && toChat !== null ? `${destination} -> ${toChat}` : destination,
+      files:
+        path === null
+          ? []
+          : [
+              {
+                name: basename(path),
+                kind: typeof input.kind === "string" ? input.kind : "file",
+                path,
+              },
+            ],
+      tainted,
+      delegatedSession: delegated,
+      redactions: redactions + (content?.redactions ?? 0) + action.redactions,
+      expiresAt: entry.record.expiresAt,
+    };
+  }
+
+  /**
+   * The owner pressed Approve or Deny on the panel's page. The same checks as a typed answer except the code: pending, tier
+   * T2, not expired, run alive. The panel is the proof of who answers; the audit row carries the route `panel`.
+   */
+  decideByPanel(input: { approvalId: string; approve: boolean }): ApprovalPanelResult {
+    const entry = this.entries.get(input.approvalId);
+    if (entry?.record.status !== "pending" || entry.record.tier !== "T2" || entry.web !== null) {
+      return { outcome: "not_open" };
+    }
+    const { record } = entry;
+    if (this.opts.clock.now() >= record.expiresAt) {
+      this.settle(record.id, "expired", deny(APPROVAL_END_TEXT.expired), null, null);
+      return { outcome: "not_open" };
+    }
+    if (!this.opts.runs.getRun(record.runId)?.active) {
+      this.orphan(record.id, APPROVAL_END.runEnded);
+      return { outcome: "not_open" };
+    }
+    if (input.approve) {
+      this.settle(
+        record.id,
+        "approved",
+        { behavior: "allow", updatedInput: entry.approvedInput },
+        null,
+        undefined,
+        ApprovalReplyRoute.Panel,
+      );
+      return { outcome: "decided", state: "approved" };
+    }
+    this.settle(
+      record.id,
+      "denied",
+      deny(t("approvalsFlow.approvalService.ownerDenied")),
+      null,
+      undefined,
+      ApprovalReplyRoute.Panel,
+    );
+    return { outcome: "decided", state: "denied" };
+  }
+
+  /**
+   * The owner is adjusting the request with the assistant: it ends denied, so a late `yes` on WhatsApp finds it used and
+   * cannot bring the original back, and the requester receives the fixed instruction.
+   */
+  cancelForAdjust(approvalId: string): "cancelled" | "not_open" {
+    const entry = this.entries.get(approvalId);
+    if (entry?.record.status !== "pending" || entry.web !== null) return "not_open";
+    return this.settle(
+      approvalId,
+      "denied",
+      deny(t("approvalsFlow.approvalService.cancelledForAdjust")),
+      null,
+      "cancelled_for_adjust",
+      ApprovalReplyRoute.Panel,
+    )
+      ? "cancelled"
+      : "not_open";
+  }
+
   cancelRun(runId: string, reason: string): void {
     for (const entry of this.pendingOf(runId)) {
       // The run ended by itself: the request becomes orphaned and stays answerable. An owner cancellation is a cancellation.
@@ -1396,6 +1763,27 @@ export class DefaultApprovalService implements ApprovalService {
         this.opts.revival?.forget(entry.record.id);
       }
     }
+  }
+
+  openRequests(): { id: string; label: string; expiresAt: number; revival: boolean }[] {
+    const now = this.opts.clock.now();
+    this.prune(now);
+    const approvals = [...this.entries.values()]
+      .filter((e) => e.record.status === "pending" && e.web === null)
+      .map((e) => ({
+        id: e.record.id,
+        label:
+          normalizeLabel(e.record.summary, OPEN_REQUEST_LABEL_CHARS) || t("ownerRequests.approvalFallback"),
+        expiresAt: e.record.expiresAt,
+        revival: false,
+      }));
+    const revivals = (this.opts.revival?.openAsks() ?? []).map((ask) => ({
+      id: ask.approvalId,
+      label: t("ownerRequests.revival"),
+      expiresAt: ask.expiresAt,
+      revival: true,
+    }));
+    return [...approvals, ...revivals];
   }
 
   listPending(): ApprovalRecord[] {

@@ -147,6 +147,8 @@ const ptBR: Shape<typeof en> = {
       "A configuração mudou enquanto eu esperava o código, então não mudei a lista de sessões que eu posso abrir. Se ainda quiser, peça de novo.",
     groupsChangedWhileWaiting:
       "A configuração mudou enquanto eu esperava o código, então não mudei os grupos do assistente. Se ainda quiser, peça de novo.",
+    webChannelChangedWhileWaiting:
+      "A configuração mudou enquanto eu esperava o código, então não mudei o chat do painel. Se ainda quiser, peça de novo.",
     policyChangedWhileWaiting:
       "A configuração mudou enquanto eu esperava o código, então não apliquei a mudança que você confirmou. Se ainda quiser, peça de novo.",
   },
@@ -260,6 +262,8 @@ const ptBR: Shape<typeof en> = {
       tookOut: 'Tirei o recado da sessão "{session}" antes de ela ler. {base}',
       alreadyRead: 'A sessão "{session}" já tinha lido o recado, então mandei uma cópia. {base}',
     },
+    quoteRedirected:
+      'Você respondeu a um relatório da sessão "{to}", então passei a sua mensagem para ela, e não para "{from}". Se era para "{from}", me diz que eu mudo.',
     correctionHint: "Se não era essa sessão, me diz qual era que eu passo o recado para a certa.",
   },
 };

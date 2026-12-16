@@ -14,6 +14,7 @@ export {
   sessionsWorkDir,
   ttsConfigOf,
 } from "./assistant-config-schema.js";
+export { getConfigPath, setConfigPath } from "./config-path.js";
 export {
   defaultPolicyConfig,
   type ParsePolicyOptions,

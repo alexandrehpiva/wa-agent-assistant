@@ -22,6 +22,7 @@ REQUIRED_CHECKS=(
   "Cycles"
   "Test (Node 24)"
   "Build and pack"
+  "Panel"
   "Secret scan (gitleaks)"
   "Dependency audit"
   "Commit messages"

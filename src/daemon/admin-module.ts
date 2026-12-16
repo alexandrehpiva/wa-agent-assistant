@@ -5,12 +5,18 @@
  * `agentBackends` (the account queue the assistant started with, for `wa doctor`). The routes resolve the
  * implementation through late binding (`bindDaemonAdmin`), done by `startDaemon`.
  */
+import {
+  ASSISTANT_SETTING_KEYS,
+  type SettingChangeValue,
+  settingChangeValueSchema,
+} from "@wa-agent/contracts";
 import { z } from "zod";
 import type { AssistantModuleDescriptor, ModuleRpcRoute } from "../core/agent-ports.js";
 import { type PolicyConfig, WaError } from "../core/types.js";
 import { GROUP_REPLAY_MAX } from "../group-assistant/constants.js";
 import type { AssistantConfig, BackendSpec } from "../policy/index.js";
 import { liveGroupAssistant } from "./group-assistant-parts.js";
+import type { SettingUpdateResult } from "./settings-parts.js";
 
 export interface DaemonAdminDeps {
   /** Applies a policy patch (merge, validation, escalation gate, write and reload). */
@@ -35,6 +41,17 @@ export interface DaemonAdminDeps {
    */
   groupsUpdate(groups: unknown[]): Promise<{ groups: AssistantConfig["groups"] }>;
   /**
+   * Turns the panel chat (`assistant.webChannel.enabled`) on or off. Turning it on asks the authenticator code (human
+   * gate); writes and really restarts the assistant.
+   */
+  webChannelUpdate(enabled: boolean): Promise<{ enabled: boolean }>;
+  /**
+   * Changes one adjustable assistant key (`assistant.limits.runsPerHour`...), with the Settings screen's rules: registry
+   * range, strict schema, and the authenticator code for what loosens (asked on WhatsApp when the command has no
+   * terminal). Applies in the running daemon without a restart.
+   */
+  settingUpdate(key: string, value: SettingChangeValue): Promise<SettingUpdateResult>;
+  /**
    * Replaces `assistant.doctor.acceptedWarnings` (only affects what `wa doctor` shows; the key is `neutral`, so it
    * does not ask for a code). Writes and adopts the configuration; does not restart the assistant.
    */
@@ -57,6 +74,11 @@ const emptyInput = z.strictObject({});
 const policyUpdateInput = z.strictObject({ patch: z.record(z.string(), z.unknown()) });
 const idInput = z.strictObject({ id: z.string().min(1).max(64) });
 const groupsInput = z.strictObject({ groups: z.array(z.unknown()).max(20) });
+const settingInput = z.strictObject({
+  key: z.enum(ASSISTANT_SETTING_KEYS),
+  value: settingChangeValueSchema,
+});
+const webChannelInput = z.strictObject({ enabled: z.boolean() });
 const acceptedWarningsInput = z.strictObject({ acceptedWarnings: z.array(z.unknown()).max(20) });
 const groupReplayInput = z.strictObject({
   jid: z.string().min(1).max(100),
@@ -88,6 +110,8 @@ export const daemonAdminModule: AssistantModuleDescriptor = {
     doctorAcceptedUpdate: route(acceptedWarningsInput, (i) =>
       deps().doctorAcceptedUpdate(i.acceptedWarnings),
     ),
+    agentWebChannelUpdate: route(webChannelInput, (i) => deps().webChannelUpdate(i.enabled)),
+    agentSettingUpdate: route(settingInput, (i) => deps().settingUpdate(i.key, i.value)),
     agentGroupsUpdate: route(groupsInput, (i) => deps().groupsUpdate(i.groups)),
     // Reprocesses group messages that were left unanswered. Grants nothing (same rules as the trigger).
     agentGroupReplay: route(groupReplayInput, async (i) => {

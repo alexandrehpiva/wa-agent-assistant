@@ -80,6 +80,11 @@ export default {
       "open a new Claude session in the sessions working folder ({mode}) with the request {prompt}",
     removeSession:
       "remove the Claude session {session} from the list, {activity} (the history stays on disk)",
+    deleteOwnMessage:
+      "delete a message you sent yourself in your own chat: {kind} from {at}{file} (only on your side; nothing is sent to anyone)",
+    deleteOwnMessageFile: ", file {name}",
+    deleteOwnMessageUnknown:
+      "delete the message {id} from your own chat (it is not in the daemon's records, so nothing will be done)",
     activityKnown: "last activity {when}",
     activityUnknown: "last activity unknown",
     busyEndsWork: "[WARNING: work is in progress in it; that work will be ended]",

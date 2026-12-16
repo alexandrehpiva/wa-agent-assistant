@@ -6,6 +6,7 @@ dist/
 coverage/
 .env
 .env.*
+!.env.example
 *.log
 .DS_Store
 # local state never goes to git

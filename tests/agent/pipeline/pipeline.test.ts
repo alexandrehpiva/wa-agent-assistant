@@ -223,6 +223,30 @@ describe("queue, coalescing and cancel", () => {
     expect(h.reply.texts()).toEqual(["job done", "extras done"]);
   });
 
+  it("given the owner wrote again while a turn worked, when it answers, then the reply quotes the message it answers; a later reply right under his last message does not", async () => {
+    const h = createHarness();
+    h.runner.hold = true;
+    const first = candidate({ text: "long job" });
+    await h.send(first);
+    await h.drain();
+    const second = candidate({ text: "another thing" });
+    await h.send(second);
+
+    h.runner.finish({ text: "job done" });
+    await flush();
+    h.runner.finish({ text: "other done" });
+    await flush();
+
+    expect(h.reply.sent.map((reply) => reply.quotedMessageId)).toEqual([first.messageId, undefined]);
+  });
+
+  it("given nothing newer came from the owner, when the turn answers, then the reply has no quote", async () => {
+    const h = createHarness();
+    await h.send(candidate({ text: "just one" }));
+    await h.drain();
+    expect(h.reply.sent.map((reply) => reply.quotedMessageId)).toEqual([undefined]);
+  });
+
   it("given a run in progress, when the owner sends /cancel, then the run is aborted, queued messages are dropped and the owner is told", async () => {
     const h = createHarness();
     h.runner.hold = true;

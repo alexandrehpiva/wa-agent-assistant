@@ -24,12 +24,26 @@ export class LoopGuard {
 
   /** Reason to ignore, or `null` if it is an owner message, new and fresh. */
   check(c: InboundCandidate, now: number): IgnoreReason | null {
+    if (c.source === "web") return this.checkWeb(c, now);
     if (!c.fromMe) return "not_from_me";
     const self = this.deps.selfJid();
     if (self === null || c.chatJid !== self) return "not_self_chat";
     if (this.deps.ledger.has(c.chatJid, c.messageId)) return "own_reply";
     if (this.hasSignature(c.text)) return "signature_prefix";
     if (c.forwarded) return "forwarded";
+    if (this.deps.isKnown(c.chatJid, c.messageId)) return "duplicate";
+    if (c.timestamp > now + FUTURE_SKEW_MS) return "stale";
+    if (now - c.timestamp > this.deps.maxRequestAgeMs()) return "stale";
+    return null;
+  }
+
+  /**
+   * A request typed in the panel chat. What the checks above guard against (an echo of the assistant's own send, a
+   * forwarded message, a message of another chat) cannot happen here: the daemon stored the message itself after the
+   * owner's authenticated call, and no WhatsApp account takes part, so the chat works with WhatsApp disconnected.
+   * Only repetition and age remain.
+   */
+  private checkWeb(c: InboundCandidate, now: number): IgnoreReason | null {
     if (this.deps.isKnown(c.chatJid, c.messageId)) return "duplicate";
     if (c.timestamp > now + FUTURE_SKEW_MS) return "stale";
     if (now - c.timestamp > this.deps.maxRequestAgeMs()) return "stale";

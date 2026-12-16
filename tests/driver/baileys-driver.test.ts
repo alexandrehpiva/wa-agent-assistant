@@ -383,6 +383,21 @@ describe("BaileysDriver commands", () => {
     await driver.stop();
   });
 
+  it("Given noLinkPreview When sending text Then Baileys is told to build no preview (it would open a one-time link)", async () => {
+    const driver = await connected();
+    await driver.sendText(fx.PEER_PN, "https://a.ts.net/x?once=abc", {
+      messageId: "3EB0NOPREV1",
+      noLinkPreview: true,
+    });
+    await driver.sendText(fx.PEER_PN, "hi");
+    const [withFlag, without] = current().sendMessage.mock.calls.map(
+      (call) => call[1] as Record<string, unknown>,
+    );
+    expect(withFlag).toEqual({ text: "https://a.ts.net/x?once=abc", linkPreview: null });
+    expect(without).toEqual({ text: "hi" });
+    await driver.stop();
+  });
+
   it("Given a pre-assigned messageId When sending text, poll and location Then Baileys receives it as the messageId option", async () => {
     const driver = await connected();
     await driver.sendText(fx.PEER_PN, "hi", { messageId: "3EB0PRESET1" });

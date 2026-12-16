@@ -1,10 +1,12 @@
+import { systemdUnitNameFor } from "../core/systemd.js";
 import { t } from "../i18n/index.js";
 /**
  * Daemon restart through WhatsApp (T3 action `wa_daemon_restart`, gate `daemon.restart`). Two pieces:
  *
  * 1. `planDaemonRestart` (pure with respect to the ports): checks the launchd label, the platform, the
  *    green-tests marker (written by the orchestrator/CI, with an expiry), whether a run is in progress and the
- *    rate limit; returns the argv of `launchctl kickstart -k gui/<uid>/<label>` or the reason for the refusal.
+ *    rate limit; returns the argv of `launchctl kickstart -k gui/<uid>/<label>` (on Linux, when the systemd user unit
+ *    exists: `systemctl --user --no-block restart <unit>`) or the reason for the refusal.
  *    It does NOT execute anything.
  * 2. `DaemonRestartService`: asks the owner for the confirmation code (same `TotpGate` as the unlocks), and only
  *    after the code is accepted redoes the check (the world changed during the minutes of waiting) and calls the
@@ -39,6 +41,11 @@ export interface RestartPorts {
   /** `true` if an assistant or session run is in progress. */
   runInFlight(): boolean | Promise<boolean>;
   lastRestartAt(): number | null;
+  /**
+   * Linux only: does the systemd user unit of the daemon exist? Absent (or `false`) keeps `unsupported_platform` on
+   * Linux, so a machine without the unit never gets a restart it cannot perform.
+   */
+  systemdUnitExists?(): boolean | Promise<boolean>;
 }
 
 export interface RestartPlanInput {
@@ -56,7 +63,10 @@ export async function planDaemonRestart(input: RestartPlanInput, ports: RestartP
   if (!LABEL_PATTERN.test(input.launchdLabel) || !Number.isInteger(input.uid) || input.uid < 0) {
     return { ok: false, reason: "invalid_label" };
   }
-  if (input.platform !== "darwin") return { ok: false, reason: "unsupported_platform" };
+  const linux = input.platform === "linux";
+  if (input.platform !== "darwin" && !(linux && (await ports.systemdUnitExists?.()))) {
+    return { ok: false, reason: "unsupported_platform" };
+  }
   const marker = await ports.readTestsMarker();
   if (marker === null || marker.status !== "green") return { ok: false, reason: "tests_not_green" };
   if (
@@ -73,7 +83,11 @@ export async function planDaemonRestart(input: RestartPlanInput, ports: RestartP
   return {
     ok: true,
     label: input.launchdLabel,
-    argv: ["launchctl", "kickstart", "-k", `gui/${input.uid}/${input.launchdLabel}`],
+    // `--no-block`: the unit's own cgroup is killed by the restart, including this detached `systemctl`; the job is
+    // already queued in the manager by then.
+    argv: linux
+      ? ["systemctl", "--user", "--no-block", "restart", systemdUnitNameFor(input.launchdLabel)]
+      : ["launchctl", "kickstart", "-k", `gui/${input.uid}/${input.launchdLabel}`],
   };
 }
 

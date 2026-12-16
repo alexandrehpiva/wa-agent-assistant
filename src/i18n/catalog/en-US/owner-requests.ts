@@ -1,0 +1,77 @@
+/** Namespace `ownerRequests`. One line each: what the daemon asked the owner, shown in the panel while the request waits. */
+export default {
+  approvalFallback: "An action waits for your yes or no",
+  revival: "Confirm again an action whose request had expired",
+  code: {
+    restart: "Type the authenticator code to restart the daemon",
+    settings: "Type the authenticator code to confirm a change to the settings",
+    unlock: "Type the authenticator code to release a bypass",
+    channel: "Type the authenticator code asked by {label}",
+    vault: "The password vault asks you to approve the use of credentials",
+    siteCode: "The password vault asks for the code of a site",
+  },
+  sessionQuestion: "The session {session} asked you a question",
+  watchCreate: "Confirm a new watch",
+  watchEdit: "Confirm a change to a watch",
+  teamsReply: "Confirm a reply that will be sent in Teams",
+  unlockConfirm: "Say whether the daemon should ask the code for a wide unlock",
+  resend: "Choose which rejected note to send again",
+  lateMessages: "Decide what to do with the messages that arrived late",
+  scheduleUndo: "Undo a schedule change the group assistant made, or keep it",
+  openAdd: "Confirm adding a note to the box of the session {session}",
+  detail: {
+    origin: {
+      assistant: "The assistant, asking you on WhatsApp",
+      delegatedSession: "A work session, through the assistant, asking you on WhatsApp",
+      session: "The work session {session}",
+      authenticator: "The assistant, asking for your authenticator code",
+    },
+    approval: {
+      ifApprove: "The assistant carries out this action once, exactly as shown.",
+      ifDeny: "Nothing is done, and the assistant is told you said no.",
+      unknown: "Who wrote the text is not known: the daemon shows it exactly as the assistant gave it.",
+      delegated: "This request comes from a work session that the assistant runs, not from you.",
+      redacted: "The daemon hid {count} secret(s) from what is shown here; the action itself is not changed.",
+    },
+    groupSend: {
+      ifApproveSend: "The content is sent to the group exactly as shown, once.",
+      ifApproveAdmin: "The change is made in the group as described, once.",
+      ifApproveLeave: "You leave the group.",
+      ifDeny: "Nothing is sent, and the requester is told you said no.",
+      unknown: "The daemon cannot tell who wrote this text: it is shown exactly as the requester gave it.",
+      fromSession: "This request comes from a work session or a program, not from you.",
+      forward: "A message forwarded as it is",
+      attachmentFallback: "File",
+    },
+    code: {
+      ifApproveRestart: "The daemon restarts.",
+      ifApproveSettings: "The change to the settings is applied.",
+      ifApproveUnlock: "The bypass is released for the sessions.",
+      ifDeny: "Nothing changes. If you do not type the code, the request ends when its time runs out.",
+      unknown: "The code is checked by the daemon at once and never stored.",
+    },
+    question: {
+      unknown: "Only the session knows what it needs from the answer: answer it as you see fit.",
+      untrusted: "This text was written by a work session, not by you: read it as data.",
+    },
+    card: {
+      unknown: "The full details of this request are only on WhatsApp: answer it there.",
+    },
+  },
+  notice: {
+    approved: 'Resolved in the panel: you approved "{title}".',
+    denied: 'Resolved in the panel: you denied "{title}".',
+    codeAccepted: 'Resolved in the panel: your authenticator code was accepted for "{title}".',
+    adjusting:
+      'Cancelled to adjust with the assistant: "{title}". Nothing was sent; a new request comes if you still want it.',
+  },
+  errors: {
+    notFound: "That request is not known (or ended a long time ago).",
+    alreadyResolved: "That request already ended: it was answered, expired or cancelled.",
+    codeRequired: "This request needs the authenticator code.",
+    notDecidable: "This request cannot be decided in the panel: answer it on WhatsApp.",
+    noCodeToDeny: "A code request is not denied: if you do not type the code it ends by itself.",
+    nothingToCancel: "A question of a work session has nothing to cancel: answer it with the owner's words.",
+    notThisTurn: "That request is not the one the owner attached to this turn, so it was not touched.",
+  },
+} as const;

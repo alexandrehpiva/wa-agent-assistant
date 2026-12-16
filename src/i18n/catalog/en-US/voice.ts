@@ -54,6 +54,8 @@ export default {
     transcribeCliNotFound: "transcribe-cli not found ({model})",
     whisperCppNotInstalled:
       "whisper.cpp {model} not installed (whisper-cli not found; brew install whisper-cpp)",
+    whisperCppNotInstalledManual:
+      "whisper.cpp {model} not installed (whisper-cli not found; install whisper.cpp manually, see docs/ASSISTANT.md, section Voice notes)",
   },
   whisperCppTranscriber: {
     invalidLanguageCode: "invalid language code",
@@ -102,6 +104,7 @@ export default {
     voiceRepliesWillUse: "voice replies will use {name} meanwhile",
     ffmpegWithLibopus: "ffmpeg with libopus",
     installFfmpegLibopus: "Install ffmpeg with libopus (brew install ffmpeg). {fix}",
+    installFfmpegLibopusApt: "Install ffmpeg with libopus (sudo apt install ffmpeg). {fix}",
   },
   fallbackSynthesizer: {
     fallbackReady: "fallback {detail}",

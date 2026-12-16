@@ -54,6 +54,8 @@ const ptBR: Shape<typeof en> = {
     transcribeCliNotFound: "transcribe-cli não encontrado ({model})",
     whisperCppNotInstalled:
       "whisper.cpp {model} não instalado (whisper-cli não encontrado; instale com brew install whisper-cpp)",
+    whisperCppNotInstalledManual:
+      "whisper.cpp {model} não instalado (whisper-cli não encontrado; instale o whisper.cpp manualmente, veja docs/ASSISTANT.md, seção Voice notes)",
   },
   whisperCppTranscriber: {
     invalidLanguageCode: "código de idioma inválido",
@@ -102,6 +104,7 @@ const ptBR: Shape<typeof en> = {
     voiceRepliesWillUse: "as respostas em áudio vão usar {name} enquanto isso",
     ffmpegWithLibopus: "ffmpeg com libopus",
     installFfmpegLibopus: "Instale o ffmpeg com libopus (brew install ffmpeg). {fix}",
+    installFfmpegLibopusApt: "Instale o ffmpeg com libopus (sudo apt install ffmpeg). {fix}",
   },
   fallbackSynthesizer: {
     fallbackReady: "reserva {detail}",

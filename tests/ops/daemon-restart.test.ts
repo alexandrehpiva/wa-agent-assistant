@@ -203,3 +203,50 @@ describe("restart owner texts", () => {
     }
   });
 });
+
+describe("planDaemonRestart on Linux", () => {
+  const linux = { ...input, platform: "linux" };
+  const withUnit = (exists: boolean | undefined): RestartPorts => ({
+    ...ports(),
+    ...(exists === undefined ? {} : { systemdUnitExists: () => exists }),
+  });
+
+  it("Given Linux with the systemd unit installed, When planned, Then it returns the systemctl restart argv", async () => {
+    expect(
+      await planDaemonRestart({ ...linux, launchdLabel: "com.wa-agent-assistant.daemon" }, withUnit(true)),
+    ).toEqual({
+      ok: true,
+      label: "com.wa-agent-assistant.daemon",
+      argv: ["systemctl", "--user", "--no-block", "restart", "wa-agent-assistant-daemon"],
+    });
+  });
+
+  it("Given Linux without the unit, or without the port, When planned, Then it is still unsupported_platform", async () => {
+    expect(await planDaemonRestart(linux, withUnit(false))).toEqual({
+      ok: false,
+      reason: "unsupported_platform",
+    });
+    expect(await planDaemonRestart(linux, withUnit(undefined))).toEqual({
+      ok: false,
+      reason: "unsupported_platform",
+    });
+  });
+
+  it("Given Linux with the unit, When the other checks fail, Then they still refuse (green tests, rate limit)", async () => {
+    expect(await planDaemonRestart(linux, { ...withUnit(true), readTestsMarker: () => null })).toEqual({
+      ok: false,
+      reason: "tests_not_green",
+    });
+    expect(await planDaemonRestart(linux, { ...withUnit(true), lastRestartAt: () => NOW - 60_000 })).toEqual({
+      ok: false,
+      reason: "rate_limited",
+    });
+  });
+
+  it("Given another platform, When planned even with the unit port, Then it is unsupported_platform", async () => {
+    expect(await planDaemonRestart({ ...input, platform: "win32" }, withUnit(true))).toEqual({
+      ok: false,
+      reason: "unsupported_platform",
+    });
+  });
+});

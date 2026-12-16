@@ -10,11 +10,14 @@ import { readHidden } from "../terminal-input.js";
 
 export interface NineRouterCliDeps {
   keychain: NineRouterKeyStore;
+  /** Warning to show after the key is written (`null` on the Keychain). */
+  storageNotice?: () => string | null;
 }
 
 export function createNineRouterRegistrar(
   deps: NineRouterCliDeps,
 ): (program: Command, ctx: CliContext) => void {
+  const fileBacked = (): boolean => (deps.storageNotice?.() ?? null) !== null;
   return (program, ctx) => {
     const nine = program.command("9router").description(t("cliCore.ninerouter.nineDesc"));
 
@@ -35,7 +38,9 @@ export function createNineRouterRegistrar(
         const value = await readHidden(t("cliCore.ninerouter.pasteKey"));
         if (value === null || value.length === 0) throw new UsageError(t("cliCore.ninerouter.noKeyEntered"));
         deps.keychain.write(value);
-        ctx.print(t("cliCore.ninerouter.keySaved"));
+        const notice = deps.storageNotice?.();
+        if (notice) ctx.warn(notice);
+        ctx.print(t(fileBacked() ? "cliCore.ninerouter.keySavedFile" : "cliCore.ninerouter.keySaved"));
       },
     );
 
@@ -56,10 +61,15 @@ export function createNineRouterRegistrar(
         ctx.print(t("cliCore.ninerouter.noKeyStored"));
         return;
       }
-      if (ctx.deps.io.interactive && !(await ctx.deps.io.confirm(t("cliCore.ninerouter.removeConfirm"))))
+      if (
+        ctx.deps.io.interactive &&
+        !(await ctx.deps.io.confirm(
+          fileBacked() ? t("cliCore.ninerouter.removeConfirmFile") : t("cliCore.ninerouter.removeConfirm"),
+        ))
+      )
         throw new UsageError(t("cliCore.ninerouter.aborted"));
       deps.keychain.remove();
-      ctx.print(t("cliCore.ninerouter.keyRemoved"));
+      ctx.print(fileBacked() ? t("cliCore.ninerouter.keyRemovedFile") : t("cliCore.ninerouter.keyRemoved"));
     });
   };
 }

@@ -511,10 +511,40 @@ export const KEY_CLASSIFICATION: Readonly<Record<string, Comparator>> = {
   "assistant.runner.allowBash": trueIsLooser,
   "assistant.session.rotateAfterTurns": neutral,
   "assistant.session.rotateAfterIdleHours": neutral,
+  // What a new session is told about the conversation before it: it never releases anything.
+  "assistant.session.rotateAtContextPercent": neutral,
+  "assistant.continuity.recentMessages": neutral,
+  "assistant.continuity.maxSummaryChars": neutral,
+  "assistant.continuity.inWhatsapp": neutral,
+  // The content judge: turning it on lets third-party content the judge calls safe stop marking a turn (a loosening, asks
+  // for the code). Every other key only sizes it, and any failure keeps the mark, so none of them releases anything.
+  "assistant.taintJudge.enabled": trueIsLooser,
+  "assistant.taintJudge.model": neutral,
+  "assistant.taintJudge.effort": neutral,
+  "assistant.taintJudge.timeoutSec": neutral,
+  "assistant.taintJudge.maxConcurrent": neutral,
+  "assistant.taintJudge.maxItemsPerTurn": neutral,
+  "assistant.taintJudge.maxChars": neutral,
+  "assistant.taintJudge.cacheMinutes": neutral,
+  "assistant.taintJudge.cacheEntries": neutral,
+  // The panel chat: turning it on opens a second way in to the assistant (a loosening, asks for the code). Larger
+  // upload limits let bigger third-party files in, so raising them loosens; the fallback delay, the quota and its
+  // warning only tune how the owner is reached or warned and are neutral.
+  "assistant.webChannel.enabled": trueIsLooser,
+  "assistant.webChannel.approvalFallbackSec": neutral,
+  "assistant.webChannel.maxImageMb": raiseIsLooser,
+  "assistant.webChannel.maxDocumentMb": raiseIsLooser,
+  "assistant.webChannel.fileQuotaGb": neutral,
+  "assistant.webChannel.fileWarnPercent": neutral,
+  // Only fills the `/` menu with names and descriptions; it gives the assistant no new reach.
+  "assistant.webChannel.skillDirs": neutral,
   "assistant.limits.runsPerHour": raiseIsLooser,
   "assistant.limits.dailyBudgetUsd": nullableCapRaiseIsLooser,
   "assistant.limits.repliesPerMinute": raiseIsLooser,
   "assistant.limits.circuitBreakerFailures": raiseIsLooser,
+  // Alerts only warn (they never block or release anything): neutral, in any direction.
+  "assistant.alerts.planUsagePercent": neutral,
+  "assistant.alerts.dailyTurns": neutral,
   "assistant.backends": backendsComparator,
   "assistant.reply.maxPartChars": neutral,
   "assistant.reply.maxParts": neutral,
@@ -612,6 +642,14 @@ export const KEY_CLASSIFICATION: Readonly<Record<string, Comparator>> = {
   "assistant.notify.maxWakesPerHour": raiseIsLooser,
   "assistant.notify.wakeFallbackSec": neutral,
   "assistant.notify.questionTtlHours": neutral,
+  // Temporary secret link: a host added to the list, a longer lifetime or a longer text loosens.
+  "assistant.notify.secretLink.enabled": trueIsLooser,
+  "assistant.notify.secretLink.allowedHosts": growIsLooser((entry) => entry.trim().toLowerCase()),
+  "assistant.notify.secretLink.defaultTtlSec": raiseIsLooser,
+  "assistant.notify.secretLink.maxTtlSec": raiseIsLooser,
+  "assistant.notify.secretLink.maxChars": raiseIsLooser,
+  "assistant.notify.secretLink.perSessionPerHour": raiseIsLooser,
+  "assistant.notify.secretLink.globalPerHour": raiseIsLooser,
   "assistant.restart.enabled": trueIsLooser,
   "assistant.restart.launchdLabel": changedIsLooser,
   "assistant.restart.markerMaxAgeMin": raiseIsLooser,

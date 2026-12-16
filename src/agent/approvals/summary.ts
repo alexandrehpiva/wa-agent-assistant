@@ -119,6 +119,16 @@ export interface LaunchInfo {
   retire?: RetireCardInfo;
   /** The routine `wa_routines_set_enabled` or `wa_routines_delete` will touch, as agent-mesh stores it. */
   routine?: RoutineCardInfo;
+  /** Daemon facts about the message `wa_delete_owner_message` will remove from the owner's own chat (never model text). */
+  ownerDelete?: OwnerDeleteCardInfo;
+}
+
+/** What the card of `wa_delete_owner_message` shows; all of it comes from the daemon's stored message. */
+export interface OwnerDeleteCardInfo {
+  kind: string;
+  /** Local time of the message (`isoLocal`). */
+  at: string;
+  fileName: string | null;
 }
 
 export interface RoutineCardInfo {
@@ -357,6 +367,20 @@ export function buildApprovalParts(s: SummaryInput): string {
       body = t("approvalsCards.summary.removeSession", { session: label, activity });
       if (busy) body += ` ${busy}`;
       if (origin) body += ` ${origin}`;
+      break;
+    }
+    case "wa_delete_owner_message": {
+      const info = s.launch?.ownerDelete;
+      const id = clean(str(input, "messageId") ?? "?", 60);
+      body = info
+        ? t("approvalsCards.summary.deleteOwnMessage", {
+            kind: clean(info.kind, 20),
+            at: info.at,
+            file: info.fileName
+              ? t("approvalsCards.summary.deleteOwnMessageFile", { name: quoteExact(info.fileName, 120) })
+              : "",
+          })
+        : t("approvalsCards.summary.deleteOwnMessageUnknown", { id });
       break;
     }
     case "wa_routines_create": {

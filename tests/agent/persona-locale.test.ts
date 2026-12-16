@@ -57,3 +57,29 @@ describe("persona: which session gets a request", () => {
     expect(PERSONA_VERSION).toBeGreaterThanOrEqual(34);
   });
 });
+
+describe("persona: decisions and reports reach the owner self-contained", () => {
+  const KEY = "personas.agentPrompt.persona.selfContained" as const;
+
+  it.each(["en-US", "pt-BR"] as const)(
+    "given %s, when the persona is read, then the self-contained rule is in it and the brevity rule yields to it for decisions",
+    (locale) => {
+      const persona = withLocale(locale, () => assistantPersona());
+      const rule = withLocale(locale, () => t(KEY));
+      const brevity = withLocale(locale, () => t("personas.agentPrompt.persona.replyLength"));
+
+      expect(persona).toContain(rule);
+      expect(persona.indexOf(rule)).toBeGreaterThan(persona.indexOf(brevity));
+      expect(rule.length).toBeGreaterThan(400);
+    },
+  );
+
+  it("given the two languages, when the rule is compared, then pt-BR is a translation and not a copy", () => {
+    const en = withLocale("en-US", () => t(KEY));
+    const pt = withLocale("pt-BR", () => t(KEY));
+
+    expect(pt).not.toBe(en);
+    expect(pt).toContain("autossuficientes");
+    expect(en).toContain("self-contained");
+  });
+});

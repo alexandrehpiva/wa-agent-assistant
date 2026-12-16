@@ -37,7 +37,8 @@ import {
   parseAssistantConfig,
 } from "../policy/assistant-config-schema.js";
 import { defaultPolicyConfig } from "../policy/config-schema.js";
-import { MacNineRouterKeychain, type NineRouterKeyStore } from "../secrets/ninerouter-keychain.js";
+import type { NineRouterKeyStore } from "../secrets/ninerouter-keychain.js";
+import { createNineRouterKeyStore, secretBackendOptions } from "../secrets/secret-backends.js";
 import { openDatabase } from "../store/db-driver.js";
 import { approvedConfigPath, loadApprovedConfig } from "./approved-config.js";
 
@@ -394,7 +395,8 @@ export async function runBackendDoctor(input: {
     home: input.home,
     parentEnv: input.parentEnv ?? processEnv(),
     exec: input.exec ?? defaultExec,
-    nineRouterKeychain: input.nineRouterKeychain ?? new MacNineRouterKeychain(),
+    nineRouterKeychain:
+      input.nineRouterKeychain ?? createNineRouterKeyStore(secretBackendOptions(input.stateDir)),
   };
   const login = new Map<string, BackendLoginProbe>();
   for (const spec of backends) {

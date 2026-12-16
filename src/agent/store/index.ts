@@ -26,5 +26,11 @@ export {
   BATCH1_COLUMNS,
   buildAgentMigrations,
   ensureBackendStateTables,
+  ensureChannelMessagesAttentionColumn,
+  ensureChannelMessagesFlagsColumn,
+  ensureChannelMessagesOwnerRequestColumn,
+  ensureChannelMessagesReplyTosColumn,
+  ensurePanelWriteCallsColumn,
   type ModuleMigration,
+  panelWriteCallsMigration,
 } from "./migrations.js";

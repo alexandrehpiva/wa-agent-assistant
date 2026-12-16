@@ -50,6 +50,22 @@ describe("createReplySender", () => {
     }
   });
 
+  it("Given a reply that quotes an owner message, when it is split in parts, then only the first part carries the quote", async () => {
+    const { sender, replies } = setup();
+    await replies.reply({ runId: "r1", text: longText(), purpose: "reply", quotedMessageId: "OWNER1" });
+    expect(sender.sent.length).toBeGreaterThan(1);
+    expect(sender.sent.map((s) => s.quotedId)).toEqual([
+      "OWNER1",
+      ...Array(sender.sent.length - 1).fill(undefined),
+    ]);
+  });
+
+  it("Given a reply without a quote, when sent, then no quote goes with it", async () => {
+    const { sender, replies } = setup();
+    await replies.reply({ runId: "r1", text: "hi", purpose: "reply" });
+    expect(sender.sent[0]?.quotedId).toBeUndefined();
+  });
+
   it("Given a long echo of a voice note, When it is split, Then every part is registered with the same voice note", async () => {
     const { ledger, replies } = setup();
     const result = await replies.reply({

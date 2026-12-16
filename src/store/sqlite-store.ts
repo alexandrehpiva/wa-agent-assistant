@@ -7,6 +7,12 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { type DbKeyProvider, DbPurpose } from "../core/db-key.js";
+import type {
+  EphemeralSecretLedger,
+  EphemeralSecretRow,
+  EphemeralSecretState,
+  NewEphemeralSecret,
+} from "../core/ephemeral-secret.js";
 import {
   brazilPhoneVariants,
   isJid,
@@ -165,6 +171,23 @@ function toSecretScrubRow(row: Row): SecretScrubRow {
   };
 }
 
+function toEphemeralSecretRow(row: Row): EphemeralSecretRow {
+  return {
+    chatJid: String(row.chat_jid),
+    messageId: String(row.message_id),
+    sessionId: row.session_id === null ? null : String(row.session_id),
+    createdAt: Number(row.created_at),
+    expiresAt: Number(row.expires_at),
+    state: String(row.state) as EphemeralSecretState,
+    attempts: Number(row.attempts),
+    nextAttemptAt: row.next_attempt_at === null ? null : Number(row.next_attempt_at),
+    ownerNotified: Number(row.owner_notified) === 1,
+  };
+}
+
+const EPHEMERAL_SECRET_COLUMNS =
+  "chat_jid, message_id, session_id, created_at, expires_at, state, attempts, next_attempt_at, owner_notified";
+
 /** Same rule as the preview the service writes (80 characters; `[type]` when there is no text). */
 function previewOf(text: string | null, kind: string): string {
   const value = text ?? `[${kind}]`;
@@ -189,7 +212,7 @@ export interface SqliteStoreOptions {
   keyProvider?: DbKeyProvider;
 }
 
-export class SqliteStore implements Store {
+export class SqliteStore implements Store, EphemeralSecretLedger {
   private readonly db: SqlDatabase;
   private readonly statements = new Map<string, SqlStatement>();
   private readonly dbPath: string;
@@ -894,6 +917,73 @@ export class SqliteStore implements Store {
     });
     // Compact the index so the deleted term does not survive in old segments.
     this.run("INSERT INTO message_fts (message_fts) VALUES ('optimize')");
+  }
+
+  // --- ephemeral secret messages (ephemeral_secrets): only ids, times and state, never text --------
+
+  recordEphemeralSecret(entry: NewEphemeralSecret): boolean {
+    const result = this.stmt(
+      "INSERT OR IGNORE INTO ephemeral_secrets (chat_jid, message_id, session_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(canonicalJid(entry.chatJid), entry.messageId, entry.sessionId, entry.createdAt, entry.expiresAt);
+    return Number(result.changes) > 0;
+  }
+
+  hasEphemeralSecret(chatJid: string, messageId: string): boolean {
+    return (
+      this.get(
+        "SELECT 1 AS found FROM ephemeral_secrets WHERE chat_jid = ? AND message_id = ?",
+        canonicalJid(chatJid),
+        messageId,
+      ) !== null
+    );
+  }
+
+  getEphemeralSecret(chatJid: string, messageId: string): EphemeralSecretRow | null {
+    const row = this.get(
+      `SELECT ${EPHEMERAL_SECRET_COLUMNS} FROM ephemeral_secrets WHERE chat_jid = ? AND message_id = ?`,
+      canonicalJid(chatJid),
+      messageId,
+    );
+    return row ? toEphemeralSecretRow(row) : null;
+  }
+
+  updateEphemeralSecret(
+    chatJid: string,
+    messageId: string,
+    patch: {
+      state: EphemeralSecretState;
+      attempts: number;
+      nextAttemptAt: number | null;
+      ownerNotified?: boolean;
+    },
+  ): void {
+    this.run(
+      `UPDATE ephemeral_secrets SET state = ?, attempts = ?, next_attempt_at = ?,
+         owner_notified = CASE WHEN ? IS NULL THEN owner_notified ELSE ? END
+         WHERE chat_jid = ? AND message_id = ?`,
+      patch.state,
+      patch.attempts,
+      patch.nextAttemptAt,
+      patch.ownerNotified === undefined ? null : patch.ownerNotified ? 1 : 0,
+      patch.ownerNotified === undefined ? null : patch.ownerNotified ? 1 : 0,
+      canonicalJid(chatJid),
+      messageId,
+    );
+  }
+
+  listOpenEphemeralSecrets(): EphemeralSecretRow[] {
+    return this.all(
+      `SELECT ${EPHEMERAL_SECRET_COLUMNS} FROM ephemeral_secrets
+         WHERE state = 'pending' OR (state = 'failed' AND owner_notified = 0) ORDER BY expires_at`,
+    ).map(toEphemeralSecretRow);
+  }
+
+  purgeEphemeralSecretsBefore(beforeMs: number): number {
+    const result = this.stmt(
+      `DELETE FROM ephemeral_secrets WHERE created_at < ?
+         AND (state = 'deleted' OR (state = 'failed' AND owner_notified = 1))`,
+    ).run(beforeMs);
+    return Number(result.changes);
   }
 
   // --- engine originals ----------------------------------------------------

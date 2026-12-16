@@ -90,6 +90,8 @@ function setup(options: { maxTier?: "T0" | "T1" | "T2"; reactionApprove?: boolea
     revival,
     logger,
     reactionApprove: options.reactionApprove ?? false,
+    // These scenarios are about a request that expired an hour ago, so the deadline is set to an hour.
+    ttlMs: 60 * MIN,
   });
   current = h;
   const setupResult: Setup = {

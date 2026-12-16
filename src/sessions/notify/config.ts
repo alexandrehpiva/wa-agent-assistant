@@ -85,6 +85,12 @@ export const NOTIFY_DENIAL_REASONS = [
   "rate_limited_progress",
   /** Attachment refused (the clear message goes in the reply's `detail`). */
   "attachment_invalid",
+  /** Temporary secret link (`--kind secret_link`): refused before anything is sent; `detail` says why. */
+  "secret_link_disabled",
+  "secret_link_invalid",
+  "secret_link_host_not_allowed",
+  "secret_link_ttl_invalid",
+  "secret_link_send_failed",
 ] as const;
 export type NotifyDenialReason = (typeof NOTIFY_DENIAL_REASONS)[number];
 

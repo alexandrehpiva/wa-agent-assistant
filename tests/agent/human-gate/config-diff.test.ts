@@ -273,7 +273,7 @@ const LOOSENING_TABLE: {
     path: "assistant.approvals.ttlMinutes",
     apply: (a, v) => (a.approvals.ttlMinutes = v as number),
     looser: 24 * 60 + 1,
-    tighter: 30,
+    tighter: 5,
   },
   {
     path: "assistant.approvals.reviveWindowHours",
@@ -679,5 +679,41 @@ describe("config-diff voice replies", () => {
     expect(directions(base(), two)).toEqual({ "assistant.backends": "tighter" });
     expect(diffConfigs(two, reordered).requiresGate).toBe(false);
     expect(diffConfigs(two, renamed).requiresGate).toBe(false);
+  });
+});
+
+describe("config-diff of the temporary secret link", () => {
+  const section = (c: EffectiveConfig) => c.assistant.notify.secretLink;
+
+  it("given a host added to the allowed list, when diffing, then it is looser and names the new host", () => {
+    const after = change((c) => section(c).allowedHosts.push("panel.example.com"));
+    expect(directions(after)).toEqual({ "assistant.notify.secretLink.allowedHosts": "looser" });
+    const diff = diffConfigs(base(), after);
+    expect(diff.requiresGate).toBe(true);
+    expect(diff.looser[0]?.added).toEqual(["panel.example.com"]);
+  });
+
+  it("given a host removed from the allowed list, when diffing, then it is tighter and needs no gate", () => {
+    const after = change((c) => (section(c).allowedHosts = ["*.ts.net"]));
+    expect(directions(after)).toEqual({ "assistant.notify.secretLink.allowedHosts": "tighter" });
+    expect(diffConfigs(base(), after).requiresGate).toBe(false);
+  });
+
+  it("given a longer lifetime, a longer text or the feature turned on, when diffing, then each is looser", () => {
+    expect(directions(change((c) => (section(c).maxTtlSec = 900)))).toEqual({
+      "assistant.notify.secretLink.maxTtlSec": "looser",
+    });
+    expect(directions(change((c) => (section(c).maxChars = 500)))).toEqual({
+      "assistant.notify.secretLink.maxChars": "looser",
+    });
+    const off = change((c) => (section(c).enabled = false));
+    expect(directions(base(), off)).toEqual({ "assistant.notify.secretLink.enabled": "looser" });
+  });
+
+  it("given the same hosts in another case, when diffing, then nothing changes", () => {
+    const after = change(
+      (c) => (section(c).allowedHosts = section(c).allowedHosts.map((h) => h.toUpperCase())),
+    );
+    expect(directions(after)).toEqual({});
   });
 });

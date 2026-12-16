@@ -204,6 +204,41 @@ Exemplos:
     agentEnable: "Liga o assistente agora (pede confirmação na tela do Mac)",
     enabledRunning: "Assistente ligado e rodando.",
     enabledFailed: "Assistente ligado, mas não conseguiu iniciar (veja wa logs).",
+    webChannelDescription:
+      "Liga ou desliga o chat do painel (canal web); ligar pede o código do autenticador",
+    webChannelEnable:
+      "Liga o chat do painel (pede o código do autenticador, no terminal ou, sem terminal, pelo WhatsApp)",
+    webChannelNoTerminal:
+      "Sem terminal: o código do autenticador é pedido ao dono no WhatsApp e este comando espera a resposta (até 10 minutos).\n",
+    webChannelDisable: "Desliga o chat do painel",
+    webChannelStatus: "Mostra se o chat do painel está ligado",
+    webChannelOn: "Chat do painel ligado.",
+    webChannelOff: "Chat do painel desligado.",
+    settingSet:
+      "Muda um limite do assistente (os da tela Ajustes do painel); aumentar pede o código do autenticador",
+    settingKeyArg: "chave da configuração, por exemplo assistant.limits.runsPerHour",
+    settingValueArg: "um número, off (onde pode) ou default",
+    settingHelpAfter: `
+Aumentar um limite pede o código do autenticador: no terminal ou, sem terminal, pelo WhatsApp (este comando
+espera então até 10 minutos). Diminuir, ou uma mudança neutra, não pede nada. A mudança vale no daemon em execução.
+
+Exemplos:
+  $ wa agent set assistant.limits.runsPerHour 200
+  $ wa agent set assistant.alerts.dailyTurns off
+  $ wa agent set assistant.runner.wallClockSec default
+
+Chaves (mínimo - máximo):
+  {keys}`,
+    settingUnknownKey: 'Configuração desconhecida do assistente "{key}".',
+    settingValidKeys: "Configurações válidas: {keys}",
+    settingBadValue: 'O valor "{value}" de {key} não é um número, off nem default.',
+    settingCannotBeOff: "{key} não pode ser desligada.",
+    settingOutOfRange: "O valor de {key} deve ficar entre {min} e {max}.",
+    settingNoTerminal:
+      "Sem terminal: se esta mudança aumentar um limite, o código do autenticador é pedido ao dono da conta no WhatsApp e este comando espera a resposta (até 10 minutos).\n",
+    settingOff: "desligado",
+    settingChanged: "{key} mudou de {from} para {to}. Aplicado no daemon em execução.",
+    settingUnchanged: "{key} já é {value}; nada mudou.",
     agentDisable: "Desliga o assistente",
     disabled: "Assistente desligado.",
     approveDescription: "Aprova um pedido de aprovação pendente (veja wa agent approvals)",

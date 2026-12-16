@@ -30,7 +30,10 @@ export interface PermServerOptions {
 
 /** Margin above the request deadline so the daemon's answer (the denial on expiry) can reach the client. */
 export const PERM_TIMEOUT_MARGIN_MS = 60_000;
-/** Default request deadline when the daemon does not say (60 min, same as `assistant.approvals.ttlMinutes`). */
+/**
+ * Wait when the daemon does not say the request deadline (60 min). It is above any value the Settings screen accepts
+ * for `assistant.approvals.ttlSec`, so the client never gives up before the owner can answer; the daemon always sends the real deadline.
+ */
 export const DEFAULT_PERM_TTL_MS = 3_600_000;
 /** Environment variable with the request deadline in ms, set by the daemon on the `wa-perm` child. */
 export const PERM_TTL_ENV = EnvKey.PermTtlMs;

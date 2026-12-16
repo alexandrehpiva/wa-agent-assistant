@@ -15,6 +15,7 @@ import {
   parseRefreshOutput,
   REFRESH_INTERVAL_MS,
   REFRESH_RETRY_MS,
+  soundKey,
   VoiceVocabulary,
   type VoiceVocabularyPorts,
   WHISPER_PROMPT_CHARS,
@@ -278,6 +279,35 @@ describe("VoiceVocabulary", () => {
     const terms = h.vocab.correctorTerms();
     expect(terms[0]).toMatchObject({ term: KNOWN_MISHEARINGS[0]?.term });
     expect(terms.find((t) => t.term === "Café Aurora")?.heardAs).toEqual(["Cafê Aurola"]);
+  });
+
+  it("Given two clients whose names sound alike, when one is stored as heard for the other, then the fixer never gets it", () => {
+    const h = harness();
+    // The poisoned entries that were already stored: Poché's spellings filed under Tamaí.
+    h.store.vocabulary.touch([
+      { term: "Poché", source: "voice", at: 1 },
+      { term: "Tamaí", heardAs: ["Poché", "Poche", "Po xê", "Tomaí"], source: "voice", at: 2 },
+    ]);
+    h.store.vocabulary.touch([{ term: "Poché", heardAs: ["Poxê", "Poche"], source: "voice", at: 3 }]);
+
+    const terms = h.vocab.correctorTerms();
+
+    expect(terms.find((t) => t.term === "Tamaí")?.heardAs).toEqual(["Tomaí"]);
+    expect(terms.find((t) => t.term === "Poché")?.heardAs).toEqual([]);
+  });
+
+  it("Given the fixer reports a heard-as that sounds like another term, when learning, then the term is stored without it", () => {
+    const h = harness();
+    h.vocab.learn([{ term: "Poché" }], "voice");
+    h.vocab.learn([{ term: "Tamaí", heard: "Poxê" }], "voice");
+    h.vocab.learn([{ term: "Tamaí", heard: "Tomaí" }], "voice");
+
+    expect(h.vocab.correctorTerms().find((t) => t.term === "Tamaí")?.heardAs).toEqual(["Tomaí"]);
+  });
+
+  it("Given spellings of the same sound, when comparing, then accents, case, spaces and x/ch do not matter", () => {
+    expect(new Set(["Poché", "Poxê", "Po xê", "Po che", "POCHE"].map(soundKey)).size).toBe(1);
+    expect(soundKey("Tamaí")).not.toBe(soundKey("Poché"));
   });
 
   it("Given a store that throws, when building the prompt, then it never throws and gives only the fixed names", () => {

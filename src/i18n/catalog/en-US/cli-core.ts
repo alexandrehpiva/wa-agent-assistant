@@ -165,6 +165,7 @@ Example:
     pasteKey: "Paste the 9router API key (input hidden): ",
     noKeyEntered: "No API key entered; nothing was saved.",
     keySaved: "9router API key saved in the Keychain (wa-agent-assistant.9router).",
+    keySavedFile: "9router API key saved in the secrets file.",
     statusDesc: "Report whether a 9router API key is stored (never prints the key)",
     storedLabel: "stored",
     yes: "yes",
@@ -174,6 +175,8 @@ Example:
     removeConfirm: "Remove the 9router API key from the Keychain?",
     aborted: "Aborted: nothing was changed.",
     keyRemoved: "9router API key removed from the Keychain.",
+    removeConfirmFile: "Remove the 9router API key from the secrets file?",
+    keyRemovedFile: "9router API key removed from the secrets file.",
   },
   session: {
     statusDesc: "Show the connection state, account and active policy mode",
@@ -251,8 +254,10 @@ Example:
     notStoredMismatch: "The confirmation code did not match; nothing was stored.",
     rerunSetup: "Run `wa totp setup` again.",
     keychainFailed: "Could not store the seed in the macOS Keychain; nothing was enrolled.",
+    keychainFailedFile: "Could not store the seed in the secrets file; nothing was enrolled.",
     rerunSetupNewQr: "Run `wa totp setup` again to get a new QR code.",
     enrolled: "Done: the authenticator is enrolled. The seed lives only in the macOS Keychain.",
+    enrolledFile: "Done: the authenticator is enrolled. The seed lives only in the protected secrets file.",
     unlockDesc: "Clear the lockout after too many wrong codes (run it yourself, in this terminal)",
     unlocked: "The confirmation code is unlocked; the wrong-code counter was cleared.",
     resetDesc: "Forget the enrolled authenticator (removes the seed from the Keychain; asks to confirm)",
@@ -407,6 +412,10 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 denied by policy, 4 not connected / daemon
     participants: "Participants ({count}):",
   },
   runtime: {
+    /** Yes/no question: the hint shown after it, and the two words that mean yes (short and long, any case). */
+    confirmHint: "[y/N]",
+    confirmYesShort: "y",
+    confirmYesLong: "yes",
     promptCodeWords: "To {words}, type the 6-digit code from your authenticator app: ",
     codeNotWorked: "That code did not work. Type the next 6-digit code: ",
     daemonExitNotice: "wa daemon: {message} Exiting with code 0; the other daemon keeps running.",

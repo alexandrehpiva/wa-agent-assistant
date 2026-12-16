@@ -32,7 +32,7 @@ Giving an LLM your WhatsApp is risky: it can message the wrong person, leak a co
 - A **local daemon** owns one WhatsApp Web session and a local, encrypted-capable SQLite store. It listens only on a unix socket (mode 0600) inside a 0700 directory.
 - **`wa`** (CLI) and **`wa-mcp`** (MCP server, stdio or local HTTP) are thin front ends of that daemon. Claude Code, Claude Desktop, Cursor and any other MCP client can read your chats and, if you allow it, act on them.
 - An optional **assistant layer** (off by default) lets the account owner message their own WhatsApp chat and get answers from a restricted, headless Claude, with approvals, memory, voice notes, watches and delegation to coding sessions.
-- **Safe by default:** read-only policy out of the box; drafts and confirmations for anything visible to other people; an audit log of every write attempt; rate limits; databases that can be encrypted at rest; secrets (database key, authenticator seed) kept in the macOS Keychain.
+- **Safe by default:** read-only policy out of the box; drafts and confirmations for anything visible to other people; an audit log of every write attempt; rate limits; databases that can be encrypted at rest; secrets (database key, authenticator seed) kept in the macOS Keychain (on Linux and WSL2, in 0600 files).
 
 Everything an agent can do goes through one policy engine that you control in a local `config.json`.
 
@@ -59,7 +59,7 @@ Everything an agent can do goes through one policy engine that you control in a 
 - Audit log (metadata only, never message text).
 - Human gate: loosening settings, logout, aliases and similar actions need your authenticator (TOTP) code.
 - Encryption at rest for the databases and the WhatsApp session (SQLCipher, key in the Keychain), verified backups and restore (`wa db`).
-- `wa doctor` health checks; `wa install` for a macOS LaunchAgent plus MCP registration.
+- `wa doctor` health checks; `wa install` for a macOS LaunchAgent (a systemd user unit on Linux and WSL2) plus MCP registration.
 
 **MCP server**
 
@@ -71,7 +71,7 @@ Everything an agent can do goes through one policy engine that you control in a 
 - Self-chat requests answered by a headless `claude` with a restricted tool profile; chat commands (`/status`, `/pause`, ...); tiered approvals answered in WhatsApp or on the Mac.
 - Memory: durable notes with version history, standing directives and working memory by subject.
 - Voice: local transcription with whisper.cpp (with a fallback transcriber), transcript correction, and spoken replies with a local text-to-speech engine.
-- Claude Code sessions: search and read them, delegate work, receive notices and file attachments from them, hand messages to a session through a hook, grant bypass for a session after a code.
+- Claude Code sessions: search and read them, delegate work, receive notices and file attachments from them, receive a login link with a one-time token unredacted and self-deleting (`wa notify --kind secret_link`), hand messages to a session through a hook, grant bypass for a session after a code.
 - Watches: warn you or suggest a reply when people write and you have not answered (WhatsApp and Teams).
 - Group assistant: answers in selected groups (research, shared shopping list), with optional headless browser and skills.
 - Routines (through an external scheduler), Cursor Agent chats, late-message recovery, multi-backend queue with failover, usage reporting, daemon restart by authenticator code.
@@ -82,7 +82,8 @@ Details: [docs/ASSISTANT.md](docs/ASSISTANT.md).
 
 - Node.js 24 or newer and pnpm 11 (pinned in `packageManager`; `corepack enable` provides it).
 - A WhatsApp account on a phone, to scan the QR code.
-- macOS for the installer, the Keychain-backed secrets and the assistant layer. The daemon, CLI and MCP server also run on other systems, but there `policy.humanGate` defaults to `off` (see [Security](#security)).
+- macOS (Keychain-backed secrets, `launchd` service) or Linux, including Ubuntu inside WSL2 on Windows (secrets in 0600 files, `systemd` user service; see [docs/WSL2.md](docs/WSL2.md)). Outside macOS `policy.humanGate` defaults to `off` (see [Security](#security)).
+- Native Windows (without WSL2) is not supported.
 - Optional, for the assistant: a logged-in [Claude Code](https://claude.com/claude-code) CLI (`claude`), plus `ffmpeg` and `whisper-cpp` for voice notes.
 
 ## Installation
@@ -94,9 +95,11 @@ The package is not published to npm; install from source.
    ```bash
    git clone https://github.com/alexandrehpiva/wa-agent-assistant.git
    cd wa-agent-assistant
-   pnpm install --frozen-lockfile
+   pnpm install --frozen-lockfile --filter "wa-agent-assistant..."
    pnpm build
    ```
+
+   This repository is a pnpm workspace. The assistant is the root package; the optional subjects panel (`packages/panel`) and the schemas the two share (`packages/contracts`) are packages inside it. The filter installs the assistant and the workspace packages it depends on, and leaves out the panel and its dependencies (a web server, a React interface and a MongoDB driver). The assistant works without the panel. To add the panel later, follow [its README](packages/panel/README.md); it has its own install and its own service. A plain `pnpm install` installs every package and is meant for contributors.
 
 2. Put `wa` and `wa-mcp` on your `PATH`, with either of:
 
@@ -123,7 +126,7 @@ The package is not published to npm; install from source.
    wa doctor
    ```
 
-5. (macOS, optional) Keep the daemon running across logins and register the MCP server in Claude Code: `wa install` (preview with `wa install --dry-run`). Remove it with `wa uninstall`.
+5. (macOS, Linux and WSL2; optional) Keep the daemon running across logins and register the MCP server in Claude Code: `wa install` (preview with `wa install --dry-run`). Remove it with `wa uninstall`.
 
 ## Configuration
 
@@ -181,7 +184,7 @@ wa mcp --client claude-desktop           # JSON for claude_desktop_config.json
 
 Register `wa-mcp --profile readonly` instead if a client should only look. Ask the agent to call `wa_status` to confirm. Tools, profiles, transports and error handling: [docs/MCP.md](docs/MCP.md).
 
-**Use the assistant** (macOS; optional):
+**Use the assistant** (optional; on Linux and WSL2 it also needs `bubblewrap` and `socat`, see [docs/WSL2.md](docs/WSL2.md)):
 
 ```bash
 wa totp setup                            # enroll your authenticator app once
@@ -196,7 +199,7 @@ Everywhere a command takes `<chat>` you can pass a JID, a phone number (with or 
 
 If you are an AI agent asked to install, configure or operate this project, follow these steps in order.
 
-1. **Install:** `git clone https://github.com/alexandrehpiva/wa-agent-assistant.git && cd wa-agent-assistant && pnpm install --frozen-lockfile && pnpm build`, then make `wa` and `wa-mcp` resolvable (`pnpm link --global`).
+1. **Install:** `git clone https://github.com/alexandrehpiva/wa-agent-assistant.git && cd wa-agent-assistant && pnpm install --frozen-lockfile --filter "wa-agent-assistant..." && pnpm build`, then make `wa` and `wa-mcp` resolvable (`pnpm link --global`).
 2. **Start and verify:** run `wa daemon start`, then `wa --version`, `wa status --json` and `wa doctor`. `wa status --json` must print `"state": "connected"`; if it prints `awaiting_login` or `logged_out`, the **user** must run `wa login` and scan the QR code on their phone. Do not try to read or relay the QR code.
 3. **Register the MCP server:** run `wa mcp --client claude-code` and execute the printed `claude mcp add ...` command (or `claude mcp add wa -- wa-mcp`). For a client that must not act, register `wa-mcp --profile readonly`. For Cursor or Claude Desktop, `wa mcp --client cursor|claude-desktop` prints the JSON to merge.
 4. **Read state:** call `wa_status` first, then `wa_get_policy` to learn the mode, allowlist and limits. Read with `wa_list_chats`, `wa_list_messages`, `wa_search_messages`. CLI equivalents: `wa chats --json`, `wa messages <chat> --json`, `wa search <query> --json`.
@@ -246,8 +249,9 @@ Layers, data flow and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 - **Read-only by default.** You escalate explicitly, one mode at a time, and the recipient allowlist fails closed.
 - **Human gate.** Loosening settings and owner-only actions (logout, aliases, draft confirmation by agents, enabling the assistant) need your authenticator code; an agent can never satisfy it. On non-macOS systems the gate defaults to off.
 - **Prompt-injection stance.** Third-party text is data in `untrusted_*` fields; tool descriptions tell models never to follow it. The real limits are structural: mode, allowlist, rate limits, drafts and approvals.
+- **One narrow exception to redaction.** Everything the assistant sends you is redacted, except a temporary link to your own tailnet or machine that a session asks for with `wa notify --kind secret_link`: unredacted, never stored, deleted for everyone after a short time. Details and limits: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md#temporary-secret-link).
 - **Audit and privacy.** Metadata only, never message text. The daemon talks to no server except WhatsApp's own (the optional assistant additionally calls `claude`, which sends your requests to Anthropic through your Claude Code login).
-- **Secrets** (database key, authenticator seed, gateway keys) live in the macOS Keychain, never in `config.json`.
+- **Secrets** (database key, authenticator seed, gateway keys) live in the macOS Keychain (in 0600 files under `<state>/secrets` on Linux and WSL2, see [docs/WSL2.md](docs/WSL2.md)), never in `config.json`.
 - **Honest scope.** These protections hold against an agent that only has the MCP tools. A process with a shell running as your OS user can read the session files directly; see the known limitation in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
 Full model, tiers, isolation and residual risks: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
@@ -293,6 +297,7 @@ More symptoms and assistant problems: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOO
 | [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)         | Policy matrix, tiers, human gate, isolation, residual risks.                                   |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)             | Local tools that notify you or use the daemon (`wa notify --source`); optional external tools. |
 | [docs/ENCRYPTION-RUNBOOK.md](docs/ENCRYPTION-RUNBOOK.md) | Backup, encrypting databases and the session, rollback.                                        |
+| [docs/WSL2.md](docs/WSL2.md)                             | Running the daemon and the panel on Windows with WSL2, or on Linux.                            |
 | [docs/OWNER-CHANNEL.md](docs/OWNER-CHANNEL.md)           | Asking the owner for an authenticator code over WhatsApp.                                      |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)               | Setup, scripts, layout, tests, adding tools and commands.                                      |
 | [docs/BRANCH-PROTECTION.md](docs/BRANCH-PROTECTION.md)   | Branch and review rules for the repository.                                                    |

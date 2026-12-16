@@ -16,6 +16,7 @@ Related documents: [MCP.md](MCP.md) (tools), [ASSISTANT.md](ASSISTANT.md) (the a
 - [Data flow of the main journeys](#data-flow-of-the-main-journeys)
 - [Storage](#storage)
 - [Extension points](#extension-points)
+- [Packages and the rule between them](#packages-and-the-rule-between-them)
 - [How the boundaries are enforced](#how-the-boundaries-are-enforced)
 - [Design decisions](#design-decisions)
 
@@ -77,22 +78,23 @@ Each directory under `src/` is a module. The first group is the product core, th
 
 ### Assistant and optional features
 
-| Module                                                                   | Responsibility                                                                                                                                                      |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent`                                                                  | The self-chat assistant: inbox and loop guard, run queue, runner and launch profile, approvals and tiers, human gate, reply sender, redactor, `agent.sqlite` store. |
-| `memory`                                                                 | Assistant notes (SQLite, FTS5), history and injection into a turn.                                                                                                  |
-| `sessions`                                                               | Search, read and delegate to your Claude Code sessions; the `notify` feature (session or local tool to account owner).                                              |
-| `inbox`                                                                  | Hand your WhatsApp messages to a Claude Code session through a signed spool and a hook.                                                                             |
-| `unlock`                                                                 | Per-target permission grants for delegated sessions, authorised by authenticator code.                                                                              |
-| `watch`                                                                  | Watches: daemon-evaluated triggers that produce a suggestion for the owner's chat.                                                                                  |
-| `audio`, `tts`                                                           | Voice-note conversion and transcription; text-to-speech replies. Both sit behind ports so the engines are replaceable.                                              |
-| `owner-channel`                                                          | Local socket protocol that lets another local program ask the account owner for an approval code over WhatsApp ([OWNER-CHANNEL.md](OWNER-CHANNEL.md)).              |
-| `group-assistant`                                                        | Optional assistant that answers inside one configured group, with a restricted toolset.                                                                             |
-| `routines`                                                               | Chat-driven scheduled routines through a port.                                                                                                                      |
-| `browser`                                                                | Detection and setup of a local Chromium-family browser for browser-using features.                                                                                  |
-| `claude-continuity`, `cursor-sessions`, `editor-control`, `diary`, `ops` | Small feature modules: continue a Claude Code session, read editor sessions, quit an editor behind the human gate, a problem diary, a guarded daemon restart.       |
-| `panel`                                                                  | Optional subjects panel adapter: `wa_panel_*` tools to list subjects, post notes and pending items, resolve them and publish views. Fails closed if absent.         |
-| `modules.ts`                                                             | The single list of assistant modules ([Extension points](#extension-points)).                                                                                       |
+| Module                                                                   | Responsibility                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`                                                                  | The self-chat assistant: inbox and loop guard, run queue, runner and launch profile, approvals and tiers, human gate, reply sender, redactor, `agent.sqlite` store.                                                                                                 |
+| `memory`                                                                 | Assistant notes (SQLite, FTS5), history and injection into a turn.                                                                                                                                                                                                  |
+| `sessions`                                                               | Search, read and delegate to your Claude Code sessions; the `notify` feature (session or local tool to account owner).                                                                                                                                              |
+| `inbox`                                                                  | Hand your WhatsApp messages to a Claude Code session through a signed spool and a hook.                                                                                                                                                                             |
+| `unlock`                                                                 | Per-target permission grants for delegated sessions, authorised by authenticator code.                                                                                                                                                                              |
+| `watch`                                                                  | Watches: daemon-evaluated triggers that produce a suggestion for the owner's chat.                                                                                                                                                                                  |
+| `audio`, `tts`                                                           | Voice-note conversion and transcription; text-to-speech replies. Both sit behind ports so the engines are replaceable.                                                                                                                                              |
+| `owner-channel`                                                          | Local socket protocol that lets another local program ask the account owner for an approval code over WhatsApp ([OWNER-CHANNEL.md](OWNER-CHANNEL.md)).                                                                                                              |
+| `group-assistant`                                                        | Optional assistant that answers inside one configured group, with a restricted toolset.                                                                                                                                                                             |
+| `routines`                                                               | Chat-driven scheduled routines through a port.                                                                                                                                                                                                                      |
+| `browser`                                                                | Detection and setup of a local Chromium-family browser for browser-using features.                                                                                                                                                                                  |
+| `claude-continuity`, `cursor-sessions`, `editor-control`, `diary`, `ops` | Small feature modules: continue a Claude Code session, read editor sessions, quit an editor behind the human gate, a problem diary, a guarded daemon restart.                                                                                                       |
+| `panel`                                                                  | Optional subjects panel adapter: the 28 `wa_panel_*` tools to read subjects, folders and history, post notes and pending items, organize the panel in reversible steps, batches and proposals, publish views and notify the owner directly. Fails closed if absent. |
+| `settings`                                                               | Settings area routes (owner only): read and change the adjustable limits, hold what loosens a limit for the authenticator code, plan usage of the accounts.                                                                                                         |
+| `modules.ts`                                                             | The single list of assistant modules ([Extension points](#extension-points)).                                                                                                                                                                                       |
 
 ## Allowed dependencies
 
@@ -103,6 +105,7 @@ The matrix below is `ALLOWED` in `tests/architecture/boundaries.test.ts`: a modu
 | `core`                                                                                                                                                                                | nothing                                                                                              |
 | `policy`, `store`, `driver`, `audio`, `browser`, `client`, `memory`, `secrets`, `diary`, `ops`, `claude-continuity`, `cursor-sessions`, `editor-control`, `routines`, `owner-channel` | `core`                                                                                               |
 | `panel`                                                                                                                                                                               | `core`                                                                                               |
+| `settings`                                                                                                                                                                            | `core`, `policy`                                                                                     |
 | `tts`                                                                                                                                                                                 | `core`, `audio`                                                                                      |
 | `service`                                                                                                                                                                             | `core`, `policy`                                                                                     |
 | `sessions`                                                                                                                                                                            | `core`, `policy`                                                                                     |
@@ -120,6 +123,8 @@ The matrix below is `ALLOWED` in `tests/architecture/boundaries.test.ts`: a modu
 flowchart BT
   core
   policy --> core
+  settings --> core
+  settings --> policy
   store --> core
   driver --> core
   service --> policy
@@ -295,6 +300,16 @@ sequenceDiagram
 8. **Reply.** The final text is redacted, split, prefixed and sent to the self chat. Replies that cannot be delivered wait in memory for a short time and are retried when the connection returns.
 9. **Failure.** A run that never started is repeated once; a run that failed midway is retried once in a fresh process and told which side-effecting tools already ran; if that fails you get one notice. Cancel, pause and shutdown are never retried.
 
+#### The panel chat as a second way in (ADR 0005)
+
+A request typed in the panel chat is a turn of the same pipeline. The web channel module stores the message and calls `ChatTurnPort.submit`, which the agent implements in `src/agent/channels/web-turn.ts`; the daemon hands the module that port through a late binding, so the module never imports the agent.
+
+1. **Entry.** `submit` refuses what the chat can say no to (chat off, empty or oversized text, paused, usage limit, full queue) and otherwise enters a candidate with `source: "web"` through `ingest`: the same loop guard (only the duplicate and age checks apply, since there is no phone), commands, lone-code filter and queue as WhatsApp. A slash command also works while paused. The result is the turn id and how many turns are ahead (0 starts now, 1 means one is running). Sending the same message id again returns the same turn and never runs it twice.
+2. **Turn context.** The screen subject and the pending items the owner pointed at go into the prompt as labeled blocks, and a quoted message goes through the same quote block as on WhatsApp (up to 20 quoted messages become one numbered `<quoted_messages>` block, each with its author and trust mark). A pending item whose title is not marked as verified is third-party text: the run is marked `unverified`.
+3. **Events.** The pipeline tells the web adapter what happens to the turn (`queued`, `started`, `delta`, `tool`, `approval`, `gate`, `finished`, `failed`, `rotated`). A tool event carries a readable label from a structural map of tool names, never arguments or results. WhatsApp ignores the events it has no use for.
+4. **Approvals.** The approval service stores a request of a chat run and shows it as a card with Approve and Reject buttons instead of sending the code. The button decides with the same checks as a typed code (deadline, run still active, once only); the decision never becomes text for the model. When no chat tab is open (or the tab stopped reporting for 90 s), or `assistant.webChannel.approvalFallbackSec` passes with no answer, the same card with the same code also goes to WhatsApp. The first answer wins and the other side shows how it ended. Wrong codes on that WhatsApp message count toward the same pause as today.
+5. **Authenticator code.** A code request opened while a chat turn runs also appears as a card. The code typed there is handed to the same gate (its attempt limits and lockout apply), is never logged, stored or sent to the model, and its outcome reaches the module that asked exactly as a code typed on WhatsApp does.
+
 ### 4. Notification: a session or local tool tells you something
 
 ```mermaid
@@ -394,17 +409,44 @@ The CLI, the MCP server and the tests all iterate the same list, so a new module
 
 Other seams for replacement: `WaDriver` (swap the WhatsApp engine), `Store` (swap persistence), the audio and TTS ports (swap engines), the runner and backends (swap how the model is invoked), and the approval and human-gate ports.
 
+## Packages and the rule between them
+
+The repository is a pnpm workspace with three packages. The assistant is the root package. The optional subjects panel lives in `packages/panel` and the formats the two share live in `packages/contracts` (`@wa-agent/contracts`, internal, not published).
+
+```mermaid
+flowchart LR
+  A["assistant (root)<br/>daemon, wa, wa-mcp"]
+  P["panel (packages/panel)<br/>server, web UI, MongoDB"]
+  C["@wa-agent/contracts<br/>schemas and types, imports only zod"]
+  A -- imports --> C
+  P -- imports --> C
+  P -. "daemon socket, at runtime" .-> A
+```
+
+They stay two programs on purpose: a panel failure must not stop the WhatsApp session, and the assistant must not carry a web server, a React interface or a MongoDB driver. Living in one repository changes where the code is stored, not how it runs. The rule that keeps the packages apart is a test, `tests/architecture/packages.test.ts`:
+
+| Package                              | May import                                                 | Never                                                                                         |
+| ------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| assistant (`src/`)                   | `@wa-agent/contracts`, its own modules, dependencies       | the panel, by path or by package name                                                         |
+| panel (`src/`, `web/src/`, `tests/`) | itself, declared dependencies, Node, `@wa-agent/contracts` | `src/` of the assistant, by relative path or as `wa-agent-assistant`                          |
+| contracts (`src/`)                   | `zod`, its own files                                       | Node builtins, any other package, the other two packages; and `package.json` lists only `zod` |
+
+A folder under `packages/` with no row in the test's table fails it, and the number of folders is capped. Each check runs over a temporary tree that carries the violation, so a rule that stops matching shows up as a failing test. Documented exceptions work as in the layer matrix: listed one by one with a reason, with a ceiling, and an unused one fails the test. The ceiling is zero today.
+
+The default installation of the assistant (`pnpm install --frozen-lockfile --filter "wa-agent-assistant..."`) installs the assistant and the contract only; `tests/install/default-install-closure.test.ts` checks that against the lockfile.
+
 ## How the boundaries are enforced
 
-| Check                   | Command                                                 | What it guarantees                                                                                                                               |
-| ----------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Layer matrix            | `pnpm vitest run tests/architecture/boundaries.test.ts` | Scans every relative import in `src/`. Each cross-module import must be allowed by the matrix or listed as a documented exception.               |
-| No stale exceptions     | same test                                               | An exception that no longer matches an import fails the test, so the list cannot rot.                                                            |
-| Exception ceiling       | same test                                               | The number of exceptions has a fixed maximum, and each needs a real reason (a sentence, not a label). The path is to reduce exceptions, not add. |
-| Inner layers stay inner | same test                                               | `core`, `policy`, `store`, `driver`, `audio` and `tts` never import an outer layer.                                                              |
-| Environment access      | `tests/architecture/env-access.test.ts`                 | Only `src/core/env.ts` reads `process.env`; no production branch depends on the test runner.                                                     |
-| Import cycles           | `pnpm cycles` (madge)                                   | No circular imports in `src/`.                                                                                                                   |
-| Types and style         | `pnpm typecheck`, `pnpm lint`                           | Strict TypeScript, Biome lint, format and import order.                                                                                          |
+| Check                   | Command                                                 | What it guarantees                                                                                                                                                                            |
+| ----------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layer matrix            | `pnpm vitest run tests/architecture/boundaries.test.ts` | Scans every relative import in `src/`. Each cross-module import must be allowed by the matrix or listed as a documented exception.                                                            |
+| No stale exceptions     | same test                                               | An exception that no longer matches an import fails the test, so the list cannot rot.                                                                                                         |
+| Exception ceiling       | same test                                               | The number of exceptions has a fixed maximum, and each needs a real reason (a sentence, not a label). The path is to reduce exceptions, not add.                                              |
+| Inner layers stay inner | same test                                               | `core`, `policy`, `store`, `driver`, `audio` and `tts` never import an outer layer.                                                                                                           |
+| Environment access      | `tests/architecture/env-access.test.ts`                 | Only `src/core/env.ts` reads `process.env`; no production branch depends on the test runner.                                                                                                  |
+| Rule between packages   | `pnpm vitest run tests/architecture/packages.test.ts`   | The assistant never imports the panel; the panel never imports the assistant; the contract imports only `zod`. See [Packages and the rule between them](#packages-and-the-rule-between-them). |
+| Import cycles           | `pnpm cycles` (madge)                                   | No circular imports in `src/` and in each package.                                                                                                                                            |
+| Types and style         | `pnpm typecheck`, `pnpm lint`                           | Strict TypeScript, Biome lint, format and import order.                                                                                                                                       |
 
 `pnpm check` runs lint, typecheck, cycles and the whole test suite. Tests never connect to WhatsApp: they use fakes (`tests/helpers/fake-driver.ts`, `fake-api.ts`) and temporary directories. Relative imports use the `.js` suffix (NodeNext ESM); Node 24 or newer, TypeScript strict.
 

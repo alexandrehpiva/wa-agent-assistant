@@ -58,6 +58,11 @@ export interface RawMessageStore {
 /** Common send options. A pre-assigned `messageId` lets the id be recorded in the ledger before sending (echo race). */
 export interface DriverSendOptions {
   messageId?: string;
+  /**
+   * Sends the text with NO link preview. The engine would otherwise fetch the first link of the text to build one,
+   * and a one-time login link would be spent by that fetch (and its page title would travel in the message).
+   */
+  noLinkPreview?: boolean;
 }
 
 /** Media to send. `seconds` and `waveform` only apply to `voice` (voice note) and are ignored for other kinds. */

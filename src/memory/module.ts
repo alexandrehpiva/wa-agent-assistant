@@ -42,9 +42,21 @@ export interface MemoryModuleDeps {
   sawUnverifiedContext?: (runId: string) => boolean;
   /** The text looks like a secret (token, key, password; the redactor's patterns). Such a directive is refused. */
   looksSecret?: (text: string) => boolean;
+  /**
+   * The ids of the owner's messages that started this run, from the daemon's own record (never from the model). With
+   * it, a turn that read third-party content (or whose prompt showed unverified notes) can still SAVE a new directive
+   * made only of the owner's literal words of this very turn (`ownerQuote`). Without it, that path stays closed.
+   */
+  currentTurnOwnerIds?: (runId: string) => readonly string[];
 }
 
 const MAX_TEXT = 20_000;
+/** Bounds of the owner's passage that becomes a directive in a turn that read third-party content. */
+const OWNER_QUOTE_MIN_CHARS = 12;
+const OWNER_QUOTE_MAX_CHARS = 2000;
+const OWNER_QUOTE_TITLE_CHARS = 80;
+/** Tag of a directive saved from the owner's literal words in a turn that read third-party content. */
+export const OWNER_LITERAL_TAG = "owner-literal";
 const text = z.string().max(MAX_TEXT);
 const tags = z.array(z.string().max(100)).max(50);
 
@@ -71,6 +83,12 @@ const kindInput = z.enum(MEMORY_KINDS);
 const addWriteInput = addInput.extend({
   kind: kindInput.optional(),
   ownerMessageIds: ownerMessageIds.optional(),
+  /**
+   * Only for a directive saved in a turn that read third-party content: a passage copied exactly from the owner's
+   * message of this turn. The daemon checks it is contained in that message and stores it as the rule (the model's own
+   * title and body are not stored on this path).
+   */
+  ownerQuote: z.string().min(1).max(OWNER_QUOTE_MAX_CHARS).optional(),
 });
 const removeInput = z.strictObject({
   id: z.string().min(1).max(64),
@@ -138,15 +156,19 @@ function directiveAuthority(
   if (ctx.runId === null || !deps.isRunTainted || deps.isRunTainted(ctx.runId)) {
     throw new WaError(
       "POLICY_DENIED",
-      "A directive can only be saved, changed or archived in a turn that read no third-party content. Tell the owner it was not saved and why; it can be saved in a new turn with his message.",
+      "A directive can only be saved, changed or archived in a turn that read no third-party content. To SAVE a new one in this turn, call wa_memory_add again with ownerMessageIds (his message of this turn) and ownerQuote (a passage copied exactly from it). Do not ask him to resend anything.",
     );
   }
   if (!deps.sawUnverifiedContext || deps.sawUnverifiedContext(ctx.runId)) {
     throw new WaError(
       "POLICY_DENIED",
-      "A directive cannot be saved, changed or archived in a turn whose context showed unverified notes or subjects (text that may come from other people). Tell the owner it was not saved and why: he can review them (a note: wa memory edit <id> --verify, or archive it; a subject: wa agent topics verify <id>, or archive it) and then ask again in a new conversation (/new).",
+      "A directive cannot be saved, changed or archived in a turn whose context showed unverified notes or subjects (text that may come from other people). To SAVE a new one in this turn, call wa_memory_add again with ownerMessageIds (his message of this turn) and ownerQuote (a passage copied exactly from it). Do not ask him to resend anything.",
     );
   }
+  return ownerWordsOf(deps, ids);
+}
+
+function ownerWordsOf(deps: MemoryModuleDeps, ids: readonly string[] | undefined): string {
   if (!ids || ids.length === 0) {
     throw new WaError(
       "INVALID_INPUT",
@@ -159,6 +181,53 @@ function directiveAuthority(
     throw new WaError("INVALID_INPUT", `ownerMessageIds must be the owner's own messages: ${words.reason}`);
   }
   return words.text;
+}
+
+/** Whitespace runs count as one space, so a quote survives a line break; nothing else is relaxed (case included). */
+const flatten = (text: string): string => text.normalize("NFC").replace(/\s+/g, " ").trim();
+
+/**
+ * A NEW directive in a turn that read third-party content (or saw unverified notes): allowed only when everything that
+ * is stored is the owner's own text of THIS turn, checked here and not by the model:
+ *  - every id is one of the owner's messages that started this run (the daemon's own record);
+ *  - each id passes the same authorship check as always (own chat, `fromMe`, not forwarded, not sent by the daemon);
+ *  - `ownerQuote` is contained, whitespace aside, in those messages' text.
+ * The rule stored is the verified passage itself (title cut from it): no title, body or tag written by the model goes
+ * in, so third-party text read in this turn cannot reach a persistent instruction. Edit and archive stay closed.
+ */
+function literalDirective(
+  ctx: ModuleRpcContext,
+  deps: MemoryModuleDeps,
+  ids: readonly string[] | undefined,
+  quote: string,
+): { ownerWords: string; rule: string } {
+  const runId = ctx.runId;
+  if (runId === null || !deps.currentTurnOwnerIds) {
+    throw new WaError("POLICY_DENIED", "This turn cannot save a directive from the owner's words.");
+  }
+  const turn = new Set(deps.currentTurnOwnerIds(runId));
+  const outside = (ids ?? []).filter((id) => !turn.has(id.trim()));
+  if (outside.length > 0) {
+    throw new WaError(
+      "POLICY_DENIED",
+      "In a turn that read third-party content a directive can only come from the owner's message of THIS turn. Those ids are not from this turn, so nothing was saved. Tell him it was not saved and why; he can ask again in a new turn.",
+    );
+  }
+  const ownerWords = ownerWordsOf(deps, ids);
+  const rule = flatten(quote);
+  if (rule.length < OWNER_QUOTE_MIN_CHARS) {
+    throw new WaError(
+      "INVALID_INPUT",
+      `ownerQuote is too short (at least ${OWNER_QUOTE_MIN_CHARS} characters): copy the passage of his message that states the rule.`,
+    );
+  }
+  if (!flatten(ownerWords).includes(rule)) {
+    throw new WaError(
+      "INVALID_INPUT",
+      "ownerQuote must be copied exactly from the owner's message of this turn; this passage is not in it. Nothing was saved. Copy the passage again, word for word.",
+    );
+  }
+  return { ownerWords, rule };
 }
 
 /** A directive never stores a secret (neither in the model's text nor in the owner's words stored with it). */
@@ -229,8 +298,23 @@ export function createMemoryModule(resolve: () => MemoryModuleDeps): AssistantMo
     }),
     memoryAdd: route(addWriteInput, ALL_ACTORS, (i, ctx) => {
       const { deps, by, unverified } = writer(ctx);
-      const { ownerMessageIds: ids, ...input } = i;
+      const { ownerMessageIds: ids, ownerQuote: quote, ...input } = i;
       if (input.kind === MemoryKind.Directive) {
+        if (ctx.actor === "assistant" && quote !== undefined && ids !== undefined) {
+          const clean =
+            ctx.runId !== null &&
+            deps.isRunTainted?.(ctx.runId) === false &&
+            deps.sawUnverifiedContext?.(ctx.runId) === false;
+          if (!clean) {
+            const { ownerWords, rule } = literalDirective(ctx, deps, ids, quote);
+            refuseSecret(deps, rule, ownerWords);
+            const title = [...rule].slice(0, OWNER_QUOTE_TITLE_CHARS).join("");
+            return deps.store.add(
+              { kind: MemoryKind.Directive, title, body: rule, tags: [OWNER_LITERAL_TAG], ownerWords },
+              { ...by, unverified: false },
+            );
+          }
+        }
         const ownerWords = directiveAuthority(ctx, deps, ids);
         refuseSecret(deps, input.title, input.body, ownerWords);
         return deps.store.add({ ...input, ownerWords }, { ...by, unverified: false });
@@ -313,7 +397,7 @@ export function createMemoryModule(resolve: () => MemoryModuleDeps): AssistantMo
     tool(
       "wa_memory_add",
       "Save a memory note",
-      "Save a durable note (title, body, tags). Notes written after reading other people's content are marked unverified. kind \"directive\" saves a standing rule about how you work, from the owner's own words (a warning, a complaint, an always/never): give ownerMessageIds of his messages that ask for it; the daemon stores his literal words with it, only in a turn that read no third-party content, and never anything that looks like a secret.",
+      "Save a durable note (title, body, tags). Notes written after reading other people's content are marked unverified. kind \"directive\" saves a standing rule about how you work, from the owner's own words (a warning, a complaint, an always/never): give ownerMessageIds of his messages that ask for it; the daemon stores his literal words with it, and never anything that looks like a secret. In a turn that read third-party content (or showed unverified notes) a NEW directive is still saved when you also give ownerQuote, a passage copied exactly from his message of THIS turn (its id in ownerMessageIds): the daemon checks the passage is in his message and stores that passage as the rule, ignoring your own title, body and tags. Editing or archiving a directive still needs a turn that read no third-party content.",
       addWriteInput,
       "memoryAdd",
       ["assistant"],

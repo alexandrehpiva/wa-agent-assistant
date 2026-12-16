@@ -21,5 +21,6 @@ export function candidateFromMessage(
     quotedMessageId: message.quotedMessageId,
     media: message.media,
     source,
+    conversationId: source === "web" ? "web" : "whatsapp",
   };
 }

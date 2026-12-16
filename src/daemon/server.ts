@@ -1,6 +1,7 @@
 /**
  * Daemon HTTP server over a unix socket (the socket's 0600 permission is the authentication).
  *  POST /rpc/<method>  { input }  -> { ok: true, data } | { ok: false, error }
+ *  GET  /stream/<name>   (long-lived stream of a module, for example the chat events)
  *  GET  /health
  *  POST /admin/reload-config
  *  POST /admin/shutdown
@@ -22,7 +23,10 @@ import type {
   AssistantModuleDescriptor,
   HumanGate,
   ModuleAdminRoute,
+  ModuleBlobRoute,
   ModuleRpcRoute,
+  ModuleStreamRoute,
+  ModuleStreamSink,
   RunTokenVerifier,
 } from "../core/agent-ports.js";
 import { WA_API_METHODS, type WaApiMethod } from "../core/api.js";
@@ -89,6 +93,9 @@ export const UNTRUSTED_READ_METHODS: ReadonlySet<string> = new Set<WaApiMethod>(
   "downloadMedia",
   "listDrafts",
 ]);
+
+/** A stream client that is this far behind (bytes waiting to be written) is cut: it resumes by itself. */
+export const STREAM_BACKLOG_LIMIT_BYTES = 4 * 1024 * 1024;
 
 export interface DaemonServerOptions {
   /** Heartbeat interval of long calls (default 15 s; tests use a short value). */
@@ -165,6 +172,85 @@ function sendError(res: ServerResponse, error: WaError, status = HTTP_STATUS_BY_
     error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) },
   };
   send(res, status, envelope);
+}
+
+/**
+ * The body of a streamed request, read with `data` events and backpressure (pause while nobody asks for more). Unlike
+ * iterating the request itself, giving up on it does not destroy the connection: `discard()` then reads the rest and
+ * throws it away, so a client that is still sending can finish and read the answer (a socket closed on unread data can
+ * reset the connection and lose the answer). A body that keeps coming past `MAX_DISCARD_BYTES` is cut.
+ */
+const MAX_DISCARD_BYTES = 80 * 1024 * 1024;
+function streamedBody(req: IncomingMessage): { iterable: AsyncIterable<Uint8Array>; discard(): void } {
+  const queue: Buffer[] = [];
+  let ended = false;
+  let failure: Error | null = null;
+  let discarding = false;
+  let discarded = 0;
+  let wake: (() => void) | null = null;
+  let attached = false;
+  const notify = (): void => {
+    const w = wake;
+    wake = null;
+    w?.();
+  };
+  const attach = (): void => {
+    if (attached) return;
+    attached = true;
+    req.on("data", (chunk: Buffer) => {
+      if (discarding) {
+        discarded += chunk.length;
+        if (discarded > MAX_DISCARD_BYTES) req.destroy();
+        return;
+      }
+      queue.push(chunk);
+      req.pause();
+      notify();
+    });
+    req.on("end", () => {
+      ended = true;
+      notify();
+    });
+    req.on("error", (error) => {
+      failure = error;
+      notify();
+    });
+    req.on("close", () => {
+      ended = true;
+      notify();
+    });
+  };
+  return {
+    iterable: {
+      [Symbol.asyncIterator]: () => {
+        attach();
+        return {
+          async next(): Promise<IteratorResult<Uint8Array>> {
+            for (;;) {
+              const chunk = queue.shift();
+              if (chunk !== undefined) return { value: chunk, done: false };
+              if (failure !== null) throw failure;
+              if (ended) return { value: undefined, done: true };
+              req.resume();
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          },
+          // Giving up on the body leaves the request alone: `discard()` decides what happens to the rest.
+          async return(): Promise<IteratorResult<Uint8Array>> {
+            return { value: undefined, done: true };
+          },
+        };
+      },
+    },
+    discard(): void {
+      attach();
+      discarding = true;
+      queue.length = 0;
+      req.resume();
+    },
+  };
 }
 
 /** Reads the body respecting the limit; exceeded = `null` (the remaining body is discarded). */
@@ -257,12 +343,26 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
   // Second route table (assistant modules). A repeated name, or one equal to a `WaApi` method, is a composition error.
   const moduleRoutes = new Map<string, ModuleRpcRoute>();
   const adminRoutes = new Map<string, ModuleAdminRoute>();
+  const streamRoutes = new Map<string, ModuleStreamRoute>();
+  const blobRoutes = new Map<string, ModuleBlobRoute>();
   for (const module of options.modules ?? []) {
     for (const [name, route] of Object.entries(module.rpcRoutes)) {
       if (isMethod(name) || moduleRoutes.has(name)) {
         throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate RPC route "${name}".`);
       }
       moduleRoutes.set(name, route);
+    }
+    for (const [name, route] of Object.entries(module.streamRoutes ?? {})) {
+      if (streamRoutes.has(name)) {
+        throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate stream route "${name}".`);
+      }
+      streamRoutes.set(name, route);
+    }
+    for (const [name, route] of Object.entries(module.blobRoutes ?? {})) {
+      if (blobRoutes.has(name) || streamRoutes.has(name)) {
+        throw new WaError("INTERNAL", `Module "${module.name}" declares a duplicate stream route "${name}".`);
+      }
+      blobRoutes.set(name, route);
     }
     for (const [name, route] of Object.entries(module.adminRoutes ?? {})) {
       if (adminRoutes.has(name) || name === "reload-config" || name === "shutdown") {
@@ -367,6 +467,128 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
     send(res, 200, { ok: true, data: data ?? null });
   }
 
+  /**
+   * `GET /stream/<name>`: the route validates and opens (a refusal is the error envelope, since nothing was sent yet),
+   * then the 200 headers go out at once, before the first line, and the route writes until the client closes. A client
+   * that falls too far behind is cut instead of letting the daemon hold its backlog.
+   */
+  async function handleStream(
+    route: ModuleStreamRoute,
+    url: URL,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const { actor, runId } = identify(req, options.runTokens);
+    if (!route.actors.includes(actor)) {
+      throw new WaError("POLICY_DENIED", `${url.pathname} is not available to the "${actor}" actor.`, {
+        reason: "actor_not_allowed",
+      });
+    }
+    const stream = await route.open({ query: url.searchParams, actor, runId });
+    const controller = new AbortController();
+    res.on("close", () => controller.abort());
+    res.writeHead(200, {
+      "content-type": stream.contentType,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    });
+    res.flushHeaders();
+    const sink: ModuleStreamSink = {
+      write: (chunk) => {
+        if (res.destroyed || res.writableEnded) return false;
+        res.write(chunk);
+        if (res.writableLength > STREAM_BACKLOG_LIMIT_BYTES) {
+          res.destroy();
+          return false;
+        }
+        return true;
+      },
+    };
+    try {
+      await stream.run(sink, controller.signal);
+    } catch (error) {
+      log.error(
+        { err: error instanceof Error ? error.message : String(error), path: url.pathname },
+        "stream failed",
+      );
+      res.destroy();
+      return;
+    }
+    if (!res.writableEnded) res.end();
+  }
+
+  /**
+   * `PUT /stream/<name>` (body streamed to the route, answer in the usual envelope) and `GET /stream/<name>/<id>` (bytes
+   * streamed back). After a refusal that came before the body was read, the rest of the body is
+   * discarded (up to a cap) so the client can finish sending and read the answer.
+   */
+  async function handleBlob(
+    route: ModuleBlobRoute,
+    id: string | null,
+    url: URL,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    const { actor, runId } = identify(req, options.runTokens);
+    if (!route.actors.includes(actor)) {
+      throw new WaError("POLICY_DENIED", `${url.pathname} is not available to the "${actor}" actor.`, {
+        reason: "actor_not_allowed",
+      });
+    }
+    const controller = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    const body = streamedBody(req);
+    const request = {
+      query: url.searchParams,
+      id,
+      range: headerValue(req, "range") ?? null,
+      body: body.iterable,
+      actor,
+      runId,
+      signal: controller.signal,
+    };
+    if (req.method === "PUT") {
+      if (!route.put || id !== null)
+        throw new WaError("INVALID_INPUT", `Use PUT /stream/${url.pathname.split("/")[2]}.`);
+      let data: unknown;
+      try {
+        data = await runWithActor(actor, () => (route.put as NonNullable<typeof route.put>)(request), runId);
+      } catch (error) {
+        if (!req.complete) body.discard();
+        throw error;
+      }
+      send(res, 200, { ok: true, data: data ?? null });
+      return;
+    }
+    if (!route.get || id === null) throw new WaError("INVALID_INPUT", `Use GET ${url.pathname}.`);
+    const answer = await runWithActor(
+      actor,
+      () => (route.get as NonNullable<typeof route.get>)(request),
+      runId,
+    );
+    res.writeHead(answer.status, { ...answer.headers });
+    if (answer.body === null) {
+      res.end();
+      return;
+    }
+    try {
+      for await (const chunk of answer.body) {
+        if (res.destroyed) break;
+        if (!res.write(chunk)) await new Promise<void>((resolve) => res.once("drain", resolve));
+      }
+    } catch (error) {
+      log.error(
+        { err: error instanceof Error ? error.message : String(error), path: url.pathname },
+        "blob stream failed",
+      );
+      res.destroy();
+      return;
+    }
+    if (!res.writableEnded) res.end();
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The authenticator code typed in the terminal counts only for this call (async context, never logged).
     const header = req.headers["x-wa-gate-code"];
@@ -422,6 +644,28 @@ export function createDaemonServer(options: DaemonServerOptions): DaemonServer {
       }
       const data = await runWithActor(actor, () => adminRoute.call({ actor, runId }), runId);
       send(res, 200, { ok: true, data: data ?? null });
+      return;
+    }
+    const blobMatch = /^\/stream\/([a-z0-9-]+)(?:\/([^/]+))?$/.exec(url.pathname);
+    const blobRoute = blobMatch?.[1] ? blobRoutes.get(blobMatch[1]) : undefined;
+    if (blobRoute) {
+      if (req.method !== "PUT" && req.method !== "GET") {
+        throw new WaError("INVALID_INPUT", `Use PUT or GET on ${url.pathname}.`);
+      }
+      let id: string | null = null;
+      try {
+        id = blobMatch?.[2] ? decodeURIComponent(blobMatch[2]) : null;
+      } catch {
+        throw new WaError("INVALID_INPUT", "The id in the path is not valid.");
+      }
+      await handleBlob(blobRoute, id, url, req, res);
+      return;
+    }
+    const streamMatch = /^\/stream\/([a-z0-9-]+)$/.exec(url.pathname);
+    const streamRoute = streamMatch?.[1] ? streamRoutes.get(streamMatch[1]) : undefined;
+    if (streamRoute) {
+      if (req.method !== "GET") throw new WaError("INVALID_INPUT", `Use GET ${url.pathname}.`);
+      await handleStream(streamRoute, url, req, res);
       return;
     }
     const match = /^\/rpc\/([A-Za-z0-9_]+)$/.exec(url.pathname);

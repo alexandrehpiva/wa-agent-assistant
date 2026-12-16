@@ -22,6 +22,8 @@ const ptBR: Shape<typeof en> = {
       " Pra liberar, responda a ESTA mensagem (deslizando pra responder) com sim; um sim solto ou um joinha não vale nesse caso.",
     redactionsNote:
       " Aviso: {redactions} valor(es) que parecem segredo estão escondidos neste resumo, mas vão exatamente como foram escritos.",
+    cancelledForAdjust:
+      "O dono vai ajustar este pedido com o assistente, por isso ele foi cancelado. Não repita o original, não aja por conta própria e não procure outro jeito de fazer. Espere um novo pedido.",
     ownerDenied: "O dono negou esta ação.",
     requestLabel: "o pedido",
   },
@@ -97,6 +99,7 @@ const ptBR: Shape<typeof en> = {
       shutDownDaemon: "desligar o daemon do wa",
       turnOnAssistant: "ligar o assistente",
       loosenAssistantConfig: "afrouxar a configuração do assistente",
+      changeAssistantLimits: "alterar os limites do assistente",
       applyLooserConfig: "aplicar uma configuração mais frouxa que a aprovada",
       changeWaPolicy: "mudar a política do wa",
       saveContactAlias: "salvar um apelido de contato",
@@ -109,6 +112,7 @@ const ptBR: Shape<typeof en> = {
       resendRefusedNote: "reenviar a uma sessão um recado seu que foi recusado",
       changeOpenSessionsList: "mudar a lista de sessões que eu posso abrir no VSCode para ler um recado seu",
       changeDoctorDecided: "mudar quais avisos do wa doctor já estão decididos",
+      changeWebChannel: "ligar ou desligar o chat do painel (canal web) do assistente",
       changeGroupsReplied: "mudar em quais grupos do WhatsApp o assistente responde",
       openBrowserWithCookies: "abrir um navegador com a cópia dos seus cookies para o assistente de um grupo",
       quitVsCode: "encerrar o Visual Studio Code neste Mac",
@@ -128,6 +132,7 @@ const ptBR: Shape<typeof en> = {
     paths: {
       sessionsMode: "o modo das sessões",
       assistant: "o assistente",
+      webChannel: "o chat do painel (canal web) do assistente",
       restartViaWhatsapp: "o reinício pelo WhatsApp",
       sessionsInbox: "a caixa de entrada das sessões",
       groups: "os grupos em que o assistente responde",

@@ -111,6 +111,50 @@ function key(term: string): string {
   return term.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/**
+ * How a name sounds, for Portuguese names, ignoring accents, case, spaces and punctuation, with `x` read as `ch` (so
+ * `Poxê`, `Po xê`, `Poche` and `Po che` all come out the same as `Poché`). Two spellings with the same key sound the same.
+ * It is a structural comparison between terms of the vocabulary, never a reading of what the owner meant.
+ */
+export function soundKey(text: string): string {
+  return key(text)
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .replace(/x/g, "ch");
+}
+
+/**
+ * What Whisper is said to write for each term, without the spellings that are not a mistake of that term: a spelling
+ * that sounds like ANOTHER term of the vocabulary (`Poché` listed as heard for `Tamaí`), or that is listed as heard for
+ * two different terms (ambiguous: the fixer would pick one for every speech). A wrong entry here made the fixer turn a
+ * client's name into another's, over and over, because the list tells it which spelling to prefer.
+ */
+export function cleanHeardAs(
+  rows: readonly { term: string; heardAs: readonly string[] }[],
+): Map<string, string[]> {
+  const termKeys = new Map(rows.map((row) => [soundKey(row.term), key(row.term)]));
+  const owners = new Map<string, Set<string>>();
+  for (const row of rows) {
+    for (const heard of row.heardAs) {
+      const sound = soundKey(heard);
+      owners.set(sound, (owners.get(sound) ?? new Set()).add(key(row.term)));
+    }
+  }
+  const out = new Map<string, string[]>();
+  for (const row of rows) {
+    const own = key(row.term);
+    out.set(
+      own,
+      row.heardAs.filter((heard) => {
+        const sound = soundKey(heard);
+        const ofTerm = termKeys.get(sound);
+        if (ofTerm !== undefined && ofTerm !== own) return false;
+        return (owners.get(sound)?.size ?? 0) <= 1;
+      }),
+    );
+  }
+  return out;
+}
+
 export interface WhisperPromptInput {
   /** Names of the programs the daemon works with (`FIX_TOOL_NAMES`). */
   toolNames: readonly string[];
@@ -275,12 +319,17 @@ export class VoiceVocabulary {
         .sort((a, b) => b.uses - a.uses || b.lastAt - a.lastAt),
     ];
     const out: CorrectorTerm[] = KNOWN_MISHEARINGS.map((m) => ({ term: m.term, heardAs: [...m.heard] }));
+    // Judged against the whole vocabulary, not only the terms that fit in the prompt.
+    const heardOf = cleanHeardAs([
+      ...KNOWN_MISHEARINGS.map((m) => ({ term: m.term, heardAs: m.heard })),
+      ...rows,
+    ]);
     const seen = new Set(out.map((t) => key(t.term)));
     for (const row of ordered) {
       if (out.length >= CORRECTOR_TERMS) break;
       if (seen.has(key(row.term))) continue;
       seen.add(key(row.term));
-      out.push({ term: row.term, heardAs: row.heardAs });
+      out.push({ term: row.term, heardAs: heardOf.get(key(row.term)) ?? row.heardAs });
     }
     return out;
   }
@@ -289,11 +338,19 @@ export class VoiceVocabulary {
   learn(terms: readonly LearnedTerm[], source: VocabularySource): void {
     if (!this.ports.enabled() || terms.length === 0) return;
     const at = this.ports.clock.now();
+    // A "heard as" that sounds like another term of the vocabulary is not a mistake of this one: it is not stored.
+    const known = new Map(this.rows(300).map((row) => [soundKey(row.term), key(row.term)]));
+    const mishearing = (t: LearnedTerm): string | null => {
+      if (!t.heard) return null;
+      const owner =
+        known.get(soundKey(t.heard)) ?? terms.find((o) => soundKey(o.term) === soundKey(t.heard ?? ""))?.term;
+      return owner !== undefined && key(owner) !== key(t.term) ? null : t.heard;
+    };
     try {
       this.ports.store.touch(
         terms.map((t) => ({
           term: t.term,
-          ...(t.heard ? { heardAs: [t.heard] } : {}),
+          ...(mishearing(t) ? { heardAs: [mishearing(t) as string] } : {}),
           source,
           at,
         })),

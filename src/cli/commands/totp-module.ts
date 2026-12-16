@@ -9,7 +9,12 @@ import type { AssistantModuleDescriptor } from "../../core/agent-ports.js";
 import { DbPurpose } from "../../core/db-key.js";
 import { TOTP_STATE_SQL } from "../../core/totp-state.js";
 import { resolveDaemonPaths } from "../../daemon/paths.js";
-import { MacKeychain } from "../../secrets/keychain.js";
+import {
+  createSeedStore,
+  lazyStore,
+  secretBackendOptions,
+  storageNotice,
+} from "../../secrets/secret-backends.js";
 import { SqliteTotpStateStore } from "../../secrets/totp-gate.js";
 import { openDatabase } from "../../store/db-driver.js";
 import { extractHome } from "../terminal-input.js";
@@ -24,13 +29,17 @@ async function prompt(question: string): Promise<string> {
   }
 }
 
+const secretOptions = () =>
+  secretBackendOptions(resolveDaemonPaths({ homeDir: extractHome(process.argv) }).stateDir);
+
 export const totpModule: AssistantModuleDescriptor = {
   name: "totp",
   rpcRoutes: {},
   mcpTools: [],
   cliCommands: [
     createTotpRegistrar({
-      keychain: new MacKeychain(),
+      keychain: lazyStore(() => createSeedStore(secretOptions())),
+      storageNotice: () => storageNotice(secretOptions()),
       stateStore: () => {
         const { stateDir } = resolveDaemonPaths({ homeDir: extractHome(process.argv) });
         const db = openDatabase(join(stateDir, "agent.sqlite"), { purpose: DbPurpose.Agent });

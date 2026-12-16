@@ -106,6 +106,16 @@ export interface DeniedRequestMemory {
 export const BROWSER_SESSION_PATH = "group.browser.session";
 const AUTHENTICATOR_ONLY_PATHS: ReadonlySet<string> = new Set(["assistant.backends", BROWSER_SESSION_PATH]);
 
+/**
+ * Actions that only ever pass with the authenticator code, whatever `humanGate`, the actions table or the popup say.
+ * The Settings area (panel) puts the code on its own card, so its confirmation never falls back to a popup on the Mac
+ * or to a gate that was turned off.
+ */
+const AUTHENTICATOR_ONLY_ACTIONS: ReadonlySet<GateAction> = new Set<GateAction>([
+  "assistant.settings.update",
+  "assistant.webChannel.update",
+]);
+
 /** The change (only the looser ones) includes a key that requires the authenticator code. */
 export function needsAuthenticatorCode(changes: readonly ConfigChange[]): boolean {
   return changes.some((change) => AUTHENTICATOR_ONLY_PATHS.has(change.path));
@@ -122,16 +132,23 @@ export const NO_TERMINAL_WHATSAPP_ACTIONS: readonly GateAction[] = [
   "policy.update",
   "inbox.open.update",
   "assistant.groups.update",
+  "assistant.webChannel.update",
+  "assistant.settings.update",
   "editor.quit.vscode",
   "group.browser.session",
 ];
-const DEFAULT_NO_TERMINAL_ASKS_PER_HOUR = 3;
+const DEFAULT_NO_TERMINAL_ASKS_PER_HOUR = 300;
 const HOUR_MS = 3_600_000;
 
 /** Authenticator app channel (the implementation lives in the daemon composition: Keychain, TotpGate and the owner's own chat). */
 export interface GateAuthenticator {
   /** Checks the code typed in the terminal (same lockouts and replay protection as the chat code). */
   verifyTerminalCode(code: string): Promise<TerminalCodeOutcome>;
+  /**
+   * Attempts left before the code gate locks, and until when it is locked (epoch ms). `null` when it cannot be read.
+   * Optional: only the daemon composition provides it, for the Settings area to tell the owner how many tries remain.
+   */
+  terminalGateStatus?(): Promise<{ attemptsLeft: number; lockedUntil: number | null } | null>;
   /** Asks in the own chat and waits for the code. `busy` = another code request is already pending. */
   askOwner(
     request: GateOwnerAsk,
@@ -254,7 +271,7 @@ const NO_TERMINAL_MESSAGES: Readonly<Record<NoTerminalRefusal, (words: string) =
 
 export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
   const timeoutSec = options.dialogTimeoutSec ?? DEFAULT_TIMEOUT_SEC;
-  const maxDialogs = options.maxDialogs ?? 3;
+  const maxDialogs = options.maxDialogs ?? 300;
   const windowMs = options.windowMs ?? 10 * 60_000;
   const lockoutMs = options.lockoutMs ?? 10 * 60_000;
   const noTerminalActions = new Set(options.noTerminalActions ?? NO_TERMINAL_WHATSAPP_ACTIONS);
@@ -495,7 +512,7 @@ export function createHumanGate(options: HumanGateOptions): ConfigHumanGate {
       throw denyError(action, t("approvalsFlow.humanGate.assistantCannotSatisfy"));
     }
     // A new account in the queue only with the authenticator code; `off` mode, the actions table and the popup do not apply.
-    if (needsAuthenticatorCode(changes)) {
+    if (needsAuthenticatorCode(changes) || AUTHENTICATOR_ONLY_ACTIONS.has(action)) {
       await viaAuthenticator(action, claimedActor, changes);
       return;
     }

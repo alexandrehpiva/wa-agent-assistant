@@ -7,6 +7,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { QUEUE_TASK_CLASSES } from "../core/agent-ports.js";
+import { DEFAULT_SECRET_LINK_HOSTS } from "../core/ephemeral-secret.js";
 import { GATEWAY_DEFAULT_CAPABILITIES, type ProviderCapabilities } from "../core/model-provider.js";
 import { NINEROUTER_KEY_REF } from "../core/ninerouter-key-ref.js";
 import { SESSION_ID_RE } from "../core/session-id.js";
@@ -72,7 +73,7 @@ const runner = z.strictObject({
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   fallbackModel: z.string().min(1).nullable().default(null),
   /** Turn cap for one assistant reply. 250 is only a brake against loops, not a usage limit. */
-  maxTurns: positiveInt.max(1_000).default(250),
+  maxTurns: positiveInt.max(2_000).default(250),
   /**
    * Cost cap (USD) for one reply (`--max-budget-usd`). `null` = no cap, the default: a subscription with a weekly
    * limit makes the dollar cost notional. Setting a number tightens; removing it loosens.
@@ -96,14 +97,99 @@ const runner = z.strictObject({
 const session = z.strictObject({
   rotateAfterTurns: positiveInt.default(40),
   rotateAfterIdleHours: positiveInt.default(12),
+  /**
+   * Percent of the model's context window, as Claude reports it at the end of a turn, above which the next turn starts
+   * a new session with a summary (ADR 0006). Inactive when the usage is not reported. Neutral for the gate. The range
+   * matches the Settings registry of `@wa-agent/contracts`.
+   */
+  rotateAtContextPercent: z.number().int().min(40).max(85).default(60),
+});
+
+/**
+ * What a new session receives about the conversation before it (ADR 0006). All neutral for the gate: they shape what
+ * the model is told, never what it may do. The ranges match the Settings registry.
+ */
+const continuity = z.strictObject({
+  /** Literal recent messages handed to the new session. */
+  recentMessages: z.number().int().min(5).max(50).default(20),
+  /** The summary is cut at this many characters. */
+  maxSummaryChars: z.number().int().min(1_000).max(8_000).default(3_000),
+  /** The WhatsApp conversation gets the same summary at rotation, in addition to the 24-hour window. */
+  inWhatsapp: z.boolean().default(true),
+});
+
+/**
+ * The independent judge of third-party content (docs/SECURITY-MODEL.md, "The content judge"). Off by default: without
+ * it a run that reads third-party content stays marked as tainted, as always. On, a separate run WITHOUT tools judges the
+ * specific third-party text and only an `unsafe` verdict (or a failed, late or malformed one) keeps the mark. Turning it
+ * on loosens (it asks for the authenticator code); the limits are neutral because every failure keeps the mark.
+ */
+/**
+ * A text is too long for the judge above 400 000 tokens, estimated at 4 characters per token (the repository has no token
+ * counter): 1 600 000 characters. The effective limit is also the judge model's own context window: a text that fits this
+ * setting but not the window makes the run fail, and a failed run keeps the mark (fail closed).
+ */
+export const JUDGE_MAX_CHARS_DEFAULT = 400_000 * 4;
+const taintJudge = z.strictObject({
+  enabled: z.boolean().default(false),
+  /** Model of the judge (a short run, no tools, that returns one JSON object); absent = the assistant's own. */
+  model: z.string().min(1).max(100).default("claude-haiku-5-5"),
+  effort: z.enum(["low", "medium", "high"]).default("low"),
+  /** A verdict that does not arrive in this time counts as unsafe (fail closed). */
+  timeoutSec: positiveInt.max(120).default(25),
+  /** Judge runs at the same time (the rest wait, within the timeout). */
+  maxConcurrent: positiveInt.max(8).default(2),
+  /** Texts judged for one turn at most; the rest keep the turn marked. */
+  maxItemsPerTurn: positiveInt.max(50).default(12),
+  /** A text longer than this is not judged (a partial reading would let the rest through): the mark stays. */
+  maxChars: z.number().int().min(500).max(4_000_000).default(JUDGE_MAX_CHARS_DEFAULT),
+  /** Verdicts kept by the hash of the text, in memory, for this many minutes. */
+  cacheMinutes: positiveInt.max(10_080).default(720),
+  cacheEntries: positiveInt.max(5_000).default(500),
+});
+
+/**
+ * The panel chat as a second channel of the assistant (ADR 0005). Off by default; turning it on is a loosening (it asks
+ * for the authenticator code) and is done from the terminal. The size limits loosen when raised; the rest is neutral.
+ * The ranges match the Settings registry.
+ */
+const webChannel = z.strictObject({
+  enabled: z.boolean().default(false),
+  /** Seconds without an answer in the chat before an approval card also goes to WhatsApp; `null` = never. */
+  approvalFallbackSec: z.number().int().min(15).max(600).nullable().default(60),
+  maxImageMb: z.number().int().min(1).max(25).default(10),
+  /** At most 64 MB, the size ceiling of the assistant. */
+  maxDocumentMb: z.number().int().min(1).max(64).default(25),
+  /** Quota of the chat file store, in gigabytes (decimals allowed). */
+  fileQuotaGb: z.number().min(0.5).max(50).default(5),
+  /** Percent of the quota at which one warning notice is raised. */
+  fileWarnPercent: z.number().int().min(50).max(100).default(80),
+  /**
+   * Folders whose skills (`<folder>/<skill>/SKILL.md`) the chat offers after a `/`. Empty = the `.claude/skills` folder
+   * of the work folder of the sessions (`sessions.workDir`). Only names and descriptions are read, to fill the menu.
+   */
+  skillDirs: z.array(absolutePath).default([]),
 });
 
 const limits = z.strictObject({
   runsPerHour: positiveInt.default(20),
   // null = no daily cap (subscription use: the dollar cost is notional). Removing the cap loosens: it asks for the code.
+  // A configuration WITHOUT the key keeps 5, so no existing installation loosens on its own; `wa install` writes
+  // `null` for a subscription login and `5` for an API-key login in a NEW configuration.
   dailyBudgetUsd: z.number().positive().nullable().default(5),
   repliesPerMinute: positiveInt.default(12),
   circuitBreakerFailures: positiveInt.default(3),
+});
+
+/**
+ * Informational alerts: they only warn the owner and never block, so they are neutral for the escalation gate.
+ * `null` turns the alert off. The ranges match the Settings registry of `@wa-agent/contracts`.
+ */
+const alerts = z.strictObject({
+  /** Plan usage (percent of the 5-hour or weekly window of an account) at which the owner is warned once. */
+  planUsagePercent: z.number().int().min(50).max(100).nullable().default(80),
+  /** Replies of the day at which the owner is warned once. */
+  dailyTurns: z.number().int().min(20).max(20_000).nullable().default(150),
 });
 
 /**
@@ -423,10 +509,17 @@ const reply = z.strictObject({
  */
 export const REPLY_TIER_LIMITS = ["T0", "T1", "T2"] as const;
 
-const approvals = z.strictObject({
-  ttlSec: positiveInt.default(600),
-  /** Approval request deadline in minutes. It does not replace `ttlSec` yet. */
-  ttlMinutes: positiveInt.default(60),
+/** Validity of an approval request when the file says nothing (60 minutes, as the service always used; the Settings screen shows this value). */
+export const DEFAULT_APPROVAL_TTL_SEC = 3600;
+
+const approvalsShape = z.strictObject({
+  /** Validity of an approval request, in seconds. The key of the Settings screen: it is what the service uses. */
+  ttlSec: positiveInt.optional(),
+  /**
+   * Older key, in minutes. A file that has it and no `ttlSec` keeps its deadline (read as `ttlMinutes * 60`); when
+   * both are present `ttlSec` wins.
+   */
+  ttlMinutes: positiveInt.optional(),
   /** Window in which an expired or orphaned request can still be revived by a late reply. */
   reviveWindowHours: positiveInt.default(24),
   /** Validity of the revival's "are you sure?" question. */
@@ -445,6 +538,21 @@ const approvals = z.strictObject({
     .boolean()
     .default(false)
     .refine((value) => !value, { message: notImplemented("assistant.approvals.allowRunScope") }),
+});
+
+/**
+ * The parsed section always carries both deadline keys with the effective value, so every reader (the service, the
+ * screen, the diff of the gate) sees one number: `ttlSec` when the file has it, else the older `ttlMinutes` times 60,
+ * else the default. `ttlMinutes` is then the same deadline in minutes (rounded up) and is only read from the file when
+ * `ttlSec` is absent.
+ */
+const approvals = approvalsShape.transform(({ ttlSec, ttlMinutes, ...rest }) => {
+  const effectiveSec = ttlSec ?? (ttlMinutes !== undefined ? ttlMinutes * 60 : DEFAULT_APPROVAL_TTL_SEC);
+  return {
+    ...rest,
+    ttlSec: effectiveSec,
+    ttlMinutes: ttlSec === undefined && ttlMinutes !== undefined ? ttlMinutes : Math.ceil(effectiveSec / 60),
+  };
 });
 
 const tiers = z.strictObject({
@@ -720,6 +828,41 @@ const watchConfig = z.strictObject({
 /** Session notice: how the session wakes the assistant. The remaining limits have defaults in the module. */
 export const NOTIFY_WAKE_POLICIES = ["relay", "relay_and_assistant"] as const;
 
+/** Host rule of a temporary secret link: exact name or IPv4, `*.suffix` (at least two labels), or an IPv4 CIDR. */
+const SECRET_LINK_HOST_RULE =
+  /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$|^\d{1,3}(?:\.\d{1,3}){3}\/(?:[0-9]|[12][0-9]|3[0-2])$/;
+const secretLinkHostRule = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .regex(SECRET_LINK_HOST_RULE, "must be a host name, an IPv4, *.suffix or an IPv4 CIDR range")
+  .refine((rule) => !rule.startsWith("*.") || rule.split(".").length >= 3, {
+    message: "a wildcard needs at least two labels after *. (for example *.ts.net)",
+  });
+
+/**
+ * Temporary secret link (`wa notify --kind secret_link`): an unredacted link to the owner's own chat, deleted after
+ * a short time. Only `allowedHosts` may be linked; widening the list or any limit loosens (human gate).
+ */
+const secretLink = z
+  .strictObject({
+    enabled: z.boolean().default(true),
+    allowedHosts: z
+      .array(secretLinkHostRule)
+      .max(50)
+      .default([...DEFAULT_SECRET_LINK_HOSTS]),
+    defaultTtlSec: positiveInt.max(3600).default(120),
+    maxTtlSec: positiveInt.max(3600).default(600),
+    maxChars: positiveInt.max(2000).default(300),
+    perSessionPerHour: positiveInt.default(10),
+    globalPerHour: positiveInt.default(30),
+  })
+  .refine((value) => value.defaultTtlSec <= value.maxTtlSec, {
+    message: "defaultTtlSec cannot be above maxTtlSec",
+    path: ["defaultTtlSec"],
+  });
+
 const notify = z.strictObject({
   enabled: z.boolean().default(true),
   /** `relay`: the daemon's report only; `relay_and_assistant`: wakes an assistant run (with the fallback report). */
@@ -732,6 +875,7 @@ const notify = z.strictObject({
   wakeFallbackSec: positiveInt.default(120),
   /** A session question with no answer closes after this many hours. */
   questionTtlHours: positiveInt.default(24),
+  secretLink: secretLink.prefault({}),
 });
 
 /** Daemon restart through WhatsApp (`wa_daemon_restart`): off by default and always with the authenticator code. */
@@ -903,7 +1047,11 @@ export const assistantConfigSchema = z.strictObject({
   trigger: trigger.prefault({}),
   runner: runner.prefault({}),
   session: session.prefault({}),
+  continuity: continuity.prefault({}),
+  taintJudge: taintJudge.prefault({}),
+  webChannel: webChannel.prefault({}),
   limits: limits.prefault({}),
+  alerts: alerts.prefault({}),
   backends,
   reply: reply.prefault({}),
   approvals: approvals.prefault({}),

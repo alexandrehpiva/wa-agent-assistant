@@ -21,6 +21,8 @@ export type InboxSendRefusal =
   | "unknown_session"
   | "ambiguous_session"
   | "target_unconfirmed"
+  /** The owner quoted a report whose origin session the daemon recorded, and no single session can take the note. */
+  | "quote_origin_conflict"
   | "no_held_message"
   | "same_session"
   | "not_found"

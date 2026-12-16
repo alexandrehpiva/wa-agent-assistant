@@ -70,6 +70,7 @@ export default {
     unsetApiKey: "Unset ANTHROPIC_API_KEY for the daemon environment unless that is intended.",
     notSet: "not set",
     installFfmpeg: "Install ffmpeg (brew install ffmpeg) for voice notes.",
+    installFfmpegApt: "Install ffmpeg (sudo apt install ffmpeg) for voice notes.",
     transcriberName: "Transcriber",
     installTranscriber:
       "Install whisper-cpp and its model (docs/ASSISTANT.md section 7) or check assistant.audio.transcriber.*.",
@@ -122,7 +123,8 @@ export default {
     nothingToUninstall: "nothing to uninstall",
   },
   installModule: {
-    installDescription: "install the daemon as a LaunchAgent (login + KeepAlive) and register the MCP server",
+    installDescription:
+      "install the daemon as a background service (macOS LaunchAgent, or a systemd user unit on Linux and WSL2) that starts at login and restarts on failure, and register the MCP server",
     withAssistantOption: "enable the assistant in config.json",
     noMcpInstallOption: "do not register the MCP server in Claude Code",
     labelOption: "launchd label",

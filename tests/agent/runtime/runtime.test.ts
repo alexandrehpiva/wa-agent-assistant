@@ -2,12 +2,14 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { liveWebChannelHost } from "../../../src/agent/channels/index.js";
 import {
   type AssistantParts,
   agentModule,
   createAgentModule,
   createAssistantRuntimeFactory,
 } from "../../../src/agent/index.js";
+import { SqliteAgentStore } from "../../../src/agent/store/agent-store.js";
 import type {
   AssistantRuntime,
   AssistantRuntimeDeps,
@@ -19,9 +21,17 @@ import type {
 import { type ActorKind, WaError } from "../../../src/core/types.js";
 import { memoryModule } from "../../../src/memory/index.js";
 import { type AssistantConfig, parseAssistantConfig } from "../../../src/policy/assistant-config-schema.js";
+import {
+  ChatFileStore,
+  createWebChannel,
+  webChannelInstructions,
+  webChannelModule,
+} from "../../../src/web-channel/index.js";
 import { FakeClock } from "../../helpers/fake-clock.js";
 import { flush, logger, TestRunner } from "../pipeline/helpers.js";
 import { FakeHost } from "./fake-host.js";
+
+const OUTBOX = "/state/outbox";
 
 interface Fixture {
   dir: string;
@@ -235,6 +245,97 @@ describe("runtime lifecycle", () => {
 
     expect(added.source).toBe("owner_cli");
     expect(listed.map((e) => e.id)).toContain(added.id);
+  });
+});
+
+describe("the panel chat host", () => {
+  it("given the runtime, when started, then the web channel can reach the turn port, and after stop it cannot", async () => {
+    const fx = fixture({ config: { webChannel: { enabled: true } } });
+    expect(liveWebChannelHost()).toBeNull();
+    const runtime = await fx.start();
+
+    const host = liveWebChannelHost();
+    expect(host).not.toBeNull();
+    expect(host?.turn.state().status).toBe("ready");
+    expect(host?.turn.commands().length).toBeGreaterThan(0);
+
+    await runtime.stop();
+    expect(liveWebChannelHost()).toBeNull();
+  });
+});
+
+describe("the panel chat composed into the runtime", () => {
+  /** The composition the daemon supplies, on the runtime of this fixture. */
+  const chatParts = (): Partial<AssistantParts> => ({
+    createChatFiles: (ctx) =>
+      new ChatFileStore({
+        root: join(tmpdir(), `wa-runtime-files-${process.pid}`),
+        stores: ctx.stores,
+        clock: ctx.clock,
+        settings: () => ctx.config(),
+      }),
+    createWebChannel: (ctx) => createWebChannel({ ...ctx, outboxDir: OUTBOX }),
+    conversationInstructions: (id) => (id === "web" ? webChannelInstructions({ outboxDir: OUTBOX }) : null),
+  });
+  const chat = async (method: string, input: unknown = {}) => {
+    const route = webChannelModule.rpcRoutes[method];
+    if (!route) throw new Error(`no chat route ${method}`);
+    return route.call(route.schema.parse(input), { actor: "cli", runId: null });
+  };
+
+  it("given the chat is off, when the runtime starts, then every chat route says so and no web row is written", async () => {
+    const fx = fixture({ parts: chatParts() });
+    await fx.start();
+
+    await expect(chat("chatState")).rejects.toMatchObject({ details: { reason: "channel_disabled" } });
+    await expect(chat("chatSend", { clientId: "c1", text: "hello" })).rejects.toMatchObject({
+      details: { reason: "channel_disabled" },
+    });
+    expect(fx.runner.requests).toHaveLength(0);
+    const probe = new SqliteAgentStore({ path: join(fx.dir, "agent.sqlite"), clock: fx.clock });
+    expect(probe.conversations.get("web")).toBeNull();
+    probe.close();
+  });
+
+  it("given the chat is on, when a request is sent, then the model runs with the pack after the persona and the answer is in the chat", async () => {
+    const fx = fixture({
+      config: { webChannel: { enabled: true } },
+      parts: chatParts(),
+    });
+    fx.runner.enqueue({ text: "hello from the model" });
+    await fx.start();
+    expect(liveWebChannelHost()).not.toBeNull();
+
+    const sent = (await chat("chatSend", { clientId: "c1", text: "hello" })) as {
+      message: { text: string };
+      duplicate: boolean;
+    };
+    expect(sent.duplicate).toBe(false);
+    await settleRun(fx);
+    await flush();
+
+    expect(fx.runner.requests).toHaveLength(1);
+    const history = (await chat("chatHistory", {})) as { messages: { role: string; text: string }[] };
+    expect(history.messages.map((m) => [m.role, m.text])).toEqual([
+      ["owner", "hello"],
+      ["assistant", "hello from the model"],
+    ]);
+    // The pack follows the persona in the system prompt of the run, and nothing went to WhatsApp.
+    const argv = fx.runner.requests[0]?.profile.argv ?? [];
+    const system = argv[argv.indexOf("--append-system-prompt") + 1] ?? "";
+    expect(system.endsWith(webChannelInstructions({ outboxDir: OUTBOX }).text)).toBe(true);
+    expect(system.length).toBeGreaterThan(webChannelInstructions({ outboxDir: OUTBOX }).text.length);
+    expect(fx.host.sent).toHaveLength(0);
+  });
+
+  it("given the runtime stops, when a chat route is called, then it fails closed", async () => {
+    const fx = fixture({ config: { webChannel: { enabled: true } }, parts: chatParts() });
+    const runtime = await fx.start();
+    await chat("chatState");
+
+    await runtime.stop();
+
+    await expect(chat("chatState")).rejects.toMatchObject({ code: "UNSUPPORTED" });
   });
 });
 
@@ -479,6 +580,7 @@ describe("agentModule routes", () => {
       "agentSimulate",
       "agentStatus",
       "agentTraces",
+      "agentTurnStats",
     ]);
     for (const name of names) expect(agentModule.rpcRoutes[name]?.actors.length).toBeGreaterThan(0);
     for (const name of [
@@ -489,6 +591,7 @@ describe("agentModule routes", () => {
       "agentRuns",
       "agentTraces",
       "agentApprovals",
+      "agentTurnStats",
     ]) {
       expect(agentModule.rpcRoutes[name]?.actors, name).toEqual(["cli"]);
     }
@@ -579,6 +682,24 @@ describe("agentSimulate (the E2E seam)", () => {
     expect(result.runId).toMatch(/^run_/);
     expect(result.captured).toEqual(["pong"]);
     expect(fx.host.sent).toEqual([]);
+  });
+
+  it("given wait false and a run that is still going, when simulated, then the decision comes back at once and the run goes on", async () => {
+    const fx = fixture();
+    fx.runner.hold = true;
+    await fx.start();
+
+    const answer = (await call("agentSimulate", { text: "slow one", wait: false })) as {
+      decision: { trigger: boolean };
+      messageId: string;
+    };
+
+    expect(answer.decision.trigger).toBe(true);
+    expect(answer.messageId).toMatch(/^sim:/);
+    await settleRun(fx);
+    expect(fx.runner.inFlight).toBe(1);
+    fx.runner.finish();
+    await flush();
   });
 
   it("given simulated guard cases, when injected, then forwarded, prefixed, duplicate and old messages never trigger", async () => {

@@ -148,6 +148,7 @@ export default {
         "One context block attached by the daemon went along (the session's last notice or the message replied to).",
       none: "It went without a context block.",
     },
+    quotedAttached: "The full text of the message the owner quoted went along, attached by the daemon.",
     left: 'I left it in the inbox of session "{session}".',
     hookNotInstalled:
       'I left it in the inbox of session "{session}", but I could not confirm that the inbox hook is installed there, so it may not see the note.',

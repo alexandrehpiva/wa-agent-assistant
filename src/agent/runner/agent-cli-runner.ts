@@ -268,7 +268,7 @@ export class SpawnAgentCliRunner implements ClaudeRunner {
           // a faulty consumer does not break the runner
         }
       };
-      const streaming = new StreamParser(forward);
+      const streaming = new StreamParser(forward, (delta) => req.onTextDelta?.(delta));
       const env = scrubEnv(req.profile.env);
 
       try {
@@ -340,6 +340,7 @@ export class SpawnAgentCliRunner implements ClaudeRunner {
           costUsdDelta: parsed ? Math.max(0, total - previousTotal) : 0,
           costUsdTotal: total,
           permissionDenials: parsed?.permissionDenials ?? [],
+          ...(parsed?.contextPercent != null ? { contextPercent: parsed.contextPercent } : {}),
           ...(failure
             ? {
                 failure: failure.failure,

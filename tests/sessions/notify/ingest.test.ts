@@ -63,9 +63,11 @@ function setup(config = DEFAULT_NOTIFY_CONFIG) {
   const clock = new FakeClock();
   const store = new MemoryNotifyStore();
   const sent: string[] = [];
+  const origins: (string | undefined)[] = [];
   const relay: OwnerRelay = {
-    send: async (text) => {
+    send: async (text, originSessionId) => {
       sent.push(text);
+      origins.push(originSessionId);
       return { messageId: `wamid-${sent.length}` };
     },
   };
@@ -82,7 +84,7 @@ function setup(config = DEFAULT_NOTIFY_CONFIG) {
     store.insert(n);
     return { notificationId: n.id, delegationId: n.delegationId, sessionId: n.sessionId, kind: n.kind };
   };
-  return { clock, store, sent, wake, sessionIngest, put };
+  return { clock, store, sent, origins, wake, sessionIngest, put };
 }
 
 const flush = () => new Promise<void>((r) => setImmediate(r));
@@ -151,6 +153,12 @@ describe("session ingest: wake and deterministic fallback", () => {
     s.wake.throwOnStart = true;
     await s.sessionIngest.ingest(s.put(note()));
     expect(s.sent).toHaveLength(1);
+  });
+
+  it("Given a notification relayed by the daemon, when it goes to the owner, then the session it came from goes along so a reply that quotes it can be routed", async () => {
+    const s = setup({ ...DEFAULT_NOTIFY_CONFIG, wake: "relay" });
+    await s.sessionIngest.ingest(s.put(note({ sessionId: "sess-9" })));
+    expect(s.origins).toEqual(["sess-9"]);
   });
 
   it("Given wake mode relay, when ingested, then no assistant run starts and the relay goes out", async () => {

@@ -147,6 +147,8 @@ export default {
       "The configuration changed while I was waiting for the code, so I did not change the list of sessions I can open. If you still want to, ask again.",
     groupsChangedWhileWaiting:
       "The configuration changed while I was waiting for the code, so I did not change the assistant groups. If you still want to, ask again.",
+    webChannelChangedWhileWaiting:
+      "The configuration changed while I was waiting for the code, so I did not change the panel chat setting. If you still want to, ask again.",
     policyChangedWhileWaiting:
       "The configuration changed while I was waiting for the code, so I did not apply the change you confirmed. If you still want it, ask again.",
   },
@@ -260,6 +262,8 @@ export default {
       tookOut: 'I took the note out of the session "{session}" before it read it. {base}',
       alreadyRead: 'The session "{session}" had already read the note, so I sent a copy. {base}',
     },
+    quoteRedirected:
+      'You replied to a report from the session "{to}", so I passed your message to it, not to "{from}". If you meant "{from}", tell me and I will move it.',
     correctionHint: "If that was not the right session, tell me which one and I will pass the note to it.",
   },
 } as const;

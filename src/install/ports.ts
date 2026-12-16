@@ -2,6 +2,7 @@
  * Installer ports. All external I/O (launchctl, `claude`, disk) goes through here, so no test touches the
  * real launchd, `~/.claude.json` or `~/Library/LaunchAgents`.
  */
+import type { ServiceManagerKind, SystemctlPort } from "../core/systemd.js";
 
 /** State of a service according to `launchctl print`. */
 export interface LaunchctlState {
@@ -32,8 +33,11 @@ export interface McpRegistration {
 export interface ClaudeCliPort {
   /** Output of `claude --version` (e.g. `2.1.0 (Claude Code)`). */
   version(): Promise<string>;
-  /** `claude auth status`. */
-  authStatus(): Promise<{ loggedIn: boolean; detail: string }>;
+  /**
+   * `claude auth status`. `authMethod` is the login method Claude Code reports (for example `claude.ai` for a
+   * subscription login); absent or `null` when the output does not say.
+   */
+  authStatus(): Promise<{ loggedIn: boolean; detail: string; authMethod?: string | null }>;
   /** `user`-scope registration of the server; `null` if it does not exist. */
   mcpGet(name: string): Promise<McpRegistration | null>;
   /** `claude mcp add --scope user <name> [--env K=V] -- <command> <args...>`. */
@@ -51,6 +55,13 @@ export interface InstallFs {
   remove(path: string): Promise<void>;
   stat(path: string): Promise<{ exists: boolean; mode: number }>;
 }
+
+export {
+  ServiceManager,
+  type ServiceManagerKind,
+  type SystemctlPort,
+  type SystemctlUnitState,
+} from "../core/systemd.js";
 
 /** Everything the installer needs to know about the environment. */
 export interface InstallEnv {
@@ -78,6 +89,16 @@ export interface InstallEnv {
   uid: number;
   /** Does the daemon answer on the socket? */
   daemonRunning: () => Promise<boolean>;
+  /** Absent = `launchd` (nothing changes on macOS). `systemd` selects the user-unit branch below. */
+  serviceManager?: ServiceManagerKind;
+  /** Port for `systemctl --user`; required when `serviceManager` is `systemd`. */
+  systemctl?: SystemctlPort;
+  /** `~/.config/systemd/user` (respects `XDG_CONFIG_HOME`); required when `serviceManager` is `systemd`. */
+  userUnitsDir?: string;
+  /** Running inside WSL (`isWsl`): only changes the wording of the "systemd is not available" error. */
+  inWsl?: boolean;
+  /** Text of `/proc/version`, read only inside WSL (tells WSL1 from WSL2). `null` = unreadable. */
+  readProcVersion?: () => Promise<string | null>;
 }
 
 export const DEFAULT_LABEL = "com.wa-agent-assistant.daemon";

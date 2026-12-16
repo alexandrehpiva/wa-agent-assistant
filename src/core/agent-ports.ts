@@ -5,14 +5,18 @@
 import type { z } from "zod";
 import type { Locale } from "../i18n/locales.js";
 import type { MediaKind, WaApi } from "./api.js";
+import type { ConversationId } from "./channel-ports.js";
 import type { ActorKind, MediaInfo, Message, MessageKind } from "./types.js";
 
 export type { ActorKind } from "./types.js";
 
 // ---- identity and origin -----------------------------------------------------
 
-/** Where the candidate came from: a real phone message or an injection by `wa agent simulate`. */
-export type TriggerSource = "phone" | "simulated";
+/**
+ * Where the candidate came from: a real phone message, an injection by `wa agent simulate`, or a message the owner typed
+ * in the panel chat (`web`).
+ */
+export type TriggerSource = "phone" | "simulated" | "web";
 export type RequestOrigin = "text" | "voice" | "image" | "document";
 
 // ---- clock -----------------------------------------------------------------
@@ -56,6 +60,8 @@ export interface InboundCandidate {
   quotedMessageId: string | null;
   media: MediaInfo | null;
   source: TriggerSource;
+  /** The conversation the message belongs to: `whatsapp` for everything that comes from the phone or `simulate`, `web` for the chat. */
+  conversationId: ConversationId;
 }
 
 export type TriggerDecision =
@@ -233,6 +239,12 @@ export interface ClaudeRunRequest {
   limits: { wallClockMs: number; idleMs: number; maxTurns: number; maxBudgetUsd: number | null };
   /** For taint tracking, tool auditing and "still working". */
   onEvent?: (e: ClaudeEvent) => void;
+  /**
+   * Receives the text of the answer while the model writes it. Giving it turns on partial messages in the `claude`
+   * invocation (`--include-partial-messages`); a request without it keeps the flags it always had. When the backend
+   * sends no partial text the callback is never called and the answer comes in whole blocks through `onEvent`.
+   */
+  onTextDelta?: (delta: TextDelta) => void;
   /** Called with the child's pid as soon as it is spawned (the per-session lock and cancellation follow that pid). */
   onSpawn?: (pid: number) => void;
   /** The `wa-notify` server of this run; goes into the 0600 `--mcp-config` as `wa-notify`. */
@@ -347,6 +359,11 @@ export interface ClaudeRunResult {
   /** Accumulated total of the session that answered (only its own: it is what the next resume subtracts). */
   costUsdTotal: number;
   permissionDenials: { toolName: string; toolUseId: string }[];
+  /**
+   * How full the context window of the session is after this turn, in percent. Absent when the runner could not tell
+   * (the stream carried no usage or no window size); the rotation by context use stays inactive then.
+   */
+  contextPercent?: number;
   failure?:
     | "not_logged_in"
     | "usage_limit"
@@ -390,6 +407,19 @@ export interface ClaudeRunResult {
 export interface ClaudeRunner {
   run(req: ClaudeRunRequest): Promise<ClaudeRunResult>;
 }
+/**
+ * A piece of the answer text, read from the partial messages of the stream. `text` is what was appended, `blockText` is
+ * the whole text of that block so far, `blockIndex` the block inside the message and `messageIndex` which message of the
+ * run it belongs to (a run that calls tools writes one message before and one after each call, and the last one is the
+ * answer). Subagent output never reaches here.
+ */
+export interface TextDelta {
+  messageIndex: number;
+  blockIndex: number;
+  text: string;
+  blockText: string;
+}
+
 export type ClaudeEvent =
   | { type: "init"; sessionId: string; tools: string[]; mcpServers: { name: string; status: string }[] }
   | { type: "tool_use"; toolUseId: string; name: string; input: unknown }
@@ -409,6 +439,8 @@ export interface ReplySender {
     purpose: LedgerPurpose;
     /** Owner message the output originated from (the echo carries the voice note); goes to the ledger on each part. */
     sourceMessageId?: string | null;
+    /** Owner message the first part of the reply quotes (WhatsApp's reply bubble); absent means no quote. */
+    quotedMessageId?: string | null;
   }): Promise<{ parts: number; redactions: number }>;
 }
 
@@ -421,7 +453,13 @@ export interface SelfChatSender {
    * `outcome` distinguishes a real send from `dry_run` (nothing left). Whoever needs delivery (an approval
    * request) treats `dry_run` as a failure; absent is equivalent to `sent`.
    */
-  sendSelfText(input: { text: string; messageId: string; purpose?: LedgerPurpose }): Promise<{
+  sendSelfText(input: {
+    text: string;
+    messageId: string;
+    purpose?: LedgerPurpose;
+    /** A message of the own chat to quote; one the daemon does not have is left out, never a reason not to send. */
+    quotedId?: string;
+  }): Promise<{
     id: string;
     timestamp: number;
     outcome?: "sent" | "dry_run";
@@ -564,6 +602,72 @@ export interface ApprovalRecord {
   decidedByMessageId: string | null;
 }
 
+/**
+ * What an approval of a chat conversation (not the WhatsApp one) goes through: asked, then resolved. The chat shows the
+ * request as a card and answers it with a button; the service reports both ends here.
+ */
+export type ApprovalCardEvent =
+  | {
+      phase: "requested";
+      approvalId: string;
+      runId: string;
+      conversationId: ConversationId;
+      /** What will be done, as the daemon wrote it from the real input (redacted). */
+      summary: string;
+      /** Where the action goes (a person, a group), or `null` when it has no destination. */
+      destination: string | null;
+      expiresAt: number;
+      /** The same warnings the WhatsApp card carries, as data (the chat words them itself). */
+      thirdPartyContext: boolean;
+      delegatedSession: boolean;
+      strictRoute: boolean;
+    }
+  | {
+      phase: "resolved";
+      approvalId: string;
+      runId: string;
+      conversationId: ConversationId;
+      /** `expired` also covers a request that ended with no decision (cancelled, or its run ended). */
+      state: "approved" | "rejected" | "expired";
+      /** Where the owner decided; `null` when nobody did (it expired or was cancelled) or the owner's terminal did. */
+      via: "web" | "whatsapp" | null;
+    };
+
+/** How a decision by button ended. */
+export type ApprovalButtonResult =
+  | { outcome: "decided"; state: "approved" | "rejected" }
+  | { outcome: "not_found" }
+  | { outcome: "already_resolved"; state: "approved" | "rejected" | "expired" };
+
+/**
+ * What the daemon knows about an approval that waits on WhatsApp, for the panel's detail page. Everything comes from the
+ * daemon's own record of the request (the real tool input, the resolved destination), never from what a model said.
+ */
+export interface OpenApprovalFacts {
+  approvalId: string;
+  toolName: string;
+  /** The action as one sentence, built by the daemon from the real input (redacted, texts as JSON strings). */
+  summary: string;
+  /** The exact text of the input (`text`, `caption` or `question`), redacted; `null` when the input has none. */
+  content: string | null;
+  /** Where the action goes, as the card shows it (name and masked id), or `null`. */
+  destination: string | null;
+  /** The files the input names, by name and kind; the size is read by the caller from the path. */
+  files: { name: string; kind: string; path: string }[];
+  /** The run read third-party content. */
+  tainted: boolean;
+  /** The run is a delegated session. */
+  delegatedSession: boolean;
+  /** The redactor hid this many secrets from `content` and `summary`. */
+  redactions: number;
+  expiresAt: number;
+}
+
+/** How a decision from the panel ended; `not_open` covers a request that is decided, expired, cancelled or has no run. */
+export type ApprovalPanelResult =
+  | { outcome: "decided"; state: "approved" | "denied" }
+  | { outcome: "not_open" };
+
 export interface ApprovalService {
   /** Blocks until the decision or the expiry. */
   request(req: ApprovalRequest): Promise<ApprovalDecision>;
@@ -577,6 +681,40 @@ export interface ApprovalService {
   /** `/cancel`, `/pause`, end of the run. */
   cancelRun(runId: string, reason: string): void;
   listPending(): ApprovalRecord[];
+  /**
+   * Optional: the part that serves a chat conversation. A service without it asks every approval on WhatsApp.
+   * Subscribes to the requests and resolutions of approvals whose run belongs to a chat conversation; returns what removes it.
+   * While at least one subscriber exists, such a request goes to the chat and NOT to WhatsApp until `sendCardToWhatsApp`.
+   */
+  observeCards?(listener: (event: ApprovalCardEvent) => void): () => void;
+  /**
+   * Optional: the requests that wait for the owner on WhatsApp (not the ones a chat tab shows as a card): the id, one line
+   * of what is asked (the summary the daemon wrote, no code) and the deadline. Includes the second confirmation asked
+   * after a request had expired. The panel mirror reads it to notify the owner, who cannot be notified by WhatsApp.
+   */
+  openRequests?(): { id: string; label: string; expiresAt: number; revival: boolean }[];
+  /**
+   * Optional: the facts of a request that waits on WhatsApp (not a chat card), for the panel's detail page; `null` when it
+   * is not pending.
+   */
+  describeOpen?(approvalId: string): OpenApprovalFacts | null;
+  /**
+   * Optional: the owner pressed Approve or Deny on the panel's page of a request that waits on WhatsApp. Same checks as an
+   * answer typed on WhatsApp except the code (the panel's cookie is the proof): pending, tier T2, not expired, the run alive.
+   */
+  decideByPanel?(input: { approvalId: string; approve: boolean }): ApprovalPanelResult;
+  /**
+   * Optional: the owner is adjusting the request with the assistant. The request ends denied with a fixed instruction to
+   * the requester (do not repeat it, do not act alone, wait for a new request), and a late `yes` on WhatsApp finds it used.
+   */
+  cancelForAdjust?(approvalId: string): "cancelled" | "not_open";
+  /** Optional: the owner pressed Approve or Reject on the card of a chat approval. Never throws for a state it does not know. */
+  decideByButton?(input: { approvalId: string; approve: boolean }): ApprovalButtonResult;
+  /**
+   * Optional: sends the card of a chat approval to the owner's WhatsApp too, with the same code, so he can answer there.
+   * `false` when there was nothing to send (already decided or sent) or the send failed; the card stays answerable in the chat.
+   */
+  sendCardToWhatsApp?(approvalId: string): Promise<boolean>;
 }
 export type ApprovalMatch =
   | { matched: false }
@@ -609,6 +747,8 @@ export type GateAction =
   | "inbox.resend"
   | "inbox.open.update"
   | "assistant.groups.update"
+  | "assistant.webChannel.update"
+  | "assistant.settings.update"
   | "doctor.accept.update"
   | "group.browser.session"
   | "editor.quit.vscode"
@@ -972,11 +1112,21 @@ export type RunTriggerKind =
   | "group_reply"
   | "card_reply"
   | "transcript_fix"
+  /** The short no-tools turn that writes the continuity summary when a conversation's session is replaced. */
+  | "context_summary"
+  /** The independent judge of third-party content: a no-tools run that returns one verdict (never a turn). */
+  | "taint_judge"
   /**
    * Recovery turn for the owner's own messages that arrived late (daemon was down). They are his words, read as
    * `fromMe` of the own chat, so they count as authorized by the owner for passing on to sessions.
    */
-  | "late_recovery";
+  | "late_recovery"
+  /**
+   * A turn of the panel chat whose whole request is text the signed-in owner typed there: no attached file, no
+   * recording, no pending item with a third-party dossier, no quote of a tainted answer. It counts as the owner's own
+   * speech like `phone`. Any other turn of the panel chat keeps the plain `web` trigger and has no owner role.
+   */
+  | "web_owner";
 
 /** Row of `agent_runs`. */
 export interface RunRecord {
@@ -993,6 +1143,11 @@ export interface RunRecord {
   failure: ClaudeRunResult["failure"] | null;
   tainted: boolean;
   delegatedSessionId: string | null;
+  /**
+   * Panel write or control tools the turn called (duty measurement, ADR 0007). Written when the run ends; absent on a
+   * record that was not read from the store, and 0 on a run that has not ended or called none.
+   */
+  panelWriteCalls?: number;
 }
 
 /** A tool called in an own-chat run (only name, outcome and duration; never an argument or text). */
@@ -1089,6 +1244,13 @@ export interface AssistantApi {
     replyMode?: "self_chat" | "capture";
   }): Promise<SimulateResult>;
   agentRuns(input?: { limit?: number }): Promise<RunRecord[]>;
+  /**
+   * The turns that ended in `[since, until)` with no text: id, moment, channel and the number of panel write or
+   * control tools called (duty measurement, ADR 0007). `cli` actor only.
+   */
+  agentTurnStats(input: { since: number; until: number }): Promise<{
+    turns: { turnId: string; at: number; channel: string; panelWriteCalls: number }[];
+  }>;
   /** Trace of the runs (newest first); with `runId` (or `last`) returns only that one. */
   agentTraces(input?: { sinceMs?: number; limit?: number; runId?: string }): Promise<RunTrace[]>;
   agentApprovals(input?: { limit?: number }): Promise<ApprovalRecord[]>;
@@ -1181,6 +1343,11 @@ export type GroupSendVerdict =
   | { kind: "declined" }
   /** The owner asked for an adjustment: `instruction` is his words; nothing was sent and the new text needs another card. */
   | { kind: "adjust"; instruction: string }
+  /**
+   * The owner took the request to the assistant to adjust it there (panel): nothing was sent, the requester must not repeat
+   * it nor act on its own, and a new request will come when the assistant opens it.
+   */
+  | { kind: "adjust_with_assistant" }
   | { kind: "expired" }
   /** The requester gave up (connection closed, run ended) or the assistant stopped. */
   | { kind: "cancelled" }
@@ -1207,6 +1374,15 @@ export interface LanguageControl {
   current(): Promise<LanguageState>;
   /** Persists `locale` in `config.json` and returns the language in force afterwards (the environment can still win). */
   save(locale: Locale): Promise<LanguageState>;
+}
+
+/** What the daemon knows about an open group card, for the panel's detail page (the real request, never a model's words). */
+export interface OpenGroupCardFacts {
+  id: string;
+  request: GroupSendConfirmRequest;
+  /** The requesting run read third-party content (or the request came from a session or an MCP client). */
+  tainted: boolean;
+  expiresAt: number;
 }
 
 /** Port of the group send confirmation card. Implemented by the assistant (it reads the owner's replies). */
@@ -1277,6 +1453,69 @@ export interface ModuleRpcRoute {
   actors: ModuleRouteActors;
   call(input: unknown, ctx: ModuleRpcContext): Promise<unknown>;
 }
+
+/** What a stream route receives when a client opens it. */
+export interface ModuleStreamContext {
+  /** The query string of the request. */
+  query: URLSearchParams;
+  /** Actor already authenticated by the server (`assistant` only with a valid token). */
+  actor: ActorKind;
+  runId: string | null;
+}
+/** Where a stream route writes. `write` returns `false` once the client is gone or too far behind (it was cut). */
+export interface ModuleStreamSink {
+  write(chunk: string): boolean;
+}
+/** An opened stream: its content type and the loop that feeds the client. */
+export interface ModuleStream {
+  contentType: string;
+  /**
+   * Runs after the response headers went out (status 200 first, so the client knows the stream is open before any
+   * line). Returns, or resolves, when the stream ends on its own or when `signal` aborts (the client closed).
+   */
+  run(sink: ModuleStreamSink, signal: AbortSignal): void | Promise<void>;
+}
+/**
+ * Route `GET /stream/<name>`, beside `/rpc`, on the same socket. `open` validates and may refuse by throwing a `WaError`
+ * (the answer is then the usual error envelope with its status, since no header went out yet); it must not start work
+ * that outlives the stream. A route accepts only the actors it lists.
+ */
+export interface ModuleStreamRoute {
+  actors: ModuleRouteActors;
+  open(ctx: ModuleStreamContext): ModuleStream | Promise<ModuleStream>;
+}
+
+/** What a blob route receives: the query, the id in the path (`/stream/<name>/<id>`), the byte range asked for and the body. */
+export interface ModuleBlobRequest {
+  query: URLSearchParams;
+  /** The part of the path after the route name, or `null` when there is none. */
+  id: string | null;
+  /** The raw `Range` header, or `null`. */
+  range: string | null;
+  /** The request body (`PUT`); empty for a `GET`. Read it to the end or stop reading and answer. */
+  body: AsyncIterable<Uint8Array>;
+  actor: ActorKind;
+  runId: string | null;
+  /** Aborts when the client goes away. */
+  signal: AbortSignal;
+}
+/** The answer of a `GET` blob route: a status, headers and the bytes, streamed. */
+export interface ModuleBlobResponse {
+  status: number;
+  headers: Readonly<Record<string, string>>;
+  body: AsyncIterable<Uint8Array> | null;
+}
+/**
+ * Binary routes beside `/rpc`, on the same socket: `PUT /stream/<name>?...` takes a body of any size, streamed, and
+ * answers with the usual `{ ok, data }` envelope; `GET /stream/<name>/<id>` answers with bytes. A refusal is a `WaError`
+ * (the usual error envelope). A route accepts only the actors it lists.
+ */
+export interface ModuleBlobRoute {
+  actors: ModuleRouteActors;
+  put?(request: ModuleBlobRequest): Promise<unknown>;
+  get?(request: ModuleBlobRequest): Promise<ModuleBlobResponse>;
+}
+
 /** Route `POST /admin/<name>`. Always requires the `cli` actor. */
 export interface ModuleAdminRoute {
   call(ctx: ModuleRpcContext): Promise<unknown>;
@@ -1317,6 +1556,10 @@ export interface AssistantModuleDescriptor<TCliRegistrar = unknown> {
   name: string;
   rpcRoutes: Readonly<Record<string, ModuleRpcRoute>>;
   adminRoutes?: Readonly<Record<string, ModuleAdminRoute>>;
+  /** Long-lived `GET /stream/<name>` routes (the chat event stream). */
+  streamRoutes?: Readonly<Record<string, ModuleStreamRoute>>;
+  /** Binary `PUT`/`GET /stream/<name>` routes (the chat files). */
+  blobRoutes?: Readonly<Record<string, ModuleBlobRoute>>;
   mcpTools: readonly ModuleMcpTool[];
   cliCommands: readonly TCliRegistrar[];
 }
@@ -1342,6 +1585,13 @@ export interface AssistantRuntime {
   start(): Promise<void>;
   /** Cancels runs, releases subscriptions and closes `agent.sqlite`. Idempotent. */
   stop(): Promise<void>;
+  /**
+   * Applies, to the running assistant, new values of the adjustable limits (key path to stored value, `null` = off),
+   * without a restart: what the assistant reads from its configuration on each use sees them from then on. Only the
+   * keys of the Settings registry are applied; anything else is ignored. Optional: a runtime without it keeps
+   * the values it started with until the next start.
+   */
+  applyLiveSettings?(values: Readonly<Record<string, number | null>>): void;
 }
 export type AssistantRuntimeFactory<TConfig = unknown> = (
   deps: AssistantRuntimeDeps<TConfig>,

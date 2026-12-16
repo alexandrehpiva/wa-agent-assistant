@@ -11,6 +11,7 @@
  */
 import { posix } from "node:path";
 import type { Tier, TierPolicy } from "../../core/agent-ports.js";
+import { isLinuxLike, type PlatformKind } from "../../core/platform.js";
 import { CCA_TOOL_PREFIX } from "../runner/launch-profile.js";
 
 /** Prefix under which Claude Code exposes the tools of the `wa` MCP server. */
@@ -61,6 +62,16 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
    * scope as `wa_get_message_context`; it taints the run through the route when it is not the owner's speech.
    */
   wa_read_message: T0,
+  wa_chat_send_file: T0,
+  wa_chat_get_message: T0,
+  wa_chat_quote_chain: T0,
+  /** Only marks the turn's own answer for the owner's bell; it writes nothing else. */
+  wa_chat_flag_attention: T0,
+  /**
+   * Cancels the one request the owner attached to the turn so he can adjust it; the daemon checks the key against the turn,
+   * ends nothing else and approves nothing: the requester only gets the fixed instruction to wait.
+   */
+  wa_owner_request_cancel: T0,
   // `wa_wait_for_messages` blocks the run: it stays out of T0.
   wa_wait_for_messages: T2,
 
@@ -101,6 +112,14 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_leave_group: T3,
   wa_get_group_invite_link: T3,
   wa_delete_message: T3,
+  /**
+   * Deletes ONE message of the owner from the owner's own chat, on his side only. The chat is fixed in the daemon and a
+   * message the assistant sent or someone else's is refused, so this is not the general `wa_delete_message`. Always T2
+   * (a card naming the kind, time and file name), also in a tainted run: there is no condition that lowers it.
+   */
+  wa_delete_owner_message: T2,
+  /** Lists only the owner's own messages in his own chat (ids, kinds, times, file names); read-only. */
+  wa_list_owner_messages: T0,
 
   // ---- assistant modules ----
   wa_agent_status: T0,
@@ -120,11 +139,14 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_topics_get: T0,
   wa_topics_save: T0,
   /**
-   * Subjects panel (optional add-on, a local web page of the owner): reads are T0. Writes are T0 too, by the same
-   * criterion as `wa_topics_save`: they only write into the owner's own local panel (notes, pending items, views),
-   * never into WhatsApp or to third parties, and an HTML view runs isolated without network access. Third-party text
-   * comes back in `untrusted_*` fields, and, unlike `wa_topics_*`, these tools are NOT in the pipeline's list of
-   * clean tools, so any run that calls one is tainted by name.
+   * Subjects panel (optional add-on, a local web page of the owner): reads are T0. Writes and controls are T0 too, by
+   * the same criterion as `wa_topics_save`: they only write into the owner's own local panel (notes, pending items,
+   * views, folders, titles, moves, merges), never into WhatsApp or to third parties, an HTML view runs isolated
+   * without network access, and every organization step is recorded with its author and can be undone (the owner
+   * locks what the assistant must not touch, and the panel limits the steps per hour). Third-party text comes back
+   * in `untrusted_*` fields of the reads, which still taint a run by name; the write and control answers hold only
+   * ids, numbers and states, so those tools are in the pipeline's list of clean tools and do not taint it.
+   * A test fails when a tool of the contract's `PANEL_TOOLS` has no entry here.
    */
   wa_panel_subjects: T0,
   wa_panel_events: T0,
@@ -132,6 +154,33 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_panel_resolve: T0,
   wa_panel_view_publish: T0,
   wa_panel_view_update: T0,
+  wa_panel_subject_get: T0,
+  wa_panel_groups: T0,
+  wa_panel_compare: T0,
+  wa_panel_find_similar: T0,
+  wa_panel_changes: T0,
+  wa_panel_group_create: T0,
+  wa_panel_group_edit: T0,
+  wa_panel_group_archive: T0,
+  wa_panel_subject_create: T0,
+  wa_panel_subject_rename: T0,
+  wa_panel_subject_edit: T0,
+  wa_panel_subject_move: T0,
+  wa_panel_subject_state: T0,
+  wa_panel_events_move: T0,
+  wa_panel_pending_rename: T0,
+  wa_panel_session_link: T0,
+  wa_panel_session_unlink: T0,
+  wa_panel_subject_redirect: T0,
+  wa_panel_batch: T0,
+  wa_panel_undo: T0,
+  wa_panel_propose: T0,
+  /**
+   * Alerts the owner on his own panel and devices only: no third party, no WhatsApp, nothing deleted or sent out. The
+   * panel server caps it (a few per minute, a repeat inside ten minutes is the same one), so even a run steered by
+   * untrusted text cannot flood him. It is T0 in a tainted run too, like the other panel writes.
+   */
+  wa_panel_notify: T0,
   wa_sessions_list: T0,
   wa_sessions_search: T0,
   wa_sessions_read: T0,
@@ -275,6 +324,11 @@ export interface TierPolicyOptions {
   home: string;
   /** Assistant working directory: Write/Edit only inside it. */
   workspaceDir?: string;
+  /**
+   * Platform that adds the Linux/WSL hard denials. Absent = `macos`: the denials are exactly the macOS ones.
+   * The daemon passes `platformKind()`.
+   */
+  platform?: PlatformKind;
 }
 
 export interface Classification {
@@ -338,7 +392,39 @@ function isRecursiveForcedRm(command: string): boolean {
   return false;
 }
 
+/**
+ * Linux hard denials, the equivalents of `launchctl` and `security`: `systemctl` and `loginctl` (services and
+ * user sessions: persistence, replacing the daemon), `secret-tool` (desktop keyring), `notify-send` (a forged
+ * system notification, the `osascript` counterpart).
+ */
+const LINUX_SHELL_DENY: readonly { reason: string; regex: RegExp }[] = [
+  { reason: "systemctl", regex: new RegExp(`${CMD_POS}systemctl\\b`) },
+  { reason: "loginctl", regex: new RegExp(`${CMD_POS}loginctl\\b`) },
+  { reason: "secret-tool (keyring)", regex: new RegExp(`${CMD_POS}secret-tool\\b`) },
+  { reason: "notify-send", regex: new RegExp(`${CMD_POS}notify-send\\b`) },
+];
+
+/** WSL interop programs run on the Windows side, outside the Linux sandbox. */
+const WSL_SHELL_DENY: readonly { reason: string; regex: RegExp }[] = [
+  "powershell.exe",
+  "pwsh.exe",
+  "cmd.exe",
+  "explorer.exe",
+  "wsl.exe",
+  "wslview",
+].map((program) => ({
+  reason: `${program} (Windows interop)`,
+  regex: new RegExp(`${CMD_POS}${program.replace(/\./g, "\\.")}(?![\\w.-])`, "i"),
+}));
+
+function shellDenyOf(platform: PlatformKind): readonly { reason: string; regex: RegExp }[] {
+  if (platform === "wsl") return [...SHELL_DENY, ...LINUX_SHELL_DENY, ...WSL_SHELL_DENY];
+  return isLinuxLike(platform) ? [...SHELL_DENY, ...LINUX_SHELL_DENY] : SHELL_DENY;
+}
+
 const SHELL_PATH_MARKERS = [".wa-agent", ".ssh", "/.claude", "~/.claude", "launchagents", "launchdaemons"];
+/** Linux path markers: the user units directory and the desktop keyring. */
+const LINUX_SHELL_PATH_MARKERS = [".config/systemd/user", ".local/share/keyrings"];
 
 function expandHome(raw: string, home: string): string {
   let p = raw.trim();
@@ -379,6 +465,7 @@ const INSTRUCTION_FILES = new Set(["claude.md", ".mcp.json"]);
 
 /** Denial reason if the path is protected; `null` otherwise. */
 function protectedPathReason(raw: string, opts: TierPolicyOptions): string | null {
+  const platform = opts.platform ?? "macos";
   if (raw.includes("\0")) return "path contains a NUL byte";
   const normalized = normalize(raw, opts);
   const segments = normalized.toLowerCase().split("/");
@@ -391,6 +478,10 @@ function protectedPathReason(raw: string, opts: TierPolicyOptions): string | nul
       (segments[i + 1] === "launchagents" || segments[i + 1] === "launchdaemons")
     )
       return "protected path (LaunchAgents)";
+  }
+  if (isLinuxLike(platform)) {
+    if (/\/\.config\/systemd\/user(\/|$)/i.test(normalized)) return "protected path (systemd user units)";
+    if (/\/\.local\/share\/keyrings(\/|$)/i.test(normalized)) return "protected path (keyring)";
   }
   const inWorkspace = isInWorkspace(raw, opts);
   if (inWorkspace && INSTRUCTION_FILES.has(segments.at(-1) ?? ""))
@@ -420,7 +511,7 @@ function stringFields(input: unknown, toolName: string): string[] {
 
 function bashDenyReason(command: string, opts: TierPolicyOptions): string | null {
   if (isRecursiveForcedRm(command)) return "forbidden shell pattern (rm -rf)";
-  for (const { reason, regex } of SHELL_DENY)
+  for (const { reason, regex } of shellDenyOf(opts.platform ?? "macos"))
     if (regex.test(command)) return `forbidden shell pattern (${reason})`;
   const lowered = command.toLowerCase();
   const stateMarker = opts.stateDir.toLowerCase();
@@ -429,7 +520,10 @@ function bashDenyReason(command: string, opts: TierPolicyOptions): string | null
   const allowedMarkers = [mediaMarker, ...(opts.workspaceDir ? [opts.workspaceDir.toLowerCase()] : [])];
   let scrubbed = lowered;
   for (const allowed of allowedMarkers) scrubbed = scrubbed.split(allowed).join("");
-  for (const marker of [...SHELL_PATH_MARKERS, stateMarker])
+  const pathMarkers = isLinuxLike(opts.platform ?? "macos")
+    ? [...SHELL_PATH_MARKERS, ...LINUX_SHELL_PATH_MARKERS, stateMarker]
+    : [...SHELL_PATH_MARKERS, stateMarker];
+  for (const marker of pathMarkers)
     if (scrubbed.includes(marker)) return `shell command touches a protected path (${marker})`;
   return null;
 }

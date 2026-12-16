@@ -137,6 +137,25 @@ jobs:
           console.log(`Package lists ${files.length} files; entrypoints present.`);
           JS
 
+  panel:
+    name: Panel
+    # The panel package (packages/panel). Its integration tests start a MongoDB container through Docker
+    # (compose project `wa-agent-panel-dev-server`), which the Linux runner provides. Linux only: the
+    # macOS job above runs the assistant suite.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node-version: 24
+      - name: Check the panel (types, cycles and tests)
+        run: pnpm --filter wa-agent-assistant-panel run check
+      - name: Build the panel
+        run: pnpm --filter wa-agent-assistant-panel run build
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest

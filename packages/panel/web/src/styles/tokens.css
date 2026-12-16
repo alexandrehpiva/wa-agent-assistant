@@ -1,0 +1,59 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: #e9edf1;
+  --surface: #ffffff;
+  --surface-2: #f3f6f9;
+  --sidebar: #dfe5ea;
+  --line: #cfd6dd;
+  --line-soft: #e1e6eb;
+  --ink: #16212b;
+  --ink-soft: #3f4d5a;
+  --ink-faint: #56626e;
+  --accent: #1b5a78;
+  --accent-ink: #ffffff;
+  --accent-soft: #d6e8f1;
+  --attention: #9c3f06;
+  --attention-soft: #fbe6d6;
+  --ok: #24663a;
+  --ok-soft: #d9efe0;
+  --danger: #a1212a;
+  --danger-soft: #f8dcde;
+  --focus: #0a6cc4;
+  --shadow: 0 1px 2px rgb(16 28 40 / 0.06), 0 4px 14px rgb(16 28 40 / 0.05);
+
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.5rem;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --gap: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1217;
+    --surface: #151c23;
+    --surface-2: #1b242c;
+    --sidebar: #10161c;
+    --line: #2b3742;
+    --line-soft: #222d37;
+    --ink: #e7edf2;
+    --ink-soft: #b4c0cb;
+    --ink-faint: #93a0ac;
+    --accent: #7cc0de;
+    --accent-ink: #0b1a22;
+    --accent-soft: #1c3441;
+    --attention: #f3a672;
+    --attention-soft: #3b2616;
+    --ok: #7fd09a;
+    --ok-soft: #173325;
+    --danger: #ff9ba1;
+    --danger-soft: #3d1b1e;
+    --focus: #8cc8ff;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 14px rgb(0 0 0 / 0.3);
+  }
+}

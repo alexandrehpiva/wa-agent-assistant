@@ -238,6 +238,16 @@ export class OwnerChannelBroker {
     return this.byId.has(requestId);
   }
 
+  /** The requests open now, for the panel mirror: id, who asked (the provider's label, reduced to one safe line) and deadline. */
+  openRequests(now: number): { requestId: string; providerLabel: string; expiresAt: number }[] {
+    this.expireLocal(now);
+    return [...this.open.values()].map((s) => ({
+      requestId: s.requestId,
+      providerLabel: s.providerLabel,
+      expiresAt: s.expiresAt,
+    }));
+  }
+
   /** Is any channel request open? The vault treats this as a pending gate request (it only claims what carries its own code). */
   hasOpen(now: number): boolean {
     this.expireLocal(now);

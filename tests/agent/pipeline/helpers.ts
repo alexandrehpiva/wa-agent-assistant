@@ -55,12 +55,15 @@ export function candidate(over: Partial<InboundCandidate> = {}, now = 1_800_000_
     quotedMessageId: null,
     media: null,
     source: "phone",
+    conversationId: "whatsapp",
     ...over,
   };
 }
 
 export type RunScript = Partial<ClaudeRunResult> & {
   events?: Parameters<NonNullable<ClaudeRunRequest["onEvent"]>>[0][];
+  /** Partial text the model "writes" before it ends, handed to `onTextDelta` when the request has one. */
+  textDeltas?: string[];
 };
 
 /**
@@ -92,6 +95,11 @@ export class TestRunner implements ClaudeRunner {
     this.requests.push(req);
     const script = this.script.shift() ?? {};
     for (const e of script.events ?? []) req.onEvent?.(e);
+    let blockText = "";
+    for (const text of script.textDeltas ?? []) {
+      blockText += text;
+      req.onTextDelta?.({ messageIndex: 0, blockIndex: 0, text, blockText });
+    }
     if (!this.hold) return Promise.resolve(this.build(req, script));
     return new Promise((resolve) => {
       const entry = { resolve, req };
@@ -104,7 +112,7 @@ export class TestRunner implements ClaudeRunner {
   }
 
   private build(req: ClaudeRunRequest, script: RunScript): ClaudeRunResult {
-    const { events: _events, ...rest } = script;
+    const { events: _events, textDeltas: _textDeltas, ...rest } = script;
     return {
       ok: true,
       text: "pong",
@@ -118,11 +126,21 @@ export class TestRunner implements ClaudeRunner {
   }
 }
 
+/**
+ * The requests that answered the owner: the runner also receives the short summarizing turn of a rotation (it carries the
+ * `<conversation_log>` block), which is not a turn of the conversation and never resumes a session.
+ */
+export function turnRequests(runner: TestRunner): ClaudeRunRequest[] {
+  return runner.requests.filter((request) => !request.prompt.includes("<conversation_log>"));
+}
+
 export interface SentReply {
   id: string;
   text: string;
   purpose: LedgerPurpose;
   runId: string | null;
+  /** The owner message the reply quoted, when it did. */
+  quotedMessageId?: string;
 }
 
 /** Fake sender: pre-assigned id, ledger BEFORE the send (like the real one) and an optional echo handed back to the test. */
@@ -142,6 +160,7 @@ export class FakeReply implements ReplySender {
     runId: string | null;
     text: string;
     purpose: LedgerPurpose;
+    quotedMessageId?: string | null;
   }): Promise<{ parts: number; redactions: number }> {
     if (this.failNext) {
       this.failNext = false;
@@ -150,7 +169,13 @@ export class FakeReply implements ReplySender {
     this.n += 1;
     const id = `3EB0REPLY${this.n}`;
     this.ledger.register({ messageId: id, chatJid: SELF_JID, purpose: input.purpose, runId: input.runId });
-    this.sent.push({ id, text: `${this.prefix}${input.text}`, purpose: input.purpose, runId: input.runId });
+    this.sent.push({
+      id,
+      text: `${this.prefix}${input.text}`,
+      purpose: input.purpose,
+      runId: input.runId,
+      ...(input.quotedMessageId ? { quotedMessageId: input.quotedMessageId } : {}),
+    });
     return { parts: 1, redactions: 0 };
   }
 
@@ -205,7 +230,13 @@ export function createHarness(
   const clock = new FakeClock();
   const store = new SqliteAgentStore({ path: ":memory:", clock });
   const conversation = new ConversationService({ store: store.conversation, clock });
-  const config = parseAssistantConfig({ enabled: true, ...(options.config as object) });
+  // The suite written before the continuity summary describes WhatsApp without it, so it pins `inWhatsapp` off (the
+  // setting's off path is exactly the old behavior). The summary tests turn it on explicitly.
+  const config = parseAssistantConfig({
+    enabled: true,
+    continuity: { inWhatsapp: false },
+    ...(options.config as object),
+  });
   const runner = new TestRunner();
   const reply = new FakeReply(store.ledger, config.replyPrefix);
   const selfJid = { value: SELF_JID as string | null };

@@ -28,7 +28,7 @@ import { TOTP_STATE_SQL } from "../core/totp-state.js";
 import { t } from "../i18n/index.js";
 import type { SeedKeychain } from "../secrets/keychain.js";
 import type { CodeIntakeEvent } from "../secrets/secret-screen.js";
-import { SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
+import { MAX_FAILED_ATTEMPTS, SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
 import { openDatabase } from "../store/db-driver.js";
 
 export const GATE_REQUEST_PREFIX = "gate.";
@@ -292,6 +292,29 @@ export function createGateAuthenticator(options: GateAuthenticatorOptions): Gate
           "gate terminal code check failed",
         );
         return "unavailable";
+      } finally {
+        db?.close();
+      }
+    },
+    async terminalGateStatus() {
+      const path = join(options.stateDir, "agent.sqlite");
+      if (!existsSync(path)) return null;
+      let db: SqlDatabase | null = null;
+      try {
+        db = openDatabase(path, { purpose: DbPurpose.Agent });
+        db.exec("PRAGMA busy_timeout = 5000");
+        db.exec(TOTP_STATE_SQL);
+        const state = new SqliteTotpStateStore(db).load();
+        const now = clock();
+        const locked = state.lockedUntil !== null && now < state.lockedUntil;
+        // An expired lock gives the attempts back in full (the gate resets the count on the next check).
+        const failed = locked || state.lockedUntil === null ? state.failedCount : 0;
+        return {
+          attemptsLeft: locked ? 0 : Math.max(0, MAX_FAILED_ATTEMPTS - failed),
+          lockedUntil: locked ? state.lockedUntil : null,
+        };
+      } catch {
+        return null;
       } finally {
         db?.close();
       }
