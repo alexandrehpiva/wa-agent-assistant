@@ -4,9 +4,9 @@
  * Same block, same wording, same redaction and the same author and trust marks as the WhatsApp path; no model.
  */
 import type { ChatMessage } from "@wa-agent/contracts";
-import { type PanelQuoteHop, panelQuoteHops } from "../agent/inbox/web-owner-messages.js";
 import { quotedChainContextText } from "./context.js";
 import type { InboxContext } from "./envelope.js";
+import { type PanelQuoteHop, panelQuoteHops } from "./panel-quote-hops.js";
 
 const AUTHOR_LABEL: Readonly<Record<NonNullable<PanelQuoteHop["author"]>, string>> = {
   owner: "the owner",

@@ -70,7 +70,7 @@ import {
   recentOwnerVoiceGaps,
 } from "../agent/inbox/owner-messages.js";
 import { createReplyRouter, replyForMatch } from "../agent/inbox/reply-router.js";
-import { panelQuoteHops, WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
+import { WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
 import { bindMessageReader } from "../agent/media-read/module.js";
 import { MessageReader, type MessageReaderPorts } from "../agent/media-read/reader.js";
 import { OwnerMessageDeleter } from "../agent/owner-delete/deleter.js";
@@ -158,6 +158,7 @@ import { resolveHookNodePath } from "../inbox/node-path.js";
 import { OpenAddCards, type OpenAddOffer } from "../inbox/open-add-card.js";
 import { buildOwnerOriginProof, buildOwnerTerminalProof, isOwnerVerbatim } from "../inbox/owner-origin.js";
 import { panelQuoteContext } from "../inbox/panel-quote-context.js";
+import { panelQuoteHops } from "../inbox/panel-quote-hops.js";
 import { boxesToRing, PendingRingTracker, waitingBoxes } from "../inbox/pending-rings.js";
 import { InboxReadMonitor, noteState, type ReadWatch } from "../inbox/read-monitor.js";
 import {
