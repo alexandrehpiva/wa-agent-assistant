@@ -11,6 +11,7 @@
  */
 import { posix } from "node:path";
 import type { Tier, TierPolicy } from "../../core/agent-ports.js";
+import { isLinuxLike, type PlatformKind } from "../../core/platform.js";
 import { CCA_TOOL_PREFIX } from "../runner/launch-profile.js";
 
 /** Prefix under which Claude Code exposes the tools of the `wa` MCP server. */
@@ -323,6 +324,11 @@ export interface TierPolicyOptions {
   home: string;
   /** Assistant working directory: Write/Edit only inside it. */
   workspaceDir?: string;
+  /**
+   * Platform that adds the Linux/WSL hard denials. Absent = `macos`: the denials are exactly the macOS ones.
+   * The daemon passes `platformKind()`.
+   */
+  platform?: PlatformKind;
 }
 
 export interface Classification {
@@ -386,7 +392,39 @@ function isRecursiveForcedRm(command: string): boolean {
   return false;
 }
 
+/**
+ * Linux hard denials, the equivalents of `launchctl` and `security`: `systemctl` and `loginctl` (services and
+ * user sessions: persistence, replacing the daemon), `secret-tool` (desktop keyring), `notify-send` (a forged
+ * system notification, the `osascript` counterpart).
+ */
+const LINUX_SHELL_DENY: readonly { reason: string; regex: RegExp }[] = [
+  { reason: "systemctl", regex: new RegExp(`${CMD_POS}systemctl\\b`) },
+  { reason: "loginctl", regex: new RegExp(`${CMD_POS}loginctl\\b`) },
+  { reason: "secret-tool (keyring)", regex: new RegExp(`${CMD_POS}secret-tool\\b`) },
+  { reason: "notify-send", regex: new RegExp(`${CMD_POS}notify-send\\b`) },
+];
+
+/** WSL interop programs run on the Windows side, outside the Linux sandbox. */
+const WSL_SHELL_DENY: readonly { reason: string; regex: RegExp }[] = [
+  "powershell.exe",
+  "pwsh.exe",
+  "cmd.exe",
+  "explorer.exe",
+  "wsl.exe",
+  "wslview",
+].map((program) => ({
+  reason: `${program} (Windows interop)`,
+  regex: new RegExp(`${CMD_POS}${program.replace(/\./g, "\\.")}(?![\\w.-])`, "i"),
+}));
+
+function shellDenyOf(platform: PlatformKind): readonly { reason: string; regex: RegExp }[] {
+  if (platform === "wsl") return [...SHELL_DENY, ...LINUX_SHELL_DENY, ...WSL_SHELL_DENY];
+  return isLinuxLike(platform) ? [...SHELL_DENY, ...LINUX_SHELL_DENY] : SHELL_DENY;
+}
+
 const SHELL_PATH_MARKERS = [".wa-agent", ".ssh", "/.claude", "~/.claude", "launchagents", "launchdaemons"];
+/** Linux path markers: the user units directory and the desktop keyring. */
+const LINUX_SHELL_PATH_MARKERS = [".config/systemd/user", ".local/share/keyrings"];
 
 function expandHome(raw: string, home: string): string {
   let p = raw.trim();
@@ -427,6 +465,7 @@ const INSTRUCTION_FILES = new Set(["claude.md", ".mcp.json"]);
 
 /** Denial reason if the path is protected; `null` otherwise. */
 function protectedPathReason(raw: string, opts: TierPolicyOptions): string | null {
+  const platform = opts.platform ?? "macos";
   if (raw.includes("\0")) return "path contains a NUL byte";
   const normalized = normalize(raw, opts);
   const segments = normalized.toLowerCase().split("/");
@@ -439,6 +478,10 @@ function protectedPathReason(raw: string, opts: TierPolicyOptions): string | nul
       (segments[i + 1] === "launchagents" || segments[i + 1] === "launchdaemons")
     )
       return "protected path (LaunchAgents)";
+  }
+  if (isLinuxLike(platform)) {
+    if (/\/\.config\/systemd\/user(\/|$)/i.test(normalized)) return "protected path (systemd user units)";
+    if (/\/\.local\/share\/keyrings(\/|$)/i.test(normalized)) return "protected path (keyring)";
   }
   const inWorkspace = isInWorkspace(raw, opts);
   if (inWorkspace && INSTRUCTION_FILES.has(segments.at(-1) ?? ""))
@@ -468,7 +511,7 @@ function stringFields(input: unknown, toolName: string): string[] {
 
 function bashDenyReason(command: string, opts: TierPolicyOptions): string | null {
   if (isRecursiveForcedRm(command)) return "forbidden shell pattern (rm -rf)";
-  for (const { reason, regex } of SHELL_DENY)
+  for (const { reason, regex } of shellDenyOf(opts.platform ?? "macos"))
     if (regex.test(command)) return `forbidden shell pattern (${reason})`;
   const lowered = command.toLowerCase();
   const stateMarker = opts.stateDir.toLowerCase();
@@ -477,7 +520,10 @@ function bashDenyReason(command: string, opts: TierPolicyOptions): string | null
   const allowedMarkers = [mediaMarker, ...(opts.workspaceDir ? [opts.workspaceDir.toLowerCase()] : [])];
   let scrubbed = lowered;
   for (const allowed of allowedMarkers) scrubbed = scrubbed.split(allowed).join("");
-  for (const marker of [...SHELL_PATH_MARKERS, stateMarker])
+  const pathMarkers = isLinuxLike(opts.platform ?? "macos")
+    ? [...SHELL_PATH_MARKERS, ...LINUX_SHELL_PATH_MARKERS, stateMarker]
+    : [...SHELL_PATH_MARKERS, stateMarker];
+  for (const marker of pathMarkers)
     if (scrubbed.includes(marker)) return `shell command touches a protected path (${marker})`;
   return null;
 }

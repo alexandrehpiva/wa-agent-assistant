@@ -34,6 +34,7 @@ import type { ChannelRegistry, ChatTurnPort, ConversationId } from "../core/chan
 import type { ChannelStores } from "../core/channel-store.js";
 import { processEnv } from "../core/env.js";
 import type { FileStore } from "../core/file-store.js";
+import { platformKind } from "../core/platform.js";
 import { WaError } from "../core/types.js";
 import { t } from "../i18n/index.js";
 import { bindMemory, SqliteMemoryInjector, SqliteMemoryStore, unbindMemory } from "../memory/index.js";
@@ -665,6 +666,7 @@ class AgentRuntime implements AssistantRuntime {
                   launchOptions.groupList === true,
                 ),
                 accountDirs: accountConfigDirs(config.backends),
+                platform: platformKind(),
                 ...(launchOptions.groupBrowser ? { browser: true } : {}),
                 ...(launchOptions.groupList ? { list: true } : {}),
               }),
@@ -690,6 +692,7 @@ class AgentRuntime implements AssistantRuntime {
                   ),
                 permissionMode: config.runner.permissionMode,
                 accountDirs: accountConfigDirs(config.backends),
+                platform: platformKind(),
                 ...(launchOptions?.ephemeral ? { ephemeral: true } : {}),
               }),
               ...(parts.permissionServer

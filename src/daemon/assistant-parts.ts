@@ -110,6 +110,7 @@ import type {
 } from "../core/agent-ports.js";
 import { systemClock, TTS_TMP_DIRNAME } from "../core/agent-ports.js";
 import type { WaDriver } from "../core/driver.js";
+import { platformKind } from "../core/platform.js";
 import { sanitizeOutboundText } from "../core/sanitize-outbound.js";
 import type { SqlDatabase } from "../core/sql.js";
 import type { Store } from "../core/store.js";
@@ -1040,6 +1041,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             mode: input.mode,
             launchMode: decision.mode,
             accountDirs: accountConfigDirs(ctx.config.backends),
+            platform: platformKind(),
             ...(input.browser ? { browser: true } : {}),
           });
           return input.name ? { ...profile, argv: [...profile.argv, "-n", input.name] } : profile;
@@ -3961,6 +3963,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           stateDir: ctx.deps.stateDir,
           home,
           workspaceDir: assistantWorkspaceDir(ctx.config, ctx.deps.stateDir),
+          platform: platformKind(),
         }),
         ledger: ctx.store.ledger,
         audit: (event) => auditApproval(store, logger, event, ctx.store.db),
