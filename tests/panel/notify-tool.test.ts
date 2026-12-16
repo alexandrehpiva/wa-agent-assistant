@@ -56,6 +56,14 @@ describe("the wa_panel_notify tool", () => {
     expect(panel.calls[0]?.body).toEqual({ title: "Deadline", text: "Reply today", messageId: "msg_1" });
   });
 
+  it("Given a detail with the full context, When called, Then it reaches the panel and the tool text asks for the context there", async () => {
+    const detail = "The client asked for the quote again.\nThe last one was sent on Monday.";
+    await call("panelNotify", { text: "Quote needs review", detail });
+
+    expect(panel.calls[0]?.body).toEqual({ text: "Quote needs review", detail });
+    expect(tool()?.description).toContain("detail");
+  });
+
   it("Given a work session that reaches the wa server, When it calls it, Then the panel is told it is a session", async () => {
     await call("panelNotify", { text: "Build finished with errors" }, "mcp");
 
