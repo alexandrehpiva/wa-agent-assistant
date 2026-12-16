@@ -240,11 +240,11 @@ describe("service", () => {
     expect(cli.out).toEqual(["The service is not loaded."]);
   });
 
-  it("Given Linux, When service install runs, Then it is refused", async () => {
-    const cli = harness({ platform: "linux" });
+  it("Given Windows, When service install runs, Then it is refused and points to WSL2", async () => {
+    const cli = harness({ platform: "win32" });
     await cli.run("setup");
 
-    await expect(cli.run("service", "install")).rejects.toThrow(/only available on macOS/);
+    await expect(cli.run("service", "install")).rejects.toThrow(/use WSL2/);
     expect(cli.calls).toEqual([]);
   });
 
