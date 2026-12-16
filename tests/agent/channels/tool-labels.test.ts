@@ -19,6 +19,8 @@ describe("readable labels of tool calls", () => {
       ["mcp__wa__wa_routines_create", ToolFamily.Routines],
       ["mcp__wa__wa_unlock_request", ToolFamily.ProtectedAction],
       ["mcp__wa__wa_speak", ToolFamily.Audio],
+      ["mcp__wa__wa_list_owner_messages", ToolFamily.ReadChats],
+      ["mcp__wa__wa_delete_owner_message", ToolFamily.ProtectedAction],
       ["mcp__cca__cca_status", ToolFamily.Accounts],
       ["WebSearch", ToolFamily.WebSearch],
       ["Read", ToolFamily.ReadFiles],

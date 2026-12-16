@@ -13,6 +13,31 @@ describe("approval summary", () => {
     expect(s).toBe('send the text to "Alice" (5511****2222@s.whatsapp.net): "say \\"hi\\""');
   });
 
+  it("Given wa_delete_owner_message, when summarizing, then the card names kind, time and file from the daemon's record and says it is only on his side", () => {
+    const s = buildApprovalSummary({
+      toolName: "mcp__wa__wa_delete_owner_message",
+      input: { messageId: "A1" },
+      targets: { chat: null, toChat: null },
+      launch: {
+        mode: null,
+        bypass: false,
+        ownerDelete: { kind: "document", at: "2026-12-16 10:00:00", fileName: "app-release.apk" },
+      },
+    });
+    expect(s).toContain("document from 2026-12-16 10:00:00");
+    expect(s).toContain('file "app-release.apk"');
+    expect(s).toContain("only on your side");
+  });
+
+  it("Given wa_delete_owner_message with no record of the id, when summarizing, then the card says nothing will be done", () => {
+    const s = buildApprovalSummary({
+      toolName: "mcp__wa__wa_delete_owner_message",
+      input: { messageId: "ZZ" },
+      targets: { chat: null, toChat: null },
+    });
+    expect(s).toContain("nothing will be done");
+  });
+
   it("Given a contact name with control characters, when summarizing, then they are neutralized", () => {
     const s = buildApprovalSummary({
       toolName: "wa_send_text",

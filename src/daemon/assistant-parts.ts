@@ -73,6 +73,8 @@ import { createReplyRouter, replyForMatch } from "../agent/inbox/reply-router.js
 import { panelQuoteHops, WEB_INBOX_CHAT, webOwnerMessageAsOwn } from "../agent/inbox/web-owner-messages.js";
 import { bindMessageReader } from "../agent/media-read/module.js";
 import { MessageReader, type MessageReaderPorts } from "../agent/media-read/reader.js";
+import { OwnerMessageDeleter } from "../agent/owner-delete/deleter.js";
+import { bindOwnerMessageDeleter } from "../agent/owner-delete/module.js";
 import { defaultRedactor } from "../agent/reply/redactor.js";
 import { createReplySender, type ReplySenderHandle } from "../agent/reply/reply-sender.js";
 import { createSelfMessageTextReader } from "../agent/reply/self-message-text.js";
@@ -436,6 +438,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   let webGateSource: WebGateHost | null = null;
   let sessionLaunchOf: ((toolName: string, input: unknown) => LaunchInfo | null) | null = null;
   let routineCardOf: ((toolName: string, input: unknown) => Promise<LaunchInfo | null>) | null = null;
+  let ownerDeleteCardOf: ((toolName: string, input: unknown) => LaunchInfo | null) | null = null;
   let answerQuestion: (
     question: { questionId: string; sessionName: string },
     text: string,
@@ -3490,6 +3493,38 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       });
       cleanups.push(() => bindMessageReader(null));
 
+      // Deleting one of the owner's own messages in his own chat (T2): the chat is fixed, the message must be his and
+      // not one the daemon sent, and it goes away on his side only.
+      const ownerDeleter = new OwnerMessageDeleter({
+        selfJid: () => deps.host.selfJid(),
+        message: (chatJid, messageId) => store.getMessage(chatJid, messageId),
+        sentByDaemon: (chatJid, messageId) => agentStore.ledger.has(chatJid, messageId),
+        recent: (chatJid, opts) =>
+          store.queryMessages({
+            chatJid,
+            fromMe: true,
+            ...(opts.kind ? { kind: opts.kind } : {}),
+            limit: opts.limit,
+            order: "desc",
+          }),
+        remove: (messageId) => wa.deleteOwnSelfMessage(messageId),
+        timeZone: () => config.timezone,
+      });
+      bindOwnerMessageDeleter(ownerDeleter);
+      ownerDeleteCardOf = (toolName, input) => {
+        if (!/wa_delete_owner_message$/.test(toolName)) return null;
+        const id =
+          typeof (input as { messageId?: unknown } | null)?.messageId === "string"
+            ? (input as { messageId: string }).messageId
+            : "";
+        const facts = ownerDeleter.describe(id);
+        return facts ? { mode: null, bypass: false, ownerDelete: facts } : null;
+      };
+      cleanups.push(() => {
+        bindOwnerMessageDeleter(null);
+        ownerDeleteCardOf = null;
+      });
+
       // Watches: they only read and only write to the owner, in the own chat.
       const watch = createWatchParts({
         db: agentStore.db,
@@ -3817,7 +3852,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       const service = new DefaultApprovalService({
         ownerVoice: createOwnerVoice(),
         sessionLaunch: (toolName, input) =>
-          sessionLaunchOf?.(toolName, input) ?? routineCardOf?.(toolName, input) ?? null,
+          sessionLaunchOf?.(toolName, input) ??
+          ownerDeleteCardOf?.(toolName, input) ??
+          routineCardOf?.(toolName, input) ??
+          null,
         revival,
         store: ctx.store,
         sender: ctx.deps.host,

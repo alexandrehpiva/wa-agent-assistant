@@ -8,6 +8,7 @@ import { approvalsModule } from "./agent/approvals/module.js";
 import { aliasModule } from "./agent/conversation/alias-tool.js";
 import { mediaReadModule } from "./agent/media-read/module.js";
 import { agentModule } from "./agent/module.js";
+import { ownerDeleteModule } from "./agent/owner-delete/module.js";
 import { topicsModule } from "./agent/topics/tool.js";
 import { audioModule } from "./audio/module.js";
 import { claudeContinuityModule } from "./claude-continuity/descriptor.js";
@@ -60,6 +61,7 @@ export const ASSISTANT_MODULES = [
   aliasModule,
   topicsModule,
   mediaReadModule,
+  ownerDeleteModule,
   routinesModule,
   panelModule,
   settingsModule,

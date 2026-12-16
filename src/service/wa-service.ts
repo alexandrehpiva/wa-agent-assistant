@@ -774,6 +774,31 @@ export class WaService implements RpcTarget, AssistantHost {
     });
   }
 
+  /**
+   * INTERNAL (outside `WaApi`, RPC routes and MCP tools; the assistant reaches it only through its own restricted
+   * tool): removes ONE stored message of the owner from their own chat, on their side only (`deleteForMe`). It never
+   * revokes for anyone, so nothing reaches a third party: mode, allowlist and dry-run do not apply, like
+   * `revokeOwnSelfMessage`. The message must exist in the store and be the account's own (`fromMe`). Audits
+   * `owner_self_delete` with the kind only (never text or file name). Returns the stored message for the caller's report.
+   */
+  async deleteOwnSelfMessage(messageId: string): Promise<Message> {
+    const ctx: AuditContext = { action: "", chatJid: this.accountJid, detail: null, outcome: "ok" };
+    return this.mutate("owner_self_delete", ctx, async () => {
+      const selfJid = this.accountJid;
+      if (!selfJid) throw new WaError("NOT_CONNECTED", t("misc.waService.ownAccountUnknown"));
+      ctx.chatJid = selfJid;
+      this.requireConnected();
+      const message = this.requireMessage(selfJid, messageId);
+      if (!message.fromMe) {
+        throw new WaError("INVALID_INPUT", t("misc.waService.notOwnMessage", { id: messageId }));
+      }
+      ctx.detail = `kind=${message.kind}`;
+      await this.callDriver(() => this.driver.deleteMessage(selfJid, message, false));
+      this.store.patchMessage(selfJid, message.id, { deleted: true });
+      return message;
+    });
+  }
+
   // --- reaction hook ---------------------------------------------------------
 
   /** Registers a reaction listener (default: none). Receives the id of the target message. */

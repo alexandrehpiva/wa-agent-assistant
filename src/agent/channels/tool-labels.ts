@@ -81,6 +81,7 @@ const WA_PREFIX_FAMILY: readonly (readonly [prefix: string, family: ToolFamily])
   ["wa_forward_message", ToolFamily.SendMessage],
   ["wa_edit_message", ToolFamily.SendMessage],
   ["wa_delete_message", ToolFamily.SendMessage],
+  ["wa_delete_owner_message", ToolFamily.ProtectedAction],
   ["wa_react", ToolFamily.SendMessage],
   ["wa_create_draft", ToolFamily.SendMessage],
   ["wa_confirm_draft", ToolFamily.SendMessage],

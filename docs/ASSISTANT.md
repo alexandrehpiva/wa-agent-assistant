@@ -247,6 +247,8 @@ curl -fL -o ~/.local/share/wa-agent/models/ggml-large-v3-turbo-q8_0.bin \
 
 **A voice note is never lost.** If a transcription dies (daemon restart, out of memory), the daemon retries notes from the last 48 hours that have no transcript (at start and every 15 minutes, up to 3 times each). Nothing is transcribed while the daemon waits for an authenticator code.
 
+**Finding and deleting a message you sent yourself.** When you say "that file" or "the message I just sent" without an id, the assistant looks first: `wa_list_owner_messages` lists what you sent in your own chat (newest first, with kind, time and file name; a file or APK is a document), and it asks only when more than one candidate fits, showing them. To delete one it calls `wa_delete_owner_message`, only when you asked in your own words in that turn; you approve a card that names the message, and it is removed on your side only. It never touches another chat, someone else's message or one the assistant sent, and `wa_delete_message` stays unavailable to it (see the [security model](SECURITY-MODEL.md)).
+
 **Reading any message.** The assistant can read any stored message by id (`wa_read_message`): text, a voice note as its transcript, a photo (it sees it), a document as text (PDF needs `pdftotext` from `poppler`; Word, RTF, ODT and HTML use macOS `textutil`), a video as caption, one frame and the speech of its audio. Spreadsheets, presentations and archives are not read. Reading anything that is not your own typed or spoken text counts as reading third-party content (the turn is tainted).
 
 ## 9. Voice replies

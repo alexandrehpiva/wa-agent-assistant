@@ -106,6 +106,14 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_leave_group: T3,
   wa_get_group_invite_link: T3,
   wa_delete_message: T3,
+  /**
+   * Deletes ONE message of the owner from the owner's own chat, on his side only. The chat is fixed in the daemon and a
+   * message the assistant sent or someone else's is refused, so this is not the general `wa_delete_message`. Always T2
+   * (a card naming the kind, time and file name), also in a tainted run: there is no condition that lowers it.
+   */
+  wa_delete_owner_message: T2,
+  /** Lists only the owner's own messages in his own chat (ids, kinds, times, file names); read-only. */
+  wa_list_owner_messages: T0,
 
   // ---- assistant modules ----
   wa_agent_status: T0,

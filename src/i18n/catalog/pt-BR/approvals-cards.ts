@@ -83,6 +83,11 @@ const ptBR: Shape<typeof en> = {
       "abrir uma nova sessão do Claude na pasta de trabalho das sessões ({mode}) com o pedido {prompt}",
     removeSession:
       "retirar da lista a sessão do Claude {session}, {activity} (o histórico continua no disco)",
+    deleteOwnMessage:
+      "apagar uma mensagem que você mandou para si mesmo no seu próprio chat: {kind} de {at}{file} (só do seu lado; nada é enviado a ninguém)",
+    deleteOwnMessageFile: ", arquivo {name}",
+    deleteOwnMessageUnknown:
+      "apagar a mensagem {id} do seu próprio chat (ela não está nos registros do daemon, então nada será feito)",
     activityKnown: "última atividade {when}",
     activityUnknown: "última atividade desconhecida",
     busyEndsWork: "[ATENÇÃO: há trabalho em andamento nela; esse trabalho será encerrado]",

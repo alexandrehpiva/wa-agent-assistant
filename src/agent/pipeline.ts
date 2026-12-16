@@ -221,7 +221,7 @@ const PANEL_CLEAN_TOOLS = PANEL_TOOLS.filter((tool) => tool.kind !== PanelToolKi
  * The panel write and control tools are outside too (`PANEL_CLEAN_TOOLS`), the panel reads are not.
  */
 const UNTAINTED_WA_TOOL = new RegExp(
-  `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|wa_chat_send_file|${PANEL_CLEAN_TOOLS.join("|")})$`,
+  `^(wa_agent_status|wa_memory_[a-z]+|wa_topics_[a-z]+|wa_totp_status|wa_diary_summary|wa_daemon_restart|wa_sessions_inbox_send|wa_sessions_inbox_move|wa_sessions_inbox_status|wa_read_message|wa_delete_owner_message|wa_chat_send_file|${PANEL_CLEAN_TOOLS.join("|")})$`,
 );
 /** Identity of a trusted-log entry for the judge's "cleared" set: when it was said and what. */
 function clearedKey(e: { at: number; text: string }): string {
