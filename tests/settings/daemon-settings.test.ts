@@ -296,7 +296,11 @@ describe("AC-O-64: editing the file and reloading keeps working exactly as befor
     const { join } = await import("node:path");
     writeFileSync(
       join(d.home, "config.json"),
-      JSON.stringify({ assistant: { enabled: true, limits: { repliesPerMinute: 6 } } }),
+      JSON.stringify({
+        // The harness approves the macOS default; without it the file takes the Linux default (`off`), which is a loosening.
+        policy: { humanGate: "dialog" },
+        assistant: { enabled: true, limits: { repliesPerMinute: 6 } },
+      }),
     );
 
     await d.daemon.reloadConfig("cli");
@@ -308,7 +312,11 @@ describe("AC-O-64: editing the file and reloading keeps working exactly as befor
 
     writeFileSync(
       join(d.home, "config.json"),
-      JSON.stringify({ assistant: { enabled: true, limits: { repliesPerMinute: 30 } } }),
+      JSON.stringify({
+        // The harness approves the macOS default; without it the file takes the Linux default (`off`), which is a loosening.
+        policy: { humanGate: "dialog" },
+        assistant: { enabled: true, limits: { repliesPerMinute: 30 } },
+      }),
     );
     d.presence.answer("denied");
     await d.daemon.reloadConfig("cli").catch(() => undefined);
