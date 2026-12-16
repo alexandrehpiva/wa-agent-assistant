@@ -45,13 +45,17 @@ async function boot() {
   stack = await startStack({});
   panel = await startPanel(database, stack.daemon.paths.socketPath);
   stack.claude.setScenario({
-    default: [{ say: { text: "A pasta já está pronta.", chunks: 3, chunkMs: 150 } }],
+    // Only an answer the assistant marked as needing the owner's attention reaches the push (`wa_chat_flag_attention`).
+    default: [
+      { rpc: { method: "chatFlagAttention", input: { reason: "A pasta ficou pronta" } } },
+      { say: { text: "A pasta já está pronta.", chunks: 3, chunkMs: 150 } },
+    ],
   });
   return { panel, client: new PanelClient(panel), stack };
 }
 
 describe("push with every browser closed", () => {
-  it("Given a subscribed device and no browser open, When the assistant answers, Then one push goes out with the answer", async () => {
+  it("Given a subscribed device and no browser open, When the assistant answers, Then one push goes out with the reason it gave when it marked the answer", async () => {
     const { panel: running, client } = await boot();
     expect((await post(running, "/api/push/subscriptions", DEVICE)).status).toBe(200);
     // The panel now follows the assistant on its own; give it a moment to attach.
@@ -65,10 +69,12 @@ describe("push with every browser closed", () => {
     expect(sent[0]?.endpoint).toBe(DEVICE.endpoint);
     expect(sent[0]?.payload).toMatchObject({
       kind: "message",
-      title: "Nova mensagem do assistente",
-      body: "A pasta já está pronta.",
+      title: "O assistente pede sua atenção",
+      // The push carries the reason the assistant gave when it marked the answer, never the words of the answer.
+      body: "A pasta ficou pronta",
     });
-    expect(sent[0]?.payload.url).toMatch(/^\/\?push=chat%3A/);
+    // The push opens the page of its notification (`n=` carries the id of the message that was marked).
+    expect(sent[0]?.payload.url).toMatch(/^\/\?push=notification%3Amsg%253A.+&n=msg%3A/);
   });
 
   it("Given a panel window in front, When the assistant answers, Then no push goes out", async () => {
