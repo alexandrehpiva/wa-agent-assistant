@@ -53,7 +53,8 @@ interface Tracked {
   opened: boolean;
 }
 
-function safeKey(key: string): string {
+/** The key as the panel stores it: only the characters the contract allows, and at most `KEY_MAX` of them. */
+export function safeKey(key: string): string {
   return key.replace(/[^A-Za-z0-9._:-]/g, "_").slice(0, KEY_MAX);
 }
 

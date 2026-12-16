@@ -213,6 +213,12 @@ describe("tier assignment (threat model section 6)", () => {
     expect(tier("wa_delete_message")).toBe("T3");
   });
 
+  it("Given the tool that cancels the request the owner is adjusting, when classifying, then it is T0 even in a tainted run (the daemon checks the key against the turn)", () => {
+    expect(tier("wa_owner_request_cancel", { key: "approval:appr_1" }, { tainted: false })).toBe("T0");
+    expect(tier("wa_owner_request_cancel", { key: "approval:appr_1" }, { tainted: true })).toBe("T0");
+    expect(policy.tierOf("mcp__wa__wa_owner_request_cancel", {})).toBe("T0");
+  });
+
   it("Given wa_send_text, when the chat is the self chat and the run is clean, then it is T1; otherwise T2", () => {
     expect(tier("wa_send_text", {}, { selfChat: true, tainted: false })).toBe("T1");
     expect(tier("wa_send_text", {}, { selfChat: true, tainted: true })).toBe("T2");

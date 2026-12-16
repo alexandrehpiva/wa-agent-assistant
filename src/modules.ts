@@ -26,6 +26,7 @@ import { installModule } from "./install/module.js";
 import { memoryModule } from "./memory/module.js";
 import { opsModule } from "./ops/module.js";
 import { panelModule } from "./panel/descriptor.js";
+import { ownerRequestsModule } from "./panel/owner-request-module.js";
 import { routinesModule } from "./routines/descriptor.js";
 import { sessionsModule } from "./sessions/descriptor.js";
 import { notifyModule } from "./sessions/notify/module.js";
@@ -64,6 +65,7 @@ export const ASSISTANT_MODULES = [
   ownerDeleteModule,
   routinesModule,
   panelModule,
+  ownerRequestsModule,
   settingsModule,
   webChannelModule,
 ] as unknown as readonly AssistantModuleDescriptor<CliRegistrar>[];

@@ -184,7 +184,9 @@ import { bindDaemonRestart, bindTotpStatus } from "../ops/module.js";
 import type { OwnerChannel } from "../owner-channel/channel.js";
 import { createPanelBlockSource } from "../panel/block.js";
 import { bindViewPublished } from "../panel/descriptor.js";
+import { OwnerRequestHub } from "../panel/owner-request-hub.js";
 import { OwnerRequestMirror, type OwnerRequestSink } from "../panel/owner-request-mirror.js";
+import { bindOwnerRequestHub } from "../panel/owner-request-module.js";
 import { ownerRequestViews } from "../panel/owner-request-sources.js";
 import {
   accountConfigDirs,
@@ -277,6 +279,7 @@ import {
   type GroupAssistantParts,
 } from "./group-assistant-parts.js";
 import { currentLanguage, readLanguage, saveLanguage } from "./language-config.js";
+import { approvalsPort, codePort, groupSendsPort } from "./owner-request-ports.js";
 import type { VaultBridge } from "./vault-bridge.js";
 import { createWatchForwardDelivery, type WatchForwardDelivery } from "./watch-forward.js";
 import { createWatchParts, type WatchParts } from "./watch-parts.js";
@@ -3306,51 +3309,84 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       chatGrant.cancelStalePending();
       restart?.cancelPending();
       // Everything that waits for the owner and expires is also told to the panel as an urgent notification (see
-      // `panel/owner-request-mirror.ts`). It reads the owners' own lists and answers, decides and stores nothing.
+      // `panel/owner-request-mirror.ts`), and the hub resolves each one to its full context and to the owner's decision
+      // (see `panel/owner-request-hub.ts`). Both read the owners' own lists; the hub decides only through their own gates.
+      // A code request that the panel chat shows as a card is notified by the chat itself: the same moment and the
+      // same rule the chat uses to show it (a chat turn is running), so the two never notify the same request.
+      const shownInChat = new Set<string>();
+      const stopObservingGate = totpGate.observe((event) => {
+        if (event.phase === "opened") {
+          if (ctx.pipeline()?.webQueue().running != null) shownInChat.add(event.id);
+        } else shownInChat.delete(event.id);
+      });
+      let ownerRequests: OwnerRequestMirror | null = null;
+      const hub = new OwnerRequestHub({
+        now: () => deps.clock.now(),
+        list: (now) =>
+          ownerRequestViews(
+            {
+              approvals: () => approvals?.openRequests() ?? [],
+              groupSends: () => groupCardsRef?.openRequests() ?? [],
+              code: () => totpGate.pendingRequest(now) ?? null,
+              codeShownInChat: (id) => shownInChat.has(id),
+              ownerChannel: (at) => ownerChannel?.broker.openRequests(at) ?? [],
+              vault: (at) => vaultBridge?.openRequests(at) ?? [],
+              questions: (at) =>
+                (notifyStoreRef?.openQuestions(at - notifyIngestTtlMs) ?? []).map((q) => ({
+                  id: q.id,
+                  sessionName: q.sessionName,
+                  expiresAt: q.receivedAt + notifyIngestTtlMs,
+                })),
+              watch: () => watchParts?.pendingCard() ?? null,
+              teamsReplies: () => watchParts?.teamsReplies?.openRequests() ?? [],
+              unlockConfirm: () => chatGrantRef?.pendingConfirmCard() ?? null,
+              resend: () => resendCardsRef?.card() ?? null,
+              lateMessages: () => lateCards.card(),
+              openAdd: () => openAddCardsRef?.card() ?? null,
+              scheduleUndo: () => groupParts?.undoCards.openRequests() ?? [],
+            },
+            now,
+          ),
+        approvals: approvalsPort(() => approvals),
+        groupSends: groupSendsPort(() => groupCardsRef),
+        code: codePort(() => webGateSource),
+        questions: {
+          get: (id) => {
+            const row = notifyStoreRef?.get(id);
+            return row ? { sessionName: row.sessionName, text: row.text } : null;
+          },
+        },
+        keysOfRun: () => [],
+        notifyOwner: (text) => {
+          void hostSend(text).catch(() => {
+            deps.logger.warn({ event: "owner_request_notice_failed" }, "could not tell the owner");
+          });
+        },
+        refresh: () => void ownerRequests?.refresh(),
+        audit: (entry) =>
+          appendAuditBestEffort(store, deps.logger, {
+            at: deps.clock.now(),
+            action: entry.action,
+            chatJid: null,
+            actor: entry.actor,
+            outcome: entry.outcome,
+            detail: entry.detail,
+          }),
+      });
+      bindOwnerRequestHub(hub);
+      cleanups.push(() => {
+        bindOwnerRequestHub(null);
+        stopObservingGate();
+      });
       if (options.ownerRequestSink) {
-        // A code request that the panel chat shows as a card is notified by the chat itself: the same moment and the
-        // same rule the chat uses to show it (a chat turn is running), so the two never notify the same request.
-        const shownInChat = new Set<string>();
-        const stopObservingGate = totpGate.observe((event) => {
-          if (event.phase === "opened") {
-            if (ctx.pipeline()?.webQueue().running != null) shownInChat.add(event.id);
-          } else shownInChat.delete(event.id);
-        });
-        const ownerRequests = new OwnerRequestMirror({
-          list: (now) =>
-            ownerRequestViews(
-              {
-                approvals: () => approvals?.openRequests() ?? [],
-                groupSends: () => groupCardsRef?.openRequests() ?? [],
-                code: () => totpGate.pendingRequest(now) ?? null,
-                codeShownInChat: (id) => shownInChat.has(id),
-                ownerChannel: (at) => ownerChannel?.broker.openRequests(at) ?? [],
-                vault: (at) => vaultBridge?.openRequests(at) ?? [],
-                questions: (at) =>
-                  (notifyStoreRef?.openQuestions(at - notifyIngestTtlMs) ?? []).map((q) => ({
-                    id: q.id,
-                    sessionName: q.sessionName,
-                    expiresAt: q.receivedAt + notifyIngestTtlMs,
-                  })),
-                watch: () => watchParts?.pendingCard() ?? null,
-                teamsReplies: () => watchParts?.teamsReplies?.openRequests() ?? [],
-                unlockConfirm: () => chatGrantRef?.pendingConfirmCard() ?? null,
-                resend: () => resendCardsRef?.card() ?? null,
-                lateMessages: () => lateCards.card(),
-                openAdd: () => openAddCardsRef?.card() ?? null,
-                scheduleUndo: () => groupParts?.undoCards.openRequests() ?? [],
-              },
-              now,
-            ),
+        ownerRequests = new OwnerRequestMirror({
+          list: (now) => hub.list(now),
           sink: options.ownerRequestSink,
           now: () => deps.clock.now(),
           logger: deps.logger,
         });
         ownerRequests.start();
-        cleanups.push(() => {
-          ownerRequests.stop();
-          stopObservingGate();
-        });
+        cleanups.push(() => ownerRequests?.stop());
       }
       cancelHook = () => {
         options.gateCode?.cancelAll();

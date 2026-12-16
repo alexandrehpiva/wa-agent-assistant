@@ -66,6 +66,11 @@ export const TIER_TABLE: Readonly<Record<string, TierRule>> = {
   wa_chat_quote_chain: T0,
   /** Only marks the turn's own answer for the owner's bell; it writes nothing else. */
   wa_chat_flag_attention: T0,
+  /**
+   * Cancels the one request the owner attached to the turn so he can adjust it; the daemon checks the key against the turn,
+   * ends nothing else and approves nothing: the requester only gets the fixed instruction to wait.
+   */
+  wa_owner_request_cancel: T0,
   // `wa_wait_for_messages` blocks the run: it stays out of T0.
   wa_wait_for_messages: T2,
 
