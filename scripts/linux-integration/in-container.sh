@@ -194,7 +194,7 @@ done
 cap 60 wa daemon stop
 sleep 12
 if [ "$(sc is-active "$UNIT" || true)" = "active" ] && grep -q "was not running" <<< "$OUT"; then
-  known "B8c wa daemon stop right after a crash restart says 'Daemon was not running' and leaves the unit active (the pid file is stale and the socket is not up yet)"
+  fail "B8c wa daemon stop right after a crash restart says 'Daemon was not running' and leaves the unit active (the pid file is stale and the socket is not up yet)"
 else
   pass "B8c wa daemon stop right after a crash restart stops the unit"
 fi
@@ -280,7 +280,7 @@ fi
 info "wa totp setup output (seed redacted):"
 printf '%s\n' "$TOTP_OUT" | sed "s/${SEED:-NOSEED}/<seed>/g; /otpauth/d" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '[█▄▀]' | sed 's/^/    | /'
 if grep -qi "macOS Keychain" <<< "$TOTP_OUT"; then
-  known "D10 wa totp setup ends with 'The seed lives only in the macOS Keychain.' on Linux (cliCore.totp.enrolled; keychainFailed has the same wording)"
+  fail "D10 wa totp setup ends with 'The seed lives only in the macOS Keychain.' on Linux (cliCore.totp.enrolled; keychainFailed has the same wording)"
 else pass "D10 setup output does not mention the macOS Keychain"; fi
 rm -f "$HOME/.seed-under-test"
 
@@ -297,7 +297,8 @@ OUT="$DOCTOR1"
 if grep -qiE "$UNIT|systemd" <<< "$OUT"; then pass "B12 doctor shows the supervisor (systemd)"; else fail "B12 doctor shows the supervisor (systemd)"; fi
 if grep -qiE 'secret storage|secrets are kept in files' <<< "$OUT"; then pass "B13 doctor shows the secrets storage line (files)"; else fail "B13 doctor shows the secrets storage line"; fi
 if grep -qE 'macOS Keychain|FileVault' <<< "$OUT"; then
-  known "B13b wa doctor on Linux still prints macOS-only lines (FileVault, 'no key in the macOS Keychain')"
+  fail "B13b wa doctor on Linux still prints macOS-only lines (FileVault, 'no key in the macOS Keychain')"
+  show
 else pass "B13b wa doctor prints no macOS-only lines"; fi
 
 # Enable the assistant in config.json (what install --with-assistant does, without needing the claude CLI) so the
@@ -306,8 +307,9 @@ CONFIG="$HOME/.wa-agent/config.json"
 node -e 'const f=process.argv[1],fs=require("node:fs");const c=JSON.parse(fs.readFileSync(f,"utf8"));c.assistant={...c.assistant,enabled:true};fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n",{mode:0o600});' "$CONFIG"
 cap 120 wa doctor
 if grep -q 'brew install' <<< "$OUT"; then
-  known "B14b wa doctor on Linux suggests 'brew install' (ffmpeg, whisper-cpp, Piper) in the assistant checks"
-fi
+  fail "B14b wa doctor on Linux suggests 'brew install' (ffmpeg, whisper-cpp, Piper) in the assistant checks"
+  show
+else pass "B14b wa doctor suggests no brew install on Linux"; fi
 has "B14 with the assistant enabled doctor reports the sandbox dependencies found" "bwrap and socat found"
 cap 120 sudo -n apt-get remove -y socat
 ok "B15a apt-get remove -y socat"
@@ -371,8 +373,8 @@ test -d "$WA_PANEL_HOME" && pass "E1b panel state directory created" || fail "E1
 cap 60 wa-panel service install
 ok "E2 wa-panel service install"
 if grep -q 'XDG_RUNTIME_DIR=' <<< "$OUT"; then
-  known "E2b wa-panel service install prints the whole 'systemctl --user show-environment' output (the probe is not silenced: service.ts installSystemd, quietly(systemctl(\"show-environment\")))"
-fi
+  fail "E2b wa-panel service install prints the whole 'systemctl --user show-environment' output"
+else pass "E2b wa-panel service install does not print the systemctl probe output"; fi
 test -f "$UNIT_DIR/$PANEL_UNIT.service" && pass "E3 $PANEL_UNIT.service exists" || fail "E3 $PANEL_UNIT.service exists"
 cap 60 systemd-analyze --user verify "$UNIT_DIR/$PANEL_UNIT.service"
 info "systemd-analyze verify of the panel unit: exit $RC"
