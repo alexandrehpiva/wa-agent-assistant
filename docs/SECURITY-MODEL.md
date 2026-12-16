@@ -253,6 +253,10 @@ A reply that contains a code must not be stored, searched or shown to a model. *
 
 Rules shared by all screens: claimed text never reaches a log, database, event or model; only exact, structured replies are read (a short request code plus the digits, or the single refusal word `deny`), never free text; when several requests are open and a reply is ambiguous, it is claimed, deleted, delivered to nobody and you are asked again with the short codes. Residual risk, accepted: a code followed by extra text is not claimed and stays an ordinary chat message.
 
+### Urgent mirror of owner requests
+
+The daemon mirrors what waits for the owner to the panel (`POST /api/agent/owner-requests`) so a request on the self-chat, which WhatsApp never notifies, is not missed. It is a one-way, tier T0 alert: the panel decides nothing for a WhatsApp request, the authenticator gate is untouched, and no code, seed, secret or content of a message or file is sent (a vault request is keyed by a digest of its short code; the text is the daemon's own wording, one line, capped). Approving in the panel would be a new decision channel and is deliberately not added.
+
 ### The self-chat assistant
 
 The optional assistant is a second trust boundary: a headless model run (`claude -p`) that reads your messages and may call tools. It is **off by default**. Layers:

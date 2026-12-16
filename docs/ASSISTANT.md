@@ -365,6 +365,10 @@ printf '%s' "Panel ready: https://my-mac.tailnet-name.ts.net:10000/auth?once=<to
 - Threat and limits: see [SECURITY-MODEL.md](SECURITY-MODEL.md#temporary-secret-link) and [ADR 0003](adr/0003-temporary-secret-link.md).
 - Reports relayed to your chat carry up to 3500 characters, then a visible cut marker.
 
+### Requests that wait for you also reach the panel
+
+Your own WhatsApp chat is a chat with yourself, so a request there (an approval, a group-send card, a code request, a session question and the other cards) does not notify you. When the panel is installed the daemon mirrors every one that expires to the panel as an urgent request, with its deadline, and closes it when it is answered, expires or is cancelled. See [PANEL-CHAT.md](PANEL-CHAT.md#urgent-requests). The panel only shows; you still answer on WhatsApp, and the authenticator code still goes only where it did.
+
 ## 12. Cursor Agent, transcript continuity and the editor
 
 Three smaller capabilities for people who also use Cursor or VS Code:

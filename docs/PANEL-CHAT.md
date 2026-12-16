@@ -57,6 +57,17 @@ The assistant can notify you on purpose, apart from any answer, with `wa_panel_n
 - **Who may.** The assistant and the work sessions that use the `wa` MCP server (the `full` and `assistant` profiles) through `POST /api/agent/notifications` with the agent token; you read them (the owner cookie). It is tier T0 (it only alerts you on your own panel and devices) and it is not tied to a chat turn, so a routine or a session can use it too.
 - **Not a reply.** It writes nothing in the chat: the assistant still answers you in the channel you are talking on.
 
+## Urgent requests
+
+What waits for you and expires is urgent. On WhatsApp your own chat is a chat with yourself, so those requests never notify you there; the daemon mirrors them to the panel (`POST /api/agent/owner-requests`, agent token, tier T0: it only alerts you) and the panel shows each one with its deadline:
+
+- **What is mirrored.** Tool approvals and "are you sure?" asks, group-send cards, authenticator-code requests (settings, drafts, restart, unlock), owner-channel and vault code requests, session questions (`wa notify --kind question`), and the watch, Teams-reply, open-add, resend, late-messages, undo and unlock-confirmation cards. A request of the panel chat itself is urgent too.
+- **What the panel does.** It shows and notifies; it does not decide. A WhatsApp request is answered on WhatsApp, a chat one in the chat. The authenticator code is typed only where it always was, and the panel never sees it. It shows the daemon's short wording (for example "Confirm sending to the group"), never the message or file.
+- **The banner.** A red banner under the top bar lists up to 3 with a countdown and "Responda até HH:MM"; a request of WhatsApp that lasts hours can be dismissed with "Entendi".
+- **Push and sound.** Urgent pushes use high urgency, stay until you act (`requireInteraction`), vibrate long and say the deadline. A browser cannot play a custom sound from a push, so a panel window that is open but hidden plays a stronger alarm (synthesized in the page); ordinary messages keep the short chime. When the request is answered, expires or is cancelled, a quiet push with the same tag replaces the urgent one and closes by itself.
+- **Closing.** The daemon tells the panel when each request ends (answered, expired, cancelled); the panel also expires it at the deadline on its own. At most 30 stay open; they do not count against the 3 notifications per minute.
+- **Off.** There is no setting: it works only when the panel is installed (the daemon reads `agent.json`).
+
 ## Flags on messages
 
 Any message of the chat (yours or the assistant's, including what a work session reports through it) can carry flags from a closed list of five: **Importante**, **Fazer depois**, **Decisão**, **Acompanhar** and **Resolvido**. The list is fixed (the owner cannot create flags yet); it is defined once in the contract (`CHAT_FLAGS` in `packages/contracts/src/chat/constants.ts`), and adding one is a line there plus its name in the panel's catalog.
