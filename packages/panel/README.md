@@ -43,14 +43,20 @@ wa-panel open               # open the panel in the browser, signed in (--print 
 wa-panel status             # health of the running panel, as JSON
 wa-panel db status          # the MongoDB container
 wa-panel db down            # stop MongoDB; the data volume is kept
-wa-panel service install    # macOS only: run the panel at login as the LaunchAgent com.wa-agent-assistant.panel
+wa-panel service install    # run the panel at login: LaunchAgent com.wa-agent-assistant.panel (macOS), systemd user unit wa-panel.service (Linux, WSL2)
 wa-panel service status
-wa-panel service uninstall  # unload and remove the LaunchAgent; state and data are kept
+wa-panel service uninstall  # unload and remove the LaunchAgent or the unit; state and data are kept
 ```
 
 Settings live in `config.json` in the state directory: `port` (4310), `mongoPort` (27027), `daemonSocket`, `language` (`pt-BR` or `en`), and the `classifier` and `ingest` blocks. The server always listens on 127.0.0.1; there is no setting for that. `remoteHosts` (empty by default) is described below. `owner.token` signs the owner in, `agent.json` holds the URL and the token the assistant adapter uses, and `vapid.json` (made on the first Web Push use) holds the keys that sign pushes. These files are readable only by you.
 
 `wa-panel service install` needs the built CLI (`pnpm build`), because the service runs `dist/cli/main.js`. Logs go to `logs/` in the state directory.
+
+### Linux and WSL2
+
+The same commands work on Linux, including Ubuntu in WSL2 (the step-by-step setup is in [docs/WSL2.md](../../docs/WSL2.md)). `wa-panel service install` writes `~/.config/systemd/user/wa-panel.service` (`$XDG_CONFIG_HOME` is respected) and starts it with `systemctl --user`; it needs the systemd user manager. In WSL2 that means `[boot]` with `systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown` in Windows. If the manager is not running, the command stops and says so. Without systemd, run `wa-panel serve` in a terminal. On Windows itself there is no service: use WSL2.
+
+The browser stays in Windows and opens `http://localhost:4310`. `wa-panel open` tries `wslview`, then `explorer.exe`, then `xdg-open`, and opens the panel with a one-time link, so the owner token never appears in the process list of Windows (the server accepts the one-time link on the loopback address as well). If no opener exists, use `wa-panel open --print` and paste the URL in the browser. Keep the state directory and the daemon socket inside the WSL home (ext4): Windows drives (`/mnt/c`) do not keep the file permissions that protect the tokens, and `wa-panel setup` and `service install` warn when either path sits there.
 
 ## Access from your phone (Tailscale)
 
@@ -61,7 +67,7 @@ Turn on (check `tailscale serve status` first and pick a free HTTPS port):
 ```sh
 pnpm build
 node dist/cli/main.js remote set --host name.example.ts.net:10000 --owner-login you@example.com
-launchctl kickstart -k gui/$(id -u)/com.wa-agent-assistant.panel
+launchctl kickstart -k gui/$(id -u)/com.wa-agent-assistant.panel   # macOS; on Linux: systemctl --user restart wa-panel
 tailscale serve --bg --https=10000 http://127.0.0.1:4310
 ```
 
@@ -80,7 +86,7 @@ Turn off:
 ```sh
 tailscale serve --https=10000 off
 node dist/cli/main.js remote off
-launchctl kickstart -k gui/$(id -u)/com.wa-agent-assistant.panel
+launchctl kickstart -k gui/$(id -u)/com.wa-agent-assistant.panel   # macOS; on Linux: systemctl --user restart wa-panel
 ```
 
 ## Install as an app (Chrome on Android)
