@@ -47,6 +47,8 @@ export enum FileVaultState {
   On = "on",
   Off = "off",
   Unknown = "unknown",
+  /** The platform has no FileVault (Linux, WSL2): the check and the status row are left out. */
+  NotApplicable = "not_applicable",
 }
 
 export interface DbCryptoRecord {
@@ -150,6 +152,11 @@ function sessionStorageOf(paths: DbCliPaths, countFiles: (dir: string) => number
   return { storage, folderFiles };
 }
 
+/** Does the key live in the file backend (Linux, WSL2)? Only that backend has a storage notice. */
+function fileBacked(deps: Pick<DbCliDeps, "storageNotice">): boolean {
+  return (deps.storageNotice?.() ?? null) !== null;
+}
+
 function warnStorage(ctx: CliContext, deps: DbCliDeps): void {
   const notice = deps.storageNotice?.();
   if (notice) ctx.warn(notice);
@@ -248,7 +255,12 @@ export function fileVaultCheck(state: FileVaultState, accepted?: AcceptedFileVau
   };
 }
 
-export function dbDoctorChecks(status: DbStatus, acceptedFileVault?: AcceptedFileVault): DoctorCheck[] {
+export function dbDoctorChecks(
+  status: DbStatus,
+  acceptedFileVault?: AcceptedFileVault,
+  /** The key lives in the file backend (Linux, WSL2) and not in the macOS Keychain. */
+  fileBackedKey = false,
+): DoctorCheck[] {
   const checks: DoctorCheck[] = [];
   checks.push({
     name: t("cliData.db.checkDriver"),
@@ -264,19 +276,21 @@ export function dbDoctorChecks(status: DbStatus, acceptedFileVault?: AcceptedFil
       name: t("cliData.db.checkKey"),
       status: "fail",
       detail: status.key.error,
-      fix: t("cliData.db.keyErrorFix"),
+      fix: t(fileBackedKey ? "cliData.db.keyErrorFixFile" : "cliData.db.keyErrorFix"),
     });
   } else if (status.key.present) {
     checks.push({
       name: t("cliData.db.checkKey"),
       status: "ok",
-      detail: t("cliData.db.keyPresentDetail", { fingerprint: String(status.key.fingerprint) }),
+      detail: t(fileBackedKey ? "cliData.db.keyPresentDetailFile" : "cliData.db.keyPresentDetail", {
+        fingerprint: String(status.key.fingerprint),
+      }),
     });
   } else {
     checks.push({
       name: t("cliData.db.checkKey"),
       status: "warn",
-      detail: t("cliData.db.keyAbsentDetail"),
+      detail: t(fileBackedKey ? "cliData.db.keyAbsentDetailFile" : "cliData.db.keyAbsentDetail"),
       fix: t("cliData.db.keyAbsentFix"),
     });
   }
@@ -348,7 +362,8 @@ export function dbDoctorChecks(status: DbStatus, acceptedFileVault?: AcceptedFil
               detail: t("cliData.db.sessionNone"),
             },
   );
-  checks.push(fileVaultCheck(status.fileVault, acceptedFileVault));
+  if (status.fileVault !== FileVaultState.NotApplicable)
+    checks.push(fileVaultCheck(status.fileVault, acceptedFileVault));
   checks.push(
     status.plaintextCopies.count === 0
       ? { name: t("cliData.db.labelPlaintextBackups"), status: "ok", detail: t("cliData.db.backupsNone") }
@@ -423,7 +438,9 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
               ? t("cliData.db.sessionPlainFolder", { count: String(status.session.folderFiles) })
               : status.session.storage,
           ],
-          [t("cliData.db.labelFileVault"), status.fileVault],
+          ...(status.fileVault === FileVaultState.NotApplicable
+            ? []
+            : [[t("cliData.db.labelFileVault"), status.fileVault] as [string, string]]),
           [
             t("cliData.db.labelPlaintextBackups"),
             `${status.plaintextCopies.count} (${mib(status.plaintextCopies.bytes)})`,
@@ -441,7 +458,10 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
 
     ctx.action(key.command("init").description(t("cliData.db.keyInitDescription")), async (call) => {
       if (deps.keychain.exists())
-        throw new UsageError(t("cliData.db.keyAlreadyExists"), t("cliData.db.keyAlreadyExistsFix"));
+        throw new UsageError(
+          t(fileBacked(deps) ? "cliData.db.keyAlreadyExistsFile" : "cliData.db.keyAlreadyExists"),
+          t("cliData.db.keyAlreadyExistsFix"),
+        );
       const fresh = generateDbKey();
       try {
         deps.keychain.write(fresh);
@@ -449,7 +469,7 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
         const fingerprint = dbKeyFingerprint(fresh);
         await deps.writeRecord({ recoveryConfirmedAt: null, keyFingerprint: null });
         await ctx.emit(call, { created: true, fingerprint }, () =>
-          t("cliData.db.keyCreated", { fingerprint }),
+          t(fileBacked(deps) ? "cliData.db.keyCreatedFile" : "cliData.db.keyCreated", { fingerprint }),
         );
       } finally {
         fresh.fill(0);
@@ -497,11 +517,18 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
             const same = dbKeyFingerprint(current) === fingerprint;
             current.fill(0);
             if (same) {
-              ctx.print(t("cliData.db.keychainAlreadyHolds", { fingerprint }));
+              ctx.print(
+                t(fileBacked(deps) ? "cliData.db.fileAlreadyHolds" : "cliData.db.keychainAlreadyHolds", {
+                  fingerprint,
+                }),
+              );
               return;
             }
             if (!call.opts.force)
-              throw new UsageError(t("cliData.db.differentKeyInKeychain"), t("cliData.db.forceOnlyIfSure"));
+              throw new UsageError(
+                t(fileBacked(deps) ? "cliData.db.differentKeyInFile" : "cliData.db.differentKeyInKeychain"),
+                t("cliData.db.forceOnlyIfSure"),
+              );
           }
           deps.keychain.write(restored);
           warnStorage(ctx, deps);
@@ -509,7 +536,9 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
             recoveryConfirmedAt: new Date(ctx.now()).toISOString(),
             keyFingerprint: fingerprint,
           });
-          ctx.print(t("cliData.db.keyRestored", { fingerprint }));
+          ctx.print(
+            t(fileBacked(deps) ? "cliData.db.keyRestoredFile" : "cliData.db.keyRestored", { fingerprint }),
+          );
         } finally {
           restored.fill(0);
         }
@@ -541,7 +570,10 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
             );
           const master = deps.keychain.read();
           if (!master)
-            throw new UsageError(t("cliData.db.noDatabaseKeyInKeychain"), t("cliData.db.runKeyInitFirst"));
+            throw new UsageError(
+              t(fileBacked(deps) ? "cliData.db.noDatabaseKeyInFile" : "cliData.db.noDatabaseKeyInKeychain"),
+              t("cliData.db.runKeyInitFirst"),
+            );
           try {
             if (encrypt && !call.opts.dryRun && !call.opts.skipRecoveryCheck) {
               const record = await deps.readRecord();
@@ -597,8 +629,10 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
         const master = readKey(deps.keychain);
         if (master.error)
           throw new CommandFailure(
-            t("cliData.db.keychainError", { error: master.error }),
-            t("cliData.db.unlockKeychainRetry"),
+            t(fileBacked(deps) ? "cliData.db.storageError" : "cliData.db.keychainError", {
+              error: master.error,
+            }),
+            t(fileBacked(deps) ? "cliData.db.checkSecretsDirRetry" : "cliData.db.unlockKeychainRetry"),
           );
         try {
           const report = backupDatabases({
@@ -647,7 +681,12 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
           );
         await ctx.confirmDestructive(call, t("cliData.db.replaceConfirm"));
         const master = readKey(deps.keychain);
-        if (master.error) throw new CommandFailure(t("cliData.db.keychainError", { error: master.error }));
+        if (master.error)
+          throw new CommandFailure(
+            t(fileBacked(deps) ? "cliData.db.storageError" : "cliData.db.keychainError", {
+              error: master.error,
+            }),
+          );
         try {
           const report = await restoreDatabases({
             fromDir: call.args[0] as string,
@@ -695,7 +734,10 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
             throw new UsageError(t("cliData.db.driverNodeCannotOpenAuth"), t("cliData.db.unsetDriverRetry"));
           const master = deps.keychain.read();
           if (!master)
-            throw new UsageError(t("cliData.db.noDatabaseKeyInKeychain"), t("cliData.db.runKeyInitFirst"));
+            throw new UsageError(
+              t(fileBacked(deps) ? "cliData.db.noDatabaseKeyInFile" : "cliData.db.noDatabaseKeyInKeychain"),
+              t("cliData.db.runKeyInitFirst"),
+            );
           try {
             if (verb === "encrypt" && !call.opts.dryRun) {
               const record = await deps.readRecord();

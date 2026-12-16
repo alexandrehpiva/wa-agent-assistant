@@ -67,8 +67,11 @@ const ptBR: Shape<typeof en> = {
     driverFix: "Remova WA_DB_DRIVER para usar o driver com criptografia.",
     checkKey: "Chave do banco",
     keyErrorFix: "Desbloqueie o Keychain de login (entre no Mac) e rode `wa db status` de novo.",
+    keyErrorFixFile: "Confira o diretório de segredos e as permissões dele e rode `wa db status` de novo.",
     keyPresentDetail: "no Keychain do macOS (impressão digital {fingerprint})",
+    keyPresentDetailFile: "no arquivo de segredos (impressão digital {fingerprint})",
     keyAbsentDetail: "sem chave no Keychain do macOS: os bancos ficam em texto puro",
+    keyAbsentDetailFile: "sem chave no arquivo de segredos: os bancos ficam em texto puro",
     keyAbsentFix:
       "Veja docs/SECURITY-MODEL.md (criptografia em repouso): `wa db key init`, depois `wa db key recovery`.",
     databaseNotCreated: "ainda não criado",
@@ -113,8 +116,11 @@ const ptBR: Shape<typeof en> = {
     keyAlreadyExists: "Já existe uma chave dos bancos no Keychain.",
     keyAlreadyExistsFix:
       "Nada foi alterado. Use `wa db key recovery` para guardá-la, ou `wa db key restore` para substituí-la.",
+    keyAlreadyExistsFile: "Já existe uma chave dos bancos no arquivo de segredos.",
     keyCreated:
       "Chave dos bancos criada no Keychain do macOS (impressão digital {fingerprint}).\nPróximo passo: rode `wa db key recovery` no seu próprio terminal e guarde a chave de recuperação no seu gerenciador de senhas.",
+    keyCreatedFile:
+      "Chave dos bancos criada no arquivo de segredos (impressão digital {fingerprint}).\nPróximo passo: rode `wa db key recovery` no seu próprio terminal e guarde a chave de recuperação no seu gerenciador de senhas.",
     keyRecoveryDescription:
       "Mostra a chave de recuperação uma vez (só em terminal interativo) e confirma que você a guardou",
     noKeyYet: "Ainda não existe chave dos bancos.",
@@ -134,10 +140,14 @@ const ptBR: Shape<typeof en> = {
     checkPasswordManager: "Confira no seu gerenciador de senhas.",
     keychainAlreadyHolds:
       "O Keychain já tem esta chave (impressão digital {fingerprint}). Nada foi alterado.",
+    fileAlreadyHolds:
+      "O arquivo de segredos já tem esta chave (impressão digital {fingerprint}). Nada foi alterado.",
     differentKeyInKeychain: "Há outra chave dos bancos no Keychain.",
+    differentKeyInFile: "Há outra chave dos bancos no arquivo de segredos.",
     forceOnlyIfSure:
       "Rode de novo com --force só se tiver certeza de que os bancos foram criptografados com a chave de recuperação.",
     keyRestored: "Chave dos bancos restaurada no Keychain (impressão digital {fingerprint}).",
+    keyRestoredFile: "Chave dos bancos restaurada no arquivo de segredos (impressão digital {fingerprint}).",
     convertEncryptDescription:
       "Criptografa os bancos a partir de um backup verificado (o daemon precisa estar parado)",
     convertDecryptDescription:
@@ -160,6 +170,7 @@ Exemplos:
     useMessagesOrAgent: "Use messages ou agent.",
     useMessagesAgentOrAuth: "Use messages, agent ou auth.",
     noDatabaseKeyInKeychain: "Não há chave dos bancos no Keychain.",
+    noDatabaseKeyInFile: "Não há chave dos bancos no arquivo de segredos.",
     recoveryNotConfirmedForKey: "A chave de recuperação da chave atual não foi confirmada como guardada.",
     recoveryFixSkipCheck:
       "Rode `wa db key recovery` no seu próprio terminal antes (ou use --skip-recovery-check).",
@@ -182,6 +193,8 @@ Exemplos:
     driverNodeCannotBackup: "WA_DB_DRIVER=node não consegue fazer backups criptografados.",
     keychainError: "Keychain: {error}",
     unlockKeychainRetry: "Desbloqueie o Keychain de login e tente de novo.",
+    storageError: "Armazenamento de segredos: {error}",
+    checkSecretsDirRetry: "Confira o diretório de segredos e as permissões dele e tente de novo.",
     restoreDescription: "Devolve uma pasta de `wa db backup` (o daemon precisa estar parado)",
     yesOption: "não pede confirmação",
     restoreHelp: `

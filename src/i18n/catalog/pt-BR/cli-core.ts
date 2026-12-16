@@ -168,6 +168,7 @@ Exemplo:
     pasteKey: "Cole a chave de API do 9router (entrada oculta): ",
     noKeyEntered: "Nenhuma chave informada; nada foi salvo.",
     keySaved: "Chave de API do 9router salva no Chaveiro (wa-agent-assistant.9router).",
+    keySavedFile: "Chave de API do 9router salva no arquivo de segredos.",
     statusDesc: "Informa se há uma chave de API do 9router guardada (nunca mostra a chave)",
     storedLabel: "guardada",
     yes: "sim",
@@ -177,6 +178,8 @@ Exemplo:
     removeConfirm: "Remover a chave de API do 9router do Chaveiro?",
     aborted: "Cancelado: nada foi alterado.",
     keyRemoved: "Chave de API do 9router removida do Chaveiro.",
+    removeConfirmFile: "Remover a chave de API do 9router do arquivo de segredos?",
+    keyRemovedFile: "Chave de API do 9router removida do arquivo de segredos.",
   },
   session: {
     statusDesc: "Mostra o estado da conexão, a conta e o modo de política ativo",
@@ -256,8 +259,11 @@ Exemplo:
     notStoredMismatch: "O código de confirmação não bateu; nada foi guardado.",
     rerunSetup: "Rode `wa totp setup` de novo.",
     keychainFailed: "Não consegui guardar a semente no Chaveiro do macOS; nada foi cadastrado.",
+    keychainFailedFile: "Não consegui guardar a semente no arquivo de segredos; nada foi cadastrado.",
     rerunSetupNewQr: "Rode `wa totp setup` de novo para obter um novo QR code.",
     enrolled: "Pronto: o autenticador está cadastrado. A semente fica só no Chaveiro do macOS.",
+    enrolledFile:
+      "Pronto: o autenticador está cadastrado. A semente fica só no arquivo protegido de segredos.",
     unlockDesc: "Limpa o bloqueio após muitos códigos errados (rode você mesmo, neste terminal)",
     unlocked: "O código de confirmação está desbloqueado; o contador de códigos errados foi zerado.",
     resetDesc: "Esquece o autenticador cadastrado (remove a semente do Chaveiro; pede confirmação)",

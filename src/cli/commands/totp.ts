@@ -31,6 +31,8 @@ async function renderTerminalQr(uri: string): Promise<string> {
 }
 
 export function createTotpRegistrar(deps: TotpCliDeps): (program: Command, ctx: CliContext) => void {
+  /** The file backend is the one that has a storage notice; the Keychain texts stay byte for byte as they were. */
+  const fileBacked = (): boolean => (deps.storageNotice?.() ?? null) !== null;
   return (program, ctx) => {
     const totp = program.command("totp").description(t("cliCore.totp.totpDesc"));
 
@@ -74,12 +76,15 @@ export function createTotpRegistrar(deps: TotpCliDeps): (program: Command, ctx: 
           try {
             deps.keychain.write(seed);
           } catch {
-            throw new CommandFailure(t("cliCore.totp.keychainFailed"), t("cliCore.totp.rerunSetupNewQr"));
+            throw new CommandFailure(
+              t(fileBacked() ? "cliCore.totp.keychainFailedFile" : "cliCore.totp.keychainFailed"),
+              t("cliCore.totp.rerunSetupNewQr"),
+            );
           }
           const notice = deps.storageNotice?.();
           if (notice) ctx.warn(notice);
           gate.markEnrolled(ctx.now(), confirmed.counter);
-          ctx.print(t("cliCore.totp.enrolled"));
+          ctx.print(t(fileBacked() ? "cliCore.totp.enrolledFile" : "cliCore.totp.enrolled"));
         } finally {
           seed.fill(0);
         }

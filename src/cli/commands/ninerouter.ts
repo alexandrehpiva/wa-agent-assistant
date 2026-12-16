@@ -17,6 +17,7 @@ export interface NineRouterCliDeps {
 export function createNineRouterRegistrar(
   deps: NineRouterCliDeps,
 ): (program: Command, ctx: CliContext) => void {
+  const fileBacked = (): boolean => (deps.storageNotice?.() ?? null) !== null;
   return (program, ctx) => {
     const nine = program.command("9router").description(t("cliCore.ninerouter.nineDesc"));
 
@@ -39,7 +40,7 @@ export function createNineRouterRegistrar(
         deps.keychain.write(value);
         const notice = deps.storageNotice?.();
         if (notice) ctx.warn(notice);
-        ctx.print(t("cliCore.ninerouter.keySaved"));
+        ctx.print(t(fileBacked() ? "cliCore.ninerouter.keySavedFile" : "cliCore.ninerouter.keySaved"));
       },
     );
 
@@ -60,10 +61,15 @@ export function createNineRouterRegistrar(
         ctx.print(t("cliCore.ninerouter.noKeyStored"));
         return;
       }
-      if (ctx.deps.io.interactive && !(await ctx.deps.io.confirm(t("cliCore.ninerouter.removeConfirm"))))
+      if (
+        ctx.deps.io.interactive &&
+        !(await ctx.deps.io.confirm(
+          fileBacked() ? t("cliCore.ninerouter.removeConfirmFile") : t("cliCore.ninerouter.removeConfirm"),
+        ))
+      )
         throw new UsageError(t("cliCore.ninerouter.aborted"));
       deps.keychain.remove();
-      ctx.print(t("cliCore.ninerouter.keyRemoved"));
+      ctx.print(fileBacked() ? t("cliCore.ninerouter.keyRemovedFile") : t("cliCore.ninerouter.keyRemoved"));
     });
   };
 }
