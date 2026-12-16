@@ -858,15 +858,23 @@ describe("back pressure and heartbeat (AC-C-22)", () => {
     socket.pause();
     // When the assistant publishes large events until the server has more pending than it allows
     const big = "z".repeat(60_000);
-    for (let n = 0; n < 120; n += 1) fake.publish({ type: "notice", code: "paused", text: big });
+    // (Kernel socket buffers differ between systems, so keep publishing until the server has cut the connection.)
+    let published = 0;
+    while (subscriptions.active > 0 && published < 2000) {
+      for (let n = 0; n < 20; n += 1) {
+        fake.publish({ type: "notice", code: "paused", text: big });
+        published += 1;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     // Then the server releases the slow connection by itself, while the client is still not reading
     await waitFor(() => subscriptions.active === 0, 8000);
     socket.destroy();
     // And a browser that resumes from the first id gets every event after it, in order, once
     const fresh = await listen({ lastEventIdHeader: "0" });
-    await waitFor(() => fresh.chat("notice").length === 120, 8000);
+    await waitFor(() => fresh.chat("notice").length === published, 8000);
     expect(fresh.chat("notice").map((e) => Number(e.id))).toEqual(
-      Array.from({ length: 120 }, (_, i) => i + 1),
+      Array.from({ length: published }, (_, i) => i + 1),
     );
   }, 20000);
 });
