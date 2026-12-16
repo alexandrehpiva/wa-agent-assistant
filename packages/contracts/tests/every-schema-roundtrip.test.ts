@@ -43,6 +43,8 @@ const PATTERN_SAMPLES: Record<string, string> = {
   "^[0-9a-f]{64}$": "a".repeat(64),
   // The six-digit authenticator code of a gate card.
   "^\\d{6}$": "123456",
+  // The stable key of an urgent owner request.
+  "^[A-Za-z0-9._:-]+$": "approval:a1",
 };
 
 function unknownPattern(pattern: string): never {

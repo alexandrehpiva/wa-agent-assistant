@@ -127,7 +127,7 @@ export const PUSH_ID_PARAM = "n";
 export const pushOpenUrl = (target: PushTarget, id: string): string =>
   `/?${PUSH_TARGET_PARAM}=${encodeURIComponent(encodePushTarget(target))}&${PUSH_ID_PARAM}=${encodeURIComponent(id)}`;
 
-export const PUSH_KINDS = ["message", "file", "approval", "gate", "pending"] as const;
+export const PUSH_KINDS = ["message", "file", "approval", "gate", "pending", "request"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 
 /** The JSON a push carries, small on purpose (a push service accepts about 4 KB). */
@@ -139,5 +139,11 @@ export const pushPayloadSchema = z.strictObject({
   title: z.string().min(1).max(120),
   body: z.string().max(200),
   url: z.string().min(1).max(600),
+  /** Waits for an action and expires: the worker shows it with the strongest alert it can (stays until touched, long vibration). */
+  urgent: z.boolean().optional(),
+  /** Deadline of an urgent request (epoch ms), so the worker can say until when. */
+  expiresAt: z.number().int().nonnegative().optional(),
+  /** The request ended (answered, expired, cancelled): the notification with this id is replaced by a quiet one that closes itself. */
+  settled: z.boolean().optional(),
 });
 export type PushPayload = z.infer<typeof pushPayloadSchema>;

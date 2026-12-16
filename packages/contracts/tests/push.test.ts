@@ -85,6 +85,20 @@ describe("push payload", () => {
     expect(pushPayloadSchema.safeParse({ ...payload, body: "x".repeat(201) }).success).toBe(false);
   });
 
+  it("Given an urgent request and a settled one, Then both fit the payload and the new fields stay optional", () => {
+    const base = {
+      v: 1,
+      id: "req:approval:a1",
+      kind: "request",
+      title: "t",
+      body: "b",
+      url: "/?push=chat",
+    };
+    expect(pushPayloadSchema.safeParse({ ...base, urgent: true, expiresAt: 9_000 }).success).toBe(true);
+    expect(pushPayloadSchema.safeParse({ ...base, settled: true }).success).toBe(true);
+    expect(pushPayloadSchema.safeParse({ ...base, urgent: "yes" }).success).toBe(false);
+  });
+
   it("Given the JSON a browser makes with expirationTime null, Then it is accepted", () => {
     const body = {
       endpoint: "https://fcm.googleapis.com/fcm/send/abc",

@@ -4,6 +4,9 @@ import {
   notificationsQuerySchema,
   notifyInputSchema,
   notifyReceiptSchema,
+  OWNER_REQUEST_KINDS,
+  ownerRequestOpenSchema,
+  ownerRequestSettleSchema,
   panelChangeSchema,
   panelNotificationSchema,
 } from "../src/index.js";
@@ -64,5 +67,39 @@ describe("the direct notification contract", () => {
   it("Given the list query, When the limit is out of range, Then it is refused", () => {
     expect(notificationsQuerySchema.safeParse({ limit: "5" }).success).toBe(true);
     expect(notificationsQuerySchema.safeParse({ limit: NOTIFY_LIMITS.listMax + 1 }).success).toBe(false);
+  });
+});
+
+describe("the urgent owner request contract", () => {
+  const open = { key: "approval:a1", kind: "approval", text: "Send a file to a group", expiresAt: 9_000 };
+
+  it("Given a key, a kind, a line and a deadline, When parsed, Then it is valid", () => {
+    expect(ownerRequestOpenSchema.parse(open)).toEqual(open);
+    for (const kind of OWNER_REQUEST_KINDS) {
+      expect(ownerRequestOpenSchema.safeParse({ ...open, kind }).success).toBe(true);
+    }
+  });
+
+  it("Given a kind outside the list, a key with odd characters, no deadline or an extra field, When parsed, Then it is refused", () => {
+    expect(ownerRequestOpenSchema.safeParse({ ...open, kind: "other" }).success).toBe(false);
+    expect(ownerRequestOpenSchema.safeParse({ ...open, key: "has space" }).success).toBe(false);
+    expect(ownerRequestOpenSchema.safeParse({ ...open, expiresAt: undefined }).success).toBe(false);
+    expect(ownerRequestOpenSchema.safeParse({ ...open, extra: 1 }).success).toBe(false);
+  });
+
+  it("Given how a request ended, When parsed, Then only answered, expired and cancelled are accepted", () => {
+    expect(ownerRequestSettleSchema.safeParse({ key: "k", state: "answered" }).success).toBe(true);
+    expect(ownerRequestSettleSchema.safeParse({ key: "k", state: "open" }).success).toBe(false);
+  });
+
+  it("Given a notification that stands for a request, When parsed, Then the request is kept", () => {
+    const parsed = panelNotificationSchema.parse({
+      id: "req:approval:a1",
+      text: "Send a file to a group",
+      messageId: null,
+      at: 5,
+      request: { key: "approval:a1", kind: "approval", expiresAt: 9_000, state: "open", settledAt: null },
+    });
+    expect(parsed.request?.state).toBe("open");
   });
 });

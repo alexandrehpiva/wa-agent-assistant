@@ -12,6 +12,10 @@ import { PANEL_LIMITS } from "./domain.js";
 export const NOTIFICATION_ROUTES = {
   create: { method: "POST", path: "/api/agent/notifications" },
   list: { method: "GET", path: "/api/notifications" },
+  /** The daemon opens an urgent request that waits for the owner and expires (see `ownerRequestOpenSchema`). */
+  requestOpen: { method: "POST", path: "/api/agent/owner-requests" },
+  /** The daemon closes it: answered, expired or cancelled. */
+  requestSettle: { method: "POST", path: "/api/agent/owner-requests/settle" },
 } as const;
 
 export const NOTIFY_LIMITS = {
@@ -38,6 +42,64 @@ export const notifyInputSchema = z.strictObject({
 });
 export type NotifyInput = z.infer<typeof notifyInputSchema>;
 
+/**
+ * What the owner is asked to do. A closed list, never read from text: `approval` (a yes or a no to an action),
+ * `group_send` (confirm a send in a group), `code` (type the authenticator code), `question` (a question of a work
+ * session), `card` (any other card of the daemon: a watch, a reply to send, a release, a resend).
+ */
+export const OWNER_REQUEST_KINDS = ["approval", "group_send", "code", "question", "card"] as const;
+export type OwnerRequestKind = (typeof OWNER_REQUEST_KINDS)[number];
+
+/** How a request that waited for the owner ended. `open` is the only state in which it still waits. */
+export const OWNER_REQUEST_STATES = ["open", "answered", "expired", "cancelled"] as const;
+export type OwnerRequestState = (typeof OWNER_REQUEST_STATES)[number];
+
+export const OWNER_REQUEST_LIMITS = {
+  /** The stable id the daemon gives a request (an id of its own, never a code or a token). */
+  keyMax: 100,
+  /** Requests that may wait at once; one more is refused with `rate_limited`. */
+  maxOpen: 30,
+} as const;
+
+export const ownerRequestKeySchema = z
+  .string()
+  .min(1)
+  .max(OWNER_REQUEST_LIMITS.keyMax)
+  .regex(/^[A-Za-z0-9._:-]+$/);
+
+/**
+ * The body of `POST /api/agent/owner-requests`: something the daemon asked the owner (on WhatsApp, where it cannot
+ * notify him) and that expires. `text` is one short line written by the daemon (what it is about, never a code or a
+ * secret) and `expiresAt` is the deadline in epoch ms. Opening the same `key` again changes nothing.
+ */
+export const ownerRequestOpenSchema = z.strictObject({
+  key: ownerRequestKeySchema,
+  kind: z.enum(OWNER_REQUEST_KINDS),
+  text: z.string().trim().min(1).max(NOTIFY_LIMITS.text),
+  expiresAt: epochMsSchema,
+});
+export type OwnerRequestOpen = z.infer<typeof ownerRequestOpenSchema>;
+
+/** The body of `POST /api/agent/owner-requests/settle`. */
+export const ownerRequestSettleSchema = z.strictObject({
+  key: ownerRequestKeySchema,
+  state: z.enum(["answered", "expired", "cancelled"]),
+});
+export type OwnerRequestSettle = z.infer<typeof ownerRequestSettleSchema>;
+
+export const ownerRequestSettleReceiptSchema = z.object({ ok: z.literal(true), found: z.boolean() });
+export type OwnerRequestSettleReceipt = z.infer<typeof ownerRequestSettleReceiptSchema>;
+
+/** The request a notification stands for; only an urgent notification carries it. */
+export const ownerRequestInfoSchema = z.object({
+  key: ownerRequestKeySchema,
+  kind: z.enum(OWNER_REQUEST_KINDS),
+  expiresAt: epochMsSchema,
+  state: z.enum(OWNER_REQUEST_STATES),
+  settledAt: epochMsSchema.nullable(),
+});
+export type OwnerRequestInfo = z.infer<typeof ownerRequestInfoSchema>;
+
 /** A stored notification as the bell reads it. `messageId` is `null` for one with no message behind it. */
 export const panelNotificationSchema = z.object({
   id: z.string().min(1).max(128),
@@ -45,6 +107,8 @@ export const panelNotificationSchema = z.object({
   text: z.string().min(1).max(NOTIFY_LIMITS.text),
   messageId: chatIdSchema.nullable(),
   at: epochMsSchema,
+  /** Present on an urgent request of the daemon (it waits for the owner and expires). */
+  request: ownerRequestInfoSchema.optional(),
 });
 export type PanelNotification = z.infer<typeof panelNotificationSchema>;
 
