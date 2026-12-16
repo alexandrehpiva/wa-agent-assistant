@@ -52,7 +52,12 @@ import {
   WHATSAPP_FILE_ID_PREFIX,
 } from "@wa-agent/contracts";
 import type { Clock, ModuleBlobRequest, ModuleBlobResponse, ModuleStream } from "../core/agent-ports.js";
-import type { ChatRefusalReason, ChatTurnPort } from "../core/channel-ports.js";
+import type {
+  ChatRefusalReason,
+  ChatTurnPort,
+  OwnerRequestLookup,
+  OwnerRequestTurnRef,
+} from "../core/channel-ports.js";
 import type { ChannelStores } from "../core/channel-store.js";
 import type { FileStore } from "../core/file-store.js";
 import { WaError } from "../core/types.js";
@@ -78,6 +83,8 @@ export interface WebChannelServiceDeps {
   links: FileLinks;
   /** The only folder the assistant may deliver files from (`wa_chat_send_file`). */
   outboxDir: string;
+  /** The daemon's hub of owner requests: a message that adjusts one names it by key and the hub must know it. */
+  ownerRequests?: OwnerRequestLookup;
 }
 
 /** How far to trust a message of the chat: the owner's own words, a clean assistant message, or data of unknown origin. */
@@ -166,8 +173,10 @@ export class WebChannelService {
   private readonly files: FileStore;
   private readonly links: FileLinks;
   private readonly outboxDir: string;
+  private readonly ownerRequests: OwnerRequestLookup | null;
 
   constructor(deps: WebChannelServiceDeps) {
+    this.ownerRequests = deps.ownerRequests ?? null;
     this.files = deps.files;
     this.links = deps.links;
     this.outboxDir = deps.outboxDir;
@@ -203,6 +212,7 @@ export class WebChannelService {
       throw chatRefusal(ChatReason.InvalidInput, "A message needs text or a file.");
     }
     const replies = await this.resolveReplies(quoteIdsOf(input));
+    const ownerRequest = this.resolveOwnerRequest(input.ownerRequestKey);
 
     this.stores.conversations.ensure(WEB_CONVERSATION_ID);
     const inserted = this.stores.channelMessages.insert(WEB_CONVERSATION_ID, {
@@ -217,6 +227,7 @@ export class WebChannelService {
       attachments,
       // The message keeps the plain reference; the dossier of the panel goes to the turn only.
       pendingRefs: (input.pendingRefs ?? []).map(({ dossier: _dossier, ...plain }) => plain),
+      ...(ownerRequest ? { ownerRequest: { key: ownerRequest.key, title: ownerRequest.detail.title } } : {}),
       at: this.clock.now(),
     });
     if (inserted.duplicate) return { message: inserted.message, duplicate: true };
@@ -224,7 +235,7 @@ export class WebChannelService {
     for (const file of attachments) this.stores.channelFiles.attachToMessage(file.id, message.id);
 
     this.journal.publish({ type: "message.accepted", message, clientId: input.clientId });
-    this.startTurn(message, replies.quotes, attachments, input.pendingRefs ?? []);
+    this.startTurn(message, replies.quotes, attachments, input.pendingRefs ?? [], ownerRequest);
     return { message, duplicate: false };
   }
 
@@ -233,6 +244,7 @@ export class WebChannelService {
     quotes: readonly QuotedText[],
     attachments: readonly FileRef[],
     pendingRefs: readonly ChatSendPendingRef[],
+    ownerRequest: OwnerRequestTurnRef | null,
   ): void {
     try {
       const result = this.turns.submit({
@@ -243,6 +255,7 @@ export class WebChannelService {
         quotes,
         attachments,
         pendingRefs,
+        ...(ownerRequest ? { ownerRequest } : {}),
         receivedAt: message.at,
       });
       if (!result.accepted) {
@@ -259,6 +272,25 @@ export class WebChannelService {
       );
       this.adapter.publishNotice("error", t("webChannel.notice.failed"));
     }
+  }
+
+  /**
+   * The request of the daemon the owner is adjusting: the key must be one the daemon's hub knows (open, or ended a moment
+   * ago); anything else is refused as not found and nothing is stored. The detail is the hub's record, never the panel's.
+   */
+  private resolveOwnerRequest(key: string | undefined): OwnerRequestTurnRef | null {
+    if (key === undefined) return null;
+    const detail = this.ownerRequests?.detail(key) ?? null;
+    if (detail === null) {
+      throw chatRefusal(ChatReason.NotFound, "That request of the daemon is not known.");
+    }
+    if (!detail.actions.adjust) {
+      throw chatRefusal(
+        ChatReason.NotDecidable,
+        "That request of the daemon cannot be adjusted with the assistant.",
+      );
+    }
+    return { key, detail };
   }
 
   /**

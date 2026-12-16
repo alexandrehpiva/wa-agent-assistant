@@ -43,6 +43,7 @@ import type {
   ChatSubmitResult,
   ChatTurnPort,
   ChatTurnRequest,
+  OwnerRequestLookup,
 } from "../../src/core/channel-ports.js";
 import { WebChannelAdapter } from "../../src/web-channel/adapter.js";
 import { FileLinks } from "../../src/web-channel/file-links.js";
@@ -168,7 +169,12 @@ export interface Assembled {
 
 /** The module's own pieces, wired as the runtime wires them, over a real database. */
 export function assemble(
-  options: { enabled?: boolean; dir?: string; config?: Partial<WebChannelConfig> } = {},
+  options: {
+    enabled?: boolean;
+    dir?: string;
+    config?: Partial<WebChannelConfig>;
+    ownerRequests?: OwnerRequestLookup;
+  } = {},
 ): Assembled {
   const clock = new FakeClock();
   const store = openStore(clock, options.dir);
@@ -204,6 +210,7 @@ export function assemble(
     turns,
     adapter,
     journal,
+    ...(options.ownerRequests ? { ownerRequests: options.ownerRequests } : {}),
     config: () => config,
     clock,
     logger,

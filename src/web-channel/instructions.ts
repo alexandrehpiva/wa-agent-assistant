@@ -29,6 +29,7 @@ export function webChannelInstructions(options: { outboxDir: string }): WebChann
     t("webChannel.instructions.approvals"),
     t("webChannel.instructions.files", { outbox: options.outboxDir }),
     t("webChannel.instructions.quotes"),
+    t("webChannel.instructions.ownerRequests"),
     t("webChannel.instructions.panelDuty"),
   ].join("\n");
   return { text, hash: createHash("sha256").update(text).digest("hex") };

@@ -8,7 +8,7 @@ describe("instruction pack (spec 1.8)", () => {
   it("Given the pack, when read in each language, then it covers Markdown, length, subject, pending items, approvals and the panel duty", () => {
     for (const locale of ["en-US", "pt-BR"] as const) {
       const { text } = withLocale(locale, () => webChannelInstructions({ outboxDir: OUTBOX }));
-      expect(text.split("\n")).toHaveLength(9);
+      expect(text.split("\n")).toHaveLength(10);
       expect(text, locale).toMatch(/Markdown/);
       expect(text, locale).toContain("wa_panel_*");
     }

@@ -22,6 +22,7 @@ import type {
   ChatTurnFailReason,
   ConversationId,
   FileRef,
+  OwnerRequestDetail,
   QuotedText,
 } from "@wa-agent/contracts";
 
@@ -206,7 +207,23 @@ export interface ChatTurnRequest {
    * may carry the dossier the panel read (detail, origin, history): it reaches the prompt as labeled data and is not stored.
    */
   pendingRefs: readonly ChatSendPendingRef[];
+  /**
+   * The request of the daemon the owner is adjusting with the assistant, as the daemon's hub described it when the message
+   * was sent: its key and its full context. The pipeline gives the turn the context and the instruction to handle it.
+   */
+  ownerRequest?: OwnerRequestTurnRef;
   receivedAt: number;
+}
+
+/** A request of the daemon attached to a chat turn. `detail` is the hub's snapshot (`state` tells whether it was still open). */
+export interface OwnerRequestTurnRef {
+  key: string;
+  detail: OwnerRequestDetail;
+}
+
+/** The part of the daemon's owner-request hub the web channel reads: the detail of a key it knows, or `null`. */
+export interface OwnerRequestLookup {
+  detail(key: string): OwnerRequestDetail | null;
 }
 
 /** Why the pipeline did not take a request (a machine reason; the web channel words it for the chat). */

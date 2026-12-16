@@ -458,6 +458,8 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
   let chatGrantRef: ChatGrantService | null = null;
   // Group-send confirmation cards (tied to the `WaService` while the assistant runs).
   let groupCardsRef: GroupSendCards | null = null;
+  /** The hub of owner requests, built with the assistant; the panel chat reads it when a message adjusts a request. */
+  let ownerRequestHubRef: OwnerRequestHub | null = null;
 
   const chats: ChatResolver = {
     resolve: async (chat) => {
@@ -3356,7 +3358,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
             return row ? { sessionName: row.sessionName, text: row.text } : null;
           },
         },
-        keysOfRun: () => [],
+        keysOfRun: (runId) => ctx.pipeline()?.ownerRequestKeysOfRun(runId) ?? [],
         notifyOwner: (text) => {
           void hostSend(text).catch(() => {
             deps.logger.warn({ event: "owner_request_notice_failed" }, "could not tell the owner");
@@ -3374,8 +3376,10 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
           }),
       });
       bindOwnerRequestHub(hub);
+      ownerRequestHubRef = hub;
       cleanups.push(() => {
         bindOwnerRequestHub(null);
+        ownerRequestHubRef = null;
         stopObservingGate();
       });
       if (options.ownerRequestSink) {
@@ -3885,6 +3889,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
         isTurnTainted: ctx.isTurnTainted,
         files: ctx.files,
         outboxDir,
+        ownerRequests: { detail: (key) => ownerRequestHubRef?.detail(key) ?? null },
       });
       webChannelRef = channel;
       return {

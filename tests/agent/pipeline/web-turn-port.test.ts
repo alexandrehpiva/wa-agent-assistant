@@ -8,6 +8,7 @@ import type { CodeIntakeEvent } from "../../../src/secrets/secret-screen.js";
 import { counterAt, hotp } from "../../../src/secrets/totp.js";
 import { MAX_FAILED_ATTEMPTS, MemoryTotpStateStore, TotpGate } from "../../../src/secrets/totp-gate.js";
 import { FakeSeedKeychain } from "../../helpers/fake-keychain.js";
+import { ownerRequestDetail } from "../../helpers/owner-request-detail.js";
 import { candidate, flush } from "./helpers.js";
 import {
   askDuringTurn,
@@ -616,6 +617,46 @@ describe("the trigger of a panel chat turn", () => {
     await settle(s);
     expect(triggerOf(s)).toBe("web_owner");
     expect(s.h.store.runs.list(1)[0]?.tainted).toBe(true);
+  });
+
+  it("Given the owner adjusts an open request that came from third-party text, When the turn runs, Then the prompt carries the block, the run is bound to the key while it runs and is tainted", async () => {
+    const s = setup();
+    s.h.runner.hold = true;
+    webTurnOf(s).submit(
+      request("change the greeting", "m1", {
+        ownerRequest: { key: "approval:a1", detail: ownerRequestDetail({ tainted: true }) },
+      }),
+    );
+    await settle(s);
+
+    const run = s.h.runner.requests[0];
+    expect(run?.prompt).toContain('<daemon_request key="approval:a1">');
+    expect(run?.prompt).toContain("  | Hello team");
+    expect(s.h.pipeline.ownerRequestKeysOfRun(run?.runId as string)).toEqual(["approval:a1"]);
+    s.h.runner.finish();
+    await settle(s);
+    expect(s.h.store.runs.list(1)[0]?.tainted).toBe(true);
+    expect(triggerOf(s)).toBe("web_owner");
+  });
+
+  it("Given the run ended, When its keys are read, Then none is bound any more, and a run of another turn never had one", async () => {
+    const s = setup();
+    s.h.runner.enqueue({ text: "ok" }, { text: "ok" });
+    const turn = webTurnOf(s);
+    turn.submit(
+      request("adjust", "m1", {
+        ownerRequest: { key: "approval:a1", detail: ownerRequestDetail() },
+      }),
+    );
+    await settle(s);
+    turn.submit(request("another thing", "m2"));
+    await settle(s);
+
+    const [first, second] = s.h.runner.requests;
+    expect(s.h.pipeline.ownerRequestKeysOfRun(first?.runId as string)).toEqual([]);
+    expect(s.h.pipeline.ownerRequestKeysOfRun(second?.runId as string)).toEqual([]);
+    expect(second?.prompt).not.toContain("<daemon_request");
+    expect(s.h.store.runs.list(2).every((run) => !run.tainted)).toBe(true);
   });
 
   it("Given the owner quoted several messages and one is an answer that read third-party text, When the turn runs, Then the typed words are the owner's and the run is tainted", async () => {

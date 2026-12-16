@@ -28,6 +28,7 @@ export {
   ensureBackendStateTables,
   ensureChannelMessagesAttentionColumn,
   ensureChannelMessagesFlagsColumn,
+  ensureChannelMessagesOwnerRequestColumn,
   ensureChannelMessagesReplyTosColumn,
   ensurePanelWriteCallsColumn,
   type ModuleMigration,

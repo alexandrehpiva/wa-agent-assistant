@@ -322,6 +322,17 @@ export function ensureChannelMessagesFlagsColumn(db: SqlDatabase): void {
   db.exec("ALTER TABLE channel_messages ADD COLUMN flags_json TEXT NOT NULL DEFAULT '[]'");
 }
 
+/**
+ * `channel_messages.owner_request_json`: the request of the daemon (`{ key, title }`) a message of the owner is about, when he
+ * is adjusting it with the assistant. `NULL` is an ordinary message, so every row stored before the column existed reads as
+ * one that points at nothing, and the previous version of the assistant ignores the column.
+ */
+export function ensureChannelMessagesOwnerRequestColumn(db: SqlDatabase): void {
+  if (!tableExists(db, "channel_messages")) return;
+  if (columnNames(db, "channel_messages").has("owner_request_json")) return;
+  db.exec("ALTER TABLE channel_messages ADD COLUMN owner_request_json TEXT");
+}
+
 /** Step of `laterMigrations`, after the Teams reply store (the list only grows at the end). */
 export const panelWriteCallsMigration: ModuleMigration = {
   name: "panel-write-calls",
@@ -401,6 +412,7 @@ CREATE TABLE IF NOT EXISTS channel_messages (
   attachments_json TEXT NOT NULL DEFAULT '[]',
   pending_refs_json TEXT NOT NULL DEFAULT '[]',
   attention_reason TEXT,
+  owner_request_json TEXT,
   at INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_channel_messages_seq ON channel_messages (conversation_id, seq);

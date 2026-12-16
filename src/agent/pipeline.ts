@@ -56,6 +56,7 @@ import type {
   ChannelAdapter,
   ChannelRegistry,
   ConversationId,
+  OwnerRequestTurnRef,
   TurnEvent,
   TurnFailReason,
 } from "../core/channel-ports.js";
@@ -707,6 +708,8 @@ export class AgentPipeline {
   private readonly turns = new Map<string, TurnTrack>();
   /** The run that answered each web turn, so a later quote can ask whether that turn read third-party text. */
   private readonly runOfWebTurn = new Map<string, string>();
+  /** The requests of the daemon the owner attached to the turn of each run in progress (by run id), set from the request itself. */
+  private readonly ownerRequestsOfRun = new Map<string, readonly string[]>();
 
   /** The channels the owner is answered on, and the WhatsApp one the pipeline builds from its own dependencies. */
   private readonly channels: ChannelRegistry;
@@ -1607,7 +1610,8 @@ export class AgentPipeline {
       // Images of the turn and the quote chain (text, transcript and image of each link).
       const quote = await this.quoteContext(batch);
       const webQuotes = this.webQuotesOf(batch);
-      const webBlocks = buildWebContextBlocks(this.webContextOf(batch));
+      const webContext = this.webContextOf(batch);
+      const webBlocks = buildWebContextBlocks(webContext);
       const media = await this.turnMedia(batch, now, quote);
       const requests: TurnRequest[] = batch.map((item) => {
         const image = media.requestImage.get(item.candidate.messageId);
@@ -1719,6 +1723,9 @@ export class AgentPipeline {
         webQuotes.some(isTaintedQuote) ||
         // The dossiers of the pending items the owner pointed at hold third-party text.
         webBatchHasDossiers(batch) ||
+        // A request of the daemon that came from a session, a program or a run that read third-party content stays tainted
+        // when the owner takes it to the assistant: its text is data and the turn does not gain the owner's trust.
+        webContext.ownerRequests.some((ref) => ref.detail.tainted) ||
         (session.resume && this.isSessionTainted(session.sessionId));
       if (alwaysTaints || (judgeable.present && !(await this.judgedSafe(judgeable, signal)))) {
         this.taintedRuns.add(runId);
@@ -1763,6 +1770,12 @@ export class AgentPipeline {
       finishAll("running", null, runId);
       this.currentRunId = runId;
       this.toolsCalled.set(runId, []);
+      if (webContext.ownerRequests.length > 0) {
+        this.ownerRequestsOfRun.set(
+          runId,
+          webContext.ownerRequests.map((ref) => ref.key),
+        );
+      }
       this.observe(() => this.deps.runObserver?.begin(runId));
       const channel = this.channels.get(conversationId);
       channel?.setActivity("working");
@@ -1925,6 +1938,7 @@ export class AgentPipeline {
         this.currentRunId = null;
         callsOfRun = this.toolsCalled.get(runId) ?? [];
         this.toolsCalled.delete(runId);
+        this.ownerRequestsOfRun.delete(runId);
         channel?.setActivity("idle");
         this.deps.conversation?.endTurn(runId);
       }
@@ -2892,17 +2906,34 @@ export class AgentPipeline {
   }
 
   /** The screen context of a batch: the latest subject, and the pending items of every request, once each. */
-  private webContextOf(batch: readonly WorkItem[]): WebContext {
+  private webContextOf(
+    batch: readonly WorkItem[],
+  ): WebContext & { ownerRequests: readonly OwnerRequestTurnRef[] } {
     let subjectId: string | null = null;
     const refs = new Map<string, ChatSendPendingRef>();
     const files = new Map<string, WebTurnFile>();
+    const ownerRequests = new Map<string, OwnerRequestTurnRef>();
     for (const item of batch) {
       if (!item.web) continue;
       if (item.web.subjectId !== null) subjectId = item.web.subjectId;
       for (const ref of item.web.pendingRefs) refs.set(ref.eventId, ref);
       for (const file of item.web.files) files.set(file.id, file);
+      if (item.web.ownerRequest) ownerRequests.set(item.web.ownerRequest.key, item.web.ownerRequest);
     }
-    return { subjectId, pendingRefs: [...refs.values()], files: [...files.values()] };
+    return {
+      subjectId,
+      pendingRefs: [...refs.values()],
+      ownerRequests: [...ownerRequests.values()],
+      files: [...files.values()],
+    };
+  }
+
+  /**
+   * The requests of the daemon the owner attached to the turn this run answers (only while it runs). The tool that cancels a
+   * request for adjusting accepts no key but these: the binding comes from the request of the turn, never from words.
+   */
+  ownerRequestKeysOfRun(runId: string): readonly string[] {
+    return this.ownerRequestsOfRun.get(runId) ?? [];
   }
 
   /** The panel chat turn a run belongs to, while it runs: for approvals and code requests that must reach the same chat. */

@@ -183,6 +183,19 @@ function flagsFromRow(r: Row): ChatFlag[] {
   return CHAT_FLAGS.filter((flag) => stored.has(flag));
 }
 
+/** The request of the daemon a message points at; a value that is not a `{ key, title }` pair reads as none. */
+function ownerRequestFromRow(r: Row): { ownerRequest?: NonNullable<ChatMessage["ownerRequest"]> } {
+  if (typeof r.owner_request_json !== "string") return {};
+  try {
+    const parsed: unknown = JSON.parse(r.owner_request_json);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const { key, title } = parsed as { key?: unknown; title?: unknown };
+    return typeof key === "string" && typeof title === "string" ? { ownerRequest: { key, title } } : {};
+  } catch {
+    return {};
+  }
+}
+
 function messageFromRow(r: Row): ChatMessage {
   const replyTos = replyTosFromRow(r);
   return {
@@ -203,6 +216,7 @@ function messageFromRow(r: Row): ChatMessage {
     ...(typeof r.attention_reason === "string" && r.attention_reason !== ""
       ? { attention: { reason: r.attention_reason } }
       : {}),
+    ...ownerRequestFromRow(r),
     at: Number(r.at),
   };
 }
@@ -264,8 +278,8 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
         db.prepare(
           `INSERT INTO channel_messages
              (id, conversation_id, seq, role, text, reply_to_id, reply_excerpt, reply_tos_json, pinned_at, subject_id,
-              client_id, turn_id, cards_json, attachments_json, pending_refs_json, attention_reason, at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              client_id, turn_id, cards_json, attachments_json, pending_refs_json, attention_reason, owner_request_json, at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           conversationId,
@@ -282,6 +296,7 @@ export function buildChannelMessageStore(db: SqlDatabase): ChannelMessageStore {
           JSON.stringify(input.attachments),
           JSON.stringify(input.pendingRefs),
           input.attention?.reason ?? null,
+          input.ownerRequest ? JSON.stringify(input.ownerRequest) : null,
           input.at,
         );
         db.exec("COMMIT");

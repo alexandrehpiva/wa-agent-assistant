@@ -8,7 +8,7 @@
  * configuration is applied).
  */
 import type { Clock } from "../core/agent-ports.js";
-import type { ChannelRegistry, ChatTurnPort } from "../core/channel-ports.js";
+import type { ChannelRegistry, ChatTurnPort, OwnerRequestLookup } from "../core/channel-ports.js";
 import type { ChannelStores } from "../core/channel-store.js";
 import type { FileStore } from "../core/file-store.js";
 import { WebChannelAdapter } from "./adapter.js";
@@ -31,6 +31,8 @@ export interface WebChannelDeps {
   files: FileStore;
   /** The folder the assistant delivers files from (`wa_chat_send_file`). */
   outboxDir: string;
+  /** The daemon's hub of owner requests, read when a message adjusts one (see `chatSend.ownerRequestKey`). */
+  ownerRequests?: OwnerRequestLookup;
 }
 
 export interface WebChannel {
@@ -68,6 +70,7 @@ export function createWebChannel(deps: WebChannelDeps): WebChannel {
     files: deps.files,
     links: new FileLinks(() => deps.clock.now()),
     outboxDir: deps.outboxDir,
+    ...(deps.ownerRequests ? { ownerRequests: deps.ownerRequests } : {}),
     ...(deps.logger ? { logger: deps.logger } : {}),
   });
   let unregister: (() => void) | null = null;

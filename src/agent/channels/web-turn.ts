@@ -230,6 +230,7 @@ export class WebTurn implements ChatTurnPort {
         subjectId: request.subjectId,
         quotes: request.quotes,
         pendingRefs: request.pendingRefs,
+        ...(request.ownerRequest ? { ownerRequest: request.ownerRequest } : {}),
         files: attached.files,
       },
       ...(recording ? { audioPath: recording.path } : {}),

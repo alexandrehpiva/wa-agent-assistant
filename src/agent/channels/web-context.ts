@@ -5,9 +5,11 @@
  * a labeled block, and what someone other than the owner wrote is marked as data.
  */
 import type { ChatSendPendingRef, FileRef, PendingDossier, QuotedText } from "@wa-agent/contracts";
+import type { OwnerRequestTurnRef } from "../../core/channel-ports.js";
 import { clipWithMarker } from "../../core/text.js";
 import { t, tn } from "../../i18n/index.js";
 import { neutralize } from "../prompt.js";
+import { buildOwnerRequestBlock } from "./web-owner-request.js";
 
 /** How long a file name or a pending title may be in the prompt. */
 const LABEL_CHARS = 160;
@@ -188,6 +190,8 @@ export interface WebTurnInput {
   /** The quoted messages in the order the owner chose (empty when none). */
   quotes: readonly QuotedText[];
   pendingRefs: readonly ChatSendPendingRef[];
+  /** The request of the daemon the owner is adjusting with the assistant, with the hub's record of it. */
+  ownerRequest?: OwnerRequestTurnRef;
   /** Files the owner attached (not audio: a recording becomes the request text), with where the store keeps them. */
   files: readonly WebTurnFile[];
 }
@@ -230,6 +234,8 @@ export interface WebContext {
   /** The subject open on the screen, or `null`. */
   subjectId: string | null;
   pendingRefs: readonly ChatSendPendingRef[];
+  /** The requests of the daemon the owner is adjusting in this turn (one per request of the batch that names one, once each). */
+  ownerRequests?: readonly OwnerRequestTurnRef[];
   /** Files attached to the requests of the turn. */
   files?: readonly WebTurnFile[];
 }
@@ -402,6 +408,11 @@ export function buildWebContextBlocks(context: WebContext): WebContextBlocks {
         "</referenced_pending>",
       ].join("\n"),
     );
+  }
+  for (const ref of context.ownerRequests ?? []) {
+    parts.push(buildOwnerRequestBlock(ref));
+    // What the requester wrote is third-party text, and the request may come from a session: the turn saw unverified text.
+    if (ref.detail.tainted || ref.detail.content?.untrusted === true) includesUnverified = true;
   }
   const files = context.files ?? [];
   if (files.length > 0) {

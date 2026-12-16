@@ -473,6 +473,31 @@ describe("channel messages", () => {
     expect(store.channelMessages.get("web", old.id)?.flags).toEqual(["track"]);
   });
 
+  it("Given a table from before the owner request column, When the store opens, Then the column is added and a reference is kept from then on", () => {
+    const dir = tempDir();
+    const path = join(dir, "agent.sqlite");
+    const first = new SqliteAgentStore({ path, clock: new FakeClock() });
+    first.conversations.ensure("web");
+    const { message: old } = first.channelMessages.insert("web", message({ clientId: "a" }));
+    first.close();
+    const raw = new DatabaseSync(path);
+    raw.exec("ALTER TABLE channel_messages DROP COLUMN owner_request_json");
+    raw.close();
+
+    const store = new SqliteAgentStore({ path, clock: new FakeClock() });
+    cleanups.push(() => store.close());
+
+    expect(store.channelMessages.get("web", old.id)?.ownerRequest).toBeUndefined();
+    const adjusted = store.channelMessages.insert(
+      "web",
+      message({ clientId: "b", ownerRequest: { key: "approval:a1", title: "Send the quote" } }),
+    ).message;
+    expect(store.channelMessages.get("web", adjusted.id)?.ownerRequest).toEqual({
+      key: "approval:a1",
+      title: "Send the quote",
+    });
+  });
+
   it("Given a stored value the list does not know, When read, Then it is skipped", () => {
     const dir = tempDir();
     const path = join(dir, "agent.sqlite");

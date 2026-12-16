@@ -2,6 +2,7 @@ import { CHAT_LIMITS, type ChatMessage, type ChatSendInput } from "@wa-agent/con
 import { describe, expect, it } from "vitest";
 import { WaError } from "../../src/core/types.js";
 import { SERVED_CHAT_RPC } from "../../src/web-channel/descriptor.js";
+import { ownerRequestDetail } from "../helpers/owner-request-detail.js";
 import { type Assembled, assemble, collector, IDLE_STATE } from "./helpers.js";
 
 const send = (over: Partial<ChatSendInput> = {}): ChatSendInput => ({
@@ -987,5 +988,70 @@ describe("the reply quotes the owner's message when the conversation moved on", 
     await deliver(a, "t1", "more of answer one");
     const replies = a.service.history({}).messages.filter((message) => message.role === "assistant");
     expect(replies.map((reply) => reply.replyTo?.id)).toEqual([first.message.id, first.message.id]);
+  });
+});
+
+describe("adjusting a request of the daemon with the assistant", () => {
+  const lookup = (details: Record<string, ReturnType<typeof ownerRequestDetail>>) => ({
+    detail: (key: string) => details[key] ?? null,
+  });
+
+  it("Given a key the hub knows, When the owner sends, Then the message keeps the reference, the event carries it and the turn receives the detail", async () => {
+    const detail = ownerRequestDetail();
+    const a = assemble({ ownerRequests: lookup({ "approval:a1": detail }) });
+    const seen = collector();
+    a.journal.subscribe(null, seen.push);
+
+    const out = await a.service.send(send({ text: "Change the greeting", ownerRequestKey: "approval:a1" }));
+
+    expect(out.message.ownerRequest).toEqual({ key: "approval:a1", title: detail.title });
+    expect(a.store.channelMessages.get("web", out.message.id)?.ownerRequest).toEqual(
+      out.message.ownerRequest,
+    );
+    expect(seen.lines).toMatchObject([
+      { type: "message.accepted", message: { ownerRequest: { key: "approval:a1" } } },
+    ]);
+    expect(a.turns.submitted[0]?.ownerRequest).toEqual({ key: "approval:a1", detail });
+  });
+
+  it("Given a key nobody knows, When the owner sends, Then it is refused as not found and nothing is stored or started", async () => {
+    const a = assemble({ ownerRequests: lookup({}) });
+
+    const error = await refusal(a.service.send(send({ ownerRequestKey: "approval:gone" })));
+
+    expect(error.details).toMatchObject({ reason: "not_found" });
+    expect(a.store.channelMessages.findByClientId("web", "c1")).toBeNull();
+    expect(a.turns.submitted).toEqual([]);
+  });
+
+  it("Given no hub at all, When the owner sends with a key, Then it is refused as not found", async () => {
+    const a = assemble();
+
+    const error = await refusal(a.service.send(send({ ownerRequestKey: "approval:a1" })));
+
+    expect(error.details).toMatchObject({ reason: "not_found" });
+  });
+
+  it("Given a request that cannot be adjusted, When the owner sends with its key, Then it is refused as not decidable", async () => {
+    const detail = ownerRequestDetail({
+      key: "card:c1",
+      kind: "card",
+      actions: { approve: false, deny: false, code: false, adjust: false, answerOn: "whatsapp" },
+    });
+    const a = assemble({ ownerRequests: lookup({ "card:c1": detail }) });
+
+    const error = await refusal(a.service.send(send({ ownerRequestKey: "card:c1" })));
+
+    expect(error.details).toMatchObject({ reason: "not_decidable" });
+    expect(a.turns.submitted).toEqual([]);
+  });
+
+  it("Given a send without a key, When the owner sends, Then the message has no reference", async () => {
+    const a = assemble({ ownerRequests: lookup({}) });
+
+    const out = await a.service.send(send());
+
+    expect(out.message.ownerRequest).toBeUndefined();
+    expect(a.turns.submitted[0]?.ownerRequest).toBeUndefined();
   });
 });

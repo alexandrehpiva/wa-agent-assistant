@@ -48,6 +48,7 @@ import {
   ensureChannelFilesRecordedColumn,
   ensureChannelMessagesAttentionColumn,
   ensureChannelMessagesFlagsColumn,
+  ensureChannelMessagesOwnerRequestColumn,
   ensureChannelMessagesReplyTosColumn,
   ensureConversationTables,
   ensurePanelWriteCallsColumn,
@@ -611,6 +612,7 @@ export class SqliteAgentStore implements AgentStoreEx {
       ensureChannelMessagesReplyTosColumn(this.db);
       ensureChannelMessagesAttentionColumn(this.db);
       ensureChannelMessagesFlagsColumn(this.db);
+      ensureChannelMessagesOwnerRequestColumn(this.db);
       this.ensureTrustedLog();
       this.ensureVoiceTranscripts();
       this.ensureVocabulary();
