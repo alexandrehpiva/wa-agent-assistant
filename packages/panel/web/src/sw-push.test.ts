@@ -16,6 +16,7 @@ function worker(clients: FakeClient[] = []) {
   const handlers = new Map<string, Handler>();
   const shown: { title: string; options: Record<string, unknown> }[] = [];
   const opened: string[] = [];
+  const closed: string[] = [];
   const scope = {
     location: { origin: "https://panel.example" },
     addEventListener: (name: string, handler: Handler) => handlers.set(name, handler),
@@ -31,6 +32,7 @@ function worker(clients: FakeClient[] = []) {
       showNotification: vi.fn(async (title: string, options: Record<string, unknown>) => {
         shown.push({ title, options });
       }),
+      getNotifications: vi.fn(async ({ tag }: { tag: string }) => [{ tag, close: () => closed.push(tag) }]),
     },
   };
   new Function("self", "caches", SOURCE)(scope, { keys: async () => [], delete: async () => true });
@@ -44,7 +46,7 @@ function worker(clients: FakeClient[] = []) {
     dispatch("push", {
       data: { json: () => (payload instanceof Error ? Promise.reject(payload) : payload) },
     });
-  return { shown, opened, scope, dispatch, push };
+  return { shown, opened, closed, scope, dispatch, push };
 }
 
 const PAYLOAD = {
@@ -109,6 +111,88 @@ describe("service worker, push", () => {
       },
     });
     expect(shown).toHaveLength(0);
+  });
+});
+
+describe("service worker, urgent requests", () => {
+  const URGENT = {
+    ...PAYLOAD,
+    id: "req:approval:a1",
+    kind: "request",
+    title: "URGENTE: aprove ou negue uma ação",
+    body: "Enviar o resumo",
+    urgent: true,
+    expiresAt: Date.UTC(2026, 11, 16, 15, 35),
+  };
+
+  it("Given an urgent push, Then it stays until touched, sounds again on a repeat, vibrates long and says the deadline", async () => {
+    const { push, shown } = worker([client()]);
+    await push(URGENT);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.options).toMatchObject({
+      tag: "req:approval:a1",
+      requireInteraction: true,
+      renotify: true,
+      silent: false,
+    });
+    const pattern = (shown[0]?.options.vibrate ?? []) as number[];
+    expect(pattern.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThan(2000);
+    expect(String(shown[0]?.options.body)).toMatch(/^Enviar o resumo\nResponda até \d{2}:\d{2}\.$/);
+  });
+
+  it("Given an ordinary push, Then it has none of the urgent alerts", async () => {
+    const { push, shown } = worker([client()]);
+    await push(PAYLOAD);
+    expect(shown[0]?.options).not.toHaveProperty("requireInteraction");
+    expect(shown[0]?.options).not.toHaveProperty("vibrate");
+    expect(shown[0]?.options).not.toHaveProperty("renotify");
+  });
+
+  it("Given an urgent push and a panel window out of sight, Then that window is asked to play the alarm", async () => {
+    const hidden = client();
+    const { push } = worker([hidden]);
+    await push(URGENT);
+    expect(hidden.postMessage).toHaveBeenCalledWith({ type: "wa-panel-urgent-sound" });
+  });
+
+  it("Given an ordinary push, Then no window is asked for the alarm", async () => {
+    const hidden = client();
+    const { push } = worker([hidden]);
+    await push(PAYLOAD);
+    expect(hidden.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("Given an urgent push and a panel window in front, Then nothing is shown and no alarm is asked for", async () => {
+    const front = client({ visibilityState: "visible", focused: true });
+    const { push, shown } = worker([front]);
+    await push(URGENT);
+    expect(shown).toHaveLength(0);
+    expect(front.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("Given the request ended, Then a quiet notification with the same tag replaces the urgent one and closes itself", async () => {
+    vi.useFakeTimers();
+    try {
+      const { push, shown, closed } = worker([client()]);
+      const done = push({
+        ...URGENT,
+        title: "Pedido encerrado",
+        body: "Não precisa mais responder.",
+        settled: true,
+        urgent: undefined,
+      });
+      await vi.advanceTimersByTimeAsync(4500);
+      await done;
+      expect(shown).toHaveLength(1);
+      expect(shown[0]?.options).toMatchObject({
+        tag: "req:approval:a1",
+        silent: true,
+        requireInteraction: false,
+      });
+      expect(closed).toEqual(["req:approval:a1"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
