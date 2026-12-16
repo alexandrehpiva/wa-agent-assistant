@@ -4,7 +4,13 @@
  * rate limit and the dedupe keep the assistant from flooding the bell. Real HTTP server over the test MongoDB, a fake
  * assistant for the message check and a fake push transport.
  */
-import { NOTIFICATION_ROUTES, NOTIFY_LIMITS, PanelErrorCode, PUSH_ROUTES } from "@wa-agent/contracts";
+import {
+  NOTIFICATION_ROUTES,
+  NOTIFY_LIMITS,
+  PanelErrorCode,
+  PUSH_ROUTES,
+  pushOpenUrl,
+} from "@wa-agent/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeChatAssistant } from "../helpers/chat-fake-assistant.js";
 import { waitFor } from "../helpers/chat-wait.js";
@@ -101,6 +107,42 @@ describe("a direct notification with no message", () => {
     await notify({ text: "second" });
 
     expect((await listed()).map((item) => item.text)).toEqual(["second", "first"]);
+  });
+});
+
+describe("the detail of a direct notification", () => {
+  it("Given a detail written by the assistant, When it notifies and the owner lists, Then the detail is stored and returned as written", async () => {
+    const detail =
+      'O que é: a renovação.\nQuem pediu: a sessão Projeto Alfa.\nTexto exato: "Bom dia, equipe".';
+
+    const response = await notify({ title: "Renovação", text: "Confirme a renovação", detail });
+
+    expect(response.statusCode).toBe(200);
+    expect((await listed())[0]).toMatchObject({ title: "Renovação", text: "Confirme a renovação", detail });
+  });
+
+  it("Given no detail, When listed, Then the notification has no detail field", async () => {
+    await notify({ text: "Sem contexto" });
+
+    expect(Object.keys((await listed())[0] ?? {})).not.toContain("detail");
+  });
+
+  it("Given the same title and text with a different detail, When repeated inside the window, Then it is a new notification, not a repeat", async () => {
+    await notify({ text: "Confirme", detail: "primeira versão" });
+    clock.now += 1000;
+
+    const second = await notify({ text: "Confirme", detail: "segunda versão" });
+
+    expect(second.json().duplicate).toBe(false);
+    expect(await listed()).toHaveLength(2);
+  });
+
+  it("Given a detail past the limit or empty, Then it is refused as invalid input", async () => {
+    for (const detail of ["x".repeat(NOTIFY_LIMITS.detail + 1), "   "]) {
+      const response = await notify({ text: "ok", detail });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(await listed()).toEqual([]);
   });
 });
 
@@ -222,21 +264,28 @@ describe("the push of a direct notification", () => {
       id: `notify:${notification.id}`,
       title: "O assistente pede sua atenção",
       body: "Needs you",
-      url: `/?push=chat&n=${encodeURIComponent(`notify:${notification.id}`)}`,
+      url: pushOpenUrl(
+        { kind: "notification", notificationId: `notify:${notification.id}` },
+        `notify:${notification.id}`,
+      ),
     });
   });
 
-  it("Given a message and a title, Then the push opens that message with that title", async () => {
+  it("Given a message and a title, Then the push carries that title and opens the notification page, where the message is one tap away", async () => {
     await subscribe();
     const messageId = await aMessageId();
 
-    await notify({ title: "Deadline", text: "Reply today", messageId });
+    const { notification } = (await notify({ title: "Deadline", text: "Reply today", messageId })).json();
 
     await waitFor(() => server.pushTransport.sent.length === 1);
     expect(server.pushTransport.sent[0]?.payload).toMatchObject({
       title: "Deadline",
-      url: expect.stringContaining(`push=chat%3A${messageId}`),
+      url: pushOpenUrl(
+        { kind: "notification", notificationId: `notify:${notification.id}` },
+        `notify:${notification.id}`,
+      ),
     });
+    expect((await listed())[0]).toMatchObject({ messageId });
   });
 
   it("Given a panel in front of the owner, When the assistant notifies, Then the notification is stored and listed but not pushed", async () => {

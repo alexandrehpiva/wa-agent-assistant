@@ -19,6 +19,8 @@ import {
   NOTIFICATION_ROUTES,
   notificationsQuerySchema,
   notifyInputSchema,
+  ownerRequestDecideInputSchema,
+  ownerRequestKeySchema,
   ownerRequestOpenSchema,
   ownerRequestSettleSchema,
 } from "@wa-agent/contracts";
@@ -30,6 +32,9 @@ import { boundaryOf, fileNameOf, MultipartError, MultipartReader, streamedBody }
 
 const OWNER_ONLY = { config: { access: ["owner"] as const } };
 const idParams = z.object({ id: chatIdSchema });
+const keyParams = z.object({ key: ownerRequestKeySchema });
+/** The decision of the owner on a request the daemon holds; the key is the one of the address. */
+const decideBodySchema = ownerRequestDecideInputSchema.omit({ key: true });
 const HTTP_ACCEPTED = 202;
 const HTTP_CREATED = 201;
 /** The owner cookie, or a link token the assistant checks (a download opened by a link has no cookie). */
@@ -115,6 +120,16 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   app.get(NOTIFICATION_ROUTES.list.path, OWNER_ONLY, async (request) =>
     actions.notifications(notificationsQuerySchema.parse(request.query)),
   );
+
+  // What the owner reads and decides on the detail page of a request: the daemon's own record, fetched on demand.
+  app.get("/api/owner-requests/:key", OWNER_ONLY, async (request) =>
+    actions.ownerRequestDetail(keyParams.parse(request.params).key),
+  );
+  app.post("/api/owner-requests/:key/decide", OWNER_ONLY, async (request) => {
+    const { key } = keyParams.parse(request.params);
+    const { decision, code } = decideBodySchema.parse(request.body);
+    return actions.decideOwnerRequest(key, decision, code);
+  });
 
   app.get(CHAT_ROUTES.summaryGet.path, OWNER_ONLY, async () => actions.summary());
   app.put(CHAT_ROUTES.summaryPut.path, OWNER_ONLY, async (request) =>
