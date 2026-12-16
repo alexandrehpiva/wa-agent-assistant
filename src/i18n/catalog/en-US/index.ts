@@ -7,6 +7,7 @@ import chat from "./chat.js";
 import cliCore from "./cli-core.js";
 import cliData from "./cli-data.js";
 import daemon from "./daemon.js";
+import fileSecrets from "./file-secrets.js";
 import groupAssistant from "./group-assistant.js";
 import inboxUnlock from "./inbox-unlock.js";
 import installOps from "./install-ops.js";
@@ -37,6 +38,7 @@ export const enUS = {
   agentCli,
   agentChat,
   daemon,
+  fileSecrets,
   cliData,
   cliCore,
   watch,
