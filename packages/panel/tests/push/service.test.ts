@@ -178,16 +178,40 @@ describe("push service", () => {
     expect(transport.sent[0]?.payload.body.endsWith("…")).toBe(true);
   });
 
-  it("Given a request for a yes, Then it is urgent, expires sooner and opens the chat at the message", async () => {
+  it("Given a request for a yes, Then it is urgent, lasts until its deadline and opens the chat at the message", async () => {
     const { push, transport } = world();
     await push.subscribe(fakeSubscription());
     push.onChatEvent(approval());
     await settle();
-    expect(transport.sent[0]?.options).toMatchObject({ urgency: "high", ttlSeconds: 3600 });
+    expect(transport.sent[0]?.options).toMatchObject({ urgency: "high", ttlSeconds: 600 });
     expect(transport.sent[0]?.payload).toMatchObject({
       kind: "approval",
+      urgent: true,
+      expiresAt: NOW + 600_000,
       url: "/?push=chat%3Am-9&n=approval%3Aap-1",
     });
+  });
+
+  it("Given a request for a yes that is then decided, Then a quiet push with the same id replaces the urgent one, once", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(approval());
+    const resolved = {
+      type: ChatEventType.ApprovalResolved,
+      id: 4,
+      at: NOW + 5000,
+      conversationId: "web",
+      approvalId: "ap-1",
+      decision: "approved",
+      via: "whatsapp",
+    } as ChatEvent;
+    push.onChatEvent(resolved);
+    push.onChatEvent(resolved);
+    await settle();
+    expect(transport.sent).toHaveLength(2);
+    expect(transport.sent[1]?.payload).toMatchObject({ id: "approval:ap-1", settled: true });
+    expect(transport.sent[1]?.payload.urgent).toBeUndefined();
+    expect(transport.sent[1]?.options).toMatchObject({ urgency: "normal", ttlSeconds: 120 });
   });
 
   it("Given a request for a code, Then the push opens the chat with no message and says nothing of the code", async () => {
@@ -521,5 +545,92 @@ describe("push service: direct notifications of the assistant", () => {
 
     expect(stale.transport.sent).toHaveLength(0);
     expect(nobody.transport.sent).toHaveLength(0);
+  });
+});
+
+describe("push service: urgent requests of the daemon", () => {
+  const request = (
+    overrides: Partial<NonNullable<PanelNotification["request"]>> = {},
+  ): PanelNotification => ({
+    id: "req:group_send:g1",
+    text: "Enviar uma mensagem ao grupo da família",
+    messageId: null,
+    at: NOW,
+    request: {
+      key: "group_send:g1",
+      kind: "group_send",
+      expiresAt: NOW + 15 * 60_000,
+      state: "open",
+      settledAt: null,
+      ...overrides,
+    },
+  });
+  const noticeOf = { type: "notification", notificationId: "req:group_send:g1" } as const;
+
+  it("Given an open request, When it is stored, Then an urgent push goes out with the title of its kind, the deadline and a time to live that ends with it", async () => {
+    const { push, transport } = world({ readNotification: async () => request() });
+    await push.subscribe(fakeSubscription());
+
+    push.onChange(noticeOf);
+    await settle();
+
+    expect(transport.sent).toHaveLength(1);
+    expect(transport.sent[0]?.options).toMatchObject({ urgency: "high", ttlSeconds: 900 });
+    expect(transport.sent[0]?.payload).toMatchObject({
+      id: "req:group_send:g1",
+      kind: "request",
+      title: "URGENTE: confirme o envio em grupo",
+      body: "Enviar uma mensagem ao grupo da família",
+      urgent: true,
+      expiresAt: NOW + 15 * 60_000,
+      url: "/?push=chat&n=req%3Agroup_send%3Ag1",
+    });
+  });
+
+  it("Given a request with more than an hour left, Then the push is kept for an hour at most", async () => {
+    const { push, transport } = world({
+      readNotification: async () => request({ expiresAt: NOW + 12 * 3_600_000 }),
+    });
+    await push.subscribe(fakeSubscription());
+    push.onChange(noticeOf);
+    await settle();
+    expect(transport.sent[0]?.options.ttlSeconds).toBe(3600);
+  });
+
+  it("Given a request that was answered, When it is read again, Then a quiet push with the same id goes out once and the urgent one is not repeated", async () => {
+    let current = request();
+    const { push, transport, clock } = world({ readNotification: async () => current });
+    await push.subscribe(fakeSubscription());
+    push.onChange(noticeOf);
+    await settle();
+
+    clock.now += 60_000;
+    current = request({ state: "answered", settledAt: clock.now });
+    push.onChange(noticeOf);
+    push.onChange(noticeOf);
+    await settle();
+
+    expect(transport.sent).toHaveLength(2);
+    expect(transport.sent[1]?.payload).toMatchObject({ id: "req:group_send:g1", settled: true });
+    expect(transport.sent[1]?.payload.urgent).toBeUndefined();
+    expect(transport.sent[1]?.options).toMatchObject({ urgency: "normal" });
+  });
+
+  it("Given a panel window in front, Then an urgent request is not pushed to the screen being looked at", async () => {
+    const { push, transport } = world({ readNotification: async () => request() });
+    await push.subscribe(fakeSubscription());
+    push.reportPresence("tab-1", true);
+    push.onChange(noticeOf);
+    await settle();
+    expect(transport.sent).toHaveLength(0);
+  });
+
+  it("Given an ordinary answer of the assistant, Then its push is not urgent", async () => {
+    const { push, transport } = world();
+    await push.subscribe(fakeSubscription());
+    push.onChatEvent(assistantMessage("pronto"));
+    await settle();
+    expect(transport.sent[0]?.payload.urgent).toBeUndefined();
+    expect(transport.sent[0]?.options.urgency).toBe("normal");
   });
 });

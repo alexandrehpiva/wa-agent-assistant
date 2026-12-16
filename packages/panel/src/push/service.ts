@@ -88,13 +88,18 @@ export function createPushService(deps: PushServiceDeps): PushPort {
     return true;
   };
 
-  async function sendTo(device: StoredPushSubscription, payload: string, urgent: boolean): Promise<void> {
+  async function sendTo(
+    device: StoredPushSubscription,
+    payload: string,
+    urgent: boolean,
+    ttlSeconds: number | undefined,
+  ): Promise<void> {
     try {
       await deps.transport.send(
         { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
         payload,
         {
-          ttlSeconds: urgent ? TTL_URGENT_SECONDS : TTL_NORMAL_SECONDS,
+          ttlSeconds: ttlSeconds ?? (urgent ? TTL_URGENT_SECONDS : TTL_NORMAL_SECONDS),
           urgency: urgent ? "high" : "normal",
           timeoutMs: SEND_TIMEOUT_MS,
         },
@@ -116,11 +121,11 @@ export function createPushService(deps: PushServiceDeps): PushPort {
     const payload = JSON.stringify(item.payload);
     const subscriptions = await deps.store.list();
     setDevices(subscriptions.length);
-    await Promise.all(subscriptions.map((device) => sendTo(device, payload, item.urgent)));
+    await Promise.all(subscriptions.map((device) => sendTo(device, payload, item.urgent, item.ttlSeconds)));
   }
 
   function dispatch(item: PushCandidate): void {
-    if (devices === 0 || !remember(item.payload.id)) return;
+    if (devices === 0 || !remember(item.dedupeKey ?? item.payload.id)) return;
     if (now() - item.at > PUSH_MAX_AGE_MS || someoneIsLooking()) return;
     deliver(item).catch((error: unknown) => {
       deps.logger.error({ error: error instanceof Error ? error.name : "unknown" }, "push dispatch failed");

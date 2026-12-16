@@ -3,6 +3,7 @@
  * text is the assistant's and is shown to the owner as it is; it carries no secret, and it is forgotten after
  * `NOTIFY_LIMITS.retentionDays`.
  */
+import type { OwnerRequestInfo } from "@wa-agent/contracts";
 import type { Collection } from "mongodb";
 import type { NotificationStore, StoredNotification } from "../contracts/notifications.js";
 
@@ -13,7 +14,12 @@ export interface NotificationDocument {
   messageId: string | null;
   at: number;
   digest: string;
+  /** Present on an urgent request of the daemon. */
+  request?: OwnerRequestInfo;
 }
+
+/** A direct notification of the assistant has no request; the filter keeps the urgent ones out of its limits. */
+const DIRECT = { request: { $exists: false } } as const;
 
 const toStored = ({ _id, ...rest }: NotificationDocument): StoredNotification => ({ id: _id, ...rest });
 
@@ -34,9 +40,9 @@ export function createNotificationStore(collection: Collection<NotificationDocum
 
     async recent(since) {
       const [count, oldest] = await Promise.all([
-        collection.countDocuments({ at: { $gte: since } }),
+        collection.countDocuments({ ...DIRECT, at: { $gte: since } }),
         collection
-          .find({ at: { $gte: since } })
+          .find({ ...DIRECT, at: { $gte: since } })
           .sort({ at: 1 })
           .limit(1)
           .toArray(),
@@ -46,12 +52,25 @@ export function createNotificationStore(collection: Collection<NotificationDocum
 
     async findByDigest(digest, since) {
       const found = await collection
-        .find({ digest, at: { $gte: since } })
+        .find({ ...DIRECT, digest, at: { $gte: since } })
         .sort({ at: -1 })
         .limit(1)
         .toArray();
       const first = found[0];
       return first === undefined ? null : toStored(first);
+    },
+
+    async settleRequest(id, state, at) {
+      const updated = await collection.findOneAndUpdate(
+        { _id: id, "request.state": "open" },
+        { $set: { "request.state": state, "request.settledAt": at } },
+        { returnDocument: "after" },
+      );
+      return updated === null ? null : toStored(updated);
+    },
+
+    async countOpenRequests() {
+      return collection.countDocuments({ "request.state": "open" });
     },
 
     async deleteBefore(before) {

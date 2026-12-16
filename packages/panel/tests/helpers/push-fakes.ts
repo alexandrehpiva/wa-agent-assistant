@@ -22,7 +22,16 @@ export function fakeSubscription(name = "a"): PushSubscriptionBody {
 
 export interface SentPush {
   endpoint: string;
-  payload: { id: string; kind: string; title: string; body: string; url: string };
+  payload: {
+    id: string;
+    kind: string;
+    title: string;
+    body: string;
+    url: string;
+    urgent?: boolean;
+    expiresAt?: number;
+    settled?: boolean;
+  };
   options: PushSendOptions;
 }
 

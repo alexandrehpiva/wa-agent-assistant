@@ -19,6 +19,8 @@ import {
   NOTIFICATION_ROUTES,
   notificationsQuerySchema,
   notifyInputSchema,
+  ownerRequestOpenSchema,
+  ownerRequestSettleSchema,
 } from "@wa-agent/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -98,6 +100,17 @@ export function chatRoutes(app: FastifyInstance, actions: ChatActions): void {
   // The assistant's own call (its token): a bell entry and a push for the owner, who reads the list.
   app.post(NOTIFICATION_ROUTES.create.path, { config: { access: ["agent"] as const } }, async (request) =>
     actions.notify(notifyInputSchema.parse(request.body)),
+  );
+  // The daemon's own call: something it asked the owner on WhatsApp that expires, and the end of it.
+  app.post(
+    NOTIFICATION_ROUTES.requestOpen.path,
+    { config: { access: ["agent"] as const } },
+    async (request) => actions.openOwnerRequest(ownerRequestOpenSchema.parse(request.body)),
+  );
+  app.post(
+    NOTIFICATION_ROUTES.requestSettle.path,
+    { config: { access: ["agent"] as const } },
+    async (request) => actions.settleOwnerRequest(ownerRequestSettleSchema.parse(request.body)),
   );
   app.get(NOTIFICATION_ROUTES.list.path, OWNER_ONLY, async (request) =>
     actions.notifications(notificationsQuerySchema.parse(request.query)),

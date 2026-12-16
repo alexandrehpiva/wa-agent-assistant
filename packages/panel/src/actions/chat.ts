@@ -44,6 +44,10 @@ import {
   type NotificationsResponse,
   type NotifyInput,
   type NotifyReceipt,
+  OWNER_REQUEST_LIMITS,
+  type OwnerRequestOpen,
+  type OwnerRequestSettle,
+  type OwnerRequestSettleReceipt,
   PanelErrorCode,
 } from "@wa-agent/contracts";
 import type { ChangeBus } from "../contracts/bus.js";
@@ -123,6 +127,13 @@ export interface ChatActions {
   notify(body: NotifyInput): Promise<NotifyReceipt>;
   /** The notifications of the bell, newest first. */
   notifications(query: NotificationsQuery): Promise<NotificationsResponse>;
+  /**
+   * The daemon asked the owner something that expires (on WhatsApp, where it cannot notify him): an urgent entry in the
+   * bell and an urgent push. The same `key` again is the same request (`duplicate: true`, nothing new goes out).
+   */
+  openOwnerRequest(body: OwnerRequestOpen): Promise<NotifyReceipt>;
+  /** The request ended (answered, expired or cancelled): the entry and the notification on the devices stop being urgent. */
+  settleOwnerRequest(body: OwnerRequestSettle): Promise<OwnerRequestSettleReceipt>;
 }
 
 function wholeNumber(value: unknown): number {
@@ -284,9 +295,68 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     return run;
   };
 
+  /** The notification id of a request: stable, so the same request is never listed twice. */
+  const requestIdOf = (key: string): string => `req:${key}`;
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  async function settleNow(
+    key: string,
+    state: OwnerRequestSettle["state"],
+  ): Promise<OwnerRequestSettleReceipt> {
+    const id = requestIdOf(key);
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    const settled = await deps.notifications.settleRequest(id, state, now());
+    if (settled === null) return { ok: true, found: false };
+    bus.publish({ type: "notification", notificationId: id });
+    return { ok: true, found: true };
+  }
+
+  async function openRequestNow(body: OwnerRequestOpen): Promise<NotifyReceipt> {
+    const store = deps.notifications;
+    const id = requestIdOf(body.key);
+    const at = now();
+    const same = await store.get(id);
+    if (same !== null) return { notification: { id, at: same.at }, duplicate: true };
+    if ((await store.countOpenRequests()) >= OWNER_REQUEST_LIMITS.maxOpen) {
+      throw new ActionError(PanelErrorCode.RateLimited, "too many urgent requests are waiting", {
+        limit: OWNER_REQUEST_LIMITS.maxOpen,
+        windowSec: 0,
+        retryAfterSec: 60,
+      });
+    }
+    await store.insert({
+      id,
+      text: body.text,
+      messageId: null,
+      at,
+      digest: id,
+      request: { key: body.key, kind: body.kind, expiresAt: body.expiresAt, state: "open", settledAt: null },
+    });
+    await store.deleteBefore(at - NOTIFY_LIMITS.retentionDays * 24 * 60 * 60 * 1000);
+    bus.publish({ type: "notification", notificationId: id });
+    // The deadline closes it here too, so a daemon that never says it ended does not leave it urgent for ever.
+    const timer = setTimeout(
+      () => {
+        timers.delete(id);
+        settleNow(body.key, "expired").catch(() => undefined);
+      },
+      Math.max(0, body.expiresAt - at),
+    );
+    timer.unref();
+    timers.set(id, timer);
+    return { notification: { id, at }, duplicate: false };
+  }
+
   return {
     send,
     notify,
+    openOwnerRequest: (body) => {
+      const run = notifyQueue.then(() => openRequestNow(body));
+      notifyQueue = run.catch(() => undefined);
+      return run;
+    },
+    settleOwnerRequest: (body) => settleNow(body.key, body.state),
     notifications: async (query) => ({
       notifications: (await deps.notifications.list(query.limit ?? NOTIFY_LIMITS.listMax)).map(
         shownNotification,

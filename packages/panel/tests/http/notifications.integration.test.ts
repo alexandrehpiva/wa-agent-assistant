@@ -51,6 +51,11 @@ const listed = async () =>
       notifications: { id: string; title?: string; text: string; messageId: string | null; at: number }[];
     }
   ).notifications;
+const openRequest = (payload: unknown) =>
+  server.asAgent({ method: "POST", url: NOTIFICATION_ROUTES.requestOpen.path, payload: payload as object });
+const settleRequest = (payload: unknown) =>
+  server.asAgent({ method: "POST", url: NOTIFICATION_ROUTES.requestSettle.path, payload: payload as object });
+const asked = { key: "approval:a1", kind: "approval", text: "Send the summary", expiresAt: START + 600_000 };
 const noticesOnTheBus = () => server.changes.filter((change) => change.type === "notification");
 
 async function aMessageId(): Promise<string> {
@@ -258,5 +263,94 @@ describe("the push of a direct notification", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     expect(server.pushTransport.sent).toHaveLength(1);
+  });
+});
+
+describe("an urgent request of the daemon", () => {
+  const subscribe = () =>
+    server.asOwner({ method: "POST", url: PUSH_ROUTES.subscribe.path, payload: fakeSubscription("a") });
+  const listedRequests = async () =>
+    (
+      (await server.asOwner({ method: "GET", url: NOTIFICATION_ROUTES.list.path })).json() as {
+        notifications: { id: string; request?: { state: string; kind: string; expiresAt: number } }[];
+      }
+    ).notifications;
+
+  it("Given a request, When the daemon opens it, Then the owner lists it as open with its deadline and an urgent push goes out", async () => {
+    await subscribe();
+
+    const response = await openRequest(asked);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ notification: { id: "req:approval:a1", at: START }, duplicate: false });
+    expect(await listedRequests()).toEqual([
+      expect.objectContaining({
+        id: "req:approval:a1",
+        request: expect.objectContaining({ state: "open", kind: "approval", expiresAt: START + 600_000 }),
+      }),
+    ]);
+    await waitFor(() => server.pushTransport.sent.length === 1);
+    expect(server.pushTransport.sent[0]?.options.urgency).toBe("high");
+    expect(server.pushTransport.sent[0]?.payload).toMatchObject({ id: "req:approval:a1", urgent: true });
+  });
+
+  it("Given the same key twice, When opened again, Then it is the same request and nothing new goes out", async () => {
+    await subscribe();
+    await openRequest(asked);
+    const again = await openRequest(asked);
+
+    expect(again.json().duplicate).toBe(true);
+    await waitFor(() => server.pushTransport.sent.length >= 1);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(server.pushTransport.sent).toHaveLength(1);
+    expect(await listedRequests()).toHaveLength(1);
+  });
+
+  it("Given an open request, When the daemon says it was answered, Then the entry stops being open and a quiet push replaces the urgent one", async () => {
+    await subscribe();
+    await openRequest(asked);
+    await waitFor(() => server.pushTransport.sent.length === 1);
+
+    const settled = await settleRequest({ key: "approval:a1", state: "answered" });
+
+    expect(settled.json()).toEqual({ ok: true, found: true });
+    expect((await listedRequests())[0]?.request?.state).toBe("answered");
+    await waitFor(() => server.pushTransport.sent.length === 2);
+    expect(server.pushTransport.sent[1]?.payload).toMatchObject({ id: "req:approval:a1", settled: true });
+  });
+
+  it("Given a request already ended or one that never existed, When settled, Then it answers found false and changes nothing", async () => {
+    await openRequest(asked);
+    await settleRequest({ key: "approval:a1", state: "cancelled" });
+
+    expect((await settleRequest({ key: "approval:a1", state: "answered" })).json().found).toBe(false);
+    expect((await settleRequest({ key: "ghost", state: "answered" })).json().found).toBe(false);
+    expect((await listedRequests())[0]?.request?.state).toBe("cancelled");
+  });
+
+  it("Given a deadline that passes with no word from the daemon, Then the panel ends the request as expired by itself", async () => {
+    await openRequest({ ...asked, expiresAt: START + 50 });
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect((await listedRequests())[0]?.request?.state).toBe("expired");
+  });
+
+  it("Given urgent requests, When the assistant notifies, Then they do not count against its limit of three a minute", async () => {
+    for (const key of ["a", "b", "c", "d"]) await openRequest({ ...asked, key });
+
+    for (const text of ["one", "two", "three"]) {
+      expect((await notify({ text })).statusCode).toBe(200);
+    }
+  });
+
+  it("Given a body the contract does not allow, or the owner's cookie instead of the agent token, Then it is refused", async () => {
+    expect((await openRequest({ ...asked, kind: "other" })).statusCode).toBe(400);
+    expect((await openRequest({ ...asked, extra: 1 })).statusCode).toBe(400);
+    const owner = await server.asOwner({
+      method: "POST",
+      url: NOTIFICATION_ROUTES.requestOpen.path,
+      payload: asked,
+    });
+    expect(owner.statusCode).toBeGreaterThanOrEqual(401);
   });
 });
