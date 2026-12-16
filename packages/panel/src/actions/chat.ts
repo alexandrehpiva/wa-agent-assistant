@@ -45,6 +45,9 @@ import {
   type NotifyInput,
   type NotifyReceipt,
   OWNER_REQUEST_LIMITS,
+  type OwnerRequestDecideOutput,
+  type OwnerRequestDecision,
+  type OwnerRequestDetail,
   type OwnerRequestOpen,
   type OwnerRequestSettle,
   type OwnerRequestSettleReceipt,
@@ -134,6 +137,17 @@ export interface ChatActions {
   openOwnerRequest(body: OwnerRequestOpen): Promise<NotifyReceipt>;
   /** The request ended (answered, expired or cancelled): the entry and the notification on the devices stop being urgent. */
   settleOwnerRequest(body: OwnerRequestSettle): Promise<OwnerRequestSettleReceipt>;
+  /** The full context of a request the daemon holds, read from the daemon on demand (the panel keeps none of it). `not_found` when the daemon does not know it. */
+  ownerRequestDetail(key: string): Promise<OwnerRequestDetail>;
+  /**
+   * Approves or denies a request through the daemon's own gate (the one its answer on WhatsApp goes through). The code,
+   * when the request needs one, goes to the daemon and nowhere else. Once decided, the request is closed here as answered.
+   */
+  decideOwnerRequest(
+    key: string,
+    decision: OwnerRequestDecision,
+    code: string | undefined,
+  ): Promise<OwnerRequestDecideOutput>;
 }
 
 function wholeNumber(value: unknown): number {
@@ -251,7 +265,14 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
 
   const digestOf = (body: NotifyInput): string =>
     createHash("sha256")
-      .update([body.title ?? "", body.text, body.messageId ?? ""].join("\u0000"))
+      .update(
+        [
+          body.title ?? "",
+          body.text,
+          body.messageId ?? "",
+          ...(body.detail === undefined ? [] : [body.detail]),
+        ].join("\u0000"),
+      )
       .digest("hex");
 
   async function notifyNow(body: NotifyInput): Promise<NotifyReceipt> {
@@ -279,6 +300,7 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
       ...(body.title === undefined ? {} : { title: body.title }),
       text: body.text,
       messageId: body.messageId ?? null,
+      ...(body.detail === undefined ? {} : { detail: body.detail }),
       at,
       digest,
     });
@@ -348,9 +370,28 @@ export function createChatActions(deps: ChatActionDeps): ChatActions {
     return { notification: { id, at }, duplicate: false };
   }
 
+  async function decideOwnerRequest(
+    key: string,
+    decision: OwnerRequestDecision,
+    code: string | undefined,
+  ): Promise<OwnerRequestDecideOutput> {
+    const decided = await call(() =>
+      chat.ownerRequestDecide({ key, decision, ...(code === undefined ? {} : { code }) }),
+    );
+    // The daemon tells the panel too; closing it here at once keeps the banner and the push from lagging behind the owner.
+    await settleNow(key, "answered");
+    return decided;
+  }
+
   return {
     send,
     notify,
+    ownerRequestDetail: async (key) => {
+      const { detail } = await call(() => chat.ownerRequestDetail(key));
+      if (detail === null) throw notFound("owner request", key);
+      return detail;
+    },
+    decideOwnerRequest,
     openOwnerRequest: (body) => {
       const run = notifyQueue.then(() => openRequestNow(body));
       notifyQueue = run.catch(() => undefined);

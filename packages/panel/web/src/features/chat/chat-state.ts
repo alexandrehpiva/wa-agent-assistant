@@ -14,7 +14,7 @@ import {
   type ChatTurnFailReason,
   type FileRef,
 } from "@wa-agent/contracts";
-import type { ChatHistoryOutput, PendingApproval, PendingGate } from "../../api/types.js";
+import type { ChatHistoryOutput, OwnerRequestRef, PendingApproval, PendingGate } from "../../api/types.js";
 
 /**
  * The state of the chat screen and the one function that changes it. Everything that arrives from the assistant (the
@@ -62,6 +62,8 @@ export interface OutboxItem {
   replyTos: readonly ChatReplyTo[];
   /** The files already uploaded that go with the message. */
   attachments: readonly FileRef[];
+  /** The request of the daemon this message is about (the owner is adjusting it with the assistant). */
+  ownerRequest?: OwnerRequestRef;
   at: number;
   status: "sending" | "failed";
   failure: SendFailure | null;

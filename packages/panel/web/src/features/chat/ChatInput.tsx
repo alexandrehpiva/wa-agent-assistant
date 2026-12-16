@@ -68,6 +68,8 @@ export function ChatInput() {
     contextSubject,
     removeContext,
     refs,
+    ownerRequest,
+    removeOwnerRequest,
     attachments,
     quotes,
     clearQuotes,
@@ -175,7 +177,9 @@ export function ChatInput() {
       pendingRefs: refs.refs.map(({ eventId, title }) => ({ eventId, title })),
       replyTos: quotes.map(({ id, excerpt }) => ({ id, excerpt })),
       attachments: attachments.ready,
+      ...(ownerRequest === null ? {} : { ownerRequest }),
     });
+    removeOwnerRequest();
     setDraft("");
     setCaret(0);
     refs.clear();
@@ -296,6 +300,19 @@ export function ChatInput() {
           </button>
         </div>
       ) : null}
+      {ownerRequest === null ? null : (
+        <div className="chat-context chat-request-chip" data-owner-request={ownerRequest.key}>
+          <span className="chat-context-label">{t.chat.ownerRequest.chip(ownerRequest.title)}</span>
+          <button
+            type="button"
+            className="chat-context-remove"
+            aria-label={t.chat.ownerRequest.remove(ownerRequest.title)}
+            onClick={removeOwnerRequest}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+      )}
       {quotes.length === 0 ? null : <QuoteBar />}
       <PendingChips refs={refs.refs} onRemove={refs.remove} />
       <AttachmentChips attachments={attachments} />

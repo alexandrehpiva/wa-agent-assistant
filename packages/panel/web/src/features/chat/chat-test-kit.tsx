@@ -9,6 +9,7 @@ import {
   type ChatSseData,
   type ChatStateOutput,
   type ChatSummary,
+  type OwnerRequestDetail,
 } from "@wa-agent/contracts";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
@@ -79,6 +80,11 @@ export interface FakeChat {
   flaggedQueries: string[];
   /** The flag routes answer a 503 instead. */
   flagFail: boolean;
+  /** The requests the daemon holds for the owner, by key (`GET /api/owner-requests/:key`), and the decisions the fake received. */
+  ownerRequests: Record<string, OwnerRequestDetail>;
+  ownerDecisions: Array<{ key: string; decision: string; code?: string }>;
+  /** What `POST /api/owner-requests/:key/decide` answers. */
+  ownerDecideAnswer: { status: number; code?: string; details?: Record<string, unknown> };
 }
 
 export function createFakeChat(
@@ -118,6 +124,9 @@ export function createFakeChat(
     flagCalls: [],
     flaggedQueries: [],
     flagFail: false,
+    ownerRequests: {},
+    ownerDecisions: [],
+    ownerDecideAnswer: { status: 200 },
   };
   const fail = (status: number, code: string, details: Record<string, unknown> = {}) =>
     json({ error: { code, message: code, details } }, status);
@@ -190,7 +199,9 @@ export function createFakeChat(
       replyToId?: string;
       replyToIds?: string[];
       attachmentIds?: string[];
+      ownerRequestKey?: string;
     };
+    const about = input.ownerRequestKey === undefined ? undefined : chat.ownerRequests[input.ownerRequestKey];
     const originals = (input.replyToIds ?? (input.replyToId ? [input.replyToId] : [])).flatMap((id) => {
       const found = chat.messages.find((known) => known.id === id);
       return found ? [{ id: found.id, excerpt: found.text.slice(0, 300) }] : [];
@@ -204,6 +215,7 @@ export function createFakeChat(
       subjectId: input.subjectId ?? null,
       replyTo: originals[0] ?? null,
       replyTos: originals,
+      ...(about === undefined ? {} : { ownerRequest: { key: about.key, title: about.title } }),
     });
     chat.messages.push(stored);
     return json({ message: stored }, 202);
@@ -263,6 +275,17 @@ export function createFakeChat(
     const all = chat.files[direction];
     const older = before === null ? all : all.filter((file) => file.createdAt < Number(before));
     return json({ files: older.slice(0, Number(url.searchParams.get("limit") ?? 50)) });
+  };
+  chat.routes["GET /api/owner-requests/:key"] = ({ params }) => {
+    const held = chat.ownerRequests[params.key ?? ""];
+    return held === undefined ? fail(404, "not_found") : json(held);
+  };
+  chat.routes["POST /api/owner-requests/:key/decide"] = ({ params, body }) => {
+    const { decision, code } = body as { decision: string; code?: string };
+    chat.ownerDecisions.push({ key: params.key ?? "", decision, ...(code === undefined ? {} : { code }) });
+    const answer = chat.ownerDecideAnswer;
+    if (answer.status !== 200) return fail(answer.status, answer.code ?? "internal", answer.details ?? {});
+    return json({ state: decision === "approve" ? "approved" : "denied" });
   };
   chat.routes["POST /api/chat/cancel"] = () => {
     chat.cancels += 1;

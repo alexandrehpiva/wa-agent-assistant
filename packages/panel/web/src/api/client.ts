@@ -26,6 +26,9 @@ import type {
   GroupView,
   HealthResponse,
   MessageView,
+  OwnerRequestDecideOutput,
+  OwnerRequestDecision,
+  OwnerRequestDetail,
   PanelEvent,
   PanelGroupColor,
   PanelNotification,
@@ -115,6 +118,8 @@ export interface ChatSendBody {
   /** Files already uploaded (`chatUploadFile`), up to ten. */
   attachmentIds?: readonly string[];
   pendingRefs?: ReadonlyArray<Pick<ChatPendingRef, "eventId" | "title">>;
+  /** The request of the daemon the message is about (the owner is adjusting it with the assistant); the daemon checks it. */
+  ownerRequestKey?: string;
 }
 
 /** What the browser tells the upload while it runs. */
@@ -221,6 +226,14 @@ export interface ApiClient {
   chatFlagged(flag: ChatFlag, limit?: number): Promise<ChatFlaggedResult[]>;
   /** The direct notifications of the assistant, newest first (the bell lists them on every device). */
   listNotifications(): Promise<PanelNotification[]>;
+  /** The full context of a request the daemon holds, read on demand; the error `not_found` means the daemon no longer knows it. */
+  ownerRequestDetail(key: string): Promise<OwnerRequestDetail>;
+  /** Approves or denies the request through the daemon's own gate. The code is sent once, in this call, and is not kept by the client. */
+  ownerRequestDecide(
+    key: string,
+    decision: OwnerRequestDecision,
+    code?: string,
+  ): Promise<OwnerRequestDecideOutput>;
   /** Uploads one file (multipart, field `file`) and answers with its reference. Errors carry the code of the refusal. */
   chatUploadFile(file: Blob, name: string, options?: UploadOptions): Promise<FileRef>;
   /** One page of the files, newest first. */
@@ -485,6 +498,13 @@ export function createApiClient(
         .results,
     listNotifications: async () =>
       (await request<{ notifications: PanelNotification[] }>("GET", "/api/notifications")).notifications,
+    ownerRequestDetail: (key) =>
+      request<OwnerRequestDetail>("GET", `/api/owner-requests/${encodeURIComponent(key)}`),
+    ownerRequestDecide: (key, decision, code) =>
+      request<OwnerRequestDecideOutput>("POST", `/api/owner-requests/${encodeURIComponent(key)}/decide`, {
+        decision,
+        ...(code === undefined ? {} : { code }),
+      }),
     chatUploadFile: (file, name, options = {}) => upload(file, name, options),
     chatFiles: async ({ direction, before, limit }) =>
       (

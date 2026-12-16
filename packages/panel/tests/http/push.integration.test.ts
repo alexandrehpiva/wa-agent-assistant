@@ -4,7 +4,7 @@
  * routes, the validation of what a browser sends, the relay following the assistant with every browser closed, and the
  * three outcomes that matter: pushed when nobody looks, held back when a panel is in front, a dead device removed.
  */
-import { PUSH_LIMITS, PUSH_ROUTES } from "@wa-agent/contracts";
+import { PUSH_LIMITS, PUSH_ROUTES, pushOpenUrl } from "@wa-agent/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createMongoPushStore } from "../../src/store/index.js";
 import { FakeChatAssistant } from "../helpers/chat-fake-assistant.js";
@@ -129,7 +129,7 @@ describe("push end to end", () => {
       kind: "message",
       title: "O assistente pede sua atenção",
       body: "Pronto, o arquivo está na pasta.",
-      url: "/?push=chat%3Amsg-1&n=msg%3Amsg-1",
+      url: pushOpenUrl({ kind: "notification", notificationId: "msg:msg-1" }, "msg:msg-1"),
     });
   });
 
@@ -214,7 +214,10 @@ describe("push end to end", () => {
       id: `pending:${event.id}`,
       kind: "pending",
       body: "Prazo hoje: Revisar o orçamento",
-      url: `/?push=pending%3A${event.id}%3A-&n=pending%3A${event.id}`,
+      url: pushOpenUrl(
+        { kind: "notification", notificationId: `pending:${event.id}` },
+        `pending:${event.id}`,
+      ),
     });
   });
 });

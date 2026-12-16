@@ -9,6 +9,8 @@ export type Route =
   | { kind: "subject"; id: string; from?: string }
   | { kind: "health" }
   | { kind: "proposals" }
+  /** The detail page of a notification of the bell, by the id the bell lists it under. */
+  | { kind: "notification"; id: string }
   | SettingsRoute;
 
 const SUBJECT_PREFIX = "#/assunto/";
@@ -38,6 +40,13 @@ export function parseRoute(hash: string): Route {
   if (hash === UNPLACED_HASH) return { kind: "none" };
   if (hash === HEALTH_HASH) return { kind: "health" };
   if (hash === PROPOSALS_HASH) return { kind: "proposals" };
+  if (hash.startsWith(NOTIFICATION_PREFIX) && hash.length > NOTIFICATION_PREFIX.length) {
+    try {
+      return { kind: "notification", id: decodeURIComponent(hash.slice(NOTIFICATION_PREFIX.length)) };
+    } catch {
+      return { kind: "home" };
+    }
+  }
   if (hash.startsWith(SUBJECT_PREFIX) && hash.length > SUBJECT_PREFIX.length) {
     const rest = hash.slice(SUBJECT_PREFIX.length);
     const queryAt = rest.indexOf("?");

@@ -12,6 +12,8 @@ export interface NotificationDocument {
   title?: string;
   text: string;
   messageId: string | null;
+  /** The full context the assistant gave a direct notification (shown on its detail page); absent when it gave none. */
+  detail?: string;
   at: number;
   digest: string;
   /** Present on an urgent request of the daemon. */

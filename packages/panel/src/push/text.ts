@@ -10,7 +10,6 @@ import {
   ChatRole,
   type PanelNotification,
   type PushPayload,
-  type PushTarget,
   pushOpenUrl,
 } from "@wa-agent/contracts";
 import type { PanelEvent } from "../contracts/domain.js";
@@ -64,12 +63,17 @@ export function ttlUntil(expiresAt: number, now: number): number {
   return Math.min(3600, Math.max(30, Math.ceil((expiresAt - now) / 1000)));
 }
 
+/**
+ * Every push opens the detail page of its notification, whatever the kind: the page shows what it is about and leads
+ * on to the chat, the message or the pending item. `id` is the one the bell lists it under.
+ */
+const urlOf = (id: string): string => pushOpenUrl({ kind: "notification", notificationId: id }, id);
+
 function candidate(
   id: string,
   kind: PushPayload["kind"],
   title: string,
   body: string,
-  target: PushTarget,
   at: number,
   expiresAt?: number,
 ): PushCandidate {
@@ -81,7 +85,7 @@ function candidate(
       kind,
       title,
       body,
-      url: pushOpenUrl(target, id),
+      url: urlOf(id),
       ...(urgent ? { urgent: true } : {}),
       ...(urgent && expiresAt !== undefined ? { expiresAt } : {}),
     },
@@ -92,12 +96,7 @@ function candidate(
 }
 
 /** The same notification (same tag), now quiet: the request ended, so the worker replaces the urgent one and closes it. */
-function settledCandidate(
-  id: string,
-  kind: PushPayload["kind"],
-  target: PushTarget,
-  at: number,
-): PushCandidate {
+function settledCandidate(id: string, kind: PushPayload["kind"], at: number): PushCandidate {
   return {
     payload: {
       v: 1,
@@ -105,7 +104,7 @@ function settledCandidate(
       kind,
       title: TEXT.requestSettled,
       body: TEXT.requestSettledBody,
-      url: pushOpenUrl(target, id),
+      url: urlOf(id),
       settled: true,
     },
     at,
@@ -134,7 +133,6 @@ export function candidateOfChat(event: ChatEvent): PushCandidate | null {
         isFile ? "file" : "message",
         isFile ? TEXT.file : TEXT.message,
         excerptOf(message.attention.reason),
-        { kind: "chat", messageId: message.id },
         message.at,
       );
     }
@@ -144,29 +142,15 @@ export function candidateOfChat(event: ChatEvent): PushCandidate | null {
         "approval",
         TEXT.approval,
         excerptOf(event.summary) || TEXT.approvalFallback,
-        { kind: "chat", messageId: event.messageId },
         event.at,
         event.expiresAt,
       );
     case ChatEventType.GateRequested:
-      return candidate(
-        `gate:${event.gateId}`,
-        "gate",
-        TEXT.gate,
-        TEXT.gateBody,
-        { kind: "chat", messageId: null },
-        event.at,
-        event.expiresAt,
-      );
+      return candidate(`gate:${event.gateId}`, "gate", TEXT.gate, TEXT.gateBody, event.at, event.expiresAt);
     case ChatEventType.ApprovalResolved:
-      return settledCandidate(
-        `approval:${event.approvalId}`,
-        "approval",
-        { kind: "chat", messageId: null },
-        event.at,
-      );
+      return settledCandidate(`approval:${event.approvalId}`, "approval", event.at);
     case ChatEventType.GateResolved:
-      return settledCandidate(`gate:${event.gateId}`, "gate", { kind: "chat", messageId: null }, event.at);
+      return settledCandidate(`gate:${event.gateId}`, "gate", event.at);
     default:
       return null;
   }
@@ -182,7 +166,6 @@ export function candidateOfPending(event: PanelEvent, now: number): PushCandidat
     "pending",
     TEXT.pending,
     excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
-    { kind: "pending", eventId: event.id, subjectId: event.subjectId },
     Math.min(event.pending.openedAt, now),
   );
 }
@@ -194,28 +177,23 @@ export function candidateOfPending(event: PanelEvent, now: number): PushCandidat
 export function candidateOfNotification(notification: PanelNotification): PushCandidate {
   const { request } = notification;
   if (request !== undefined) {
-    const target: PushTarget = { kind: "chat", messageId: null };
     const id = notification.id;
     if (request.state !== "open")
-      return settledCandidate(id, "request", target, request.settledAt ?? notification.at);
-    return {
-      ...candidate(
-        id,
-        "request",
-        TEXT.request[request.kind],
-        excerptOf(notification.text),
-        target,
-        notification.at,
-        request.expiresAt,
-      ),
-    };
+      return settledCandidate(id, "request", request.settledAt ?? notification.at);
+    return candidate(
+      id,
+      "request",
+      TEXT.request[request.kind],
+      excerptOf(notification.text),
+      notification.at,
+      request.expiresAt,
+    );
   }
   return candidate(
     `notify:${notification.id}`,
     "message",
     notification.title ?? TEXT.message,
     excerptOf(notification.text),
-    { kind: "chat", messageId: notification.messageId },
     notification.at,
   );
 }

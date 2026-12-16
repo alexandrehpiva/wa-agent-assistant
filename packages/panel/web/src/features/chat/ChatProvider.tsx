@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { OwnerRequestRef } from "../../api/types.js";
 import { useApi } from "../../data/context.js";
 import { queryKeys } from "../../data/keys.js";
 import { useQuery } from "../../data/use-query.js";
@@ -36,6 +37,11 @@ export interface ChatOpenOptions {
   subject?: { id: string; title: string };
   /** Pending items already attached to the message (up to five). */
   pendingRefs?: readonly PendingChoice[];
+  /**
+   * The request of the daemon the owner is adjusting with the assistant: it goes as a chip above the box and the
+   * message sent carries its key. The keyboard goes to the box.
+   */
+  ownerRequest?: OwnerRequestRef;
   /** Text for the message box; when it already holds a different text the owner is asked before it is replaced. */
   draft?: string;
 }
@@ -114,6 +120,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [draft, setDraftState] = useState(readDraft);
   const openingId = useRef(0);
   const [draftConflict, setDraftConflict] = useState<string | null>(null);
+  const [ownerRequest, setOwnerRequest] = useState<OwnerRequestRef | null>(null);
   const [explicitSubject, setExplicitSubject] = useState<{ id: string; title: string } | null>(null);
   const [dismissedSubject, setDismissedSubject] = useState<string | null>(null);
   const attachments = useAttachments();
@@ -294,6 +301,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
       if (options.pendingRefs && options.pendingRefs.length > 0) refsRef.current.addAll(options.pendingRefs);
       if (options.draft !== undefined) replaceDraft(options.draft);
+      if (options.ownerRequest) {
+        setOwnerRequest(options.ownerRequest);
+        // After the sheet is on screen, so the box it puts the keyboard in is there.
+        setTimeout(() => document.querySelector<HTMLElement>("[data-chat-input]")?.focus(), 0);
+      }
       if (openRef.current) return;
       origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       if (phoneRef.current) {
@@ -350,6 +362,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     contextSubject,
     removeContext,
     refs,
+    ownerRequest,
+    removeOwnerRequest: () => setOwnerRequest(null),
     close,
     attachments,
     quotes,

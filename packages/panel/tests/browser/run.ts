@@ -25,6 +25,7 @@ import {
 } from "./audit.js";
 import { installCheck } from "./install.js";
 import { DESKTOP, launchBrowser, newContext, PIXEL_7, SMALL_PHONE } from "./launch.js";
+import { requestsPhase, seedRequests } from "./requests.js";
 import { type BrowserWorld, startBrowserWorld } from "./world.js";
 
 const SHOTS = process.env.WA_PANEL_SHOTS ?? join(tmpdir(), "wa-panel-browser-shots");
@@ -2696,6 +2697,7 @@ async function main(): Promise<void> {
   let chatWorld: BrowserWorld | null = null;
   let richWorld: BrowserWorld | null = null;
   let historyWorld: BrowserWorld | null = null;
+  let requestsWorld: BrowserWorld | null = null;
   try {
     const open = async (
       viewport: { width: number; height: number },
@@ -2761,6 +2763,29 @@ async function main(): Promise<void> {
         check("install", false, error instanceof Error ? error.message : String(error)),
       );
     }
+    if (phase("requests")) {
+      // Its own panel and fake assistant: the daemon holds the invented requests the detail page reads.
+      requestsWorld = await startBrowserWorld({ chat: true });
+      const seeded = await seedRequests(requestsWorld);
+      for (const [viewport, touch, tag] of [
+        [{ width: 390, height: 844 }, true, "phone390"],
+        [DESKTOP, false, "desktop1280"],
+      ] as const) {
+        const view = await open(viewport, touch, tag, requestsWorld.loginUrl);
+        await requestsPhase(view, requestsWorld, seeded, { audit, press, check }).catch(
+          async (error: unknown) => {
+            check(
+              `requests ${tag}`,
+              false,
+              error instanceof Error ? error.message.split("\n").slice(0, 3).join(" | ") : String(error),
+            );
+            await view.page
+              .screenshot({ path: join(SHOTS, `${tag}--FAILED-requests.png`) })
+              .catch(() => undefined);
+          },
+        );
+      }
+    }
     if (phase("chat-history")) {
       // Its own panel and fake assistant: a long conversation with one rotation in it.
       historyWorld = await startBrowserWorld({ chat: true });
@@ -2798,6 +2823,7 @@ async function main(): Promise<void> {
     await chatWorld?.stop();
     await richWorld?.stop();
     await historyWorld?.stop();
+    await requestsWorld?.stop();
     await world.stop();
   }
 

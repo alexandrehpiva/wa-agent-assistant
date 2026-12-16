@@ -29,8 +29,13 @@ import {
   chatMessageSchema,
   type FileRef,
   fileRefSchema,
+  OWNER_REQUEST_RPC,
+  OWNER_REQUEST_RPC_INPUT_SCHEMAS,
+  type OwnerRequestDecideInput,
+  type OwnerRequestDetail,
   type PendingGate,
 } from "@wa-agent/contracts";
+import type { z } from "zod";
 
 export const VALID_GATE_CODE = "246810";
 /** The link token the fake signs, and the ones it treats as expired or forged. */
@@ -139,6 +144,12 @@ export class FakeChatAssistant {
   gate = { id: "gate-1", attemptsLeft: 3 };
   /** The code request the state reports while it waits (set by a test that asks for a code). */
   pendingGate: PendingGate | null = null;
+  /** The requests the daemon holds for the owner, by key (what `ownerRequestDetail` reads and `ownerRequestDecide` decides). */
+  readonly ownerRequests = new Map<string, OwnerRequestDetail>();
+  /** The decisions taken, in order (never the code: what the fake keeps of a decision is the key and the verdict). */
+  readonly decisions: { key: string; decision: "approve" | "deny" }[] = [];
+  /** Wrong codes the next decisions still tolerate before the gate locks, and the code the fake accepts. */
+  ownerGate = { attemptsLeft: 3, code: VALID_GATE_CODE };
   /** A scripted refusal for every call of a method, until it is removed. */
   readonly refusals = new Map<string, Refusal>();
   /** The turn running now (the snapshot a new stream gets). */
@@ -300,11 +311,18 @@ export class FakeChatAssistant {
       cards: [],
       attachments: attachments.map((file) => file.ref),
       pendingRefs: input.pendingRefs ?? [],
+      ...this.ownerRequestOf(input.ownerRequestKey),
       at: NOW + seq,
     });
     this.messages.push(message);
     for (const file of attachments) file.messageId = message.id;
     return message;
+  }
+
+  /** The reference a message carries when it is about a request the fake holds (as the daemon checks it against its records). */
+  private ownerRequestOf(key: string | undefined): { ownerRequest?: { key: string; title: string } } {
+    const known = key === undefined ? undefined : this.ownerRequests.get(key);
+    return key === undefined || known === undefined ? {} : { ownerRequest: { key, title: known.title } };
   }
 
   /** A message of the assistant: kept in the history and published, as the daemon does when it answers. */
@@ -550,15 +568,19 @@ export class FakeChatAssistant {
     if (url.pathname === "/stream/chat-files" || url.pathname.startsWith("/stream/chat-files/")) {
       return this.blob(req, res, url, actor);
     }
-    const match = /^\/rpc\/(chat[A-Za-z]+)$/.exec(url.pathname);
+    const match = /^\/rpc\/((?:chat|ownerRequest)[A-Za-z]+)$/.exec(url.pathname);
     if (match?.[1] === undefined || req.method !== "POST") {
       return this.send(res, 404, {
         ok: false,
         error: { code: "NOT_FOUND", message: `No route for ${req.method} ${url.pathname}.` },
       });
     }
-    const method = match[1] as keyof typeof CHAT_RPC_INPUT_SCHEMAS;
-    const schema = CHAT_RPC_INPUT_SCHEMAS[method];
+    const method = match[1] as
+      | keyof typeof CHAT_RPC_INPUT_SCHEMAS
+      | keyof typeof OWNER_REQUEST_RPC_INPUT_SCHEMAS;
+    const schema: z.ZodType | undefined = { ...CHAT_RPC_INPUT_SCHEMAS, ...OWNER_REQUEST_RPC_INPUT_SCHEMAS }[
+      method
+    ];
     const wrapped = (await this.body(req)) as { input?: unknown } | null;
     this.calls.push({ method, input: wrapped?.input, actor });
     if (schema === undefined) {
@@ -644,6 +666,10 @@ export class FakeChatAssistant {
         return this.runGate(input as { gateId: string; code: string });
       case CHAT_RPC.newConversation:
         return { data: { rotatedAt: NOW } };
+      case OWNER_REQUEST_RPC.detail:
+        return { data: { detail: this.ownerRequests.get((input as { key: string }).key) ?? null } };
+      case OWNER_REQUEST_RPC.decide:
+        return this.runOwnerDecide(input as OwnerRequestDecideInput);
       case CHAT_RPC.presence:
         this.presence.push((input as { openTabs: number }).openTabs);
         return { data: {} };
@@ -881,6 +907,31 @@ export class FakeChatAssistant {
     this.approvals.set(input.approvalId, next);
     this.publish({ type: "approval.resolved", approvalId: input.approvalId, decision: next, via: "web" });
     return { data: { state: next } };
+  }
+
+  /** The decision of an owner request through the gate: the refusals are the ones of `ChatReason`, as the daemon gives them. */
+  private runOwnerDecide(input: OwnerRequestDecideInput): { data: unknown } | { refusal: Refusal } {
+    const known = this.ownerRequests.get(input.key);
+    const refuse = (status: number, code: string, reason: string, extra?: Record<string, unknown>) => ({
+      refusal: { status, code, reason, message: reason, ...(extra === undefined ? {} : { extra }) },
+    });
+    if (known === undefined) return refuse(404, "NOT_FOUND", "not_found");
+    if (known.state !== "open") return refuse(409, "CONFLICT", "already_resolved");
+    const allowed = input.decision === "approve" ? known.actions.approve : known.actions.deny;
+    if (!allowed) return refuse(400, "INVALID_INPUT", "not_decidable");
+    if (input.decision === "approve" && known.actions.code) {
+      if (input.code === undefined) return refuse(400, "INVALID_INPUT", "code_required");
+      if (this.ownerGate.attemptsLeft <= 0) {
+        return refuse(429, "RATE_LIMITED", "gate_locked", { limit: 3, windowSec: 600, retryAfterSec: 120 });
+      }
+      if (input.code !== this.ownerGate.code) {
+        this.ownerGate.attemptsLeft -= 1;
+        return refuse(403, "POLICY_DENIED", "gate_denied", { attemptsLeft: this.ownerGate.attemptsLeft });
+      }
+    }
+    this.ownerRequests.set(input.key, { ...known, state: "ended" });
+    this.decisions.push({ key: input.key, decision: input.decision });
+    return { data: { state: input.decision === "approve" ? "approved" : "denied" } };
   }
 
   private runGate(input: { gateId: string; code: string }): { data: unknown } | { refusal: Refusal } {

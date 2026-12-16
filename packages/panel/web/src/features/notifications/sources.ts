@@ -1,9 +1,23 @@
 import { ChatCardKind, ChatEventType, ChatRole, type ChatSseData } from "@wa-agent/contracts";
 import type { PanelEvent, PanelNotification } from "../../api/types.js";
 import { t } from "../../i18n/pt-BR.js";
-import { type AppNotification, excerptOf } from "./notification-model.js";
+import { type AppNotification, excerptOf, type NotificationPlace } from "./notification-model.js";
 
 export type Candidate = Omit<AppNotification, "read">;
+
+/** Every notification leads to its own detail page; what it is about (a message, a pending item) is one tap further. */
+function candidate(
+  id: string,
+  fields: Omit<Candidate, "id" | "target" | "about">,
+  about?: NotificationPlace,
+): Candidate {
+  return {
+    id,
+    ...fields,
+    target: { kind: "notification", notificationId: id },
+    ...(about === undefined ? {} : { about }),
+  };
+}
 
 /**
  * What a `chat` event of the live stream says to the owner, or `null` when it is not for the bell. A request for a yes
@@ -22,35 +36,41 @@ export function candidateOfChatEvent(data: ChatSseData): Candidate | null {
       const isFile =
         excerptOf(message.text) === "" &&
         (message.attachments.length > 0 || message.cards.some((card) => card.kind === ChatCardKind.File));
-      return {
-        id: `msg:${message.id}`,
-        kind: isFile ? "file" : "message",
-        title: isFile ? t.notifications.kinds.file : t.notifications.kinds.message,
-        body: excerptOf(message.attention.reason),
-        at: message.at,
-        target: { kind: "chat", messageId: message.id },
-      };
+      return candidate(
+        `msg:${message.id}`,
+        {
+          kind: isFile ? "file" : "message",
+          title: isFile ? t.notifications.kinds.file : t.notifications.kinds.message,
+          body: excerptOf(message.attention.reason),
+          at: message.at,
+        },
+        { kind: "chat", messageId: message.id },
+      );
     }
     case ChatEventType.ApprovalRequested:
-      return {
-        id: `approval:${data.approvalId}`,
-        kind: "approval",
-        title: t.notifications.kinds.approval,
-        body: excerptOf(data.summary) || t.notifications.approvalFallback,
-        at: data.at,
-        target: { kind: "chat", messageId: data.messageId },
-        urgent: { expiresAt: data.expiresAt, settled: false },
-      };
+      return candidate(
+        `approval:${data.approvalId}`,
+        {
+          kind: "approval",
+          title: t.notifications.kinds.approval,
+          body: excerptOf(data.summary) || t.notifications.approvalFallback,
+          at: data.at,
+          urgent: { expiresAt: data.expiresAt, settled: false },
+        },
+        { kind: "chat", messageId: data.messageId },
+      );
     case ChatEventType.GateRequested:
-      return {
-        id: `gate:${data.gateId}`,
-        kind: "gate",
-        title: t.notifications.kinds.gate,
-        body: t.notifications.gateBody,
-        at: data.at,
-        target: { kind: "chat", messageId: null },
-        urgent: { expiresAt: data.expiresAt, settled: false },
-      };
+      return candidate(
+        `gate:${data.gateId}`,
+        {
+          kind: "gate",
+          title: t.notifications.kinds.gate,
+          body: t.notifications.gateBody,
+          at: data.at,
+          urgent: { expiresAt: data.expiresAt, settled: false },
+        },
+        { kind: "chat", messageId: null },
+      );
     default:
       return null;
   }
@@ -71,40 +91,42 @@ export function candidateOfPending(event: PanelEvent, now: number): Candidate | 
   if (event.pending?.status !== "open") return null;
   if (event.source.type === "panel") return null;
   if (event.pending.attention === undefined) return null;
-  return {
-    id: `pending:${event.id}`,
-    kind: "pending",
-    title: t.notifications.kinds.pending,
-    body: excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
-    at: Math.min(event.pending.openedAt, now),
-    target: { kind: "pending", eventId: event.id, subjectId: event.subjectId },
-  };
+  return candidate(
+    `pending:${event.id}`,
+    {
+      kind: "pending",
+      title: t.notifications.kinds.pending,
+      body: excerptOf(`${event.pending.attention.reason}: ${event.pending.title}`),
+      at: Math.min(event.pending.openedAt, now),
+    },
+    { kind: "pending", eventId: event.id, subjectId: event.subjectId },
+  );
 }
 
 /**
  * A direct notification of the assistant: it exists to notify, so it always counts. The title is the one the assistant
  * gave or the default one; the id is the stored one, so every device and tab, also one that opens later, lists it once.
- * Tapping it opens the message it points at, or the chat.
+ * Tapping it opens its detail page, with the message it points at one tap away.
  */
 export function candidateOfNotification(notification: PanelNotification): Candidate {
   const { request } = notification;
   if (request !== undefined) {
-    return {
-      id: notification.id,
+    return candidate(notification.id, {
       kind: "request",
       title: t.notifications.request[request.kind],
       body: excerptOf(notification.text),
       at: notification.at,
-      target: { kind: "chat", messageId: null },
       urgent: { expiresAt: request.expiresAt, settled: request.state !== "open", kind: request.kind },
-    };
+    });
   }
-  return {
-    id: `notify:${notification.id}`,
-    kind: "message",
-    title: notification.title ?? t.notifications.kinds.message,
-    body: excerptOf(notification.text),
-    at: notification.at,
-    target: { kind: "chat", messageId: notification.messageId },
-  };
+  return candidate(
+    `notify:${notification.id}`,
+    {
+      kind: "message",
+      title: notification.title ?? t.notifications.kinds.message,
+      body: excerptOf(notification.text),
+      at: notification.at,
+    },
+    { kind: "chat", messageId: notification.messageId },
+  );
 }

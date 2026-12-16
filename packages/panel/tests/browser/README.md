@@ -20,7 +20,7 @@ not committed.
 | Variable           | Use                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WA_PANEL_SHOTS`   | Folder for the screenshots.                                                                                                                                                                 |
-| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `chat-rich`, `chat-history`, `sheet` (default: all).                                               |
+| `WA_PANEL_ONLY`    | Comma list of phases to run: `tour`, `reduced`, `actions`, `pending`, `install`, `chat`, `chat-rich`, `chat-history`, `sheet`, `requests` (default: all).                                   |
 | `WA_PANEL_BROWSER` | Path of a Chromium or headless shell. Without it the script uses Playwright's own download and, if that is missing, the newest headless shell in Playwright's cache. Nothing is downloaded. |
 
 To look at the same data by hand: `pnpm --filter wa-agent-assistant-panel run browser:serve` prints a login address
@@ -117,3 +117,7 @@ and keeps the isolated panel up until Ctrl+C.
 
 The last lines print how many targets and text blocks the sweeps looked at, so a sweep that sees nothing cannot pass
 unnoticed.
+
+## Owner requests (`requests` phase)
+
+Seeds fictional requests (group send with attachments, approval, authenticator code, session question, plain notice, an already answered request) and walks the banner, the bell, the detail page of each, the confirmation with the code field (wrong code), "Ajustar com o assistente" (chip, `ownerRequestKey` reaching the fake daemon, chip back to the detail) and the ended state, at 390px and 1280px.

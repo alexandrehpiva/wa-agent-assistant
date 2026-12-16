@@ -2,7 +2,13 @@
  * Web Push decisions with no network and no browser: who is pushed what, and when it is held back. The transport is a
  * fake that records what it is asked to send; the store lives in memory.
  */
-import { type ChatEvent, ChatEventType, type PanelNotification, PUSH_LIMITS } from "@wa-agent/contracts";
+import {
+  type ChatEvent,
+  ChatEventType,
+  type PanelNotification,
+  PUSH_LIMITS,
+  pushOpenUrl,
+} from "@wa-agent/contracts";
 import { describe, expect, it } from "vitest";
 import type { PanelEvent } from "../../src/contracts/domain.js";
 import { createPushService, PUSH_MAX_AGE_MS } from "../../src/push/service.js";
@@ -14,6 +20,9 @@ import {
 } from "../helpers/push-fakes.js";
 
 const NOW = 1_800_000_000_000;
+
+/** Every push opens the detail page of its notification, under the id the bell lists it by. */
+const openUrl = (id: string): string => pushOpenUrl({ kind: "notification", notificationId: id }, id);
 
 function world(
   options: {
@@ -135,7 +144,7 @@ describe("push service", () => {
       kind: "message",
       title: "O assistente pede sua atenção",
       body: "Pronto, o relatório está feito.",
-      url: "/?push=chat%3Am-1&n=msg%3Am-1",
+      url: openUrl("msg:m-1"),
     });
     expect(sent?.options).toMatchObject({ urgency: "normal", ttlSeconds: 6 * 3600 });
     expect(JSON.stringify(sent?.payload).length).toBeLessThan(1024);
@@ -188,7 +197,7 @@ describe("push service", () => {
       kind: "approval",
       urgent: true,
       expiresAt: NOW + 600_000,
-      url: "/?push=chat%3Am-9&n=approval%3Aap-1",
+      url: openUrl("approval:ap-1"),
     });
   });
 
@@ -231,7 +240,7 @@ describe("push service", () => {
     expect(transport.sent[0]?.payload).toMatchObject({
       kind: "gate",
       body: "Abra o chat para responder.",
-      url: "/?push=chat&n=gate%3Ag-1",
+      url: openUrl("gate:g-1"),
     });
   });
 
@@ -405,16 +414,16 @@ describe("push service", () => {
         kind: "pending",
         title: "Pendência que pede sua atenção",
         body: "Vence hoje: Revisar o contrato",
-        url: "/?push=pending%3Aev-1%3Asub-1&n=pending%3Aev-1",
+        url: openUrl("pending:ev-1"),
       });
     });
 
-    it("Given a pending item with no subject, Then the target keeps that", async () => {
+    it("Given a pending item with no subject, Then it opens its notification page all the same", async () => {
       const { push, transport } = world({ readEvent: async () => pendingEvent({ subjectId: null }) });
       await push.subscribe(fakeSubscription());
       push.onChange({ type: "event", eventId: "ev-1", subjectId: null });
       await settle();
-      expect(transport.sent[0]?.payload.url).toBe("/?push=pending%3Aev-1%3A-&n=pending%3Aev-1");
+      expect(transport.sent[0]?.payload.url).toBe(openUrl("pending:ev-1"));
     });
 
     it("Given an open pending item the assistant did not mark, Then nothing is pushed", async () => {
@@ -498,11 +507,11 @@ describe("push service: direct notifications of the assistant", () => {
       kind: "message",
       title: "O assistente pede sua atenção",
       body: "O contrato vence hoje",
-      url: "/?push=chat&n=notify%3An-1",
+      url: openUrl("notify:n-1"),
     });
   });
 
-  it("Given a notification with a title and a message, Then the push carries the title and opens that message", async () => {
+  it("Given a notification with a title and a message, Then the push carries the title and opens its notification page", async () => {
     const { push, transport } = world({
       readNotification: async () => notification({ title: "Prazo", messageId: "m-7" }),
     });
@@ -513,7 +522,7 @@ describe("push service: direct notifications of the assistant", () => {
 
     expect(transport.sent[0]?.payload).toMatchObject({
       title: "Prazo",
-      url: "/?push=chat%3Am-7&n=notify%3An-1",
+      url: openUrl("notify:n-1"),
     });
   });
 
@@ -583,7 +592,7 @@ describe("push service: urgent requests of the daemon", () => {
       body: "Enviar uma mensagem ao grupo da família",
       urgent: true,
       expiresAt: NOW + 15 * 60_000,
-      url: "/?push=chat&n=req%3Agroup_send%3Ag1",
+      url: openUrl("req:group_send:g1"),
     });
   });
 

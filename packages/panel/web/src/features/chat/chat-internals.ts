@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { OwnerRequestRef } from "../../api/types.js";
 import type { usePendingRefs } from "../composer/use-pending-refs.js";
 import type { Quote } from "./message-actions.js";
 import type { Attachments } from "./use-attachments.js";
@@ -25,6 +26,10 @@ export interface ChatInternals {
   contextSubject: { id: string; title: string } | null;
   removeContext(): void;
   refs: ReturnType<typeof usePendingRefs>;
+  /** The request of the daemon the message in the box is about (a chip above the box), or `null`. */
+  ownerRequest: OwnerRequestRef | null;
+  /** The owner took the chip off before sending: the message is then an ordinary one. */
+  removeOwnerRequest(): void;
   close(): void;
   /** The files being attached to the message in the box. */
   attachments: Attachments;

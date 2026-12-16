@@ -33,6 +33,9 @@ import type {
   ChatStateOutput,
   ChatSummaryOutput,
   ChatSummarySetInput,
+  OwnerRequestDecideInput,
+  OwnerRequestDecideOutput,
+  OwnerRequestDetailOutput,
 } from "@wa-agent/contracts";
 
 /** What the panel calls on the assistant's web channel (RPC `chat*`, actor `cli`) and the stream of its events. */
@@ -66,6 +69,10 @@ export interface ChatDaemonPort {
   putFile(name: string, body: AsyncIterable<Uint8Array>, recorded?: boolean): Promise<ChatFilePutOutput>;
   /** Opens the bytes of a file, all of it or a range; a refusal of the assistant is thrown before any byte flows. */
   getFile(input: ChatFileDownloadRequest): Promise<ChatFileDownload>;
+  /** The full context of an owner request the daemon holds (open, or ended a moment ago); `detail` is `null` when it does not know the key. */
+  ownerRequestDetail(key: string): Promise<OwnerRequestDetailOutput>;
+  /** Approves or denies an open owner request through the gate of its answer on WhatsApp. The code is only in this call's body: nothing keeps, logs or returns it. */
+  ownerRequestDecide(input: OwnerRequestDecideInput): Promise<OwnerRequestDecideOutput>;
   /** How many browser streams are open, so the assistant knows whether an approval can wait for the screen. */
   presence(openTabs: number): Promise<void>;
   /**

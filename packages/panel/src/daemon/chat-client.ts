@@ -29,6 +29,11 @@ import {
   chatSendOutputSchema,
   chatStateOutputSchema,
   chatSummaryOutputSchema,
+  OWNER_REQUEST_RPC,
+  type OwnerRequestDecideInput,
+  type OwnerRequestRpcMethod,
+  ownerRequestDecideOutputSchema,
+  ownerRequestDetailOutputSchema,
 } from "@wa-agent/contracts";
 import type { z } from "zod";
 import type {
@@ -67,7 +72,7 @@ export class SocketChatClient implements ChatDaemonPort {
 
   /** One call, with the answer read against the contract schema of the method. */
   private async call<S extends z.ZodType>(
-    method: ChatRpcMethod,
+    method: ChatRpcMethod | OwnerRequestRpcMethod,
     schema: S,
     input: unknown,
   ): Promise<z.infer<S>> {
@@ -167,6 +172,15 @@ export class SocketChatClient implements ChatDaemonPort {
 
   getFile(input: ChatFileDownloadRequest) {
     return getChatFile({ socketPath: this.socketPath, timeoutMs: this.fileTimeoutMs }, input);
+  }
+
+  ownerRequestDetail(key: string) {
+    return this.call(OWNER_REQUEST_RPC.detail, ownerRequestDetailOutputSchema, { key });
+  }
+
+  /** The code is only in the request body of this one call: nothing here keeps, logs or returns it. */
+  ownerRequestDecide(input: OwnerRequestDecideInput) {
+    return this.call(OWNER_REQUEST_RPC.decide, ownerRequestDecideOutputSchema, input);
   }
 
   async presence(openTabs: number): Promise<void> {
