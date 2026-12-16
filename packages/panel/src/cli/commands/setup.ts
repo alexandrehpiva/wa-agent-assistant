@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { ensureState } from "../../config/index.js";
 import type { CliDeps } from "../deps.js";
+import { windowsMountWarnings } from "../windows-mount.js";
 
 export function registerSetup(program: Command, deps: CliDeps): void {
   program
@@ -9,6 +10,14 @@ export function registerSetup(program: Command, deps: CliDeps): void {
     .action(() => {
       const state = ensureState(deps.environment);
       const { io } = deps;
+      if (deps.environment.wsl === true) {
+        for (const warning of windowsMountWarnings({
+          stateDir: state.paths.dir,
+          daemonSocket: state.config.daemonSocket,
+        })) {
+          io.err(warning);
+        }
+      }
       io.out(`State directory: ${state.paths.dir}`);
       io.out(`Configuration:   ${state.paths.config}`);
       io.out(`Agent access:    ${state.paths.agentFile} (URL and token for the assistant adapter)`);
