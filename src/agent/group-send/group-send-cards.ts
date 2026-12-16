@@ -28,6 +28,7 @@ import type {
   GroupSendConfirmer,
   GroupSendConfirmRequest,
   GroupSendVerdict,
+  OpenGroupCardFacts,
   SelfChatSender,
 } from "../../core/agent-ports.js";
 import type { ActorKind } from "../../core/types.js";
@@ -130,6 +131,21 @@ const quoteOnlyLine = (): string => t("agentChat.groupSendCards.quoteOnlyLine");
 
 function isAdmin(action: GroupSendAction): boolean {
   return action.startsWith("group_");
+}
+
+/** What the card opens with (the group and the verb), without the closing colon: the title of its page in the panel. */
+export function groupCardTitle(request: Pick<GroupSendConfirmRequest, "action" | "groupLabel">): string {
+  return HEADERS[request.action](request.groupLabel).replace(/[:.]\s*$/, "");
+}
+
+/** Who asked, in the words of the card (what a client itself declared when it is not the assistant). */
+export function groupCardRequester(actor: ActorKind | "daemon"): string {
+  return actorWords(actor);
+}
+
+/** Does the action change the group itself (create, rename, members, leave) rather than send something to it? */
+export function isGroupAdminAction(action: GroupSendAction): boolean {
+  return isAdmin(action);
 }
 
 /** Card text: group (with disambiguator and same-name warning), exact content, who asked and the three answers. */
@@ -263,10 +279,27 @@ export class GroupSendCards implements GroupSendConfirmer {
     const out: { id: string; label: string; expiresAt: number }[] = [];
     for (const card of this.open.values()) {
       if (card.expiresAt === null) continue;
-      const header = HEADERS[card.request.action](card.request.groupLabel);
-      out.push({ id: card.id, label: header.replace(/[:.]\s*$/, ""), expiresAt: card.expiresAt });
+      out.push({ id: card.id, label: groupCardTitle(card.request), expiresAt: card.expiresAt });
     }
     return out;
+  }
+
+  /** The open card with its real request, for the panel's detail page; `null` when it is not open (or not yet in the chat). */
+  describeOpen(id: string): OpenGroupCardFacts | null {
+    const card = this.open.get(id);
+    if (!card || card.expiresAt === null) return null;
+    return { id, request: card.request, tainted: card.tainted, expiresAt: card.expiresAt };
+  }
+
+  /**
+   * The owner is adjusting the request with the assistant: the requester gets the fixed verdict (nothing was sent, do not
+   * repeat it, wait). `false` when the card is not open.
+   */
+  cancelForAdjust(id: string): boolean {
+    const card = this.open.get(id);
+    if (!card) return false;
+    card.settle({ kind: "adjust_with_assistant" });
+    return true;
   }
 
   count(): number {

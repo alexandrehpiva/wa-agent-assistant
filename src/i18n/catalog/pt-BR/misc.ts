@@ -150,6 +150,12 @@ const ptBR: Shape<typeof en> = {
         thisGroup:
           "O dono não aprovou isto para este grupo: ele pediu uma mudança, com as palavras dele em details.ownerAdjustment. Reescreva seguindo exatamente o que ele pediu e chame a mesma ferramenta de novo; a versão nova vai para ele como um novo cartão de confirmação. Nada foi enviado.",
       },
+      ownerAdjusting: {
+        newGroup:
+          "O dono levou este pedido ao assistente para ajustá-lo, por isso ele foi cancelado e nada foi enviado. Não envie o original de novo, não aja por conta própria e não procure outro jeito de enviar. Espere: se o dono ainda quiser, um novo pedido virá.",
+        thisGroup:
+          "O dono levou este pedido ao assistente para ajustá-lo, por isso ele foi cancelado e nada foi enviado. Não envie o original de novo, não aja por conta própria e não procure outro jeito de enviar. Espere: se o dono ainda quiser, um novo pedido virá.",
+      },
       declined: {
         newGroup:
           "O dono disse não a este envio para o grupo novo. Nada foi enviado. Não envie de novo, a menos que ele peça.",

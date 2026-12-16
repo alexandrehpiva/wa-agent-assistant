@@ -639,6 +639,35 @@ export type ApprovalButtonResult =
   | { outcome: "not_found" }
   | { outcome: "already_resolved"; state: "approved" | "rejected" | "expired" };
 
+/**
+ * What the daemon knows about an approval that waits on WhatsApp, for the panel's detail page. Everything comes from the
+ * daemon's own record of the request (the real tool input, the resolved destination), never from what a model said.
+ */
+export interface OpenApprovalFacts {
+  approvalId: string;
+  toolName: string;
+  /** The action as one sentence, built by the daemon from the real input (redacted, texts as JSON strings). */
+  summary: string;
+  /** The exact text of the input (`text`, `caption` or `question`), redacted; `null` when the input has none. */
+  content: string | null;
+  /** Where the action goes, as the card shows it (name and masked id), or `null`. */
+  destination: string | null;
+  /** The files the input names, by name and kind; the size is read by the caller from the path. */
+  files: { name: string; kind: string; path: string }[];
+  /** The run read third-party content. */
+  tainted: boolean;
+  /** The run is a delegated session. */
+  delegatedSession: boolean;
+  /** The redactor hid this many secrets from `content` and `summary`. */
+  redactions: number;
+  expiresAt: number;
+}
+
+/** How a decision from the panel ended; `not_open` covers a request that is decided, expired, cancelled or has no run. */
+export type ApprovalPanelResult =
+  | { outcome: "decided"; state: "approved" | "denied" }
+  | { outcome: "not_open" };
+
 export interface ApprovalService {
   /** Blocks until the decision or the expiry. */
   request(req: ApprovalRequest): Promise<ApprovalDecision>;
@@ -664,6 +693,21 @@ export interface ApprovalService {
    * after a request had expired. The panel mirror reads it to notify the owner, who cannot be notified by WhatsApp.
    */
   openRequests?(): { id: string; label: string; expiresAt: number; revival: boolean }[];
+  /**
+   * Optional: the facts of a request that waits on WhatsApp (not a chat card), for the panel's detail page; `null` when it
+   * is not pending.
+   */
+  describeOpen?(approvalId: string): OpenApprovalFacts | null;
+  /**
+   * Optional: the owner pressed Approve or Deny on the panel's page of a request that waits on WhatsApp. Same checks as an
+   * answer typed on WhatsApp except the code (the panel's cookie is the proof): pending, tier T2, not expired, the run alive.
+   */
+  decideByPanel?(input: { approvalId: string; approve: boolean }): ApprovalPanelResult;
+  /**
+   * Optional: the owner is adjusting the request with the assistant. The request ends denied with a fixed instruction to
+   * the requester (do not repeat it, do not act alone, wait for a new request), and a late `yes` on WhatsApp finds it used.
+   */
+  cancelForAdjust?(approvalId: string): "cancelled" | "not_open";
   /** Optional: the owner pressed Approve or Reject on the card of a chat approval. Never throws for a state it does not know. */
   decideByButton?(input: { approvalId: string; approve: boolean }): ApprovalButtonResult;
   /**
@@ -1299,6 +1343,11 @@ export type GroupSendVerdict =
   | { kind: "declined" }
   /** The owner asked for an adjustment: `instruction` is his words; nothing was sent and the new text needs another card. */
   | { kind: "adjust"; instruction: string }
+  /**
+   * The owner took the request to the assistant to adjust it there (panel): nothing was sent, the requester must not repeat
+   * it nor act on its own, and a new request will come when the assistant opens it.
+   */
+  | { kind: "adjust_with_assistant" }
   | { kind: "expired" }
   /** The requester gave up (connection closed, run ended) or the assistant stopped. */
   | { kind: "cancelled" }
@@ -1325,6 +1374,15 @@ export interface LanguageControl {
   current(): Promise<LanguageState>;
   /** Persists `locale` in `config.json` and returns the language in force afterwards (the environment can still win). */
   save(locale: Locale): Promise<LanguageState>;
+}
+
+/** What the daemon knows about an open group card, for the panel's detail page (the real request, never a model's words). */
+export interface OpenGroupCardFacts {
+  id: string;
+  request: GroupSendConfirmRequest;
+  /** The requesting run read third-party content (or the request came from a session or an MCP client). */
+  tainted: boolean;
+  expiresAt: number;
 }
 
 /** Port of the group send confirmation card. Implemented by the assistant (it reads the owner's replies). */

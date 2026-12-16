@@ -318,3 +318,44 @@ describe("GroupSendCards: media preview", () => {
     expect(lapsing.cards.openRequests()).toEqual([]);
   });
 });
+
+describe("the panel's page of a group card", () => {
+  it("Given an open card, When described, Then the real request, the taint and the deadline come back, and a card not yet in the chat is unknown", async () => {
+    const { cards, clock } = cardsWith(ok, { tainted: false });
+    void cards.confirm(request({ actor: "assistant", runId: "run-1", body: "Segredo exato" }));
+    await tick();
+    const id = cards.briefs()[0]?.id as string;
+
+    const facts = cards.describeOpen(id);
+
+    expect(facts?.request.body).toBe("Segredo exato");
+    expect(facts?.tainted).toBe(false);
+    expect(facts?.expiresAt).toBe(clock.now() + GROUP_CARD_TTL_MS);
+    expect(cards.describeOpen("gunknown")).toBeNull();
+
+    const pending = cardsWith(() => new Promise(() => undefined));
+    void pending.cards.confirm(request());
+    await tick();
+    expect(pending.cards.describeOpen(pending.cards.briefs()[0]?.id as string)).toBeNull();
+  });
+
+  it("Given a card of a run that read third-party content, When described, Then it says tainted", async () => {
+    const { cards } = cardsWith(ok, { tainted: true });
+    void cards.confirm(request({ actor: "assistant", runId: "run-1" }));
+    await tick();
+
+    expect(cards.describeOpen(cards.briefs()[0]?.id as string)?.tainted).toBe(true);
+  });
+
+  it("Given an open card, When cancelled for adjusting, Then the verdict is the fixed one and a second cancel finds nothing", async () => {
+    const { cards } = cardsWith(ok);
+    const verdict = cards.confirm(request());
+    await tick();
+    const id = cards.briefs()[0]?.id as string;
+
+    expect(cards.cancelForAdjust(id)).toBe(true);
+
+    await expect(verdict).resolves.toEqual({ kind: "adjust_with_assistant" });
+    expect(cards.cancelForAdjust(id)).toBe(false);
+  });
+});

@@ -2972,6 +2972,14 @@ export class WaService implements RpcTarget, AssistantHost {
             : t("misc.waService.groupVerdict.adjust.thisGroup"),
           { reason: "group_send_adjust", ownerAdjustment: verdict.instruction },
         );
+      case "adjust_with_assistant":
+        throw new WaError(
+          "POLICY_DENIED",
+          newGroup
+            ? t("misc.waService.groupVerdict.ownerAdjusting.newGroup")
+            : t("misc.waService.groupVerdict.ownerAdjusting.thisGroup"),
+          { reason: "group_send_owner_adjusting" },
+        );
       case "declined":
         throw new WaError(
           "POLICY_DENIED",

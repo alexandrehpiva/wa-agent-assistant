@@ -22,6 +22,8 @@ const ptBR: Shape<typeof en> = {
       " Pra liberar, responda a ESTA mensagem (deslizando pra responder) com sim; um sim solto ou um joinha não vale nesse caso.",
     redactionsNote:
       " Aviso: {redactions} valor(es) que parecem segredo estão escondidos neste resumo, mas vão exatamente como foram escritos.",
+    cancelledForAdjust:
+      "O dono vai ajustar este pedido com o assistente, por isso ele foi cancelado. Não repita o original, não aja por conta própria e não procure outro jeito de fazer. Espere um novo pedido.",
     ownerDenied: "O dono negou esta ação.",
     requestLabel: "o pedido",
   },

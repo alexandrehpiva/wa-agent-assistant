@@ -11,16 +11,19 @@
  * WhatsApp never satisfies a gate action, and the gate actions are T3 for the assistant.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { basename } from "node:path";
 import type {
   AgentStore,
   ApprovalButtonResult,
   ApprovalCardEvent,
   ApprovalDecision,
   ApprovalMatch,
+  ApprovalPanelResult,
   ApprovalRecord,
   ApprovalRequest,
   ApprovalService,
   Clock,
+  OpenApprovalFacts,
   OutboundLedger,
   SelfChatSender,
   Tier,
@@ -110,6 +113,8 @@ export type ApprovalAuditKind =
   | "send_failed"
   /** The `wa-perm` connection closed with the request pending (the request was cancelled). */
   | "cancelled_by_caller"
+  /** The owner is adjusting the request with the assistant: it ended denied, with the instruction to wait for a new one. */
+  | "cancelled_for_adjust"
   /** The run died (or the daemon restarted) with the request pending; it stays answerable until the deadline. */
   | "orphaned"
   | "daemon_restarted"
@@ -151,6 +156,7 @@ export const APPROVAL_AUDIT_OUTCOME: Readonly<
   stale_reply: "denied",
   send_failed: "error",
   cancelled_by_caller: "denied",
+  cancelled_for_adjust: "denied",
   orphaned: "denied",
   daemon_restarted: "denied",
   late_reply: "denied",
@@ -176,6 +182,8 @@ export enum ApprovalReplyRoute {
   Revival = "revival",
   /** The Approve or Reject button on the card shown in the panel chat. */
   Button = "button",
+  /** The Approve or Deny button on the panel's page of a request that waits on WhatsApp. */
+  Panel = "panel",
 }
 
 /** Fixed value or reader (the configuration may change while the daemon is running). */
@@ -355,6 +363,14 @@ interface Entry {
   whatsappText: string | null;
   /** The card already went to WhatsApp. */
   whatsappSent: boolean;
+  /** What the daemon resolved for the card (kept for the panel's detail page): destinations, session launch, redactions. */
+  facts: {
+    targets: SummaryTargets;
+    launch: LaunchInfo | null;
+    redactions: number;
+    tainted: boolean;
+    delegated: boolean;
+  };
 }
 
 /** Canonical JSON (sorted keys) for the input hash. */
@@ -416,9 +432,15 @@ function normalizeLabel(summary: string, max: number = LABEL_MAX_CHARS): string 
 
 /** Where a decision came from, as the chat shows it: the button, the owner's WhatsApp, or nobody. */
 function viaOf(route: ApprovalReplyRoute | undefined, decidedBy: string | null): "web" | "whatsapp" | null {
-  if (route === ApprovalReplyRoute.Button) return "web";
+  if (route === ApprovalReplyRoute.Button || route === ApprovalReplyRoute.Panel) return "web";
   if (route === undefined) return decidedBy === null || decidedBy === "local" ? null : "whatsapp";
   return "whatsapp";
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 function deny(message: string): ApprovalDecision {
@@ -702,6 +724,13 @@ export class DefaultApprovalService implements ApprovalService {
         web: null,
         whatsappText: null,
         whatsappSent: false,
+        facts: {
+          targets: { chat: null, toChat: null },
+          launch: null,
+          redactions: 0,
+          tainted,
+          delegated: req.context?.delegatedSessionId !== undefined,
+        },
       });
     });
     this.watchCaller(id, signal);
@@ -712,7 +741,10 @@ export class DefaultApprovalService implements ApprovalService {
     const launchRaw = this.opts.sessionLaunch?.(req.toolName, req.input) ?? null;
     const launch = launchRaw instanceof Promise ? await launchRaw : launchRaw;
     const pinned = this.entries.get(id);
-    if (pinned) pinned.approvedInput = pinResolvedChats(req.input, targets);
+    if (pinned) {
+      pinned.approvedInput = pinResolvedChats(req.input, targets);
+      pinned.facts = { ...pinned.facts, targets, launch };
+    }
     const summarized = this.redactor.redact(
       buildApprovalSummary({
         toolName: req.toolName,
@@ -724,6 +756,7 @@ export class DefaultApprovalService implements ApprovalService {
       }),
     );
     if (record.status !== "pending") return decision; // closed during destination resolution
+    if (pinned) pinned.facts.redactions = summarized.redactions;
     // Redaction protects the chat from secrets, but it must not hide from the owner what will be sent: warn.
     const summaryText =
       summarized.redactions > 0
@@ -1606,6 +1639,109 @@ export class DefaultApprovalService implements ApprovalService {
     }
     this.settle(id, "denied", deny(t("approvalsFlow.approvalService.ownerDenied")), "local");
     return "denied";
+  }
+
+  /** The facts of a request that waits on WhatsApp, for the panel's detail page (see `OpenApprovalFacts`). */
+  describeOpen(approvalId: string): OpenApprovalFacts | null {
+    const entry = this.entries.get(approvalId);
+    if (entry?.record.status !== "pending" || entry.web !== null) return null;
+    const { targets, launch, redactions, tainted, delegated } = entry.facts;
+    const input = asObject(entry.approvedInput);
+    const inner = asObject(input.input);
+    const raw = [input.text, input.caption, input.question, inner.text, inner.caption].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    );
+    const content = raw === undefined ? null : this.redactor.redact(raw);
+    const action = this.redactor.redact(
+      buildApprovalParts({ toolName: entry.record.toolName, input: entry.input, targets, tainted, launch }),
+    );
+    const toChat = targets.toChat ? describeChat(input.toChat, targets.toChat) : null;
+    const destination = targets.chat
+      ? describeChat(input.chat, targets.chat)
+      : typeof input.chat === "string"
+        ? describeChat(input.chat, null)
+        : null;
+    const path = typeof input.path === "string" && input.path !== "" ? input.path : null;
+    return {
+      approvalId,
+      toolName: bareToolName(entry.record.toolName),
+      summary: action.text,
+      content: content?.text ?? null,
+      destination: destination !== null && toChat !== null ? `${destination} -> ${toChat}` : destination,
+      files:
+        path === null
+          ? []
+          : [
+              {
+                name: basename(path),
+                kind: typeof input.kind === "string" ? input.kind : "file",
+                path,
+              },
+            ],
+      tainted,
+      delegatedSession: delegated,
+      redactions: redactions + (content?.redactions ?? 0) + action.redactions,
+      expiresAt: entry.record.expiresAt,
+    };
+  }
+
+  /**
+   * The owner pressed Approve or Deny on the panel's page. The same checks as a typed answer except the code: pending, tier
+   * T2, not expired, run alive. The panel is the proof of who answers; the audit row carries the route `panel`.
+   */
+  decideByPanel(input: { approvalId: string; approve: boolean }): ApprovalPanelResult {
+    const entry = this.entries.get(input.approvalId);
+    if (entry?.record.status !== "pending" || entry.record.tier !== "T2" || entry.web !== null) {
+      return { outcome: "not_open" };
+    }
+    const { record } = entry;
+    if (this.opts.clock.now() >= record.expiresAt) {
+      this.settle(record.id, "expired", deny(APPROVAL_END_TEXT.expired), null, null);
+      return { outcome: "not_open" };
+    }
+    if (!this.opts.runs.getRun(record.runId)?.active) {
+      this.orphan(record.id, APPROVAL_END.runEnded);
+      return { outcome: "not_open" };
+    }
+    if (input.approve) {
+      this.settle(
+        record.id,
+        "approved",
+        { behavior: "allow", updatedInput: entry.approvedInput },
+        null,
+        undefined,
+        ApprovalReplyRoute.Panel,
+      );
+      return { outcome: "decided", state: "approved" };
+    }
+    this.settle(
+      record.id,
+      "denied",
+      deny(t("approvalsFlow.approvalService.ownerDenied")),
+      null,
+      undefined,
+      ApprovalReplyRoute.Panel,
+    );
+    return { outcome: "decided", state: "denied" };
+  }
+
+  /**
+   * The owner is adjusting the request with the assistant: it ends denied, so a late `yes` on WhatsApp finds it used and
+   * cannot bring the original back, and the requester receives the fixed instruction.
+   */
+  cancelForAdjust(approvalId: string): "cancelled" | "not_open" {
+    const entry = this.entries.get(approvalId);
+    if (entry?.record.status !== "pending" || entry.web !== null) return "not_open";
+    return this.settle(
+      approvalId,
+      "denied",
+      deny(t("approvalsFlow.approvalService.cancelledForAdjust")),
+      null,
+      "cancelled_for_adjust",
+      ApprovalReplyRoute.Panel,
+    )
+      ? "cancelled"
+      : "not_open";
   }
 
   cancelRun(runId: string, reason: string): void {

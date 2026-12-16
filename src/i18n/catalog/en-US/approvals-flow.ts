@@ -23,6 +23,8 @@ export default {
       " To release it, reply to THIS message (swipe to reply) with yes; a bare yes or a thumbs up does not count in this case.",
     redactionsNote:
       " Warning: {redactions} secret-like value(s) are hidden in this summary, but will be sent exactly as written.",
+    cancelledForAdjust:
+      "The owner is adjusting this request with the assistant, so it was cancelled. Do not repeat the original, do not act on your own and do not look for another way to do it. Wait for a new request.",
     ownerDenied: "The owner denied this action.",
     requestLabel: "the request",
   },

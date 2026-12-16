@@ -147,6 +147,12 @@ export default {
         thisGroup:
           "The owner did not approve this for this group: he asked for a change, in his own words in details.ownerAdjustment. Rewrite following exactly what he asked and call the same tool again; the new version goes to him as a new confirmation card. Nothing was sent.",
       },
+      ownerAdjusting: {
+        newGroup:
+          "The owner took this request to the assistant to adjust it, so it was cancelled and nothing was sent. Do not send the original again, do not act on your own and do not look for another way to send it. Wait: if the owner still wants it, a new request will come.",
+        thisGroup:
+          "The owner took this request to the assistant to adjust it, so it was cancelled and nothing was sent. Do not send the original again, do not act on your own and do not look for another way to send it. Wait: if the owner still wants it, a new request will come.",
+      },
       declined: {
         newGroup:
           "The owner said no to this send to the new group. Nothing was sent. Do not send it again unless he asks.",
