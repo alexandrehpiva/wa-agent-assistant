@@ -42,6 +42,8 @@ import { createRealInstallEnv } from "../install/real.js";
 import { realSandboxDepsPorts } from "../install/sandbox-deps.js";
 import type { AssistantConfig } from "../policy/index.js";
 import { assistantWorkspaceDir, DoctorWarningId, ttsConfigOf } from "../policy/index.js";
+import { secretBackendOptions, usesFileSecrets } from "../secrets/secret-backends.js";
+import { describeSecretStorage, SecretCheckStatus } from "../secrets/secret-storage-report.js";
 import { VERSION } from "../service/version.js";
 import { ttsDoctorReport } from "../tts/doctor.js";
 import {
@@ -376,7 +378,21 @@ export function createRealDeps(home: string | undefined): CliDeps {
       const accepted = await loadAssistantConfig(paths)
         .then((c) => c.doctor.acceptedWarnings.find((w) => w.id === DoctorWarningId.FileVault))
         .catch(() => undefined);
-      return realDbDoctorChecks(home, accepted);
+      const secretOptions = secretBackendOptions(paths.stateDir);
+      const storage = usesFileSecrets(secretOptions.kind) ? describeSecretStorage(secretOptions) : null;
+      return [
+        ...(await realDbDoctorChecks(home, accepted)),
+        // Only where secrets live in files (Linux, WSL2); nothing is added on macOS.
+        ...(storage
+          ? [
+              {
+                name: t("fileSecrets.storage.doctorName"),
+                status: storage.status === SecretCheckStatus.Ok ? ("ok" as const) : ("warn" as const),
+                detail: storage.checks.map((c) => c.message).join(" "),
+              },
+            ]
+          : []),
+      ];
     },
     groupRunChecks: async () => groupRunsDoctorChecks(paths.stateDir),
     runChecks: async () => {

@@ -3,6 +3,7 @@ export default {
   storageNotice:
     "Notice: on this system secrets (authenticator seed, database key, 9router key) are kept in files protected only by permissions (mode 0600, in {dir}). They are NOT encrypted at rest, and any process running as your user can read them. Keep the state directory on the Linux disk, not under /mnt/c.",
   storage: {
+    doctorName: "secret storage",
     keychain: "Secrets are kept in the macOS Keychain.",
     file: "Secrets are kept in files in {dir}, protected only by permissions (not encrypted at rest).",
     dirMissing: "The secrets directory does not exist yet (created when the first secret is saved).",

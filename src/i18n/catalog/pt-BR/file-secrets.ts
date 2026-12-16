@@ -3,6 +3,7 @@ export default {
   storageNotice:
     "Aviso: neste sistema os segredos (semente do autenticador, chave do banco, chave do 9router) ficam em arquivos protegidos só por permissões (modo 0600, em {dir}). Eles NÃO são criptografados em repouso, e qualquer processo do seu usuário consegue lê-los. Mantenha o diretório de estado no disco do Linux, não em /mnt/c.",
   storage: {
+    doctorName: "armazenamento de segredos",
     keychain: "Os segredos ficam no Keychain do macOS.",
     file: "Os segredos ficam em arquivos em {dir}, protegidos só por permissões (sem criptografia em repouso).",
     dirMissing: "O diretório de segredos ainda não existe (é criado quando o primeiro segredo é salvo).",
