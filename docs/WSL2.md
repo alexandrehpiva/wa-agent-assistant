@@ -207,7 +207,7 @@ All commands run inside Ubuntu, in your Linux home.
 
    It shows a QR once and asks you to type a code to confirm. On Linux and WSL2 the seed is stored as a file, `~/.wa-agent/secrets/totp.seed`, with mode 0600 inside a 0700 directory. The command prints a notice saying so: the file is not encrypted, and any process running as your Linux user can read it. The same applies to the database key and the 9router key, which use `db.key` and `ninerouter.key` in that directory. Read [Security on Linux and WSL2](SECURITY-MODEL.md#linux-and-wsl2) before you go on.
 
-7. Turn on the assistant and the panel chat (optional). Both need the code from step 6. The assistant needs `bubblewrap` and `socat` (section 1.4) and a logged-in `claude` (section 1.7):
+7. Turn on the assistant and the panel chat (optional). Turning the panel chat on always asks for the code from step 6; turning the assistant on asks for it only once the human gate of step 8 is on. The assistant needs `bubblewrap` and `socat` (section 1.4) and a logged-in `claude` (section 1.7):
 
    ```bash
    wa agent enable
@@ -339,6 +339,6 @@ This was written from the code and from a design study done without a Windows ma
 - Performance under `/mnt/c`, which this guide tells you to avoid, and the prebuilt native SQLite binaries (`better-sqlite3-multiple-ciphers`) on x86-64. Whether the install finds a prebuilt binary for your CPU was not checked on x86-64.
 - Memory: the 4 GB figure for MongoDB is an estimate.
 
-What was tested instead: TODO-TECH-LEAD (date, environment and result of the run in an Ubuntu container with systemd).
+What was tested instead, on 2026-12-16: a scripted run in a fresh Ubuntu 24.04 container with systemd as PID 1 (Docker Desktop on an Apple Silicon Mac, so linux/arm64; Node 24 and pnpm 11 installed inside it; 92 checks, none failing). It covers `pnpm install` and the build on Linux, `wa install --dry-run`, `wa install` and its idempotence, the daemon coming back after `kill -9` and staying stopped after `wa daemon stop`, `wa uninstall`, a state directory and a clone with a space in the path, `wa totp setup` writing `totp.seed` with mode 0600 in a 0700 directory with the seed absent from the process list and the logs, `wa doctor` on Linux (systemd unit, secrets storage, the `bubblewrap` and `socat` messages when `socat` is removed), `wa-panel service install`, `status` and `uninstall`, `systemd-analyze --user verify` on both units, `wa-panel open` with `WSL_DISTRO_NAME` set (it fails without leaking the token when no Windows opener exists), and the desktop notice falling back to a log line or to a fake `notify-send` that receives hostile text as one argument. The script is `scripts/linux-integration/run.sh` (see its README) and needs Docker with privileged containers. It does not cover real WSL2, Windows, MongoDB, the panel API, a WhatsApp login, Claude Code, or an x86-64 machine.
 
 Out of scope on purpose: Windows without WSL, the WSL1 distributions, Alpine and other musl systems, and a panel on Windows with the daemon in WSL2 (the socket cannot cross; run both in the same distribution).
