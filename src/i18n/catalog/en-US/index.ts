@@ -18,6 +18,7 @@ import ownerRequests from "./owner-requests.js";
 import panel from "./panel.js";
 import panelTools from "./panel-tools.js";
 import personas from "./personas.js";
+import sandboxDeps from "./sandbox-deps.js";
 import sessions from "./sessions.js";
 import sessionsNotify from "./sessions-notify.js";
 import settings from "./settings.js";
@@ -57,4 +58,5 @@ export const enUS = {
   panelTools,
   settings,
   installOps,
+  sandboxDeps,
 } as const;

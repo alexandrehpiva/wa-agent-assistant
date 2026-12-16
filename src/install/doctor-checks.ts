@@ -7,6 +7,7 @@ import type { DoctorCheck } from "../cli/doctor.js";
 import { t } from "../i18n/index.js";
 import { desiredPlist, plistHash } from "./plist.js";
 import type { ClaudeCliPort, InstallEnv } from "./ports.js";
+import { checkSandboxDeps, type SandboxDepsPorts } from "./sandbox-deps.js";
 
 /** Default minimum `claude` version (adjustable by configuration). */
 export const DEFAULT_MIN_CLAUDE_VERSION = "2.0.0";
@@ -77,6 +78,8 @@ export interface InstallDoctorEnv {
   probeRead: (dir: string) => Promise<ReadProbe>;
   /** `wa doctor --selftest`: a minimal, isolated call to `claude`. Absent = skipped. */
   selftest?: () => Promise<{ ok: boolean; detail: string }>;
+  /** Linux/WSL sandbox dependencies (`bwrap`, `socat`). Absent = skipped (macOS needs none). */
+  sandboxDeps?: SandboxDepsPorts;
 }
 
 function octal(mode: number): string {
@@ -169,6 +172,9 @@ export async function runInstallDoctorChecks(env: InstallDoctorEnv): Promise<Doc
       ];
     })),
   );
+
+  const sandboxPorts = env.sandboxDeps;
+  if (sandboxPorts) out.push(...(await guarded("sandbox", () => checkSandboxDeps(sandboxPorts))));
 
   if (env.transcriberAvailable) {
     const probe = env.transcriberAvailable;

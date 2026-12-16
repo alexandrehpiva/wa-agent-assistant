@@ -38,6 +38,7 @@ import {
 } from "../install/doctor-checks.js";
 import { DEFAULT_LABEL } from "../install/ports.js";
 import { createRealInstallEnv } from "../install/real.js";
+import { realSandboxDepsPorts } from "../install/sandbox-deps.js";
 import type { AssistantConfig } from "../policy/index.js";
 import { assistantWorkspaceDir, DoctorWarningId, ttsConfigOf } from "../policy/index.js";
 import { VERSION } from "../service/version.js";
@@ -571,6 +572,7 @@ export async function assistantDoctorChecks(
       }),
     workspaceDir: assistantWorkspaceDir(config, paths.stateDir),
     tccProbeDir: null,
+    sandboxDeps: realSandboxDepsPorts(true),
     probeRead: async (dir) => {
       try {
         await readdir(dir);
