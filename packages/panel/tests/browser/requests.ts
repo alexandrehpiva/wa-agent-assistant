@@ -257,6 +257,12 @@ export async function requestsPhase(
   await press(view, page.getByRole("button", { name: "Voltar", exact: true }));
 
   // Adjust with the assistant: the chat opens with the request as a chip and the keyboard in the box.
+  const adjustButton = page.getByRole("button", { name: "Ajustar com o assistente" });
+  const adjustHeight = await heightOf(adjustButton);
+  check(
+    `${view.tag}: the adjust button is a normal button, not a block (${adjustHeight} px)`,
+    adjustHeight >= 40 && adjustHeight <= 64,
+  );
   await press(view, page.getByRole("button", { name: "Ajustar com o assistente" }));
   await page.locator(".chat-request-chip").waitFor({ state: "visible" });
   check(
@@ -297,6 +303,13 @@ export async function requestsPhase(
   await audit(view, "code request after a wrong code");
 
   await openDetail(view, ids.question, "A pergunta da sessão");
+  const questionButton = page.getByRole("button", { name: "Responder com o assistente" });
+  const questionHeight = await heightOf(questionButton);
+  check(
+    `${view.tag}: the answer-with-the-assistant button of a session question is normal (${questionHeight} px)`,
+    questionHeight >= 40 && questionHeight <= 64,
+  );
+  await questionButton.scrollIntoViewIfNeeded();
   await audit(view, "question of a session");
 
   await openDetail(view, ids.notice, "Contexto escrito pelo assistente");

@@ -242,6 +242,12 @@
   font-size: var(--text-base);
 }
 
+/* In a column the 150px basis above would become the height (a huge empty button): a button there keeps its own height. */
+.request-actions > .request-button,
+.request-confirm > .request-button {
+  flex: none;
+}
+
 .request-deny {
   border-color: var(--danger);
   color: var(--danger);
