@@ -48,7 +48,8 @@ import {
   defaultPolicyConfig,
   parseAssistantConfig,
 } from "../policy/index.js";
-import { MacKeychain, type SeedKeychain } from "../secrets/keychain.js";
+import type { SeedKeychain } from "../secrets/keychain.js";
+import { createSeedStore, secretBackendOptions } from "../secrets/secret-backends.js";
 import {
   createEphemeralSecretReaper,
   createEphemeralSecretSender,
@@ -198,13 +199,14 @@ const UNAVAILABLE_PRESENCE: HumanPresencePort = { confirm: async () => "unavaila
 /** Real dependencies of the production process: Keychain, macOS dialog, vault and Notification Center. */
 function productionDefaults(
   userHome: string = homedir(),
+  homeDir?: string,
 ): Pick<
   StartDaemonOptions,
   "keychain" | "humanPresence" | "vaultConnector" | "ownerChannelSocket" | "notify" | "ownerRequestSink"
 > {
   const vaultSocket = readEnv(EnvKey.AgentVaultSocket) ?? join(userHome, ".agent-vault", "agent-vault.sock");
   return {
-    keychain: new MacKeychain(),
+    keychain: createSeedStore(secretBackendOptions(resolveDaemonPaths({ homeDir }).stateDir)),
     humanPresence: new OsascriptPresence(),
     vaultConnector: socketConnector(vaultSocket),
     ownerChannelSocket:
@@ -1258,7 +1260,7 @@ export async function runDaemon(options: StartDaemonOptions = {}): Promise<void>
   let requestShutdown = (): void => undefined;
   let restartRequested = false;
   const daemon = await startDaemon({
-    ...productionDefaults(options.userHome),
+    ...productionDefaults(options.userHome, options.homeDir),
     ...options,
     onShutdownRequest: () => requestShutdown(),
     onRestartRequest: () => {

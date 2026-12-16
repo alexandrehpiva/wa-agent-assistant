@@ -10,6 +10,8 @@ import { readHidden } from "../terminal-input.js";
 
 export interface NineRouterCliDeps {
   keychain: NineRouterKeyStore;
+  /** Warning to show after the key is written (`null` on the Keychain). */
+  storageNotice?: () => string | null;
 }
 
 export function createNineRouterRegistrar(
@@ -35,6 +37,8 @@ export function createNineRouterRegistrar(
         const value = await readHidden(t("cliCore.ninerouter.pasteKey"));
         if (value === null || value.length === 0) throw new UsageError(t("cliCore.ninerouter.noKeyEntered"));
         deps.keychain.write(value);
+        const notice = deps.storageNotice?.();
+        if (notice) ctx.warn(notice);
         ctx.print(t("cliCore.ninerouter.keySaved"));
       },
     );

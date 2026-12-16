@@ -4,14 +4,22 @@ import { CachedDbKeyProvider } from "../core/db-key.js";
 import { applyLanguage, readLanguageSync } from "../daemon/language-config.js";
 import { resolveDaemonPaths } from "../daemon/paths.js";
 import { ASSISTANT_MODULES } from "../modules.js";
-import { MacDbKeychain } from "../secrets/db-keychain.js";
+import { createDbKeyStore, lazyStore, secretBackendOptions } from "../secrets/secret-backends.js";
 import { setDefaultDbKeyProvider } from "../store/db-driver.js";
 import { buildProgram, runProgram } from "./program.js";
 import { createRealDeps } from "./runtime.js";
 import { extractHome } from "./terminal-input.js";
 
 // Opening an encrypted database asks the Keychain for the key (read once per process, only when needed).
-setDefaultDbKeyProvider(new CachedDbKeyProvider(new MacDbKeychain()));
+setDefaultDbKeyProvider(
+  new CachedDbKeyProvider(
+    lazyStore(() =>
+      createDbKeyStore(
+        secretBackendOptions(resolveDaemonPaths({ homeDir: extractHome(process.argv.slice(2)) }).stateDir),
+      ),
+    ),
+  ),
+);
 
 const argv = process.argv.slice(2);
 // The language must be set before the program is built: command and option descriptions are produced then.

@@ -69,6 +69,8 @@ export interface DbCliPaths {
 export interface DbCliDeps {
   paths: () => DbCliPaths;
   keychain: DbKeyStore;
+  /** Warning to show after the key is written (`null` on the Keychain). */
+  storageNotice?: () => string | null;
   guard: () => DaemonGuard;
   fileVault: () => Promise<FileVaultState>;
   readRecord: () => Promise<DbCryptoRecord>;
@@ -146,6 +148,11 @@ function sessionStorageOf(paths: DbCliPaths, countFiles: (dir: string) => number
           ? SessionStorage.Folder
           : SessionStorage.None;
   return { storage, folderFiles };
+}
+
+function warnStorage(ctx: CliContext, deps: DbCliDeps): void {
+  const notice = deps.storageNotice?.();
+  if (notice) ctx.warn(notice);
 }
 
 function readKey(keychain: DbKeyStore): { key: Buffer | null; error: string | null } {
@@ -438,6 +445,7 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
       const fresh = generateDbKey();
       try {
         deps.keychain.write(fresh);
+        warnStorage(ctx, deps);
         const fingerprint = dbKeyFingerprint(fresh);
         await deps.writeRecord({ recoveryConfirmedAt: null, keyFingerprint: null });
         await ctx.emit(call, { created: true, fingerprint }, () =>
@@ -496,6 +504,7 @@ export function createDbRegistrar(deps: DbCliDeps): (program: Command, ctx: CliC
               throw new UsageError(t("cliData.db.differentKeyInKeychain"), t("cliData.db.forceOnlyIfSure"));
           }
           deps.keychain.write(restored);
+          warnStorage(ctx, deps);
           await deps.writeRecord({
             recoveryConfirmedAt: new Date(ctx.now()).toISOString(),
             keyFingerprint: fingerprint,

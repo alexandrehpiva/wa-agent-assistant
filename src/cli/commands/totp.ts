@@ -19,6 +19,8 @@ export interface TotpCliDeps {
   stateStore: () => TotpStateStore;
   /** Reads a line typed by the user (only called when the terminal is interactive). */
   prompt: (question: string) => Promise<string>;
+  /** Warning to show after the seed is written (`null` on the Keychain, where nothing is added). */
+  storageNotice?: () => string | null;
 }
 
 const SETUP_ATTEMPTS = 3;
@@ -74,6 +76,8 @@ export function createTotpRegistrar(deps: TotpCliDeps): (program: Command, ctx: 
           } catch {
             throw new CommandFailure(t("cliCore.totp.keychainFailed"), t("cliCore.totp.rerunSetupNewQr"));
           }
+          const notice = deps.storageNotice?.();
+          if (notice) ctx.warn(notice);
           gate.markEnrolled(ctx.now(), confirmed.counter);
           ctx.print(t("cliCore.totp.enrolled"));
         } finally {

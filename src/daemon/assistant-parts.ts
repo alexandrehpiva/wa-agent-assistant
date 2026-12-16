@@ -202,8 +202,8 @@ import {
   resolveAmeshCommand,
 } from "../routines/index.js";
 import type { SeedKeychain } from "../secrets/keychain.js";
-import { MacNineRouterKeychain } from "../secrets/ninerouter-keychain.js";
 import { OwnerChannelSecretScreen } from "../secrets/owner-channel-screen.js";
+import { createNineRouterKeyStore, secretBackendOptions } from "../secrets/secret-backends.js";
 import { type CodeIntakeEvent, isLoneCode, TotpSecretScreen } from "../secrets/secret-screen.js";
 import { MAX_FAILED_ATTEMPTS, SqliteTotpStateStore, TotpGate } from "../secrets/totp-gate.js";
 import { chainSecretScreens, VaultSecretScreen } from "../secrets/vault-code-screen.js";
@@ -741,7 +741,7 @@ export function createAssistantComposition(options: AssistantPartsOptions): Assi
       const self = ownerChatOf?.() ?? null;
       if (self) await driver.setTyping(self, state);
     },
-    nineRouterKeychain: new MacNineRouterKeychain(),
+    nineRouterKeychain: createNineRouterKeyStore(secretBackendOptions(stateDir)),
     language: {
       current: async () => {
         const picked = currentLanguage(await readLanguage({ configPath: join(stateDir, "config.json") }));
