@@ -17,6 +17,7 @@ import {
   isEnabled,
   SYSTEMD_DEFAULT_UNIT,
   type SystemctlPort,
+  type SystemctlStopPort,
   systemdUnitFile,
   systemdUnitNameFor,
   userUnitsDirFor,
@@ -26,7 +27,7 @@ import type { LaunchdStartResult, LaunchdState } from "./launchd-managed.js";
 export interface SystemdProbePorts {
   userUnitsDir: string;
   fileExists(path: string): Promise<boolean>;
-  systemctl: Pick<SystemctlPort, "show" | "start" | "enableNow">;
+  systemctl: Pick<SystemctlPort, "show" | "start" | "enableNow"> & Partial<SystemctlStopPort>;
 }
 
 export function realSystemdPorts(): SystemdProbePorts {
@@ -98,4 +99,25 @@ export async function startSystemdJob(
   } catch {
     return "failed";
   }
+}
+
+/** What `stopSystemdJob` found: no unit, a unit with nothing running, or a unit that was stopped through systemd. */
+export type SystemdStopResult = "absent" | "not_active" | "stopped";
+
+/**
+ * Stops the daemon through systemd when its unit exists and is active (or waiting to restart after a crash). Going
+ * through systemd, not through a signal, is what keeps `Restart=on-failure` from bringing the daemon back. A unit
+ * with nothing active returns `not_active` and the caller falls back to its usual pid and socket logic.
+ */
+export async function stopSystemdJob(
+  unit: string = SYSTEMD_DEFAULT_UNIT,
+  ports: SystemdProbePorts = realSystemdPorts(),
+): Promise<SystemdStopResult> {
+  if (!(await ports.fileExists(unitPathOf(unit, ports)))) return "absent";
+  const state = await ports.systemctl.show(unit);
+  if (state === null || state.activeState === "inactive" || state.activeState === "failed")
+    return "not_active";
+  if (ports.systemctl.stop === undefined) return "not_active";
+  await ports.systemctl.stop(unit);
+  return "stopped";
 }

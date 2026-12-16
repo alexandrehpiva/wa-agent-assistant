@@ -85,6 +85,12 @@ export interface SystemctlPort {
   show(unit: string): Promise<SystemctlUnitState | null>;
 }
 
+/** `systemctl --user stop`, kept apart from `SystemctlPort` so existing fakes of that port stay valid. */
+export interface SystemctlStopPort {
+  /** `systemctl --user stop <unit>`: throws on failure, a no-op when the unit is not active. */
+  stop(unit: string): Promise<void>;
+}
+
 /** Is the unit enabled (it starts at login)? `null` = the user manager could not be reached. */
 export function isEnabled(state: SystemctlUnitState | null): boolean {
   return state?.unitFileState.startsWith("enabled") === true;
@@ -111,7 +117,7 @@ export function parseSystemctlShow(stdout: string): SystemctlUnitState {
   };
 }
 
-export function createSystemctlPort(exec: SystemctlExec): SystemctlPort {
+export function createSystemctlPort(exec: SystemctlExec): SystemctlPort & SystemctlStopPort {
   const run = (...args: string[]) => exec("systemctl", ["--user", ...args]);
   return {
     async userSessionAvailable() {
@@ -133,6 +139,9 @@ export function createSystemctlPort(exec: SystemctlExec): SystemctlPort {
     },
     async start(unit) {
       await run("start", unit);
+    },
+    async stop(unit) {
+      await run("stop", unit);
     },
     async restart(unit) {
       await run("restart", unit);

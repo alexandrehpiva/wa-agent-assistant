@@ -11,11 +11,13 @@ import { runsSummaryLine, summarizeRuns } from "../agent/run-trace.js";
 import { createTranscriber } from "../audio/transcriber-factory.js";
 import { browserDoctorChecks, createRealBrowserSetupDeps, resolveBrowserSetup } from "../browser/index.js";
 import { DaemonClient, ensureDaemon, isDaemonRunning } from "../client/daemon-client.js";
-import { defaultManagedService } from "../client/service-managed.js";
+import { defaultManagedService, serviceManagerFor } from "../client/service-managed.js";
+import type { SystemdStopResult } from "../client/systemd-managed.js";
 import type { RunRecord } from "../core/agent-ports.js";
 import type { WaApi } from "../core/api.js";
 import { EnvKey, processEnv, readEnv } from "../core/env.js";
 import { type PlatformKind, platformKind } from "../core/platform.js";
+import { ServiceManager } from "../core/systemd.js";
 import { type PolicyConfig, WaError } from "../core/types.js";
 import { findExecutable } from "../daemon/assistant-parts.js";
 import { queryRunningBackends, runBackendDoctor } from "../daemon/backend-doctor.js";
@@ -189,6 +191,8 @@ export interface DaemonControlDeps {
   runDaemon?: (options: { homeDir: string | undefined }) => Promise<unknown>;
   /** Pid of the process launchd runs for the daemon label (default: `launchctl print`). */
   launchdJobPid?: () => Promise<number | null>;
+  /** Stops the daemon through the service manager (systemd unit). Default: real, only on Linux and WSL. */
+  managedStop?: () => Promise<SystemdStopResult>;
   /** Pid of this process (default `process.pid`). */
   selfPid?: number;
   /** Terminal message (default: stderr). */
@@ -248,6 +252,21 @@ export function createDaemonControl(home: string | undefined, deps: DaemonContro
      * socket, the pid file's pid is signaled only if its command line is the daemon's.
      */
     stop: async () => {
+      // With the systemd unit active (or waiting to restart after a crash) the stop goes through systemd: a signal
+      // or a stale pid file would let `Restart=on-failure` bring the daemon back.
+      const managed = await (
+        deps.managedStop ??
+        (() =>
+          home === undefined &&
+          !readEnv(EnvKey.AgentHome) &&
+          serviceManagerFor(platformKind()) === ServiceManager.Systemd
+            ? defaultManagedService(platformKind(), false).stop()
+            : Promise.resolve<SystemdStopResult>("absent"))
+      )().catch(() => "absent" as const);
+      if (managed === "stopped") {
+        await waitStopped(null);
+        return { wasRunning: true };
+      }
       const filePid = await readPidFile(paths.pidPath);
       const health = await fetchHealth(paths.socketPath);
       if (health !== null) {

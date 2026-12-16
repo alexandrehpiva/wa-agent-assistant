@@ -13,7 +13,14 @@ import {
   launchdState,
   startLaunchdJob,
 } from "./launchd-managed.js";
-import { type SystemdProbePorts, startSystemdJob, systemdJobPid, systemdState } from "./systemd-managed.js";
+import {
+  type SystemdProbePorts,
+  type SystemdStopResult,
+  startSystemdJob,
+  stopSystemdJob,
+  systemdJobPid,
+  systemdState,
+} from "./systemd-managed.js";
 
 export function serviceManagerFor(kind: PlatformKind): ServiceManagerKind {
   return isLinuxLike(kind) ? ServiceManager.Systemd : ServiceManager.Launchd;
@@ -24,6 +31,8 @@ export interface ManagedService {
   state(): Promise<LaunchdState>;
   start(): Promise<LaunchdStartResult>;
   jobPid(): Promise<number | null>;
+  /** Stops the daemon through the service manager. Only systemd does it; launchd keeps the SIGTERM path. */
+  stop(): Promise<SystemdStopResult>;
 }
 
 export function defaultManagedService(
@@ -37,6 +46,7 @@ export function defaultManagedService(
       state: () => systemdState(SYSTEMD_DEFAULT_UNIT, ports?.systemd),
       start: () => startSystemdJob({ allowBootstrap }, ports?.systemd),
       jobPid: () => systemdJobPid(SYSTEMD_DEFAULT_UNIT, ports?.systemd),
+      stop: () => stopSystemdJob(SYSTEMD_DEFAULT_UNIT, ports?.systemd),
     };
   }
   return {
@@ -44,5 +54,6 @@ export function defaultManagedService(
     state: () => launchdState(undefined, ports?.launchd),
     start: () => startLaunchdJob({ allowBootstrap }, ports?.launchd),
     jobPid: () => launchdJobPid(undefined, ports?.launchd),
+    stop: () => Promise.resolve("absent"),
   };
 }
