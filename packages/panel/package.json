@@ -24,12 +24,12 @@
     "check": "pnpm typecheck && pnpm cycles && pnpm test"
   },
   "dependencies": {
-    "@fastify/cookie": "11.1.5",
+    "@fastify/cookie": "11.1.6",
     "@fastify/static": "11.0.0",
     "@wa-agent/contracts": "workspace:*",
     "commander": "15.1.0",
-    "fastify": "5.12.8",
-    "mongodb": "7.10.0",
+    "fastify": "5.12.10",
+    "mongodb": "7.10.1",
     "pino": "10.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

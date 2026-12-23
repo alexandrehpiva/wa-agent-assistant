@@ -36,8 +36,8 @@
     "test:packages": "pnpm --filter \"./packages/*\" run test"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
-    "baileys": "7.0.0-rc14",
+    "@modelcontextprotocol/server": "2.6.0",
+    "baileys": "7.2.4",
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "commander": "15.1.0",
     "pino": "10.4.0",
